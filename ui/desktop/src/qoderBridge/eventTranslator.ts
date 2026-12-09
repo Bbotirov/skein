@@ -77,7 +77,7 @@ export function isComputerControlTool(
   toolName?: string | null,
   extensionName?: string | null,
 ): boolean {
-  const pattern = /computercontroller|computer[_-]?use/i;
+  const pattern = /computercontroller|computer[\s_-]?use/i;
   return Boolean(
     (extensionName && pattern.test(extensionName)) ||
       (toolName && pattern.test(toolName)),
@@ -267,7 +267,8 @@ export function translateSessionUpdateToStreamEvents(
         toolName,
         rawToolName,
         extensionName,
-        isComputerControl: isComputerControlTool(rawToolName, extensionName),
+        isComputerControl:
+          isComputerControlTool(rawToolName, extensionName) || isComputerControlTool(title),
       });
       break;
     }
@@ -302,7 +303,8 @@ export function translateSessionUpdateToStreamEvents(
           toolName,
           rawToolName,
           extensionName,
-          isComputerControl: isComputerControlTool(rawToolName, extensionName),
+          isComputerControl:
+          isComputerControlTool(rawToolName, extensionName) || isComputerControlTool(title),
         });
       }
 

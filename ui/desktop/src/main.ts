@@ -819,7 +819,7 @@ const parseArgs = () => {
     }
   }
 
-  if (!dirPath && process.stdin.isTTY) {
+  if (!dirPath && !process.env.GOOSE_PATH_ROOT && process.stdin.isTTY) {
     try {
       const cwd = process.cwd();
       if (path.parse(cwd).root !== cwd) {
@@ -1073,7 +1073,13 @@ const createChat = async (
   }
 
   const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
-  let workingDir = resolveWorkingDir(externalBackend?.workingDir, dir, os.homedir());
+  const fallbackWorkingDir = appConfig.GOOSE_PATH_ROOT
+    ? path.join(String(appConfig.GOOSE_PATH_ROOT), 'default-cwd')
+    : os.homedir();
+  if (appConfig.GOOSE_PATH_ROOT) {
+    fsSync.mkdirSync(fallbackWorkingDir, { recursive: true });
+  }
+  let workingDir = resolveWorkingDir(externalBackend?.workingDir, dir, fallbackWorkingDir);
   let gooseServeLease: GooseServeLease | null = null;
 
   if (externalBackend) {
