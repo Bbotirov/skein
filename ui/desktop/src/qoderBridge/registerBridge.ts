@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
+import type { ContentBlock, CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
 import {
@@ -24,8 +24,9 @@ import type {
 import type { DesktopPetState, PetActionPayload, PetPhase } from '../shared/pet';
 import type { SessionDetail, SessionStateFile, SessionSummary } from '../shared/session';
 import { slugifyPath } from '../shared/session';
-import type { ApprovalDecision } from '../shared/tools';
+import type { ApprovalDecision, AskUserOption, AskUserRequest, AskUserResponse } from '../shared/tools';
 import { AcpHostClient } from './acpHost';
+import { AskUserBridgeServer } from './askUserServer';
 import { extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
 import {
   createTurnStreamState,
@@ -40,6 +41,7 @@ import {
   parseE2eMcpServers,
   resolveGooseEndpoint,
   resolveProviderAndModel,
+  resolveResourcePath,
   toGooseCustomProviderName,
   toSafeProviderSlug,
   writeCustomProviderFileInRoot,
@@ -120,6 +122,11 @@ class QoderBridgeRuntime {
   private trustedExtensions = new Set<string>(['developer']);
   private mcpLogs = new Map<string, string[]>();
   private mcpErrors = new Map<string, string>();
+  private askUserServer: AskUserBridgeServer;
+  private elicitationAdapters = new Map<
+    string,
+    { fieldKey?: string; isBoolean?: boolean; multiSelect?: boolean; valueByLabel: Map<string, string> }
+  >();
 
   constructor() {
     this.gooseRoot = process.env.GOOSE_PATH_ROOT?.trim() || undefined;
@@ -133,6 +140,12 @@ class QoderBridgeRuntime {
     fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
     ensureStarterSkills(this.getDataDir());
     syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+    this.askUserServer = new AskUserBridgeServer({
+      getSessionId: () => this.lastActiveSessionId,
+      onRequest: (req) => {
+        this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, req);
+      },
+    });
     this.overlayManager = new ComputerUseOverlayManager({
       getMainWindow: () => this.getMainWindow(),
       abortSession: (sessionId) => this.abortSession(sessionId),
@@ -183,6 +196,7 @@ class QoderBridgeRuntime {
         this.acpHost = new AcpHostClient(lease.acpUrl, {
           onSessionUpdate: (sessionId, update) => this.handleLiveSessionUpdate(sessionId, update),
           onPermissionRequest: (approvalId, req) => this.handlePermissionRequest(approvalId, req),
+          onElicitationRequest: (requestId, req) => this.handleElicitationRequest(requestId, req),
         });
       }
       // Pre-warm ACP handshake in background so engine status & session list are instant
@@ -235,6 +249,8 @@ class QoderBridgeRuntime {
       await this.abortSession(sessionId).catch(() => undefined);
     }
     this.activeRuns.clear();
+    this.elicitationAdapters.clear();
+    await this.askUserServer.close().catch(() => undefined);
     this.overlayHooks?.closeAll();
     if (this.acpHost) {
       this.acpHost.close();
@@ -303,6 +319,110 @@ class QoderBridgeRuntime {
     this.emitToRenderer(IPC_CHANNELS.APPROVAL_REQUEST, translated);
   }
 
+  private handleElicitationRequest(requestId: string, request: CreateElicitationRequest): void {
+    const raw = request as unknown as Record<string, unknown>;
+    const sessionId =
+      typeof raw.sessionId === 'string' && raw.sessionId
+        ? raw.sessionId
+        : (this.lastActiveSessionId ?? undefined);
+    const mode = typeof raw.mode === 'string' ? raw.mode : 'form';
+    const message = typeof raw.message === 'string' && raw.message.trim() ? raw.message.trim() : 'Confirmation needed';
+
+    const valueByLabel = new Map<string, string>();
+    let options: AskUserOption[] = [];
+    let fieldKey: string | undefined;
+    let isBoolean = false;
+    let multiSelect = false;
+    let header: string | undefined;
+
+    if (mode === 'url') {
+      const url = typeof raw.url === 'string' ? raw.url : '';
+      header = 'URL Confirmation';
+      options = [{ label: 'Confirm' }];
+      const reqPayload: AskUserRequest = {
+        requestId,
+        sessionId,
+        header,
+        question: url ? `${message}\n${url}` : message,
+        options,
+        multiSelect: false,
+        allowCustom: false,
+      };
+      this.elicitationAdapters.set(requestId, { valueByLabel });
+      this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, reqPayload);
+      return;
+    }
+
+    const schema = raw.requestedSchema as Record<string, unknown> | undefined;
+    if (typeof schema?.title === 'string' && schema.title.trim()) {
+      header = schema.title.trim();
+    }
+    const props =
+      schema?.properties && typeof schema.properties === 'object'
+        ? (schema.properties as Record<string, Record<string, unknown>>)
+        : {};
+    const entries = Object.entries(props);
+    if (entries.length > 0) {
+      const [key, prop] = entries[0];
+      fieldKey = key;
+      if (prop.type === 'boolean') {
+        isBoolean = true;
+        options = [{ label: 'Yes' }, { label: 'No' }];
+      } else if (Array.isArray(prop.enum)) {
+        options = prop.enum.map((v) => ({ label: String(v) }));
+      } else if (Array.isArray(prop.oneOf)) {
+        options = prop.oneOf
+          .filter((o): o is Record<string, unknown> => Boolean(o && typeof o === 'object'))
+          .map((o) => {
+            const label = String(o.title ?? o.const ?? '');
+            const val = String(o.const ?? label);
+            if (label) valueByLabel.set(label, val);
+            return {
+              label,
+              ...(typeof o.description === 'string' ? { description: o.description } : {}),
+            };
+          })
+          .filter((o) => Boolean(o.label));
+      } else if (prop.type === 'array') {
+        multiSelect = true;
+        const items = prop.items as Record<string, unknown> | undefined;
+        if (Array.isArray(items?.enum)) {
+          options = items.enum.map((v) => ({ label: String(v) }));
+        } else if (Array.isArray(items?.anyOf)) {
+          options = items.anyOf
+            .filter((o): o is Record<string, unknown> => Boolean(o && typeof o === 'object'))
+            .map((o) => {
+              const label = String(o.title ?? o.const ?? '');
+              const val = String(o.const ?? label);
+              if (label) valueByLabel.set(label, val);
+              return { label };
+            })
+            .filter((o) => Boolean(o.label));
+        }
+      }
+    }
+
+    this.elicitationAdapters.set(requestId, { fieldKey, isBoolean, multiSelect, valueByLabel });
+    this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, {
+      requestId,
+      sessionId,
+      header,
+      question: message,
+      options,
+      multiSelect,
+      allowCustom: !isBoolean,
+    } satisfies AskUserRequest);
+  }
+
+  private async getSessionMcpServers(): Promise<McpServer[]> {
+    await this.askUserServer.ensureStarted();
+    const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
+    return [
+      this.askUserServer.getMcpServerConfig(askUserScript),
+      ...parseE2eMcpServers(),
+    ];
+  }
+
   private resolveEffectiveCwd(cwd?: string | null): string {
     const candidate = cwd?.trim();
     if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
@@ -320,6 +440,7 @@ class QoderBridgeRuntime {
       this.acpHost = new AcpHostClient(this.lease.acpUrl, {
         onSessionUpdate: (sessionId, update) => this.handleLiveSessionUpdate(sessionId, update),
         onPermissionRequest: (approvalId, req) => this.handlePermissionRequest(approvalId, req),
+        onElicitationRequest: (requestId, req) => this.handleElicitationRequest(requestId, req),
       });
     }
     await this.acpHost.getClient();
@@ -800,7 +921,7 @@ class QoderBridgeRuntime {
       ): Promise<SessionSummary> => {
         const host = await this.ensureAcp();
         const cwd = this.resolveEffectiveCwd(input.cwd);
-        const created = await host.newSession(cwd, parseE2eMcpServers());
+        const created = await host.newSession(cwd, await this.getSessionMcpServers());
         const sessionId = String(created.sessionId);
         this.lastActiveSessionId = sessionId;
         const title = input.title?.trim() || 'New task';
@@ -888,7 +1009,7 @@ class QoderBridgeRuntime {
         const { replayUpdates } = await host.loadSession(
           sessionId,
           effectiveCwd,
-          parseE2eMcpServers(),
+          await this.getSessionMcpServers(),
         );
         this.lastActiveSessionId = sessionId;
         const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
@@ -954,7 +1075,7 @@ class QoderBridgeRuntime {
         }
 
         const effectiveCwd = this.resolveEffectiveCwd(cwd);
-        const mcpServers = parseE2eMcpServers();
+        const mcpServers = await this.getSessionMcpServers();
         const forked = await host.forkSession(sessionId, effectiveCwd, mcpServers);
         const forkedId = String(forked.sessionId);
         this.lastActiveSessionId = forkedId;
@@ -1189,6 +1310,44 @@ class QoderBridgeRuntime {
           this.overlayHooks?.onApprovalWaiting(sid, false);
         }
         return this.acpHost?.respondPermission(approvalId, decision) ?? false;
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.ASK_USER_RESPOND,
+      (_ev, requestId: string, response: AskUserResponse) => {
+        if (this.askUserServer.respond(requestId, response)) {
+          return true;
+        }
+        const adapter = this.elicitationAdapters.get(requestId);
+        if (!adapter) {
+          return false;
+        }
+        this.elicitationAdapters.delete(requestId);
+        if (response.cancelled) {
+          return this.acpHost?.respondElicitation(requestId, { action: 'cancel' }) ?? false;
+        }
+        if (!adapter.fieldKey) {
+          return this.acpHost?.respondElicitation(requestId, { action: 'accept' }) ?? false;
+        }
+        const mapped = response.selectedOptions.map(
+          (lbl) => adapter.valueByLabel.get(lbl) ?? lbl,
+        );
+        let value: string | boolean | string[];
+        if (adapter.isBoolean) {
+          value = mapped[0]?.toLowerCase() === 'yes';
+        } else if (adapter.multiSelect) {
+          value = response.customText?.trim()
+            ? [...mapped, response.customText.trim()]
+            : mapped;
+        } else {
+          value = response.customText?.trim() || mapped[0] || '';
+        }
+        return (
+          this.acpHost?.respondElicitation(requestId, {
+            action: 'accept',
+            content: { [adapter.fieldKey]: value },
+          }) ?? false
+        );
       },
     );
 

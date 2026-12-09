@@ -14,7 +14,14 @@ import type {
   ValidationResult,
 } from './models';
 import type { SearchHit, SessionDetail, SessionStateFile, SessionSummary } from './session';
-import type { ApprovalDecision, ApprovalRequest, BackgroundProcessInfo, TodoItem } from './tools';
+import type {
+  ApprovalDecision,
+  ApprovalRequest,
+  AskUserRequest,
+  AskUserResponse,
+  BackgroundProcessInfo,
+  TodoItem,
+} from './tools';
 import type {
   AgentProfile,
   CreateSkillInput,
@@ -99,6 +106,8 @@ export const IPC_CHANNELS = {
 
   APPROVAL_REQUEST: 'tools:approval-request',
   APPROVAL_RESPOND: 'tools:approval-respond',
+  ASK_USER_REQUEST: 'tools:ask-user-request',
+  ASK_USER_RESPOND: 'tools:ask-user-respond',
   PROCESSES_LIST: 'processes:list',
   PROCESSES_KILL: 'processes:kill',
   PROCESSES_UPDATE: 'processes:update',
@@ -349,6 +358,8 @@ export interface ModelsApi {
 export interface ToolsApi {
   onApprovalRequest: (cb: (req: ApprovalRequest) => void) => () => void;
   respondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<boolean>;
+  onAskUserRequest: (cb: (req: AskUserRequest) => void) => () => void;
+  respondAskUser: (requestId: string, response: AskUserResponse) => Promise<boolean>;
 }
 
 export interface ProcessesApi {

@@ -54,3 +54,24 @@ export interface TodoItem {
   content: string;
   status: 'pending' | 'in_progress' | 'completed';
 }
+
+export interface AskUserOption {
+  label: string;
+  description?: string;
+}
+
+export interface AskUserRequest {
+  requestId: string;
+  sessionId?: string;
+  header?: string;
+  question: string;
+  options: AskUserOption[];
+  multiSelect?: boolean;
+  allowCustom?: boolean;
+}
+
+export interface AskUserResponse {
+  cancelled: boolean;
+  selectedOptions: string[];
+  customText?: string;
+}

@@ -24,6 +24,8 @@ import {
 import {
   methods,
   PROTOCOL_VERSION,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type ForkSessionResponse,
   type ListSessionsResponse,
   type LoadSessionResponse,
@@ -45,6 +47,7 @@ import { mapDecisionToOptionId } from './eventTranslator';
 export interface AcpHostListeners {
   onSessionUpdate: (sessionId: string, update: Record<string, unknown>) => void;
   onPermissionRequest: (approvalId: string, request: RequestPermissionRequest) => void;
+  onElicitationRequest?: (requestId: string, request: CreateElicitationRequest) => void;
 }
 
 interface PendingPermission {
@@ -54,6 +57,13 @@ interface PendingPermission {
   resolve: (response: RequestPermissionResponse) => void;
 }
 
+interface PendingElicitation {
+  requestId: string;
+  sessionId?: string;
+  request: CreateElicitationRequest;
+  resolve: (response: CreateElicitationResponse) => void;
+}
+
 export class AcpHostClient {
   private acpUrl: string;
   private listeners: AcpHostListeners;
@@ -61,6 +71,7 @@ export class AcpHostClient {
   private connectPromise: Promise<GooseAcpClient> | null = null;
   private replayBuffers = new Map<string, Record<string, unknown>[]>();
   private pendingPermissions = new Map<string, PendingPermission>();
+  private pendingElicitations = new Map<string, PendingElicitation>();
   private sessionConfigOptions = new Map<string, SessionConfigOption[]>();
   private activeSessionIds = new Set<string>();
 
@@ -96,7 +107,7 @@ export class AcpHostClient {
     const client = connectGooseAcpClient(stream, {
       requestPermission: async (request) => this.handlePermissionRequest(request),
       sessionUpdate: async (notification) => this.handleSessionNotification(notification),
-      createElicitation: async () => ({ action: 'cancel' }),
+      createElicitation: async (request) => this.handleElicitationRequest(request),
       unstable_sessionRecipeRequestParams: async () => ({ values: {} }),
       unstable_sessionUpdate: async () => undefined,
       unstable_providerDeviceCode: async () => undefined,
@@ -183,6 +194,40 @@ export class AcpHostClient {
         pending.resolve({ outcome: { outcome: 'cancelled' } });
       }
     }
+    for (const [id, pending] of this.pendingElicitations.entries()) {
+      if (pending.sessionId === sessionId) {
+        this.pendingElicitations.delete(id);
+        pending.resolve({ action: 'cancel' });
+      }
+    }
+  }
+
+  private handleElicitationRequest(
+    request: CreateElicitationRequest,
+  ): Promise<CreateElicitationResponse> {
+    if (!this.listeners.onElicitationRequest) {
+      return Promise.resolve({ action: 'cancel' });
+    }
+    const requestId = `elicitation-${crypto.randomUUID()}`;
+    const rawSessionId = (request as Record<string, unknown>).sessionId;
+    const sessionId = typeof rawSessionId === 'string' ? rawSessionId : undefined;
+    return new Promise<CreateElicitationResponse>((resolve) => {
+      this.pendingElicitations.set(requestId, {
+        requestId,
+        sessionId,
+        request,
+        resolve,
+      });
+      this.listeners.onElicitationRequest?.(requestId, request);
+    });
+  }
+
+  public respondElicitation(requestId: string, response: CreateElicitationResponse): boolean {
+    const pending = this.pendingElicitations.get(requestId);
+    if (!pending) return false;
+    this.pendingElicitations.delete(requestId);
+    pending.resolve(response);
+    return true;
   }
 
   public async listSessions(): Promise<ListSessionsResponse> {
@@ -526,6 +571,10 @@ export class AcpHostClient {
       pending.resolve({ outcome: { outcome: 'cancelled' } });
     }
     this.pendingPermissions.clear();
+    for (const pending of this.pendingElicitations.values()) {
+      pending.resolve({ action: 'cancel' });
+    }
+    this.pendingElicitations.clear();
     this.replayBuffers.clear();
     if (this.client) {
       try {

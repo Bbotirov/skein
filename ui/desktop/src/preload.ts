@@ -21,6 +21,8 @@ import type { AppSettings, ModelOverride } from './shared/settings';
 import type {
   ApprovalDecision,
   ApprovalRequest,
+  AskUserRequest,
+  AskUserResponse,
   BackgroundProcessInfo,
   TodoItem,
 } from './shared/tools';
@@ -471,6 +473,9 @@ const qoderAPI: QoderApi = {
     onApprovalRequest: (cb) => subscribeQoder<ApprovalRequest>(IPC_CHANNELS.APPROVAL_REQUEST, cb),
     respondApproval: (approvalId: string, decision: ApprovalDecision) =>
       ipcRenderer.invoke(IPC_CHANNELS.APPROVAL_RESPOND, approvalId, decision),
+    onAskUserRequest: (cb) => subscribeQoder<AskUserRequest>(IPC_CHANNELS.ASK_USER_REQUEST, cb),
+    respondAskUser: (requestId: string, response: AskUserResponse) =>
+      ipcRenderer.invoke(IPC_CHANNELS.ASK_USER_RESPOND, requestId, response),
   },
   processes: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.PROCESSES_LIST),

@@ -212,6 +212,11 @@ export const en = {
     searchSelect: 'Select',
     searchOpen: 'Open',
     searchClose: 'Close',
+    askUserTitle: 'Question from agent',
+    askUserCustomPlaceholder: 'Or enter a custom answer…',
+    askUserSubmit: 'Submit',
+    askUserCancel: 'Cancel',
+    askUserMultiHint: 'You can select multiple options',
   },
   views: {
     automationsTitle: 'Automations',

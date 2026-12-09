@@ -214,6 +214,11 @@ export const ru = {
     searchSelect: 'Выбор',
     searchOpen: 'Открыть',
     searchClose: 'Закрыть',
+    askUserTitle: 'Уточнение от агента',
+    askUserCustomPlaceholder: 'Или введите свой вариант…',
+    askUserSubmit: 'Ответить',
+    askUserCancel: 'Отмена',
+    askUserMultiHint: 'Можно выбрать несколько вариантов',
   },
   views: {
     automationsTitle: 'Автоматизации',

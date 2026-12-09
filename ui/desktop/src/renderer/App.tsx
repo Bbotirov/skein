@@ -7,6 +7,7 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { HelpButton } from './components/HelpButton';
 import { CoreModals } from './components/modals/CoreModals';
+import { AskUserModal } from './components/modals/AskUserModal';
 import { NewTaskView } from './views/NewTaskView';
 import { ChatView } from './views/ChatView';
 import { AutomationsView } from './views/AutomationsView';
@@ -37,6 +38,7 @@ export const App: React.FC = () => {
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
   const applyStreamEvent = useSessionStore((s) => s.applyStreamEvent);
   const setPendingApproval = useSessionStore((s) => s.setPendingApproval);
+  const setPendingAskUser = useSessionStore((s) => s.setPendingAskUser);
   const setProcessesSnapshot = useSessionStore((s) => s.setProcessesSnapshot);
   const setSessionTodos = useSessionStore((s) => s.setSessionTodos);
   const enqueueComposerAttachment = useSessionStore((s) => s.enqueueComposerAttachment);
@@ -49,6 +51,9 @@ export const App: React.FC = () => {
     });
     const unsubApproval = window.qoder.tools?.onApprovalRequest
       ? window.qoder.tools.onApprovalRequest((req) => setPendingApproval(req))
+      : undefined;
+    const unsubAskUser = window.qoder.tools?.onAskUserRequest
+      ? window.qoder.tools.onAskUserRequest((req) => setPendingAskUser(req))
       : undefined;
     const unsubProcs = window.qoder.processes?.onUpdate
       ? window.qoder.processes.onUpdate((list) => setProcessesSnapshot(list))
@@ -90,12 +95,13 @@ export const App: React.FC = () => {
     return () => {
       unsubStream();
       unsubApproval?.();
+      unsubAskUser?.();
       unsubProcs?.();
       unsubTodos?.();
       unsubAppShot?.();
       unsubDeepLink?.();
     };
-  }, [applyStreamEvent, enqueueComposerAttachment, pushToast, setPendingApproval, setProcessesSnapshot, setSessionTodos]);
+  }, [applyStreamEvent, enqueueComposerAttachment, pushToast, setPendingApproval, setPendingAskUser, setProcessesSnapshot, setSessionTodos]);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -1184,6 +1190,7 @@ export const App: React.FC = () => {
       </div>
 
       <CoreModals />
+      <AskUserModal />
       <HelpButton />
 
       {toasts.length > 0 && (

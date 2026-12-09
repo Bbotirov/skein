@@ -6,7 +6,14 @@ import type {
   TranscriptMessage,
 } from '../../shared/chat';
 import type { SessionSummary } from '../../shared/session';
-import type { ApprovalDecision, ApprovalRequest, BackgroundProcessInfo, TodoItem } from '../../shared/tools';
+import type {
+  ApprovalDecision,
+  ApprovalRequest,
+  AskUserRequest,
+  AskUserResponse,
+  BackgroundProcessInfo,
+  TodoItem,
+} from '../../shared/tools';
 import {
   mergeAttachmentsWithLimits,
   reorderAttachmentsById,
@@ -90,6 +97,7 @@ interface SessionState {
   activeAvailableEfforts: ThinkingEffort[] | null | undefined;
   backgroundProcesses: BackgroundProcessItem[];
   pendingApprovals: Record<string, ApprovalRequest>;
+  pendingAskUser: AskUserRequest | null;
   todosByTask: Record<string, TodoItem[]>;
   artifacts: Array<{ id: string; title: string; path: string }>;
   sources: Array<{ id: string; title: string; path: string }>;
@@ -145,6 +153,8 @@ interface SessionState {
   setSelectedEffort: (effort: ThinkingEffort) => void;
   setPendingApproval: (req: ApprovalRequest) => void;
   respondApproval: (sessionId: string, approvalId: string, decision: ApprovalDecision) => Promise<void>;
+  setPendingAskUser: (req: AskUserRequest | null) => void;
+  respondAskUser: (response: AskUserResponse) => Promise<void>;
   setProcessesSnapshot: (processes: BackgroundProcessInfo[]) => void;
   setSessionTodos: (sessionId: string, todos: TodoItem[]) => void;
   killBackgroundProcess: (id: string) => void;
@@ -332,6 +342,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   activeAvailableEfforts: undefined,
   backgroundProcesses: [],
   pendingApprovals: {},
+  pendingAskUser: null,
   todosByTask: {},
   artifacts: [],
   sources: [],
@@ -954,6 +965,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     });
     if (typeof window !== 'undefined' && window.qoder?.tools) {
       await window.qoder.tools.respondApproval(approvalId, decision);
+    }
+  },
+
+  setPendingAskUser: (req) => set({ pendingAskUser: req }),
+
+  respondAskUser: async (response) => {
+    const current = get().pendingAskUser;
+    if (!current) return;
+    set({ pendingAskUser: null });
+    if (typeof window !== 'undefined' && window.qoder?.tools?.respondAskUser) {
+      await window.qoder.tools.respondAskUser(current.requestId, response);
     }
   },
 
