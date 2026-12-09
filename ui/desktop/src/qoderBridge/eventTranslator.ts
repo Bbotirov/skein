@@ -379,6 +379,18 @@ export function translateSessionUpdateToStreamEvents(
       break;
     }
 
+    case 'session_info_update': {
+      const title = typeof update.title === 'string' ? update.title.trim() : '';
+      if (title) {
+        events.push({
+          type: 'session_title',
+          sessionId,
+          title,
+        });
+      }
+      break;
+    }
+
     default:
       break;
   }

@@ -10,6 +10,7 @@ import {
 import {
   methods,
   PROTOCOL_VERSION,
+  type ForkSessionResponse,
   type ListSessionsResponse,
   type LoadSessionResponse,
   type McpServer,
@@ -17,6 +18,7 @@ import {
   type PromptResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
+  type SessionConfigOption,
   type SessionNotification,
   type ContentBlock,
 } from '@agentclientprotocol/sdk/unstable';
@@ -44,6 +46,7 @@ export class AcpHostClient {
   private connectPromise: Promise<GooseAcpClient> | null = null;
   private replayBuffers = new Map<string, Record<string, unknown>[]>();
   private pendingPermissions = new Map<string, PendingPermission>();
+  private sessionConfigOptions = new Map<string, SessionConfigOption[]>();
 
   constructor(acpUrl: string, listeners: AcpHostListeners) {
     this.acpUrl = acpUrl;
@@ -108,12 +111,19 @@ export class AcpHostClient {
   private async handleSessionNotification(notification: SessionNotification): Promise<void> {
     const sessionId = String(notification.sessionId);
     const update = notification.update as unknown as Record<string, unknown>;
+    if (update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
+      this.sessionConfigOptions.set(sessionId, update.configOptions as SessionConfigOption[]);
+    }
     const buffer = this.replayBuffers.get(sessionId);
     if (buffer) {
       buffer.push(update);
       return;
     }
     this.listeners.onSessionUpdate(sessionId, update);
+  }
+
+  public getSessionConfigOptions(sessionId: string): SessionConfigOption[] | undefined {
+    return this.sessionConfigOptions.get(sessionId);
   }
 
   private handlePermissionRequest(
@@ -173,11 +183,15 @@ export class AcpHostClient {
     mcpServers: McpServer[] = [],
   ): Promise<NewSessionResponse> {
     const client = await this.getClient();
-    return client.connection.agent.request(methods.agent.session.new, {
+    const res = await client.connection.agent.request(methods.agent.session.new, {
       cwd,
       mcpServers,
       _meta: { client: 'goose-desktop' },
     });
+    if (Array.isArray(res.configOptions)) {
+      this.sessionConfigOptions.set(String(res.sessionId), res.configOptions);
+    }
+    return res;
   }
 
   public async loadSession(
@@ -194,10 +208,30 @@ export class AcpHostClient {
         cwd,
         mcpServers,
       });
+      if (Array.isArray(response.configOptions)) {
+        this.sessionConfigOptions.set(sessionId, response.configOptions);
+      }
       return { response, replayUpdates: buffer };
     } finally {
       this.replayBuffers.delete(sessionId);
     }
+  }
+
+  public async forkSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServer[] = [],
+  ): Promise<ForkSessionResponse> {
+    const client = await this.getClient();
+    const res = await client.connection.agent.request(methods.agent.session.fork, {
+      sessionId,
+      cwd,
+      mcpServers,
+    });
+    if (Array.isArray(res.configOptions)) {
+      this.sessionConfigOptions.set(String(res.sessionId), res.configOptions);
+    }
+    return res;
   }
 
   public async getSessionInfo(sessionId: string): Promise<GetSessionInfoResponse_unstable> {
@@ -206,6 +240,8 @@ export class AcpHostClient {
   }
 
   public async deleteSession(sessionId: string): Promise<void> {
+    this.cancelPermissionsForSession(sessionId);
+    this.sessionConfigOptions.delete(sessionId);
     const client = await this.getClient();
     await client.connection.agent.request(methods.agent.session.delete, { sessionId });
   }
@@ -248,29 +284,46 @@ export class AcpHostClient {
     providerId: string,
     modelName: string,
     thinkingEffort?: string,
-  ): Promise<void> {
+  ): Promise<SessionConfigOption[] | undefined> {
     const client = await this.getClient();
-    await client.connection.agent.request(methods.agent.session.setConfigOption, {
+    let latestOptions: SessionConfigOption[] | undefined = this.sessionConfigOptions.get(sessionId);
+
+    const provRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
       sessionId,
       configId: 'provider',
       value: providerId,
     });
-    await client.connection.agent.request(methods.agent.session.setConfigOption, {
+    if (Array.isArray(provRes?.configOptions)) {
+      latestOptions = provRes.configOptions;
+      this.sessionConfigOptions.set(sessionId, latestOptions);
+    }
+
+    const modelRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
       sessionId,
       configId: 'model',
       value: modelName,
     });
+    if (Array.isArray(modelRes?.configOptions)) {
+      latestOptions = modelRes.configOptions;
+      this.sessionConfigOptions.set(sessionId, latestOptions);
+    }
+
     if (thinkingEffort) {
       try {
-        await client.connection.agent.request(methods.agent.session.setConfigOption, {
+        const effRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
           sessionId,
           configId: 'thinking_effort',
           value: thinkingEffort,
         });
+        if (Array.isArray(effRes?.configOptions)) {
+          latestOptions = effRes.configOptions;
+          this.sessionConfigOptions.set(sessionId, latestOptions);
+        }
       } catch {
         // Not all models/providers expose thinking_effort config option
       }
     }
+    return latestOptions;
   }
 
   public async promptSession(

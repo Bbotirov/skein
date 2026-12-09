@@ -28,6 +28,7 @@ export interface SessionUiMeta {
   unread: boolean;
   archived: boolean;
   isSideTask?: boolean;
+  parentSessionId?: string | null;
   qbotId?: string | null;
   qbotName?: string;
   systemPrompt?: string;

@@ -403,6 +403,7 @@ export const Sidebar: React.FC = () => {
                 return (
                   <div
                     key={task.id}
+                    data-testid={`sidebar-task-${task.id}`}
                     className="task-row"
                     data-active={isActive}
                     onClick={() => {

@@ -115,6 +115,7 @@ export type StreamEvent =
       images?: ToolImageAttachment[];
     }
   | { type: 'text_delta'; sessionId: string; runId: string; messageId: string; delta: string }
+  | { type: 'session_title'; sessionId: string; title: string }
   | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage }
   | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
   | { type: 'aborted'; sessionId: string; runId: string; messageId: string }

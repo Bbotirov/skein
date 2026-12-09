@@ -36,7 +36,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
 
   const togglePinTask = useSessionStore((s) => s.togglePinTask);
   const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
-  const createTask = useSessionStore((s) => s.createTask);
+  const forkTask = useSessionStore((s) => s.forkTask);
   const compactTask = useSessionStore((s) => s.compactTask);
   const exportTask = useSessionStore((s) => s.exportTask);
   const archiveTask = useSessionStore((s) => s.archiveTask);
@@ -77,6 +77,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
       <button
         type="button"
         className="menu-item"
+        data-testid="task-context-rename"
         onClick={() => {
           onClose();
           onStartRename();
@@ -119,18 +120,23 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
       <button
         type="button"
         className="menu-item"
+        data-testid="task-context-fork"
         onClick={async () => {
-          const side = await createTask(`Side task from: ${task.title}`, {
-            workspaceId: task.workspaceId,
-            isSideTask: true,
-          });
-          navigate('chat', { taskId: side.id });
+          try {
+            const forkedId = await forkTask(task.id);
+            if (forkedId) {
+              navigate('chat', { taskId: forkedId });
+              pushToast(t('taskMenu.forkedNotice'), 'success');
+            }
+          } catch (err) {
+            pushToast(err instanceof Error ? err.message : String(err), 'error');
+          }
           onClose();
         }}
       >
         <span className="menu-item-left">
           <GitBranch size={14} />
-          <span>{t('taskMenu.startSideTask')}</span>
+          <span>{t('taskMenu.forkSession')}</span>
         </span>
       </button>
 
@@ -224,6 +230,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
       <button
         type="button"
         className="menu-item danger"
+        data-testid="task-context-delete"
         onClick={() => {
           deleteTask(task.id);
           onClose();

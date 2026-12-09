@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   MoreHorizontal,
   ChevronDown,
-  ExternalLink,
+  GitBranch,
   Zap,
   ListChecks,
   PanelRight,
@@ -25,7 +25,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   const [draftTitle, setDraftTitle] = useState(task.title);
 
   const renameTask = useSessionStore((s) => s.renameTask);
-  const createTask = useSessionStore((s) => s.createTask);
+  const forkTask = useSessionStore((s) => s.forkTask);
   const toggleRightDock = useAppStore((s) => s.toggleRightDock);
   const toggleLayoutWideSplit = useAppStore((s) => s.toggleLayoutWideSplit);
   const rightDockOpen = useAppStore((s) => s.rightDockOpen);
@@ -131,16 +131,21 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
         <button
           type="button"
           className="titlebar-icon-btn"
-          title={t('taskHeader.openSideTask')}
+          data-testid="task-fork-btn"
+          title={t('taskHeader.forkSession')}
           onClick={async () => {
-            const side = await createTask(`Side task: ${task.title}`, {
-              workspaceId: task.workspaceId,
-              isSideTask: true,
-            });
-            navigate('chat', { taskId: side.id });
+            try {
+              const forkedId = await forkTask(task.id);
+              if (forkedId) {
+                navigate('chat', { taskId: forkedId });
+                pushToast(t('taskMenu.forkedNotice'), 'success');
+              }
+            } catch (err) {
+              pushToast(err instanceof Error ? err.message : String(err), 'error');
+            }
           }}
         >
-          <ExternalLink size={15} />
+          <GitBranch size={15} />
         </button>
 
         <button

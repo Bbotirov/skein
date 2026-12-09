@@ -74,6 +74,7 @@ export const IPC_CHANNELS = {
   SESSIONS_LIST: 'sessions:list',
   SESSIONS_CREATE: 'sessions:create',
   SESSIONS_LOAD: 'sessions:load',
+  SESSIONS_FORK: 'sessions:fork',
   SESSIONS_SEND: 'sessions:send',
   SESSIONS_STOP: 'sessions:stop',
   SESSIONS_RENAME: 'sessions:rename',
@@ -307,6 +308,7 @@ export interface SessionsApi {
     allowedTools?: string[];
   }) => Promise<SessionSummary>;
   load: (sessionId: string) => Promise<SessionDetail | null>;
+  fork: (sessionId: string) => Promise<SessionDetail | null>;
   send: (req: SendChatRequest) => Promise<{ runId: string; messageId: string }>;
   stop: (sessionId: string) => Promise<boolean>;
   rename: (sessionId: string, title: string) => Promise<SessionStateFile | null>;

@@ -239,6 +239,9 @@ class QoderBridgeRuntime {
       this.overlayHooks?.onToolEnd(sessionId, ended.toolId, ended.isComputerControl);
     }
     for (const ev of outcome.events) {
+      if (ev.type === 'session_title') {
+        this.uiStore.upsertSessionMeta(sessionId, { title: ev.title });
+      }
       this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, ev);
     }
   }
@@ -360,6 +363,7 @@ class QoderBridgeRuntime {
         unread: uiMeta?.unread ?? false,
         archived: uiMeta?.archived ?? Boolean(meta.archivedAt),
         isSideTask: uiMeta?.isSideTask,
+        parentSessionId: uiMeta?.parentSessionId ?? null,
         qbotId: uiMeta?.qbotId,
         qbotName: uiMeta?.qbotName,
         systemPrompt: uiMeta?.systemPrompt,
@@ -745,6 +749,7 @@ class QoderBridgeRuntime {
           unread: uiMeta?.unread ?? false,
           archived: uiMeta?.archived ?? false,
           isSideTask: uiMeta?.isSideTask,
+          parentSessionId: uiMeta?.parentSessionId ?? null,
           qbotId: uiMeta?.qbotId,
           qbotName: uiMeta?.qbotName,
           systemPrompt: uiMeta?.systemPrompt,
@@ -756,6 +761,84 @@ class QoderBridgeRuntime {
           contextWindow: uiMeta?.contextWindow ?? 200000,
           generation: 1,
           contextPercent: uiMeta?.contextPercent ?? 1,
+          messageCount: messages.length,
+          messages,
+          sidechainCount: 0,
+        };
+      },
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_FORK,
+      async (_ev, sessionId: string): Promise<SessionDetail | null> => {
+        const host = await this.ensureAcp();
+        const uiMeta = this.uiStore.getSessionMeta(sessionId);
+        let cwd = uiMeta?.cwd;
+        let sourceTitle = uiMeta?.title;
+
+        try {
+          const info = await host.getSessionInfo(sessionId);
+          cwd = info.session.cwd || cwd;
+          sourceTitle = info.session.title || sourceTitle;
+        } catch {
+          // Fallback to UI metadata
+        }
+
+        const effectiveCwd = this.resolveEffectiveCwd(cwd);
+        const mcpServers = parseE2eMcpServers();
+        const forked = await host.forkSession(sessionId, effectiveCwd, mcpServers);
+        const forkedId = String(forked.sessionId);
+
+        const baseTitle = sourceTitle?.trim() || 'Task';
+        const forkTitle = baseTitle.startsWith('Fork: ') ? baseTitle : `Fork: ${baseTitle}`;
+        await host.renameSession(forkedId, forkTitle).catch(() => undefined);
+
+        const { replayUpdates } = await host
+          .loadSession(forkedId, effectiveCwd, mcpServers)
+          .catch(() => ({ replayUpdates: [] as Record<string, unknown>[] }));
+        const messages = reconstructMessagesFromReplay(forkedId, replayUpdates);
+
+        const settings = this.uiStore.getSettings();
+        const meta = this.uiStore.upsertSessionMeta(forkedId, {
+          title: forkTitle,
+          cwd: effectiveCwd,
+          workspaceId: uiMeta?.workspaceId ?? null,
+          modelId: uiMeta?.modelId || settings.model.defaultModelId,
+          reasoningEffort:
+            uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
+          contextWindow: uiMeta?.contextWindow ?? 200000,
+          contextPercent: uiMeta?.contextPercent ?? 1,
+          isSideTask: true,
+          parentSessionId: sessionId,
+          qbotId: uiMeta?.qbotId,
+          qbotName: uiMeta?.qbotName,
+          systemPrompt: uiMeta?.systemPrompt,
+          allowedTools: uiMeta?.allowedTools,
+        });
+
+        const now = new Date().toISOString();
+        return {
+          sessionId: forkedId,
+          title: forkTitle,
+          workspaceId: meta.workspaceId,
+          cwd: effectiveCwd,
+          slug: slugifyPath(effectiveCwd),
+          createdAt: now,
+          updatedAt: now,
+          pinned: meta.pinned,
+          unread: false,
+          archived: false,
+          isSideTask: meta.isSideTask,
+          parentSessionId: meta.parentSessionId ?? sessionId,
+          qbotId: meta.qbotId,
+          qbotName: meta.qbotName,
+          systemPrompt: meta.systemPrompt,
+          allowedTools: meta.allowedTools,
+          modelId: meta.modelId,
+          reasoningEffort: meta.reasoningEffort,
+          contextWindow: meta.contextWindow,
+          generation: 1,
+          contextPercent: meta.contextPercent,
           messageCount: messages.length,
           messages,
           sidechainCount: 0,
@@ -809,6 +892,9 @@ class QoderBridgeRuntime {
       },
     );
     ipcMain.handle(IPC_CHANNELS.SESSIONS_DELETE, async (_ev, sessionId: string) => {
+      if (this.activeRuns.has(sessionId)) {
+        await this.abortSession(sessionId).catch(() => undefined);
+      }
       const host = await this.ensureAcp();
       await host.deleteSession(sessionId);
       this.uiStore.deleteSessionMeta(sessionId);
@@ -1461,6 +1547,7 @@ class QoderBridgeRuntime {
       unread: meta.unread,
       archived: meta.archived,
       isSideTask: meta.isSideTask,
+      parentSessionId: meta.parentSessionId ?? null,
       qbotId: meta.qbotId,
       qbotName: meta.qbotName,
       systemPrompt: meta.systemPrompt,

@@ -451,6 +451,7 @@ const qoderAPI: QoderApi = {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST),
     create: (input) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_CREATE, input),
     load: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LOAD, sessionId),
+    fork: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_FORK, sessionId),
     send: (req) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SEND, req),
     stop: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_STOP, sessionId),
     rename: (sessionId, title) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_RENAME, sessionId, title),

@@ -38,6 +38,7 @@ export interface TaskItem {
   unread: boolean;
   archived: boolean;
   isSideTask?: boolean;
+  parentSessionId?: string | null;
   qbotId?: string | null;
   qbotName?: string;
   systemPrompt?: string;
@@ -105,6 +106,7 @@ interface SessionState {
   setActiveWorkspaceId: (id: string | null) => void;
   setActiveTaskId: (id: string | null) => void;
   loadTask: (taskId: string) => Promise<void>;
+  forkTask: (taskId: string) => Promise<string | null>;
   createTask: (
     prompt: string,
     opts?: {
@@ -162,6 +164,7 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     unread: s.unread,
     archived: s.archived,
     isSideTask: s.isSideTask,
+    parentSessionId: s.parentSessionId ?? null,
     qbotId: s.qbotId,
     qbotName: s.qbotName,
     systemPrompt: s.systemPrompt,
@@ -181,6 +184,7 @@ export function reduceStreamEventOnMessages(
   messages: TranscriptMessage[],
   ev: StreamEvent,
 ): TranscriptMessage[] {
+  if (ev.type === 'session_title') return messages;
   const next = [...messages];
   const idx = next.findIndex((m) => m.id === ev.messageId);
 
@@ -458,23 +462,33 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   loadTask: async (taskId) => {
     const current = get().tasks.find((t) => t.id === taskId);
     if (current?.status === 'running') {
-      set({
-        selectedModelId: current.modelId,
-        selectedEffort: current.effort,
-      });
+      if (get().activeTaskId === taskId) {
+        set({
+          selectedModelId: current.modelId,
+          selectedEffort: current.effort,
+        });
+      }
       return;
     }
     if (typeof window === 'undefined' || !window.qoder?.sessions) return;
     const detail = await window.qoder.sessions.load(taskId);
     if (!detail) return;
+    const isStillActive = get().activeTaskId === taskId;
     set((s) => ({
-      selectedModelId: detail.modelId,
-      selectedEffort: detail.reasoningEffort,
+      ...(isStillActive
+        ? {
+            selectedModelId: detail.modelId,
+            selectedEffort: detail.reasoningEffort,
+          }
+        : {}),
       tasks: s.tasks.map((t) =>
         t.id === taskId
           ? {
               ...summaryToTaskItem(detail),
-              messages: detail.messages,
+              messages:
+                detail.messages.length > 0 || !t.loaded
+                  ? detail.messages
+                  : t.messages,
               loaded: true,
               status: t.status === 'running' ? 'running' : 'idle',
               queuedPrompts: t.queuedPrompts,
@@ -482,6 +496,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           : t,
       ),
     }));
+  },
+
+  forkTask: async (taskId) => {
+    if (typeof window === 'undefined' || !window.qoder?.sessions?.fork) return null;
+    const detail = await window.qoder.sessions.fork(taskId);
+    if (!detail) return null;
+    const forkedTask: TaskItem = {
+      ...summaryToTaskItem(detail),
+      messages: detail.messages,
+      loaded: true,
+      status: 'idle',
+      queuedPrompts: [],
+    };
+    set((s) => ({
+      tasks: [forkedTask, ...s.tasks.filter((t) => t.id !== forkedTask.id)],
+      activeTaskId: forkedTask.id,
+      selectedModelId: detail.modelId,
+      selectedEffort: detail.reasoningEffort,
+    }));
+    void get().refreshDailyCounts();
+    return forkedTask.id;
   },
 
   createTask: async (prompt, opts) => {
@@ -667,6 +702,12 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   applyStreamEvent: (ev) => {
+    if (ev.type === 'session_title') {
+      set((s) => ({
+        tasks: s.tasks.map((t) => (t.id === ev.sessionId ? { ...t, title: ev.title } : t)),
+      }));
+      return;
+    }
     let nextQueuedToRun: { prompt: string; attachments?: MessageAttachment[] } | null = null;
     const isFocused = get().activeTaskId === ev.sessionId;
     const artifactToAdd =
@@ -800,12 +841,24 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   deleteTask: (taskId) => {
-    set((s) => ({
-      tasks: s.tasks.filter((t) => t.id !== taskId),
-      activeTaskId: s.activeTaskId === taskId ? null : s.activeTaskId,
-    }));
+    let nextActiveId: string | null = null;
+    set((s) => {
+      const remaining = s.tasks.filter((t) => t.id !== taskId);
+      if (s.activeTaskId === taskId) {
+        nextActiveId = remaining.find((t) => !t.archived)?.id ?? null;
+      } else {
+        nextActiveId = s.activeTaskId;
+      }
+      return {
+        tasks: remaining,
+        activeTaskId: nextActiveId,
+      };
+    });
     if (typeof window !== 'undefined' && window.qoder?.sessions) {
       void window.qoder.sessions.delete(taskId);
+    }
+    if (nextActiveId && nextActiveId !== taskId) {
+      void get().loadTask(nextActiveId);
     }
   },
 
