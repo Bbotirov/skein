@@ -142,6 +142,7 @@ export const ru = {
     failedBadge: 'Ошибка',
     runningBadge: 'Выполняется',
     exitedBadge: 'Завершён',
+    planTitle: 'План задач',
   },
   transcript: {
     thinking: 'Думаю…',

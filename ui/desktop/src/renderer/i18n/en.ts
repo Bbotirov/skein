@@ -142,6 +142,7 @@ export const en = {
     failedBadge: 'Failed',
     runningBadge: 'Running',
     exitedBadge: 'Done',
+    planTitle: 'Task plan',
   },
   transcript: {
     thinking: 'Thinking…',

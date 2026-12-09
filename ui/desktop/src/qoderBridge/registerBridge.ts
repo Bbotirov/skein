@@ -62,6 +62,10 @@ import {
   setSkillEnabled,
   syncSkillsToGooseRoot,
 } from './skillsHost';
+import {
+  extractLatestTodosFromReplay,
+  extractTodoUpdateFromSessionUpdate,
+} from './todoParser';
 import { QoderUiStore } from './uiStore';
 
 export interface OverlayBridgeHooks {
@@ -272,6 +276,14 @@ class QoderBridgeRuntime {
         this.uiStore.upsertSessionMeta(sessionId, { title: ev.title });
       }
       this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, ev);
+    }
+
+    const todoUpdate = extractTodoUpdateFromSessionUpdate(update);
+    if (todoUpdate) {
+      this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
+        sessionId,
+        todos: todoUpdate.todos,
+      });
     }
   }
 
@@ -880,6 +892,13 @@ class QoderBridgeRuntime {
         );
         this.lastActiveSessionId = sessionId;
         const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
+        const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
+        if (replayedTodos !== null) {
+          this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
+            sessionId,
+            todos: replayedTodos,
+          });
+        }
         const settings = this.uiStore.getSettings();
         const configOptions = host.getSessionConfigOptions(sessionId);
         const availableEfforts = configOptions
@@ -948,6 +967,13 @@ class QoderBridgeRuntime {
           .loadSession(forkedId, effectiveCwd, mcpServers)
           .catch(() => ({ replayUpdates: [] as Record<string, unknown>[] }));
         const messages = reconstructMessagesFromReplay(forkedId, replayUpdates);
+        const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
+        if (replayedTodos !== null) {
+          this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
+            sessionId: forkedId,
+            todos: replayedTodos,
+          });
+        }
 
         const settings = this.uiStore.getSettings();
         const meta = this.uiStore.upsertSessionMeta(forkedId, {

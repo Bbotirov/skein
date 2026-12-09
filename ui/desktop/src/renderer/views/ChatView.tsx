@@ -9,6 +9,7 @@ import { TaskHeader } from '../components/TaskHeader';
 import { RightDock } from '../components/RightDock';
 import { Composer } from '../components/Composer';
 import { ApprovalBanner } from '../components/ApprovalBanner';
+import { TodoPlanPanel } from '../components/TodoPlanPanel';
 import { TranscriptView, type TranscriptViewHandle } from '../components/transcript/TranscriptView';
 
 export const ChatView: React.FC = () => {
@@ -149,6 +150,7 @@ export const ChatView: React.FC = () => {
           </div>
 
           <div style={{ padding: '0 24px 14px' }}>
+            <TodoPlanPanel taskId={task.id} />
             <ApprovalBanner taskId={task.id} />
             <Composer
               mode="chat"

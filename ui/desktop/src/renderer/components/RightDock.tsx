@@ -262,13 +262,13 @@ export const RightDock: React.FC = () => {
 
       {/* Plan / Todos */}
       {isSectionVisible('plan') && activeTodos.length > 0 && (
-        <section>
+        <section data-testid="right-dock-todo-panel">
           <button
             type="button"
             onClick={() => toggleSection('todos')}
             style={{ width: '100%', textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
           >
-            <span>Plan ({activeTodos.filter((x) => x.status === 'completed').length}/{activeTodos.length})</span>
+            <span>{t('dock.planTitle')} ({activeTodos.filter((x) => x.status === 'completed').length}/{activeTodos.length})</span>
           </button>
           {!collapsed.todos && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
