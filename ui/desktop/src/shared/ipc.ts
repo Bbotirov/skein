@@ -114,6 +114,9 @@ export const IPC_CHANNELS = {
   SKILLS_LIST: 'knowledge:skills-list',
   SKILLS_GET: 'knowledge:skills-get',
   SKILLS_CREATE: 'knowledge:skills-create',
+  SKILLS_SET_ENABLED: 'knowledge:skills-set-enabled',
+  SKILLS_IMPORT_FOLDER: 'knowledge:skills-import-folder',
+  SKILLS_OPEN_DIR: 'knowledge:skills-open-dir',
   AGENTS_LIST: 'knowledge:agents-list',
   AGENTS_SAVE: 'knowledge:agents-save',
   AGENTS_DELETE: 'knowledge:agents-delete',
@@ -369,6 +372,12 @@ export interface KnowledgeApi {
   listSkills: (cwd?: string) => Promise<SkillDescriptor[]>;
   getSkill: (nameOrSlug: string, cwd?: string) => Promise<SkillDescriptor | null>;
   createSkill: (input: CreateSkillInput) => Promise<SkillDescriptor>;
+  setSkillEnabled: (slug: string, enabled: boolean, cwd?: string) => Promise<SkillDescriptor[]>;
+  importSkillsFolder: (
+    folderPath?: string,
+    cwd?: string,
+  ) => Promise<{ imported: number; skills: SkillDescriptor[] }>;
+  openSkillsDir: () => Promise<void>;
   listAgents: () => Promise<AgentProfile[]>;
   saveAgent: (input: SaveAgentInput) => Promise<AgentProfile>;
   deleteAgent: (slug: string) => Promise<boolean>;

@@ -69,6 +69,7 @@ export interface ToastItem {
 interface AppState {
   activeView: MainView;
   settingsTab: SettingsPageId;
+  extensionsTab: 'skills' | 'connectors';
   history: HistoryEntry[];
   historyIndex: number;
   leftSidebarCollapsed: boolean;
@@ -81,8 +82,16 @@ interface AppState {
   windowWidth: number;
   toasts: ToastItem[];
 
-  navigate: (view: MainView, opts?: { settingsTab?: SettingsPageId; taskId?: string | null }) => void;
+  navigate: (
+    view: MainView,
+    opts?: {
+      settingsTab?: SettingsPageId;
+      taskId?: string | null;
+      extensionsTab?: 'skills' | 'connectors';
+    },
+  ) => void;
   setSettingsTab: (tab: SettingsPageId) => void;
+  setExtensionsTab: (tab: 'skills' | 'connectors') => void;
   goBack: () => HistoryEntry | null;
   goForward: () => HistoryEntry | null;
   toggleLeftSidebar: () => void;
@@ -101,6 +110,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   activeView: 'new-task',
   settingsTab: 'general',
+  extensionsTab: 'connectors',
   history: [{ view: 'new-task', taskId: null }],
   historyIndex: 0,
   leftSidebarCollapsed: false,
@@ -116,6 +126,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   navigate: (view, opts) => {
     const state = get();
     const nextSettingsTab = opts?.settingsTab ?? state.settingsTab;
+    const nextExtensionsTab = opts?.extensionsTab ?? state.extensionsTab;
     const entry: HistoryEntry = {
       view,
       settingsTab: nextSettingsTab,
@@ -132,6 +143,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       activeView: view,
       settingsTab: nextSettingsTab,
+      extensionsTab: nextExtensionsTab,
       history: nextHistory,
       historyIndex: nextHistory.length - 1,
     });
@@ -139,6 +151,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSettingsTab: (tab) => {
     get().navigate('settings', { settingsTab: tab });
+  },
+
+  setExtensionsTab: (tab) => {
+    set({ extensionsTab: tab });
   },
 
   goBack: () => {

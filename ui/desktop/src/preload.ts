@@ -492,6 +492,11 @@ const qoderAPI: QoderApi = {
     listSkills: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST, cwd),
     getSkill: (nameOrSlug, cwd) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET, nameOrSlug, cwd),
     createSkill: (input) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CREATE, input),
+    setSkillEnabled: (slug, enabled, cwd) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SET_ENABLED, slug, enabled, cwd),
+    importSkillsFolder: (folderPath, cwd) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_FOLDER, folderPath, cwd),
+    openSkillsDir: () => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_OPEN_DIR),
     listAgents: () => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_LIST),
     saveAgent: (input) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_SAVE, input),
     deleteAgent: (slug) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_DELETE, slug),

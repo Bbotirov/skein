@@ -46,7 +46,7 @@ export const RightDock: React.FC = () => {
     if (window.qoder?.knowledge) {
       void window.qoder.knowledge
         .listSkills(activeCwd)
-        .then((list) => setSkillNames(list.map((s) => s.name)))
+        .then((list) => setSkillNames(list.filter((s) => s.enabled).map((s) => s.name)))
         .catch(() => undefined);
     }
     if (window.qoder?.mcp) {

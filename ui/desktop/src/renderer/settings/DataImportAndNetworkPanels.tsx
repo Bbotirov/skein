@@ -441,23 +441,45 @@ export const ExtensionManagementPanel: React.FC<
 
       {tab === 'skills' && (
         <div style={cardStyle}>
-          {skills.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q)).length === 0 ? (
+          <div style={{ display: 'flex', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+            <button
+              type="button"
+              className="qv-btn"
+              onClick={async () => {
+                const res = await window.qoder.knowledge.importSkillsFolder(undefined, activeCwd);
+                setSkills(res.skills);
+              }}
+            >
+              Import folder
+            </button>
+            <button
+              type="button"
+              className="qv-btn"
+              onClick={() => void window.qoder.knowledge.openSkillsDir()}
+            >
+              Open skills folder
+            </button>
+          </div>
+          {skills.filter((s) => `${s.name} ${s.pack} ${s.description}`.toLowerCase().includes(q)).length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-              No local skills match filter (~/.qoder-vibe/skills)
+              No skills match filter
             </div>
           ) : (
             skills
-              .filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(q))
+              .filter((s) => `${s.name} ${s.pack} ${s.description}`.toLowerCase().includes(q))
               .map((skill, idx, arr) => (
                 <SettingRow
-                  key={skill.slug}
-                  title={skill.name}
+                  key={`${skill.source}:${skill.slug}`}
+                  title={`${skill.name} (${skill.pack})`}
                   desc={skill.description}
                   last={idx === arr.length - 1}
                 >
                   <Toggle
-                    checked={pluginEnabled(`skill:${skill.slug}`)}
-                    onChange={(v) => void update({ enabledPlugins: { [`skill:${skill.slug}`]: v } })}
+                    checked={skill.enabled}
+                    onChange={async (v) => {
+                      const next = await window.qoder.knowledge.setSkillEnabled(skill.slug, v, activeCwd);
+                      setSkills(next);
+                    }}
                   />
                 </SettingRow>
               ))

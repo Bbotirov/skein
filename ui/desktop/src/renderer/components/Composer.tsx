@@ -902,7 +902,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 className="menu-item"
                 onClick={() => {
                   setOpenMenu(null);
-                  navigate('extensions');
+                  navigate('extensions', { extensionsTab: 'skills' });
                 }}
               >
                 <span>{t('composer.manageSkills')}</span>
@@ -912,7 +912,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 className="menu-item"
                 onClick={() => {
                   setOpenMenu(null);
-                  navigate('extensions');
+                  navigate('extensions', { extensionsTab: 'skills' });
                 }}
               >
                 <span>{t('composer.exploreSkills')}</span>

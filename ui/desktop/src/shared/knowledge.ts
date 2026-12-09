@@ -30,6 +30,8 @@ export interface RuleDoc {
 export interface SkillDescriptor {
   name: string;
   slug: string;
+  pack: string;
+  enabled: boolean;
   description: string;
   allowedTools?: string[];
   dirPath: string;

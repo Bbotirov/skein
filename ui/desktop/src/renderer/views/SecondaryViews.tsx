@@ -7,13 +7,12 @@ import {
   GitFork,
   BookOpen,
   AppWindow,
-  Plus,
-  Check,
   Sparkles,
 } from 'lucide-react';
 import qoduck2 from '../../../resources/branding/Qoduck02-D2T2IjPH.webp';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
+import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 
@@ -178,14 +177,16 @@ export const MyAttentionView: React.FC = () => {
 export const ExtensionsView: React.FC = () => {
   const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
+  const tab = useAppStore((s) => s.extensionsTab);
+  const setTab = useAppStore((s) => s.setExtensionsTab);
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const activeCwd = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
 
-  const [tab, setTab] = useState<'plugins' | 'skills' | 'connectors'>('plugins');
   const [query, setQuery] = useState('');
-  const [installedIds, setInstalledIds] = useState<string[]>(['local-fs', 'local-git']);
+  const [packFilter, setPackFilter] = useState<string>('all');
   const [realSkills, setRealSkills] = useState<SkillDescriptor[]>([]);
+  const [selectedSkill, setSelectedSkill] = useState<SkillDescriptor | null>(null);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showConnectorForm, setShowConnectorForm] = useState(false);
   const [skillName, setSkillName] = useState('');
@@ -201,21 +202,15 @@ export const ExtensionsView: React.FC = () => {
     void reloadSkills();
   }, [reloadSkills]);
 
-  const localItems = [
-    { id: 'local-fs', name: 'Workspace Files', desc: 'Read, write, edit, glob, and grep inside workspace directories.', cat: 'Plugins' },
-    { id: 'local-git', name: 'Git Integration', desc: 'Local branch inspection, commit templates, and status checks.', cat: 'Plugins' },
-    ...realSkills.map((sk) => ({
-      id: `skill-${sk.slug}`,
-      name: sk.name,
-      desc: sk.description,
-      cat: 'Skills',
-    })),
-    { id: 'mcp-agent-bus', name: 'agent-bus (stdio)', desc: 'Local MCP stdio connector configured via ~/.qoder-vibe/mcp.json (S7).', cat: 'Connectors' },
-  ].filter(
-    (item) =>
-      (tab === 'plugins' ? item.cat === 'Plugins' : tab === 'skills' ? item.cat === 'Skills' : item.cat === 'Connectors') &&
-      `${item.name} ${item.desc}`.toLowerCase().includes(query.toLowerCase()),
-  );
+  const packs = ['all', ...Array.from(new Set(realSkills.map((s) => s.pack)))];
+  const filteredSkills = realSkills.filter((sk) => {
+    if (packFilter !== 'all' && sk.pack !== packFilter) return false;
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return `${sk.name} ${sk.slug} ${sk.pack} ${sk.description}`.toLowerCase().includes(q);
+  });
+
+  const enabledCount = realSkills.filter((s) => s.enabled).length;
 
   const handleCreateSkill = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,18 +224,28 @@ export const ExtensionsView: React.FC = () => {
     setSkillDesc('');
     setSkillBody('');
     setShowSkillForm(false);
-    pushToast('Saved SKILL.md to ~/.qoder-vibe/skills', 'success');
+    pushToast('Saved SKILL.md', 'success');
     await reloadSkills();
+  };
+
+  const handleImportFolder = async () => {
+    if (!window.qoder?.knowledge?.importSkillsFolder) return;
+    const res = await window.qoder.knowledge.importSkillsFolder(undefined, activeCwd);
+    setRealSkills(res.skills);
+    if (res.imported > 0) {
+      pushToast(`Imported ${res.imported} skill(s)`, 'success');
+    }
   };
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '14px 28px', overflowY: 'auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 18 }}>
-          {(['plugins', 'skills', 'connectors'] as const).map((k) => (
+          {(['connectors', 'skills'] as const).map((k) => (
             <button
               key={k}
               type="button"
+              data-testid={`extensions-tab-${k}`}
               onClick={() => setTab(k)}
               style={{
                 fontSize: 14,
@@ -248,43 +253,64 @@ export const ExtensionsView: React.FC = () => {
                 color: tab === k ? 'var(--text-primary)' : 'var(--text-muted)',
               }}
             >
-              {t(`views.extensions${k.charAt(0).toUpperCase() + k.slice(1)}`)}
+              {k === 'connectors' ? t('views.extensionsConnectors') : t('views.extensionsSkills')}
             </button>
           ))}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input
-            className="qv-input"
-            style={{ width: 220 }}
-            placeholder={t('views.extensionsSearch')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <span className="qv-btn" style={{ height: 32 }}>
-            {t('views.installedCount', { count: installedIds.length + realSkills.length })}
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {tab === 'skills' && (
+            <>
+              <input
+                data-testid="skills-search-input"
+                className="qv-input"
+                style={{ width: 220 }}
+                placeholder={t('views.extensionsSearch')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <span className="qv-btn" style={{ height: 32 }}>
+                {enabledCount} / {realSkills.length}
+              </span>
+              <button
+                type="button"
+                data-testid="skills-import-btn"
+                className="qv-btn"
+                style={{ height: 32 }}
+                onClick={() => void handleImportFolder()}
+              >
+                Import folder
+              </button>
+              <button
+                type="button"
+                data-testid="skills-open-dir-btn"
+                className="qv-btn"
+                style={{ height: 32 }}
+                onClick={() => void window.qoder.knowledge.openSkillsDir()}
+              >
+                Open folder
+              </button>
+            </>
+          )}
           <button
             type="button"
+            data-testid={tab === 'skills' ? 'skills-create-btn' : 'connectors-add-btn'}
             className="qv-btn qv-btn-accent"
             style={{ height: 32 }}
             onClick={() => {
               if (tab === 'skills') {
                 setShowSkillForm((v) => !v);
-              } else if (tab === 'connectors') {
-                setShowConnectorForm((v) => !v);
               } else {
-                setTab('skills');
-                setShowSkillForm(true);
+                setShowConnectorForm((v) => !v);
               }
             }}
           >
-            {tab === 'plugins' ? t('views.addPlugins') : tab === 'skills' ? t('views.addSkills') : t('views.addConnectors')}
+            {tab === 'skills' ? t('views.addSkills') : t('views.addConnectors')}
           </button>
         </div>
       </div>
 
-      <div style={{ maxWidth: 1020, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ maxWidth: 1020, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
         {showSkillForm && tab === 'skills' && (
           <form
             onSubmit={(e) => void handleCreateSkill(e)}
@@ -298,7 +324,7 @@ export const ExtensionsView: React.FC = () => {
               gap: 10,
             }}
           >
-            <div style={{ fontSize: 14, fontWeight: 600 }}>Create SKILL.md (~/.qoder-vibe/skills)</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>Create SKILL.md</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 className="qv-input"
@@ -332,16 +358,17 @@ export const ExtensionsView: React.FC = () => {
             </div>
           </form>
         )}
+
         <div
           style={{
-            padding: '18px 20px',
+            padding: '16px 20px',
             borderRadius: 12,
             border: '1px solid var(--border-subtle)',
             background: 'var(--bg-raised)',
           }}
         >
-          <div style={{ fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={18} style={{ color: 'var(--accent)' }} />
+          <div style={{ fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={17} style={{ color: 'var(--accent)' }} />
             <span>{t('views.extensionsBannerTitle')}</span>
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('views.extensionsBannerSub')}</div>
@@ -355,45 +382,127 @@ export const ExtensionsView: React.FC = () => {
             showHeaderBar={false}
           />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-            {localItems.map((item) => {
-              const installed = installedIds.includes(item.id);
-              return (
+          <>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {packs.map((pk) => (
+                <button
+                  key={pk}
+                  type="button"
+                  data-testid={`skills-pack-${pk}`}
+                  className={packFilter === pk ? 'qv-btn qv-btn-accent' : 'qv-btn'}
+                  style={{ height: 26, fontSize: 12 }}
+                  onClick={() => setPackFilter(pk)}
+                >
+                  {pk}
+                </button>
+              ))}
+            </div>
+
+            {selectedSkill && (
+              <div
+                data-testid="skill-preview-card"
+                style={{
+                  padding: 14,
+                  borderRadius: 10,
+                  background: 'var(--bg-raised)',
+                  border: '1px solid var(--border-default)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div>
+                    <span style={{ fontWeight: 600, fontSize: 13.5 }}>{selectedSkill.name}</span>{' '}
+                    <span className="qv-badge-beta">{selectedSkill.pack}</span>
+                  </div>
+                  <button type="button" className="qv-btn" onClick={() => setSelectedSkill(null)}>
+                    Close
+                  </button>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
+                  {selectedSkill.skillMdPath}
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: 10,
+                    borderRadius: 8,
+                    background: 'var(--bg-code)',
+                    fontSize: 12,
+                    maxHeight: 220,
+                    overflow: 'auto',
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {selectedSkill.body}
+                </pre>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+              {filteredSkills.map((sk) => (
                 <div
-                  key={item.id}
+                  key={`${sk.source}:${sk.slug}`}
+                  data-testid={`skill-card-${sk.slug}`}
                   style={{
                     padding: 14,
                     borderRadius: 10,
                     background: 'var(--bg-raised)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
-                    alignItems: 'center',
+                    flexDirection: 'column',
                     justifyContent: 'space-between',
                     gap: 10,
+                    opacity: sk.enabled ? 1 : 0.65,
                   }}
                 >
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{item.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.desc}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSkill(sk)}
+                        style={{
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          textAlign: 'left',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {sk.name}
+                      </button>
+                      <Toggle
+                        checked={sk.enabled}
+                        onChange={async (v) => {
+                          const updated = await window.qoder.knowledge.setSkillEnabled(sk.slug, v, activeCwd);
+                          setRealSkills(updated);
+                        }}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                      <span className="qv-badge-beta">{sk.pack}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{sk.source}</span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-muted)',
+                        marginTop: 6,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {sk.description}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="qv-btn"
-                    style={{ width: 28, height: 28, padding: 0, flexShrink: 0 }}
-                    onClick={() =>
-                      setInstalledIds((prev) =>
-                        prev.includes(item.id) ? prev.filter((x) => x !== item.id) : [...prev, item.id],
-                      )
-                    }
-                  >
-                    {installed ? <Check size={14} style={{ color: 'var(--ok)' }} /> : <Plus size={14} />}
-                  </button>
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </div>

@@ -45,6 +45,16 @@ import {
   writeCustomProviderFileInRoot,
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
+import {
+  createSkill,
+  ensureStarterSkills,
+  getSkill,
+  getSkillsRootDir,
+  importSkillsFromFolder,
+  listSkills,
+  setSkillEnabled,
+  syncSkillsToGooseRoot,
+} from './skillsHost';
 import { QoderUiStore } from './uiStore';
 
 export interface OverlayBridgeHooks {
@@ -110,12 +120,18 @@ class QoderBridgeRuntime {
       ? path.join(this.gooseRoot, 'default-cwd')
       : os.homedir();
     fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
+    ensureStarterSkills(this.getDataDir());
+    syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
     this.overlayManager = new ComputerUseOverlayManager({
       getMainWindow: () => this.getMainWindow(),
       abortSession: (sessionId) => this.abortSession(sessionId),
       resolveShotPath: (filename) => this.resolveShotPath(filename),
     });
     this.overlayHooks = this.overlayManager;
+  }
+
+  private getDataDir(): string {
+    return this.gooseRoot ? path.join(this.gooseRoot, 'data') : this.uiStore.getUiDir();
   }
 
   public getUiStore(): QoderUiStore {
@@ -1939,10 +1955,43 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.RULES_SAVE_GLOBAL, () => {
       throw new Error('Rules UI adapter is scheduled for S16-2');
     });
-    ipcMain.handle(IPC_CHANNELS.SKILLS_LIST, () => []);
-    ipcMain.handle(IPC_CHANNELS.SKILLS_GET, () => null);
-    ipcMain.handle(IPC_CHANNELS.SKILLS_CREATE, () => {
-      throw new Error('Skills UI adapter is scheduled for S16-2');
+    ipcMain.handle(IPC_CHANNELS.SKILLS_LIST, (_ev, cwd?: string) =>
+      listSkills(this.getDataDir(), cwd),
+    );
+    ipcMain.handle(IPC_CHANNELS.SKILLS_GET, (_ev, nameOrSlug: string, cwd?: string) =>
+      getSkill(this.getDataDir(), nameOrSlug, cwd),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SKILLS_CREATE,
+      (_ev, input: import('../shared/knowledge').CreateSkillInput) =>
+        createSkill(this.getDataDir(), input, this.gooseRoot),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SKILLS_SET_ENABLED,
+      (_ev, slug: string, enabled: boolean, cwd?: string) =>
+        setSkillEnabled(this.getDataDir(), slug, enabled, this.gooseRoot, cwd),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SKILLS_IMPORT_FOLDER,
+      async (_ev, folderPath?: string, cwd?: string) => {
+        let targetDir = folderPath?.trim();
+        if (!targetDir) {
+          const win = this.getMainWindow();
+          const picked = await dialog.showOpenDialog(win ?? undefined!, {
+            properties: ['openDirectory'],
+          });
+          if (picked.canceled || picked.filePaths.length === 0) {
+            return { imported: 0, skills: listSkills(this.getDataDir(), cwd) };
+          }
+          targetDir = picked.filePaths[0];
+        }
+        return importSkillsFromFolder(this.getDataDir(), targetDir, this.gooseRoot, cwd);
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.SKILLS_OPEN_DIR, async () => {
+      const dir = getSkillsRootDir(this.getDataDir());
+      fs.mkdirSync(dir, { recursive: true });
+      await shell.openPath(dir);
     });
     ipcMain.handle(IPC_CHANNELS.AGENTS_LIST, () => []);
     ipcMain.handle(IPC_CHANNELS.AGENTS_SAVE, () => {
