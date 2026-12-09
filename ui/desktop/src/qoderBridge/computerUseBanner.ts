@@ -1,0 +1,403 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { BrowserWindow, screen } from 'electron';
+import { IPC_CHANNELS } from '../shared/ipc';
+import type { ComputerUseBannerState } from '../shared/computerUse';
+import type { DesktopPetState, PetPhase } from '../shared/pet';
+import type { OverlayBridgeHooks } from './registerBridge';
+
+const BANNER_WIDTH = 500;
+const BANNER_HEIGHT = 60;
+const COMPANION_WIDTH = 392;
+const COMPANION_HEIGHT = 82;
+
+export class ComputerUseOverlayManager implements OverlayBridgeHooks {
+  private bannerWin: BrowserWindow | null = null;
+  private companionWin: BrowserWindow | null = null;
+  private appUrlResolver: (() => URL) | null = null;
+  private getMainWin: () => BrowserWindow | null;
+  private onAbortSession: (sessionId: string) => Promise<boolean>;
+  private resolveShotPath: (filename: string) => string;
+
+  private activeComputerTools = new Map<string, { sessionId: string; toolName: string }>();
+  private activeSessionId: string | null = null;
+  private demoMode = false;
+
+  private bannerState: ComputerUseBannerState = {
+    active: false,
+    sessionId: null,
+    toolName: null,
+  };
+
+  private petState: DesktopPetState = {
+    enabled: false,
+    activePetId: 'qoduck',
+    phase: 'idle',
+    sizePercent: 100,
+    activityWidth: 380,
+    activityOpen: false,
+    activeTaskId: null,
+    activeTaskTitle: 'Qoder (vibe)',
+    activeDetail: 'Ready',
+  };
+
+  constructor(opts: {
+    getMainWindow: () => BrowserWindow | null;
+    abortSession: (sessionId: string) => Promise<boolean>;
+    resolveShotPath: (filename: string) => string;
+  }) {
+    this.getMainWin = opts.getMainWindow;
+    this.onAbortSession = opts.abortSession;
+    this.resolveShotPath = opts.resolveShotPath;
+  }
+
+  public setAppUrlResolver(resolver: () => URL): void {
+    this.appUrlResolver = resolver;
+  }
+
+  public warmUp(): void {
+    if (!this.appUrlResolver) return;
+    this.ensureBannerWindow();
+    this.ensureCompanionWindow();
+  }
+
+  private buildSurfaceUrl(surface: 'computer-use-banner' | 'companion'): string {
+    const base = this.appUrlResolver?.();
+    if (!base) {
+      throw new Error('App URL resolver not set for overlay surface');
+    }
+    const url = new URL(base.toString());
+    url.searchParams.set('surface', surface);
+    return url.toString();
+  }
+
+  private createOverlayWindow(opts: {
+    surface: 'computer-use-banner' | 'companion';
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    focusable: boolean;
+  }): BrowserWindow {
+    const win = new BrowserWindow({
+      x: opts.x,
+      y: opts.y,
+      width: opts.width,
+      height: opts.height,
+      frame: false,
+      transparent: true,
+      hasShadow: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      focusable: opts.focusable,
+      show: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        webSecurity: true,
+        partition: 'persist:goose',
+      },
+    });
+    win.setAlwaysOnTop(true, 'screen-saver');
+    void win.loadURL(this.buildSurfaceUrl(opts.surface));
+    return win;
+  }
+
+  private ensureBannerWindow(): BrowserWindow | null {
+    if (this.bannerWin && !this.bannerWin.isDestroyed()) {
+      return this.bannerWin;
+    }
+    if (!this.appUrlResolver) return null;
+    const area = screen.getPrimaryDisplay().workArea;
+    const x = area.x + Math.round((area.width - BANNER_WIDTH) / 2);
+    const y = area.y + 12;
+    this.bannerWin = this.createOverlayWindow({
+      surface: 'computer-use-banner',
+      x,
+      y,
+      width: BANNER_WIDTH,
+      height: BANNER_HEIGHT,
+      focusable: true,
+    });
+    this.bannerWin.once('closed', () => {
+      this.bannerWin = null;
+    });
+    return this.bannerWin;
+  }
+
+  private ensureCompanionWindow(): BrowserWindow | null {
+    if (this.companionWin && !this.companionWin.isDestroyed()) {
+      return this.companionWin;
+    }
+    if (!this.appUrlResolver) return null;
+    const area = screen.getPrimaryDisplay().workArea;
+    const x = area.x + area.width - COMPANION_WIDTH - 20;
+    const y = area.y + area.height - COMPANION_HEIGHT - 20;
+    this.companionWin = this.createOverlayWindow({
+      surface: 'companion',
+      x,
+      y,
+      width: COMPANION_WIDTH,
+      height: COMPANION_HEIGHT,
+      focusable: false,
+    });
+    this.companionWin.once('closed', () => {
+      this.companionWin = null;
+    });
+    return this.companionWin;
+  }
+
+  private broadcastBannerState(): void {
+    const targets = [this.bannerWin, this.getMainWin()];
+    for (const win of targets) {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.COMPUTER_USE_BANNER_CHANGED, this.bannerState);
+      }
+    }
+  }
+
+  private broadcastPetState(): void {
+    const targets = [this.companionWin, this.getMainWin()];
+    for (const win of targets) {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.PET_STATE_CHANGED, this.petState);
+      }
+    }
+  }
+
+  private syncBannerWindow(): void {
+    const entries = [...this.activeComputerTools.values()];
+    if (entries.length > 0) {
+      const latest = entries[entries.length - 1];
+      this.bannerState = {
+        active: true,
+        sessionId: latest.sessionId,
+        toolName: latest.toolName,
+      };
+      const win = this.ensureBannerWindow();
+      if (win && !win.isDestroyed()) {
+        win.setAlwaysOnTop(true, 'screen-saver');
+        if (!win.isVisible()) {
+          win.showInactive();
+        }
+      }
+    } else {
+      this.bannerState = {
+        active: false,
+        sessionId: null,
+        toolName: null,
+      };
+      if (this.bannerWin && !this.bannerWin.isDestroyed() && this.bannerWin.isVisible()) {
+        this.bannerWin.hide();
+      }
+    }
+    this.broadcastBannerState();
+  }
+
+  public onRunStart(sessionId: string, title: string): void {
+    this.activeSessionId = sessionId;
+    this.demoMode = false;
+    this.petState = {
+      ...this.petState,
+      phase: 'running',
+      activityOpen: true,
+      activeTaskId: sessionId,
+      activeTaskTitle: title || 'Qoder (vibe)',
+      activeDetail: 'Running · Thinking',
+    };
+    const comp = this.ensureCompanionWindow();
+    if (comp && !comp.isDestroyed()) {
+      comp.setAlwaysOnTop(true, 'screen-saver');
+      if (!comp.isVisible()) {
+        comp.showInactive();
+      }
+    }
+    this.broadcastPetState();
+  }
+
+  public onToolStart(
+    sessionId: string,
+    title: string,
+    toolId: string,
+    toolName: string,
+    isComputerControl: boolean,
+  ): void {
+    this.activeSessionId = sessionId;
+    this.petState = {
+      ...this.petState,
+      phase: 'running',
+      activityOpen: true,
+      activeTaskId: sessionId,
+      activeTaskTitle: title || this.petState.activeTaskTitle,
+      activeDetail: 'Running · Tool call',
+    };
+    const comp = this.ensureCompanionWindow();
+    if (comp && !comp.isDestroyed()) {
+      comp.setAlwaysOnTop(true, 'screen-saver');
+      if (!comp.isVisible()) {
+        comp.showInactive();
+      }
+    }
+    this.broadcastPetState();
+
+    if (isComputerControl) {
+      this.activeComputerTools.set(toolId, { sessionId, toolName });
+      this.syncBannerWindow();
+    }
+  }
+
+  public onToolEnd(sessionId: string, toolId: string, isComputerControl: boolean): void {
+    if (isComputerControl || this.activeComputerTools.has(toolId)) {
+      this.activeComputerTools.delete(toolId);
+      this.syncBannerWindow();
+    }
+    if (this.activeSessionId === sessionId && this.petState.phase === 'running') {
+      this.petState = {
+        ...this.petState,
+        activeDetail: 'Running · Tool call',
+      };
+      this.broadcastPetState();
+    }
+  }
+
+  public onApprovalWaiting(sessionId: string, waiting: boolean): void {
+    this.activeSessionId = sessionId;
+    this.petState = {
+      ...this.petState,
+      phase: waiting ? 'waiting' : 'running',
+      activeDetail: waiting ? 'Waiting for approval' : 'Running · Tool call',
+    };
+    this.broadcastPetState();
+  }
+
+  public onRunEnd(sessionId: string, phase: 'idle' | 'failed'): void {
+    let removedAny = false;
+    for (const [toolId, info] of this.activeComputerTools.entries()) {
+      if (info.sessionId === sessionId) {
+        this.activeComputerTools.delete(toolId);
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      this.syncBannerWindow();
+    }
+
+    this.petState = {
+      ...this.petState,
+      phase,
+      activityOpen: this.demoMode,
+      activeDetail: phase === 'failed' ? 'Failed' : 'Ready',
+    };
+    this.broadcastPetState();
+
+    if (
+      !this.demoMode &&
+      this.companionWin &&
+      !this.companionWin.isDestroyed() &&
+      this.companionWin.isVisible()
+    ) {
+      this.companionWin.hide();
+    }
+  }
+
+  public getBannerState(): ComputerUseBannerState {
+    return { ...this.bannerState };
+  }
+
+  public async cancelActive(): Promise<boolean> {
+    const entries = [...this.activeComputerTools.values()];
+    const targetSessionId = entries[entries.length - 1]?.sessionId ?? this.activeSessionId;
+    this.activeComputerTools.clear();
+    this.syncBannerWindow();
+    if (!targetSessionId) {
+      return false;
+    }
+    return this.onAbortSession(targetSessionId);
+  }
+
+  public getPetState(): DesktopPetState {
+    return { ...this.petState };
+  }
+
+  public setPetEnabled(enabled: boolean): DesktopPetState {
+    this.petState = { ...this.petState, enabled };
+    this.broadcastPetState();
+    return this.getPetState();
+  }
+
+  public setPetSize(sizePercent: number): DesktopPetState {
+    this.petState = { ...this.petState, sizePercent };
+    this.broadcastPetState();
+    return this.getPetState();
+  }
+
+  public setActivePet(petId: string): DesktopPetState {
+    this.petState = { ...this.petState, activePetId: petId };
+    this.broadcastPetState();
+    return this.getPetState();
+  }
+
+  public setDemoActivity(demo: {
+    phase: PetPhase;
+    title: string;
+    detail: string;
+    activityOpen?: boolean;
+  }): DesktopPetState {
+    const open = demo.activityOpen ?? demo.phase !== 'idle';
+    this.demoMode = open;
+    this.petState = {
+      ...this.petState,
+      phase: demo.phase,
+      activeTaskTitle: demo.title,
+      activeDetail: demo.detail,
+      activityOpen: open,
+    };
+    const comp = this.ensureCompanionWindow();
+    if (comp && !comp.isDestroyed()) {
+      if (open) {
+        comp.setAlwaysOnTop(true, 'screen-saver');
+        comp.showInactive();
+      } else {
+        comp.hide();
+      }
+    }
+    this.broadcastPetState();
+    return this.getPetState();
+  }
+
+  public async captureShots(): Promise<{ petShot: string; companionShot: string }> {
+    let bannerShot = '';
+    let companionShot = '';
+
+    if (this.bannerWin && !this.bannerWin.isDestroyed()) {
+      const img = await this.bannerWin.webContents.capturePage();
+      bannerShot = this.resolveShotPath('S16-05-computer-use-banner.png');
+      fs.writeFileSync(bannerShot, img.toPNG());
+    }
+
+    if (this.companionWin && !this.companionWin.isDestroyed()) {
+      const img = await this.companionWin.webContents.capturePage();
+      companionShot = this.resolveShotPath('S16-06-companion-activity.png');
+      fs.writeFileSync(companionShot, img.toPNG());
+    }
+
+    return { petShot: bannerShot, companionShot };
+  }
+
+  public closeAll(): void {
+    this.activeComputerTools.clear();
+    if (this.bannerWin && !this.bannerWin.isDestroyed()) {
+      this.bannerWin.destroy();
+    }
+    this.bannerWin = null;
+    if (this.companionWin && !this.companionWin.isDestroyed()) {
+      this.companionWin.destroy();
+    }
+    this.companionWin = null;
+  }
+}

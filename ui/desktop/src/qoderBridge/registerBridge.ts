@@ -42,6 +42,7 @@ import {
   toSafeProviderSlug,
   writeCustomProviderFileInRoot,
 } from './providerConfig';
+import { ComputerUseOverlayManager } from './computerUseBanner';
 import { QoderUiStore } from './uiStore';
 
 export interface OverlayBridgeHooks {
@@ -89,6 +90,7 @@ class QoderBridgeRuntime {
   private defaultWorkingDir: string;
   private gooseBinaryPath: string | null = null;
   private activeRuns = new Map<string, ActiveRun>();
+  private overlayManager: ComputerUseOverlayManager;
   private overlayHooks: OverlayBridgeHooks | null = null;
   private ipcRegistered = false;
 
@@ -102,6 +104,12 @@ class QoderBridgeRuntime {
       ? path.join(this.gooseRoot, 'default-cwd')
       : os.homedir();
     fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
+    this.overlayManager = new ComputerUseOverlayManager({
+      getMainWindow: () => this.getMainWindow(),
+      abortSession: (sessionId) => this.abortSession(sessionId),
+      resolveShotPath: (filename) => this.resolveShotPath(filename),
+    });
+    this.overlayHooks = this.overlayManager;
   }
 
   public getUiStore(): QoderUiStore {
@@ -121,9 +129,13 @@ class QoderBridgeRuntime {
     lease: GooseServeLease | null,
     workingDir: string,
     gooseBinaryPath?: string | null,
+    appUrlResolver?: () => URL,
   ): void {
     this.mainWindow = win;
     this.lease = lease;
+    if (appUrlResolver) {
+      this.overlayManager.setAppUrlResolver(appUrlResolver);
+    }
     if (workingDir && fs.existsSync(workingDir)) {
       this.defaultWorkingDir = workingDir;
     }
@@ -144,6 +156,12 @@ class QoderBridgeRuntime {
       void this.acpHost.getClient().catch(() => undefined);
     }
 
+    win.webContents.once('did-finish-load', () => {
+      if (!win.isDestroyed()) {
+        this.overlayManager.warmUp();
+      }
+    });
+
     const pushWinState = () => {
       if (!win.isDestroyed()) {
         win.webContents.send(IPC_CHANNELS.WINDOW_STATE_CHANGED, {
@@ -159,6 +177,7 @@ class QoderBridgeRuntime {
     win.once('closed', () => {
       if (this.mainWindow === win) {
         this.mainWindow = null;
+        this.overlayManager.closeAll();
       }
     });
   }
@@ -1476,8 +1495,15 @@ export function attachQoderBridgeWindow(
   lease: GooseServeLease | null,
   workingDir: string,
   gooseBinaryPath?: string | null,
+  appUrlResolver?: () => URL,
 ): void {
-  getQoderBridgeRuntime().attachMainWindow(win, lease, workingDir, gooseBinaryPath);
+  getQoderBridgeRuntime().attachMainWindow(
+    win,
+    lease,
+    workingDir,
+    gooseBinaryPath,
+    appUrlResolver,
+  );
 }
 
 export async function shutdownQoderBridge(): Promise<void> {

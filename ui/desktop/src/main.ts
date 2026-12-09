@@ -1321,7 +1321,8 @@ const createChat = async (
     mainWindow,
     gooseServeLeases.get(mainWindow.id),
     workingDir,
-    resolvedGooseBinary
+    resolvedGooseBinary,
+    getAppUrl
   );
 
   if (
