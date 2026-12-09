@@ -77,6 +77,10 @@ export class QoderUiStore {
     return this.inMemorySecrets.get(key);
   }
 
+  public clearInMemorySecret(key: string): void {
+    this.inMemorySecrets.delete(key);
+  }
+
   public getSecretEnvMap(): Record<string, string> {
     const out: Record<string, string> = {};
     for (const [k, v] of this.inMemorySecrets.entries()) {

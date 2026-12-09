@@ -9,11 +9,17 @@ import {
   type CustomProviderUpdateResponse_unstable,
   type ExportSessionResponse_unstable,
   type GetConfigExtensionsResponse_unstable,
+  type GetSessionExtensionsResponse_unstable,
   type GetSessionInfoResponse_unstable,
+  type GetToolsResponse_unstable,
+  type GooseExtension,
+  type GooseToolCallResponse_unstable,
   type ListProvidersResponse_unstable,
   type PreferenceValue,
   type ProviderReadinessCheckResponse_unstable,
   type RefreshProviderInventoryResponse_unstable,
+  type SetToolPermissionsResponse_unstable,
+  type ToolPermissionEntry,
 } from '@aaif/goose-acp-client';
 import {
   methods,
@@ -56,6 +62,7 @@ export class AcpHostClient {
   private replayBuffers = new Map<string, Record<string, unknown>[]>();
   private pendingPermissions = new Map<string, PendingPermission>();
   private sessionConfigOptions = new Map<string, SessionConfigOption[]>();
+  private activeSessionIds = new Set<string>();
 
   constructor(acpUrl: string, listeners: AcpHostListeners) {
     this.acpUrl = acpUrl;
@@ -187,6 +194,10 @@ export class AcpHostClient {
     });
   }
 
+  public getKnownSessionIds(): string[] {
+    return Array.from(this.activeSessionIds);
+  }
+
   public async newSession(
     cwd: string,
     mcpServers: McpServer[] = [],
@@ -197,8 +208,10 @@ export class AcpHostClient {
       mcpServers,
       _meta: { client: 'goose-desktop' },
     });
+    const sid = String(res.sessionId);
+    this.activeSessionIds.add(sid);
     if (Array.isArray(res.configOptions)) {
-      this.sessionConfigOptions.set(String(res.sessionId), res.configOptions);
+      this.sessionConfigOptions.set(sid, res.configOptions);
     }
     return res;
   }
@@ -217,6 +230,7 @@ export class AcpHostClient {
         cwd,
         mcpServers,
       });
+      this.activeSessionIds.add(sessionId);
       if (Array.isArray(response.configOptions)) {
         this.sessionConfigOptions.set(sessionId, response.configOptions);
       }
@@ -237,8 +251,10 @@ export class AcpHostClient {
       cwd,
       mcpServers,
     });
+    const sid = String(res.sessionId);
+    this.activeSessionIds.add(sid);
     if (Array.isArray(res.configOptions)) {
-      this.sessionConfigOptions.set(String(res.sessionId), res.configOptions);
+      this.sessionConfigOptions.set(sid, res.configOptions);
     }
     return res;
   }
@@ -251,6 +267,7 @@ export class AcpHostClient {
   public async deleteSession(sessionId: string): Promise<void> {
     this.cancelPermissionsForSession(sessionId);
     this.sessionConfigOptions.delete(sessionId);
+    this.activeSessionIds.delete(sessionId);
     const client = await this.getClient();
     await client.connection.agent.request(methods.agent.session.delete, { sessionId });
   }
@@ -437,7 +454,74 @@ export class AcpHostClient {
     await client.goose.configExtensionsRemove_unstable({ configKey });
   }
 
+  public async listSessionExtensions(
+    sessionId: string,
+  ): Promise<GetSessionExtensionsResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.sessionExtensionsList_unstable({ sessionId });
+  }
+
+  public async addSessionExtension(sessionId: string, extension: GooseExtension): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.sessionExtensionsAdd_unstable({ sessionId, extension });
+  }
+
+  public async removeSessionExtension(sessionId: string, extensionKey: string): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.sessionExtensionsRemove_unstable({ sessionId, extensionKey });
+  }
+
+  public async listTools(
+    sessionId: string,
+    extensionName?: string,
+  ): Promise<GetToolsResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.toolsList_unstable({
+      sessionId,
+      ...(extensionName ? { extensionName } : {}),
+    });
+  }
+
+  public async setToolPermissions(
+    toolPermissions: ToolPermissionEntry[],
+  ): Promise<SetToolPermissionsResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.toolsPermissionsSet_unstable({ toolPermissions });
+  }
+
+  public async callTool(
+    sessionId: string,
+    extensionName: string,
+    name: string,
+    args?: unknown,
+  ): Promise<GooseToolCallResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.toolsCall_unstable({
+      sessionId,
+      extensionName,
+      name,
+      ...(args !== undefined ? { arguments: args } : {}),
+    });
+  }
+
+  public async upsertConfig(key: string, value: unknown, isSecret = false): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.configUpsert_unstable({ key, value, isSecret });
+  }
+
+  public async readConfig(key: string, isSecret = false): Promise<unknown> {
+    const client = await this.getClient();
+    const res = await client.goose.configRead_unstable({ key, isSecret });
+    return res.value;
+  }
+
+  public async removeConfig(key: string, isSecret = false): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.configRemove_unstable({ key, isSecret });
+  }
+
   public close(): void {
+    this.activeSessionIds.clear();
     for (const pending of this.pendingPermissions.values()) {
       pending.resolve({ outcome: { outcome: 'cancelled' } });
     }

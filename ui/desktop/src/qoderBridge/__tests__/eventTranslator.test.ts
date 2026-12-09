@@ -252,5 +252,12 @@ describe('qoderBridge/providerConfig', () => {
     expect(configYamlBuf[0] === 0xef && configYamlBuf[1] === 0xbb && configYamlBuf[2] === 0xbf).toBe(
       false,
     );
+    const yamlText = configYamlBuf.toString('utf8');
+    expect(yamlText).toContain('web-search:');
+    expect(yamlText).toContain('fetch:');
+    expect(yamlText).toContain('playwright:');
+    expect(yamlText).toContain('context7:');
+    expect(yamlText).toContain('memory:');
+    expect(yamlText).toContain('todo:');
   });
 });

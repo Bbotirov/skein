@@ -95,6 +95,10 @@ class QoderBridgeRuntime {
   private overlayManager: ComputerUseOverlayManager;
   private overlayHooks: OverlayBridgeHooks | null = null;
   private ipcRegistered = false;
+  private lastActiveSessionId: string | null = null;
+  private trustedExtensions = new Set<string>(['developer']);
+  private mcpLogs = new Map<string, string[]>();
+  private mcpErrors = new Map<string, string>();
 
   constructor() {
     this.gooseRoot = process.env.GOOSE_PATH_ROOT?.trim() || undefined;
@@ -287,6 +291,91 @@ class QoderBridgeRuntime {
     return this.acpHost;
   }
 
+  private appendMcpLog(name: string, message: string): void {
+    const prev = this.mcpLogs.get(name) ?? [];
+    const next = [...prev, `[${new Date().toISOString().slice(11, 19)}] ${message}`].slice(-20);
+    this.mcpLogs.set(name, next);
+  }
+
+  private getTargetSessionId(host: AcpHostClient): string | null {
+    if (this.lastActiveSessionId) return this.lastActiveSessionId;
+    const known = host.getKnownSessionIds();
+    return known.length > 0 ? known[known.length - 1] : null;
+  }
+
+  private async buildMcpStatusList(host: AcpHostClient): Promise<McpServerStatus[]> {
+    const res = await host.listConfigExtensions();
+    const sid = this.getTargetSessionId(host);
+    const liveTools = sid
+      ? await host
+          .listTools(sid)
+          .then((r) => r.tools)
+          .catch(() => [] as import('@aaif/goose-acp-client').ToolListItem[])
+      : [];
+    const liveExtensions = sid
+      ? await host
+          .listSessionExtensions(sid)
+          .then((r) => r.extensions)
+          .catch(() => [] as import('@aaif/goose-acp-client').SessionExtensionEntry[])
+      : [];
+
+    const liveKeys = new Set(liveExtensions.map((e) => e.extensionKey));
+
+    return res.extensions.map((entry) => {
+      const base = this.mapExtensionEntryToMcpStatus(entry);
+      const configKey = entry.configKey ?? base.name;
+      const prefixes = Array.from(
+        new Set([
+          `${base.name}__`,
+          `${base.name.replace(/[^a-zA-Z0-9]/g, '_')}__`,
+          `${configKey}__`,
+          `${configKey.replace(/[^a-zA-Z0-9]/g, '_')}__`,
+        ]),
+      );
+
+      const matchedTools = liveTools.filter((t) =>
+        prefixes.some((prefix) => t.name.startsWith(prefix)),
+      );
+      if (matchedTools.length > 0) {
+        base.tools = matchedTools.map((t) => {
+          const matchedPrefix = prefixes.find((p) => t.name.startsWith(p)) ?? '';
+          return {
+            name: matchedPrefix ? t.name.slice(matchedPrefix.length) : t.name,
+            fullName: t.name,
+            description: t.description ?? '',
+            inputSchema:
+              t.inputSchema && typeof t.inputSchema === 'object'
+                ? (t.inputSchema as Record<string, unknown>)
+                : {},
+          };
+        });
+      }
+
+      const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(base.name)}`;
+      base.hasOAuthToken = Boolean(this.uiStore.getInMemorySecret(secretKey));
+      base.trusted = this.trustedExtensions.has(base.name) || this.trustedExtensions.has(configKey);
+
+      const err = this.mcpErrors.get(base.name) || this.mcpErrors.get(configKey);
+      if (err) {
+        base.state = 'error';
+        base.error = err;
+      } else if (!entry.enabled) {
+        base.state = 'disabled';
+      } else if (sid && liveKeys.size > 0 && !liveKeys.has(configKey) && !liveKeys.has(base.name)) {
+        // Configured as enabled, not yet attached to current active session
+        base.state = 'connected';
+      } else {
+        base.state = 'connected';
+      }
+
+      const extraLogs = this.mcpLogs.get(base.name) ?? [];
+      if (extraLogs.length > 0) {
+        base.logs = [...base.logs, ...extraLogs];
+      }
+      return base;
+    });
+  }
+
   private mapExtensionEntryToMcpStatus(entry: GooseExtensionEntry): McpServerStatus {
     const ext = entry.extension;
     const configKey = entry.configKey ?? (ext.type === 'mcp' ? ext.server.name : ext.name);
@@ -388,6 +477,7 @@ class QoderBridgeRuntime {
 
   private async sendChatViaAcp(req: SendChatRequest): Promise<{ runId: string; messageId: string }> {
     const host = await this.ensureAcp();
+    this.lastActiveSessionId = req.sessionId;
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const messageId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const uiMeta = this.uiStore.getSessionMeta(req.sessionId);
@@ -677,6 +767,7 @@ class QoderBridgeRuntime {
         const cwd = this.resolveEffectiveCwd(input.cwd);
         const created = await host.newSession(cwd, parseE2eMcpServers());
         const sessionId = String(created.sessionId);
+        this.lastActiveSessionId = sessionId;
         const title = input.title?.trim() || 'New task';
         await host.renameSession(sessionId, title).catch(() => undefined);
 
@@ -764,6 +855,7 @@ class QoderBridgeRuntime {
           effectiveCwd,
           parseE2eMcpServers(),
         );
+        this.lastActiveSessionId = sessionId;
         const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
         const settings = this.uiStore.getSettings();
         const configOptions = host.getSessionConfigOptions(sessionId);
@@ -823,6 +915,7 @@ class QoderBridgeRuntime {
         const mcpServers = parseE2eMcpServers();
         const forked = await host.forkSession(sessionId, effectiveCwd, mcpServers);
         const forkedId = String(forked.sessionId);
+        this.lastActiveSessionId = forkedId;
 
         const baseTitle = sourceTitle?.trim() || 'Task';
         const forkTitle = baseTitle.startsWith('Fork: ') ? baseTitle : `Fork: ${baseTitle}`;
@@ -938,6 +1031,9 @@ class QoderBridgeRuntime {
       const host = await this.ensureAcp();
       await host.deleteSession(sessionId);
       this.uiStore.deleteSessionMeta(sessionId);
+      if (this.lastActiveSessionId === sessionId) {
+        this.lastActiveSessionId = null;
+      }
       return true;
     });
     ipcMain.handle(IPC_CHANNELS.SESSIONS_CLEAR_ARCHIVED, async () => {
@@ -1408,11 +1504,10 @@ class QoderBridgeRuntime {
       return next.model.overrides;
     });
 
-    // Extensions / MCP -> Goose config extensions
+    // Extensions / MCP -> Goose config & session extensions
     ipcMain.handle(IPC_CHANNELS.MCP_LIST, async () => {
       const host = await this.ensureAcp();
-      const res = await host.listConfigExtensions();
-      return res.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+      return this.buildMcpStatusList(host);
     });
     ipcMain.handle(IPC_CHANNELS.MCP_SET_ENABLED, async (_ev, name: string, enabled: boolean) => {
       const host = await this.ensureAcp();
@@ -1424,8 +1519,26 @@ class QoderBridgeRuntime {
       );
       const configKey = target?.configKey ?? name;
       await host.setConfigExtensionEnabled(configKey, enabled);
-      const refreshed = await host.listConfigExtensions();
-      const mapped = refreshed.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+
+      const sid = this.getTargetSessionId(host);
+      if (sid && target) {
+        try {
+          if (enabled) {
+            await host.addSessionExtension(sid, target.extension);
+          } else {
+            await host.removeSessionExtension(sid, configKey);
+          }
+          this.mcpErrors.delete(name);
+          this.mcpErrors.delete(configKey);
+          this.appendMcpLog(name, enabled ? 'Enabled in active session' : 'Disabled in active session');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.mcpErrors.set(name, msg);
+          this.appendMcpLog(name, `Session sync error: ${msg}`);
+        }
+      }
+
+      const mapped = await this.buildMcpStatusList(host);
       this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
       return mapped;
     });
@@ -1433,34 +1546,70 @@ class QoderBridgeRuntime {
       IPC_CHANNELS.MCP_ADD_SERVER,
       async (_ev, input: AddMcpServerInput): Promise<McpServerStatus[]> => {
         const host = await this.ensureAcp();
+        const serverName = input.name.trim();
+        const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(serverName)}`;
+        if (input.oauthToken?.trim()) {
+          this.uiStore.setInMemorySecret(secretKey, input.oauthToken.trim());
+          await host.upsertConfig(secretKey, input.oauthToken.trim(), true).catch(() => undefined);
+        }
+
         const extension: import('@aaif/goose-acp-client').GooseExtension =
           input.type === 'stdio'
             ? {
                 type: 'mcp',
                 server: {
-                  name: input.name,
+                  name: serverName,
                   command: input.command || '',
                   args: input.args ?? [],
-                  env: Object.entries(input.env ?? {}).map(([name, value]) => ({ name, value })),
+                  env: Object.entries(input.env ?? {}).map(([k, v]) => ({ name: k, value: v })),
                 },
                 envKeys: [],
               }
             : {
                 type: 'mcp',
                 server: {
-                  type: 'http',
-                  name: input.name,
+                  type: input.type === 'sse' ? 'sse' : 'http',
+                  name: serverName,
                   url: input.url || '',
-                  headers: Object.entries(input.headers ?? {}).map(([name, value]) => ({
-                    name,
-                    value,
+                  headers: Object.entries(input.headers ?? {}).map(([k, v]) => ({
+                    name: k,
+                    value: v,
                   })),
                 },
-                envKeys: [],
+                envKeys: input.oauthToken?.trim() ? [secretKey] : [],
               };
+
         await host.addConfigExtension(extension, true);
-        const refreshed = await host.listConfigExtensions();
-        const mapped = refreshed.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+        if (input.trusted) {
+          this.trustedExtensions.add(serverName);
+        }
+
+        const sid = this.getTargetSessionId(host);
+        if (sid) {
+          try {
+            await host.addSessionExtension(sid, extension);
+            this.mcpErrors.delete(serverName);
+            this.appendMcpLog(serverName, 'Connected to active session');
+            if (input.trusted) {
+              const tools = await host.listTools(sid, serverName).catch(() => ({ tools: [] }));
+              if (tools.tools.length > 0) {
+                await host
+                  .setToolPermissions(
+                    tools.tools.map((t) => ({ toolName: t.name, permission: 'always_allow' as const })),
+                  )
+                  .catch(() => undefined);
+              }
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.mcpErrors.set(serverName, msg);
+            this.appendMcpLog(serverName, `Add session sync error: ${msg}`);
+          }
+        } else {
+          this.appendMcpLog(serverName, 'Saved to Goose config');
+        }
+
+        const mapped = await this.buildMcpStatusList(host);
         this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
         return mapped;
       },
@@ -1473,29 +1622,150 @@ class QoderBridgeRuntime {
           (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name ||
           e.configKey === name,
       );
-      await host.removeConfigExtension(target?.configKey ?? name);
-      const refreshed = await host.listConfigExtensions();
-      const mapped = refreshed.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+      const configKey = target?.configKey ?? name;
+      await host.removeConfigExtension(configKey);
+
+      const sid = this.getTargetSessionId(host);
+      if (sid) {
+        await host.removeSessionExtension(sid, configKey).catch(() => undefined);
+      }
+      this.trustedExtensions.delete(name);
+      this.trustedExtensions.delete(configKey);
+      this.mcpErrors.delete(name);
+      this.mcpErrors.delete(configKey);
+      this.mcpLogs.delete(name);
+
+      const mapped = await this.buildMcpStatusList(host);
       this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
       return mapped;
     });
-    ipcMain.handle(IPC_CHANNELS.MCP_SET_TRUSTED, async () => {
+    ipcMain.handle(
+      IPC_CHANNELS.MCP_SET_TRUSTED,
+      async (_ev, name: string, trusted: boolean) => {
+        const host = await this.ensureAcp();
+        if (trusted) {
+          this.trustedExtensions.add(name);
+        } else {
+          this.trustedExtensions.delete(name);
+        }
+
+        const sid = this.getTargetSessionId(host);
+        if (sid) {
+          const allTools = await host.listTools(sid).catch(() => ({ tools: [] }));
+          const prefix = `${name}__`;
+          const altPrefix = `${name.replace(/[^a-zA-Z0-9]/g, '_')}__`;
+          const matching = allTools.tools.filter(
+            (t) => t.name.startsWith(prefix) || t.name.startsWith(altPrefix),
+          );
+          if (matching.length > 0) {
+            await host
+              .setToolPermissions(
+                matching.map((t) => ({
+                  toolName: t.name,
+                  permission: trusted ? ('always_allow' as const) : ('ask_before' as const),
+                })),
+              )
+              .catch(() => undefined);
+          }
+        }
+        this.appendMcpLog(name, trusted ? 'Marked as trusted' : 'Marked as untrusted');
+        const mapped = await this.buildMcpStatusList(host);
+        this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+        return mapped;
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.MCP_RESTART, async (_ev, name: string) => {
       const host = await this.ensureAcp();
       const res = await host.listConfigExtensions();
-      return res.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+      const target = res.extensions.find(
+        (e) =>
+          (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name ||
+          e.configKey === name,
+      );
+      const configKey = target?.configKey ?? name;
+      const sid = this.getTargetSessionId(host);
+      if (sid && target) {
+        try {
+          await host.removeSessionExtension(sid, configKey).catch(() => undefined);
+          if (target.enabled) {
+            await host.addSessionExtension(sid, target.extension);
+          }
+          this.mcpErrors.delete(name);
+          this.mcpErrors.delete(configKey);
+          this.appendMcpLog(name, 'Restarted extension in active session');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.mcpErrors.set(name, msg);
+          this.appendMcpLog(name, `Restart error: ${msg}`);
+        }
+      } else {
+        this.appendMcpLog(name, 'Config reloaded');
+      }
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
     });
-    ipcMain.handle(IPC_CHANNELS.MCP_RESTART, async () => {
+    ipcMain.handle(
+      IPC_CHANNELS.MCP_CALL_TOOL,
+      async (_ev, fullToolName: string, args?: Record<string, unknown>) => {
+        const host = await this.ensureAcp();
+        const sid = this.getTargetSessionId(host);
+        if (!sid) {
+          return {
+            ok: false,
+            output: '',
+            error: 'No active Goose session to invoke MCP tool',
+          };
+        }
+        const sepIdx = fullToolName.indexOf('__');
+        const extensionName = sepIdx > 0 ? fullToolName.slice(0, sepIdx) : 'developer';
+        const toolName = sepIdx > 0 ? fullToolName.slice(sepIdx + 2) : fullToolName;
+        try {
+          const result = await host.callTool(sid, extensionName, toolName, args ?? {});
+          const outputText = (result.content ?? [])
+            .map((item) => {
+              if (typeof item === 'string') return item;
+              if (item && typeof item === 'object' && 'text' in item) {
+                return String((item as { text?: unknown }).text ?? '');
+              }
+              return JSON.stringify(item);
+            })
+            .filter(Boolean)
+            .join('\n');
+          return {
+            ok: !result.isError,
+            output: outputText,
+            ...(result.isError ? { error: outputText || 'Tool call failed' } : {}),
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            output: '',
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.MCP_SET_OAUTH_TOKEN, async (_ev, name: string, token: string) => {
       const host = await this.ensureAcp();
-      const res = await host.listConfigExtensions();
-      return res.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+      const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`;
+      this.uiStore.setInMemorySecret(secretKey, token.trim());
+      await host.upsertConfig(secretKey, token.trim(), true).catch(() => undefined);
+      this.appendMcpLog(name, 'OAuth token updated in session vault');
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
     });
-    ipcMain.handle(IPC_CHANNELS.MCP_CALL_TOOL, async () => ({
-      ok: false,
-      output: '',
-      error: 'Direct MCP tool invocation outside session is disabled in S16-1',
-    }));
-    ipcMain.handle(IPC_CHANNELS.MCP_SET_OAUTH_TOKEN, async () => []);
-    ipcMain.handle(IPC_CHANNELS.MCP_CLEAR_OAUTH_TOKEN, async () => []);
+    ipcMain.handle(IPC_CHANNELS.MCP_CLEAR_OAUTH_TOKEN, async (_ev, name: string) => {
+      const host = await this.ensureAcp();
+      const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`;
+      this.uiStore.clearInMemorySecret(secretKey);
+      await host.removeConfig(secretKey, true).catch(() => undefined);
+      this.appendMcpLog(name, 'OAuth token cleared');
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
+    });
 
     // Engine Status
     ipcMain.handle(

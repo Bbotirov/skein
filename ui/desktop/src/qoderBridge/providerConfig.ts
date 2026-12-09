@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { AppSettings, CustomModelConfig, ModelProviderConfig } from '../shared/settings';
@@ -51,7 +52,57 @@ export function resolveGooseEndpoint(
   };
 }
 
+export function resolveResourcePath(...segments: string[]): string {
+  const candidates = [
+    path.resolve(__dirname, '..', '..', 'resources', ...segments),
+    path.resolve(process.cwd(), 'resources', ...segments),
+    path.resolve(process.cwd(), 'ui', 'desktop', 'resources', ...segments),
+    ...(process.resourcesPath ? [path.join(process.resourcesPath, ...segments)] : []),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
+function resolveBundledMcpLaunch(filename: string): { cmd: string; args: string[] } {
+  const scriptPath = resolveResourcePath('mcp-servers', filename).replace(/\\/g, '/');
+  return { cmd: 'node', args: [scriptPath] };
+}
+
+function resolveNpmMcpLaunch(
+  relParts: string[],
+  fallbackPkg: string,
+): { cmd: string; args: string[] } {
+  const roots = [
+    process.env.APPDATA ? path.join(process.env.APPDATA, 'npm', 'node_modules') : '',
+    path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'node_modules'),
+  ].filter(Boolean);
+
+  for (const root of roots) {
+    const candidate = path.join(root, ...relParts);
+    if (fs.existsSync(candidate)) {
+      return { cmd: 'node', args: [candidate.replace(/\\/g, '/')] };
+    }
+  }
+  return { cmd: 'npx', args: ['-y', fallbackPkg] };
+}
+
+function formatYamlQuoted(value: string): string {
+  return JSON.stringify(value);
+}
+
 export function buildDefaultConfigYaml(): string {
+  const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs');
+  const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs');
+  const playwright = resolveNpmMcpLaunch(['@playwright', 'mcp', 'cli.js'], '@playwright/mcp@latest');
+  const context7 = resolveNpmMcpLaunch(
+    ['@upstash', 'context7-mcp', 'dist', 'index.js'],
+    '@upstash/context7-mcp',
+  );
+
   return [
     'GOOSE_MODE: approve',
     'extensions:',
@@ -62,19 +113,25 @@ export function buildDefaultConfigYaml(): string {
     '    display_name: Developer',
     '    description: General development tools useful for software engineering.',
     '    timeout: 300',
+    '  memory:',
+    '    enabled: true',
+    '    type: builtin',
+    '    name: memory',
+    '    display_name: Memory',
+    '    description: Teach goose your preferences and project context as you go.',
+    '    timeout: 300',
+    '  todo:',
+    '    enabled: true',
+    '    type: platform',
+    '    name: todo',
+    '    display_name: Todo',
+    '    description: Enable a todo list for goose so it can keep track of what it is doing.',
     '  computercontroller:',
     '    enabled: false',
     '    type: builtin',
     '    name: computercontroller',
     '    display_name: Computer Controller',
     '    description: General computer control tools.',
-    '    timeout: 300',
-    '  memory:',
-    '    enabled: false',
-    '    type: builtin',
-    '    name: memory',
-    '    display_name: Memory',
-    '    description: Teach goose your preferences as you go.',
     '    timeout: 300',
     '  autovisualiser:',
     '    enabled: false',
@@ -89,6 +146,57 @@ export function buildDefaultConfigYaml(): string {
     '    name: tutorial',
     '    display_name: Tutorial',
     '    description: Access interactive tutorials and guides.',
+    '  web-search:',
+    '    enabled: true',
+    '    type: stdio',
+    '    name: web-search',
+    '    display_name: Web Search',
+    '    description: Search the web (DuckDuckGo keyless; optional Brave/Tavily via env).',
+    `    cmd: ${formatYamlQuoted(webSearch.cmd)}`,
+    '    args:',
+    ...webSearch.args.map((a) => `      - ${formatYamlQuoted(a)}`),
+    '    envs: {}',
+    '    env_keys:',
+    '      - BRAVE_API_KEY',
+    '      - TAVILY_API_KEY',
+    '    timeout: 300',
+    '  fetch:',
+    '    enabled: true',
+    '    type: stdio',
+    '    name: fetch',
+    '    display_name: Fetch',
+    '    description: Fetch and extract readable text from HTTP/HTTPS web pages.',
+    `    cmd: ${formatYamlQuoted(fetchMcp.cmd)}`,
+    '    args:',
+    ...fetchMcp.args.map((a) => `      - ${formatYamlQuoted(a)}`),
+    '    envs: {}',
+    '    env_keys: []',
+    '    timeout: 300',
+    '  playwright:',
+    '    enabled: true',
+    '    type: stdio',
+    '    name: playwright',
+    '    display_name: Playwright',
+    '    description: Browser automation via Playwright MCP.',
+    `    cmd: ${formatYamlQuoted(playwright.cmd)}`,
+    '    args:',
+    ...playwright.args.map((a) => `      - ${formatYamlQuoted(a)}`),
+    '    envs: {}',
+    '    env_keys: []',
+    '    timeout: 300',
+    '  context7:',
+    '    enabled: true',
+    '    type: stdio',
+    '    name: context7',
+    '    display_name: Context7',
+    '    description: Up-to-date library and framework documentation.',
+    `    cmd: ${formatYamlQuoted(context7.cmd)}`,
+    '    args:',
+    ...context7.args.map((a) => `      - ${formatYamlQuoted(a)}`),
+    '    envs: {}',
+    '    env_keys:',
+    '      - CONTEXT7_API_KEY',
+    '    timeout: 300',
     '',
   ].join('\n');
 }

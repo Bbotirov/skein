@@ -126,7 +126,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             gap: 10,
           }}
         >
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>Connect MCP Server (~/.qoder-vibe/mcp.json)</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600 }}>Connect MCP Server (Goose Extensions)</div>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               className="qv-input"
@@ -216,7 +216,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             color: 'var(--text-faint)',
           }}
         >
-          No MCP servers registered yet. Add one via UI or place mcp.json inside ~/.qoder-vibe/.
+          No MCP servers registered yet. Add one via UI to configure it in Goose Extensions.
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
