@@ -939,10 +939,10 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
   }
 
   if (page === 'memory') {
-    const workspaces = useSessionStore.getState().workspaces;
-    const activeWsId = useSessionStore.getState().activeWorkspaceId;
-    const activeCwd = workspaces.find((w) => w.id === activeWsId)?.path;
-    return <MemoryAndRulesPanel settings={settings} update={update} activeCwd={activeCwd} />;
+    const sessState = useSessionStore.getState();
+    const activeWsCwd = sessState.workspaces.find((w) => w.id === sessState.activeWorkspaceId)?.path;
+    const activeTaskCwd = sessState.tasks.find((x) => x.id === sessState.activeTaskId)?.cwd;
+    return <MemoryAndRulesPanel settings={settings} update={update} activeCwd={activeWsCwd ?? activeTaskCwd} />;
   }
 
   if (page === 'agent') {

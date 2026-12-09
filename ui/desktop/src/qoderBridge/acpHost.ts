@@ -322,6 +322,21 @@ export class AcpHostClient {
     await client.goose.sessionRename_unstable({ sessionId, title });
   }
 
+  public async setSessionSystemPrompt(
+    sessionId: string,
+    text: string,
+    mode: 'append' | 'set' = 'append',
+    key = 'skein_rules',
+  ): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.sessionSystemPromptSet_unstable({
+      sessionId,
+      mode,
+      key,
+      text,
+    });
+  }
+
   public async setArchived(sessionId: string, archived: boolean): Promise<void> {
     const client = await this.getClient();
     if (archived) {

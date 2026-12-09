@@ -55,6 +55,11 @@ import {
   searchMemories,
 } from './memoryHost';
 import {
+  composeRulesSystemPrompt,
+  loadRules,
+  saveGlobalRules,
+} from './rulesHost';
+import {
   createSkill,
   ensureStarterSkills,
   getSkill,
@@ -123,6 +128,7 @@ class QoderBridgeRuntime {
   private mcpLogs = new Map<string, string[]>();
   private mcpErrors = new Map<string, string>();
   private askUserServer: AskUserBridgeServer;
+  private sessionsWithRules = new Set<string>();
   private elicitationAdapters = new Map<
     string,
     { fieldKey?: string; isBoolean?: boolean; multiSelect?: boolean; valueByLabel: Map<string, string> }
@@ -423,6 +429,31 @@ class QoderBridgeRuntime {
     ];
   }
 
+  private async injectRulesIntoSession(
+    host: AcpHostClient,
+    sessionId: string,
+    cwd?: string | null,
+    extraSystemPrompt?: string,
+  ): Promise<void> {
+    const effectiveCwd = this.resolveEffectiveCwd(cwd);
+    const composed = composeRulesSystemPrompt(
+      this.getDataDir(),
+      effectiveCwd,
+      extraSystemPrompt,
+    );
+    if (!composed && !this.sessionsWithRules.has(sessionId)) {
+      return;
+    }
+    await host
+      .setSessionSystemPrompt(sessionId, composed, 'append', 'skein_rules')
+      .catch(() => undefined);
+    if (composed) {
+      this.sessionsWithRules.add(sessionId);
+    } else {
+      this.sessionsWithRules.delete(sessionId);
+    }
+  }
+
   private resolveEffectiveCwd(cwd?: string | null): string {
     const candidate = cwd?.trim();
     if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
@@ -714,6 +745,13 @@ class QoderBridgeRuntime {
           });
         }
 
+        await this.injectRulesIntoSession(
+          host,
+          req.sessionId,
+          req.cwd || uiMeta?.cwd,
+          req.systemPrompt || uiMeta?.systemPrompt,
+        );
+
         const response = await host.promptSession(req.sessionId, promptBlocks);
         if (run.aborted || response.stopReason === 'cancelled') {
           this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
@@ -939,6 +977,7 @@ class QoderBridgeRuntime {
             )
             .catch(() => undefined);
         }
+        await this.injectRulesIntoSession(host, sessionId, cwd, input.systemPrompt);
         const configOptions = host.getSessionConfigOptions(sessionId);
         const availableEfforts = configOptions
           ? extractThinkingEffortOptions(configOptions).values
@@ -1012,6 +1051,7 @@ class QoderBridgeRuntime {
           await this.getSessionMcpServers(),
         );
         this.lastActiveSessionId = sessionId;
+        await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
         const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
         const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
         if (replayedTodos !== null) {
@@ -1087,6 +1127,7 @@ class QoderBridgeRuntime {
         const { replayUpdates } = await host
           .loadSession(forkedId, effectiveCwd, mcpServers)
           .catch(() => ({ replayUpdates: [] as Record<string, unknown>[] }));
+        await this.injectRulesIntoSession(host, forkedId, effectiveCwd, uiMeta?.systemPrompt);
         const messages = reconstructMessagesFromReplay(forkedId, replayUpdates);
         const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
         if (replayedTodos !== null) {
@@ -1200,6 +1241,7 @@ class QoderBridgeRuntime {
       }
       const host = await this.ensureAcp();
       await host.deleteSession(sessionId);
+      this.sessionsWithRules.delete(sessionId);
       this.uiStore.deleteSessionMeta(sessionId);
       if (this.lastActiveSessionId === sessionId) {
         this.lastActiveSessionId = null;
@@ -2206,9 +2248,21 @@ class QoderBridgeRuntime {
         query,
       ),
     );
-    ipcMain.handle(IPC_CHANNELS.RULES_LOAD, () => []);
-    ipcMain.handle(IPC_CHANNELS.RULES_SAVE_GLOBAL, () => {
-      throw new Error('Rules UI adapter is scheduled for S16-2');
+    ipcMain.handle(IPC_CHANNELS.RULES_LOAD, (_ev, cwd?: string) =>
+      loadRules(this.getDataDir(), this.resolveEffectiveCwd(cwd)),
+    );
+    ipcMain.handle(IPC_CHANNELS.RULES_SAVE_GLOBAL, async (_ev, content: string) => {
+      const saved = saveGlobalRules(this.getDataDir(), content);
+      if (this.lastActiveSessionId && this.acpHost?.isConnected()) {
+        const meta = this.uiStore.getSessionMeta(this.lastActiveSessionId);
+        await this.injectRulesIntoSession(
+          this.acpHost,
+          this.lastActiveSessionId,
+          meta?.cwd,
+          meta?.systemPrompt,
+        );
+      }
+      return saved;
     });
     ipcMain.handle(IPC_CHANNELS.SKILLS_LIST, (_ev, cwd?: string) =>
       listSkills(this.getDataDir(), cwd),

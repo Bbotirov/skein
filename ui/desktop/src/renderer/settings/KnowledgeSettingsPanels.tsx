@@ -355,12 +355,13 @@ export const MemoryAndRulesPanel: React.FC<{
             <div>
               <div style={{ fontSize: 14, fontWeight: 600 }}>Agent Rules (AGENTS.md)</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Injected into every agent turn from ~/.qoder-vibe/AGENTS.md and active workspace AGENTS.md
+                Injected into every Goose session from Skein global rules and active workspace AGENTS.md
               </div>
             </div>
           </div>
           <button
             type="button"
+            data-testid="rules-save-btn"
             className="qv-btn qv-btn-primary"
             style={{ height: 30, whiteSpace: 'nowrap', flexShrink: 0 }}
             disabled={savingRules}
@@ -373,10 +374,11 @@ export const MemoryAndRulesPanel: React.FC<{
 
         <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <textarea
+            data-testid="rules-global-textarea"
             className="qv-textarea"
             rows={5}
             style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}
-            placeholder="# Global AGENTS rules..."
+            placeholder="# Global Skein rules (AGENTS.md)..."
             value={globalRulesDraft}
             onChange={(e) => setGlobalRulesDraft(e.target.value)}
           />
