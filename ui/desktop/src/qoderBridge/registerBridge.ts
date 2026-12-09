@@ -46,6 +46,13 @@ import {
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
 import {
+  deleteMemory,
+  getMemory,
+  listMemories,
+  saveMemory,
+  searchMemories,
+} from './memoryHost';
+import {
   createSkill,
   ensureStarterSkills,
   getSkill,
@@ -1944,13 +1951,76 @@ class QoderBridgeRuntime {
     // Safe S16-2+ placeholders (no custom agent logic)
     ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => []);
     ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, () => false);
-    ipcMain.handle(IPC_CHANNELS.MEMORY_LIST, () => []);
-    ipcMain.handle(IPC_CHANNELS.MEMORY_GET, () => null);
-    ipcMain.handle(IPC_CHANNELS.MEMORY_SAVE, () => {
-      throw new Error('Memory UI adapter is scheduled for S16-2');
-    });
-    ipcMain.handle(IPC_CHANNELS.MEMORY_DELETE, () => false);
-    ipcMain.handle(IPC_CHANNELS.MEMORY_SEARCH, () => []);
+    ipcMain.handle(
+      IPC_CHANNELS.MEMORY_LIST,
+      (_ev, scope?: import('../shared/knowledge').MemoryScope, cwd?: string) =>
+        listMemories(
+          {
+            gooseRoot: this.gooseRoot,
+            dataDir: this.getDataDir(),
+            cwd: this.resolveEffectiveCwd(cwd),
+          },
+          scope,
+        ),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.MEMORY_GET,
+      (
+        _ev,
+        slug: string,
+        scope: import('../shared/knowledge').MemoryScope,
+        cwd?: string,
+      ) =>
+        getMemory(
+          {
+            gooseRoot: this.gooseRoot,
+            dataDir: this.getDataDir(),
+            cwd: this.resolveEffectiveCwd(cwd),
+          },
+          slug,
+          scope,
+        ),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.MEMORY_SAVE,
+      (_ev, input: import('../shared/knowledge').SaveMemoryInput) =>
+        saveMemory(
+          {
+            gooseRoot: this.gooseRoot,
+            dataDir: this.getDataDir(),
+            cwd: this.resolveEffectiveCwd(input.cwd),
+          },
+          { ...input, cwd: this.resolveEffectiveCwd(input.cwd) },
+        ),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.MEMORY_DELETE,
+      (
+        _ev,
+        slug: string,
+        scope: import('../shared/knowledge').MemoryScope,
+        cwd?: string,
+      ) =>
+        deleteMemory(
+          {
+            gooseRoot: this.gooseRoot,
+            dataDir: this.getDataDir(),
+            cwd: this.resolveEffectiveCwd(cwd),
+          },
+          slug,
+          scope,
+        ),
+    );
+    ipcMain.handle(IPC_CHANNELS.MEMORY_SEARCH, (_ev, query: string, cwd?: string) =>
+      searchMemories(
+        {
+          gooseRoot: this.gooseRoot,
+          dataDir: this.getDataDir(),
+          cwd: this.resolveEffectiveCwd(cwd),
+        },
+        query,
+      ),
+    );
     ipcMain.handle(IPC_CHANNELS.RULES_LOAD, () => []);
     ipcMain.handle(IPC_CHANNELS.RULES_SAVE_GLOBAL, () => {
       throw new Error('Rules UI adapter is scheduled for S16-2');

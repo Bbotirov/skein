@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2, Save, Search, Brain, BookText, Bot, Cpu } from 'lucide-react';
+import { Plus, Trash2, Save, Search, Brain, BookText, Bot, Cpu, Pencil } from 'lucide-react';
 import type { EngineStatusDto } from '../../shared/ipc';
 import type { AgentProfile, MemoryEntry, MemoryScope, RuleDoc } from '../../shared/knowledge';
 import type { AgentEngineType, AppSettings } from '../../shared/settings';
@@ -21,6 +21,7 @@ export const MemoryAndRulesPanel: React.FC<{
   const [searchQuery, setSearchQuery] = useState('');
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
   const [showNewForm, setShowNewForm] = useState(false);
+  const [editingSlug, setEditingSlug] = useState<string | undefined>(undefined);
 
   const [newScope, setNewScope] = useState<MemoryScope>('global');
   const [newTitle, setNewTitle] = useState('');
@@ -56,6 +57,7 @@ export const MemoryAndRulesPanel: React.FC<{
     e.preventDefault();
     if (!newTitle.trim() || !newContent.trim() || !window.qoder?.knowledge) return;
     await window.qoder.knowledge.saveMemory({
+      ...(editingSlug ? { slug: editingSlug } : {}),
       scope: newScope,
       title: newTitle.trim(),
       category: newCategory,
@@ -63,12 +65,23 @@ export const MemoryAndRulesPanel: React.FC<{
       content: newContent.trim(),
       cwd: activeCwd,
     });
+    setEditingSlug(undefined);
     setNewTitle('');
     setNewSummary('');
     setNewContent('');
     setShowNewForm(false);
-    pushToast('Memory entry saved and MEMORY.md updated', 'success');
+    pushToast('Memory entry saved', 'success');
     await reloadKnowledge();
+  };
+
+  const handleStartEditMemory = (m: MemoryEntry) => {
+    setEditingSlug(m.slug);
+    setNewScope(m.scope);
+    setNewTitle(m.title);
+    setNewCategory(m.category);
+    setNewSummary(m.summary);
+    setNewContent(m.content);
+    setShowNewForm(true);
   };
 
   const handleDeleteMemory = async (m: MemoryEntry) => {
@@ -99,7 +112,7 @@ export const MemoryAndRulesPanel: React.FC<{
           <div>
             <div style={{ fontSize: 13.5, fontWeight: 500 }}>Global memory</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Remember preferences and facts across projects (~/.qoder-vibe/memory)
+              Remember preferences and facts across projects (Goose Memory extension)
             </div>
           </div>
           <Toggle checked={settings.autoMemoryEnabled} onChange={(v) => void update({ autoMemoryEnabled: v })} />
@@ -142,6 +155,7 @@ export const MemoryAndRulesPanel: React.FC<{
               <button
                 key={sc}
                 type="button"
+                data-testid={`memory-scope-${sc}`}
                 className="qv-btn"
                 style={{
                   height: 28,
@@ -157,6 +171,7 @@ export const MemoryAndRulesPanel: React.FC<{
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <Search size={13} style={{ position: 'absolute', left: 9, color: 'var(--text-muted)' }} />
               <input
+                data-testid="memory-search-input"
                 className="qv-input"
                 style={{ height: 28, width: 170, paddingLeft: 28 }}
                 placeholder="Search memories..."
@@ -166,9 +181,16 @@ export const MemoryAndRulesPanel: React.FC<{
             </div>
             <button
               type="button"
+              data-testid="memory-new-btn"
               className="qv-btn qv-btn-primary"
               style={{ height: 28 }}
-              onClick={() => setShowNewForm((v) => !v)}
+              onClick={() => {
+                setEditingSlug(undefined);
+                setNewTitle('');
+                setNewSummary('');
+                setNewContent('');
+                setShowNewForm((v) => !v);
+              }}
             >
               <Plus size={13} />
               <span>New memory</span>
@@ -178,6 +200,7 @@ export const MemoryAndRulesPanel: React.FC<{
 
         {showNewForm && (
           <form
+            data-testid="memory-form"
             onSubmit={(e) => void handleSaveMemory(e)}
             style={{
               padding: '14px 18px',
@@ -190,17 +213,18 @@ export const MemoryAndRulesPanel: React.FC<{
           >
             <div style={{ display: 'flex', gap: 8 }}>
               <select
+                data-testid="memory-form-scope"
                 className="qv-select"
                 style={{ width: 120 }}
                 value={newScope}
+                disabled={Boolean(editingSlug)}
                 onChange={(e) => setNewScope(e.target.value as MemoryScope)}
               >
                 <option value="global">Global</option>
-                <option value="project" disabled={!activeCwd}>
-                  Project
-                </option>
+                <option value="project">Project</option>
               </select>
               <input
+                data-testid="memory-form-title"
                 className="qv-input"
                 style={{ flex: 1 }}
                 placeholder="Memory title / slug (e.g. coding-conventions)"
@@ -208,6 +232,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 onChange={(e) => setNewTitle(e.target.value)}
               />
               <select
+                data-testid="memory-form-category"
                 className="qv-select"
                 style={{ width: 150 }}
                 value={newCategory}
@@ -216,30 +241,41 @@ export const MemoryAndRulesPanel: React.FC<{
                 <option value="specification">specification</option>
                 <option value="user_profile">user_profile</option>
                 <option value="user_habit">user_habit</option>
+                <option value="preferences">preferences</option>
+                <option value="project_facts">project_facts</option>
                 <option value="fact">fact</option>
                 <option value="lesson">lesson</option>
               </select>
             </div>
             <input
+              data-testid="memory-form-summary"
               className="qv-input"
-              placeholder="One-line summary for MEMORY.md index"
+              placeholder="One-line summary"
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
             />
             <textarea
+              data-testid="memory-form-content"
               className="qv-textarea"
               rows={3}
-              placeholder="Markdown memory body..."
+              placeholder="Memory text..."
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="qv-btn" onClick={() => setShowNewForm(false)}>
+              <button
+                type="button"
+                className="qv-btn"
+                onClick={() => {
+                  setEditingSlug(undefined);
+                  setShowNewForm(false);
+                }}
+              >
                 Cancel
               </button>
-              <button type="submit" className="qv-btn qv-btn-primary">
+              <button type="submit" data-testid="memory-form-save" className="qv-btn qv-btn-primary">
                 <Save size={13} />
-                <span>Save memory</span>
+                <span>{editingSlug ? 'Update memory' : 'Save memory'}</span>
               </button>
             </div>
           </form>
@@ -254,6 +290,7 @@ export const MemoryAndRulesPanel: React.FC<{
             {memories.map((m, idx) => (
               <div
                 key={`${m.scope}-${m.slug}`}
+                data-testid={`memory-item-${m.slug}`}
                 style={{
                   padding: '12px 18px',
                   borderBottom: idx === memories.length - 1 ? 'none' : '1px solid var(--border-subtle)',
@@ -282,15 +319,28 @@ export const MemoryAndRulesPanel: React.FC<{
                     {m.summary}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="qv-btn"
-                  style={{ height: 28, color: 'var(--danger-soft)' }}
-                  aria-label={`Delete ${m.slug}`}
-                  onClick={() => void handleDeleteMemory(m)}
-                >
-                  <Trash2 size={13} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    data-testid={`memory-edit-${m.slug}`}
+                    className="qv-btn"
+                    style={{ height: 28 }}
+                    aria-label={`Edit ${m.slug}`}
+                    onClick={() => handleStartEditMemory(m)}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`memory-delete-${m.slug}`}
+                    className="qv-btn"
+                    style={{ height: 28, color: 'var(--danger-soft)' }}
+                    aria-label={`Delete ${m.slug}`}
+                    onClick={() => void handleDeleteMemory(m)}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
