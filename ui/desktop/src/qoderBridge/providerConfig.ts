@@ -1,0 +1,333 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { McpServer } from '@agentclientprotocol/sdk/unstable';
+import type { AppSettings, CustomModelConfig, ModelProviderConfig } from '../shared/settings';
+
+export const NVIDIA_PROVIDER_ID = 'custom_nvidia_nim';
+export const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+export const QODER_NVIDIA_PROVIDER_ID = 'nvidia-nim';
+export const QODER_NVIDIA_MODEL_ID = `${QODER_NVIDIA_PROVIDER_ID}::${NVIDIA_DEFAULT_MODEL}`;
+
+export const E2E_MOCK_PROVIDER_ID = 'custom_e2e_mock';
+export const E2E_MOCK_MODEL = 'e2e-mock-model';
+export const QODER_E2E_PROVIDER_ID = 'e2e-mock';
+export const QODER_E2E_MODEL_ID = `${QODER_E2E_PROVIDER_ID}::${E2E_MOCK_MODEL}`;
+
+export function writeUtf8NoBom(filePath: string, content: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const clean = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+  fs.writeFileSync(filePath, clean, { encoding: 'utf8' });
+}
+
+export function resolveGooseEndpoint(
+  rawBaseUrl: string,
+  protocol: 'openai' | 'anthropic' | 'openai-responses',
+): { baseUrl: string; basePath?: string } {
+  const normalized = rawBaseUrl.trim().replace(/\/+$/, '');
+  if (protocol === 'anthropic') {
+    return {
+      baseUrl: normalized.replace(/\/v1$/i, '') || normalized,
+    };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return { baseUrl: normalized };
+  }
+
+  const trimmedPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
+  const basePath = trimmedPath.endsWith('chat/completions')
+    ? trimmedPath
+    : trimmedPath
+      ? `${trimmedPath}/chat/completions`
+      : 'v1/chat/completions';
+
+  return {
+    baseUrl: `${parsed.origin}${parsed.search}`,
+    basePath,
+  };
+}
+
+export function buildDefaultConfigYaml(): string {
+  return [
+    'GOOSE_MODE: approve',
+    'extensions:',
+    '  developer:',
+    '    enabled: true',
+    '    type: builtin',
+    '    name: developer',
+    '    display_name: Developer',
+    '    description: General development tools useful for software engineering.',
+    '    timeout: 300',
+    '  computercontroller:',
+    '    enabled: false',
+    '    type: builtin',
+    '    name: computercontroller',
+    '    display_name: Computer Controller',
+    '    description: General computer control tools.',
+    '    timeout: 300',
+    '  memory:',
+    '    enabled: false',
+    '    type: builtin',
+    '    name: memory',
+    '    display_name: Memory',
+    '    description: Teach goose your preferences as you go.',
+    '    timeout: 300',
+    '  autovisualiser:',
+    '    enabled: false',
+    '    type: builtin',
+    '    name: autovisualiser',
+    '    display_name: Auto Visualiser',
+    '    description: Automatically see your data with UI generation.',
+    '    timeout: 300',
+    '  tutorial:',
+    '    enabled: false',
+    '    type: builtin',
+    '    name: tutorial',
+    '    display_name: Tutorial',
+    '    description: Access interactive tutorials and guides.',
+    '',
+  ].join('\n');
+}
+
+export function toSafeProviderSlug(providerId: string): string {
+  const base = providerId
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/_+/g, '_')
+    .toUpperCase();
+  const safe = base || 'PROVIDER';
+  return /^\d/.test(safe) ? `P_${safe}` : safe;
+}
+
+export function toGooseCustomProviderName(providerId: string): string {
+  if (providerId === QODER_NVIDIA_PROVIDER_ID || providerId === NVIDIA_PROVIDER_ID) {
+    return NVIDIA_PROVIDER_ID;
+  }
+  if (providerId === QODER_E2E_PROVIDER_ID || providerId === E2E_MOCK_PROVIDER_ID) {
+    return E2E_MOCK_PROVIDER_ID;
+  }
+  if (providerId.startsWith('custom_')) {
+    return providerId;
+  }
+  return `custom_qoder_${toSafeProviderSlug(providerId).toLowerCase()}`;
+}
+
+export function getNvidiaEnvKeySet(): boolean {
+  return Boolean(process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0);
+}
+
+export function ensureIsolatedGooseProviders(gooseRoot?: string): {
+  defaultProvider?: string;
+  defaultModel?: string;
+  defaultCwd?: string;
+} {
+  if (!gooseRoot || !gooseRoot.trim()) {
+    return {};
+  }
+
+  const root = path.resolve(gooseRoot.trim());
+  const configDir = path.join(root, 'config');
+  const customProvidersDir = path.join(configDir, 'custom_providers');
+  const dataDir = path.join(root, 'data');
+  const stateDir = path.join(root, 'state');
+  const defaultCwd = path.join(root, 'default-cwd');
+
+  for (const dir of [root, configDir, customProvidersDir, dataDir, stateDir, defaultCwd]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  const configPath = path.join(configDir, 'config.yaml');
+  if (!fs.existsSync(configPath)) {
+    writeUtf8NoBom(configPath, buildDefaultConfigYaml());
+  }
+
+  let defaultProvider: string | undefined;
+  let defaultModel: string | undefined;
+
+  if (getNvidiaEnvKeySet()) {
+    const nvidiaPayload = {
+      name: NVIDIA_PROVIDER_ID,
+      engine: 'openai',
+      display_name: 'NVIDIA NIM',
+      description: 'NVIDIA NIM OpenAI-compatible provider (key from NVIDIA_API_KEY env)',
+      api_key_env: 'NVIDIA_API_KEY',
+      base_url: 'https://integrate.api.nvidia.com',
+      base_path: 'v1/chat/completions',
+      models: [
+        { name: NVIDIA_DEFAULT_MODEL, context_limit: 131072, reasoning: true },
+        { name: 'z-ai/glm-5.3-flash', context_limit: 131072, reasoning: true },
+        { name: 'minimaxai/minimax-m3.1-flash', context_limit: 131072, reasoning: true },
+      ],
+      supports_streaming: true,
+      requires_auth: true,
+      dynamic_models: true,
+    };
+    writeUtf8NoBom(
+      path.join(customProvidersDir, `${NVIDIA_PROVIDER_ID}.json`),
+      `${JSON.stringify(nvidiaPayload, null, 2)}\n`,
+    );
+    defaultProvider = NVIDIA_PROVIDER_ID;
+    defaultModel = NVIDIA_DEFAULT_MODEL;
+  }
+
+  const mockUrl = process.env.QODER_E2E_MOCK_URL?.trim();
+  if (mockUrl) {
+    const endpoint = resolveGooseEndpoint(mockUrl, 'openai');
+    const mockPayload = {
+      name: E2E_MOCK_PROVIDER_ID,
+      engine: 'openai',
+      display_name: 'E2E Mock OpenAI',
+      description: 'Local OpenAI-compatible mock server for E2E verification',
+      api_key_env: '',
+      base_url: endpoint.baseUrl,
+      ...(endpoint.basePath ? { base_path: endpoint.basePath } : {}),
+      models: [{ name: E2E_MOCK_MODEL, context_limit: 128000, reasoning: true }],
+      supports_streaming: true,
+      requires_auth: false,
+      dynamic_models: false,
+    };
+    writeUtf8NoBom(
+      path.join(customProvidersDir, `${E2E_MOCK_PROVIDER_ID}.json`),
+      `${JSON.stringify(mockPayload, null, 2)}\n`,
+    );
+    defaultProvider = E2E_MOCK_PROVIDER_ID;
+    defaultModel = E2E_MOCK_MODEL;
+  }
+
+  return { defaultProvider, defaultModel, defaultCwd };
+}
+
+export function writeCustomProviderFileInRoot(
+  gooseRoot: string,
+  provider: ModelProviderConfig,
+  customModels: CustomModelConfig[],
+  envVarName: string,
+): { gooseProviderName: string; filePath: string } {
+  const customProvidersDir = path.join(path.resolve(gooseRoot), 'config', 'custom_providers');
+  fs.mkdirSync(customProvidersDir, { recursive: true });
+  const gooseProviderName = toGooseCustomProviderName(provider.id);
+  const endpoint = resolveGooseEndpoint(provider.baseUrl, provider.protocol);
+  const matching = customModels.filter((cm) => cm.providerId === provider.id);
+  const modelNames = Array.from(
+    new Set([...provider.models, ...matching.map((cm) => cm.model)].map((s) => s.trim()).filter(Boolean)),
+  );
+  const models = modelNames.map((name) => {
+    const cm = matching.find((m) => m.model === name);
+    return {
+      name,
+      context_limit: cm?.contextWindow ?? 128000,
+      reasoning: cm ? cm.capabilities.includes('thinking') : true,
+    };
+  });
+
+  const payload = {
+    name: gooseProviderName,
+    engine: provider.protocol === 'anthropic' ? 'anthropic' : 'openai',
+    display_name: provider.label?.trim() || provider.id,
+    description: 'Configured in Qoder (vibe)',
+    api_key_env: provider.authType === 'none' ? '' : envVarName,
+    base_url: endpoint.baseUrl,
+    ...(endpoint.basePath ? { base_path: endpoint.basePath } : {}),
+    models,
+    supports_streaming: true,
+    requires_auth: provider.authType !== 'none',
+    dynamic_models: models.length === 0,
+  };
+
+  const filePath = path.join(customProvidersDir, `${gooseProviderName}.json`);
+  writeUtf8NoBom(filePath, `${JSON.stringify(payload, null, 2)}\n`);
+  return { gooseProviderName, filePath };
+}
+
+export function resolveProviderAndModel(
+  modelId: string,
+  settings: AppSettings,
+): { providerId: string; modelName: string } | null {
+  const clean = modelId.trim();
+  if (clean.startsWith('goose::')) {
+    const rest = clean.slice('goose::'.length);
+    const sep = rest.indexOf('::');
+    if (sep > 0) {
+      return {
+        providerId: rest.slice(0, sep),
+        modelName: rest.slice(sep + 2),
+      };
+    }
+  }
+
+  const cm = settings.model.customModels.find((m) => m.id === clean);
+  if (cm) {
+    return {
+      providerId: toGooseCustomProviderName(cm.providerId),
+      modelName: cm.model,
+    };
+  }
+
+  if (clean.includes('::')) {
+    const [provId, ...rest] = clean.split('::');
+    const modelName = rest.join('::');
+    if (provId && modelName) {
+      return {
+        providerId: toGooseCustomProviderName(provId),
+        modelName,
+      };
+    }
+  }
+
+  if (process.env.QODER_E2E_MOCK_URL?.trim()) {
+    return { providerId: E2E_MOCK_PROVIDER_ID, modelName: E2E_MOCK_MODEL };
+  }
+  if (getNvidiaEnvKeySet()) {
+    return { providerId: NVIDIA_PROVIDER_ID, modelName: NVIDIA_DEFAULT_MODEL };
+  }
+
+  return null;
+}
+
+export function parseE2eMcpServers(): McpServer[] {
+  const raw = process.env.QODER_E2E_MCP_SERVERS?.trim();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const result: McpServer[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      if (typeof obj.name !== 'string' || !obj.name.trim()) continue;
+      if (typeof obj.command === 'string' && obj.command.trim()) {
+        result.push({
+          name: obj.name.trim(),
+          command: obj.command.trim(),
+          args: Array.isArray(obj.args) ? obj.args.map(String) : [],
+          env:
+            obj.env && typeof obj.env === 'object'
+              ? Object.entries(obj.env as Record<string, unknown>).map(([name, value]) => ({
+                  name,
+                  value: String(value ?? ''),
+                }))
+              : [],
+        });
+      } else if (typeof obj.url === 'string' && obj.url.trim()) {
+        result.push({
+          type: 'http',
+          name: obj.name.trim(),
+          url: obj.url.trim(),
+          headers: [],
+        });
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+export function hashForRedaction(secret: string): string {
+  return crypto.createHash('sha256').update(secret).digest('hex').slice(0, 12);
+}

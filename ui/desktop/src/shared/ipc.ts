@@ -27,7 +27,12 @@ import type {
 } from './knowledge';
 import type { AddMcpServerInput, McpServerStatus } from './mcp';
 import type { DesktopPetState, PetActionPayload, PetCatalogEntry, PetPhase, PetPointerSample } from './pet';
-import type { AppShotPayload, ComputerAppInfo, ComputerUseRuntimeStatus } from './computerUse';
+import type {
+  AppShotPayload,
+  ComputerAppInfo,
+  ComputerUseBannerState,
+  ComputerUseRuntimeStatus,
+} from './computerUse';
 import type { QBotCreateInput, QBotRecord, QBotUpdateInput } from './qbot';
 import type { PathInspectionResult, WorkspacePathValidationResult } from './dnd';
 
@@ -140,6 +145,9 @@ export const IPC_CHANNELS = {
   COMPUTER_USE_LIST_APPS: 'computer-use:list-apps',
   COMPUTER_USE_CAPTURE_APPSHOT: 'computer-use:capture-appshot',
   COMPUTER_USE_APPSHOT_CAPTURED: 'computer-use:appshot-captured',
+  COMPUTER_USE_BANNER_STATE: 'computer-use:banner-state',
+  COMPUTER_USE_CANCEL_ACTIVE: 'computer-use:cancel-active',
+  COMPUTER_USE_BANNER_CHANGED: 'computer-use:banner-changed',
 
   AUTOMATIONS_LIST: 'automations:list',
   AUTOMATIONS_CREATE: 'automations:create',
@@ -397,6 +405,9 @@ export interface ComputerUseApi {
   listApps: (includeAll?: boolean) => Promise<ComputerAppInfo[]>;
   captureAppShot: (opts?: { allowSelf?: boolean; emitEvent?: boolean }) => Promise<AppShotPayload>;
   onAppShotCaptured: (cb: (payload: AppShotPayload) => void) => () => void;
+  getBannerState: () => Promise<ComputerUseBannerState>;
+  cancelActive: () => Promise<boolean>;
+  onBannerStateChanged: (cb: (state: ComputerUseBannerState) => void) => () => void;
 }
 
 export interface DeepLinkPayload {

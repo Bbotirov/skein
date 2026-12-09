@@ -1,0 +1,337 @@
+import crypto from 'node:crypto';
+import {
+  DEFAULT_GOOSE_MCP_HOST_CAPABILITIES,
+  type AddConfigExtensionRequest_unstable,
+  type ExportSessionResponse_unstable,
+  type GetConfigExtensionsResponse_unstable,
+  type GetSessionInfoResponse_unstable,
+  type ListProvidersResponse_unstable,
+} from '@aaif/goose-acp-client';
+import {
+  methods,
+  PROTOCOL_VERSION,
+  type ListSessionsResponse,
+  type LoadSessionResponse,
+  type McpServer,
+  type NewSessionResponse,
+  type PromptResponse,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+  type SessionNotification,
+  type ContentBlock,
+} from '@agentclientprotocol/sdk/unstable';
+import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
+import { connectGooseAcpClient, type GooseAcpClient } from '../acp/gooseAcpClient';
+import type { ApprovalDecision } from '../shared/tools';
+import { mapDecisionToOptionId } from './eventTranslator';
+
+export interface AcpHostListeners {
+  onSessionUpdate: (sessionId: string, update: Record<string, unknown>) => void;
+  onPermissionRequest: (approvalId: string, request: RequestPermissionRequest) => void;
+}
+
+interface PendingPermission {
+  approvalId: string;
+  sessionId: string;
+  request: RequestPermissionRequest;
+  resolve: (response: RequestPermissionResponse) => void;
+}
+
+export class AcpHostClient {
+  private acpUrl: string;
+  private listeners: AcpHostListeners;
+  private client: GooseAcpClient | null = null;
+  private connectPromise: Promise<GooseAcpClient> | null = null;
+  private replayBuffers = new Map<string, Record<string, unknown>[]>();
+  private pendingPermissions = new Map<string, PendingPermission>();
+
+  constructor(acpUrl: string, listeners: AcpHostListeners) {
+    this.acpUrl = acpUrl;
+    this.listeners = listeners;
+  }
+
+  public updateUrl(nextUrl: string): void {
+    if (this.acpUrl !== nextUrl) {
+      this.close();
+      this.acpUrl = nextUrl;
+    }
+  }
+
+  public isConnected(): boolean {
+    return this.client !== null;
+  }
+
+  public async getClient(): Promise<GooseAcpClient> {
+    if (this.client) return this.client;
+    if (!this.connectPromise) {
+      this.connectPromise = this.openConnection().catch((err) => {
+        this.connectPromise = null;
+        throw err;
+      });
+    }
+    return this.connectPromise;
+  }
+
+  private async openConnection(): Promise<GooseAcpClient> {
+    const stream = createWebSocketStream(this.acpUrl, { protocols: [] });
+    const client = connectGooseAcpClient(stream, {
+      requestPermission: async (request) => this.handlePermissionRequest(request),
+      sessionUpdate: async (notification) => this.handleSessionNotification(notification),
+      createElicitation: async () => ({ action: 'cancel' }),
+      unstable_sessionRecipeRequestParams: async () => ({ values: {} }),
+      unstable_sessionUpdate: async () => undefined,
+      unstable_providerDeviceCode: async () => undefined,
+    });
+
+    await client.connection.agent.request(methods.agent.initialize, {
+      protocolVersion: PROTOCOL_VERSION,
+      clientCapabilities: {
+        elicitation: { form: {} },
+        _meta: {
+          goose: {
+            mcpHostCapabilities: DEFAULT_GOOSE_MCP_HOST_CAPABILITIES,
+            customNotifications: true,
+            recipeParameterRequests: false,
+          },
+        },
+      },
+      clientInfo: {
+        name: 'qoder-goose-shell',
+        version: '1.62.0',
+      },
+    });
+
+    this.client = client;
+    return client;
+  }
+
+  private async handleSessionNotification(notification: SessionNotification): Promise<void> {
+    const sessionId = String(notification.sessionId);
+    const update = notification.update as unknown as Record<string, unknown>;
+    const buffer = this.replayBuffers.get(sessionId);
+    if (buffer) {
+      buffer.push(update);
+      return;
+    }
+    this.listeners.onSessionUpdate(sessionId, update);
+  }
+
+  private handlePermissionRequest(
+    request: RequestPermissionRequest,
+  ): Promise<RequestPermissionResponse> {
+    const sessionId = String(request.sessionId);
+    const approvalId = `${request.toolCall.toolCallId}::${crypto.randomUUID()}`;
+    return new Promise<RequestPermissionResponse>((resolve) => {
+      this.pendingPermissions.set(approvalId, {
+        approvalId,
+        sessionId,
+        request,
+        resolve,
+      });
+      this.listeners.onPermissionRequest(approvalId, request);
+    });
+  }
+
+  public respondPermission(approvalId: string, decision: ApprovalDecision): boolean {
+    const pending = this.pendingPermissions.get(approvalId);
+    if (!pending) return false;
+    this.pendingPermissions.delete(approvalId);
+    const optionId = mapDecisionToOptionId(decision, pending.request.options);
+    if (!optionId) {
+      pending.resolve({ outcome: { outcome: 'cancelled' } });
+      return true;
+    }
+    pending.resolve({
+      outcome: {
+        outcome: 'selected',
+        optionId,
+      },
+    });
+    return true;
+  }
+
+  public cancelPermissionsForSession(sessionId: string): void {
+    for (const [id, pending] of this.pendingPermissions.entries()) {
+      if (pending.sessionId === sessionId) {
+        this.pendingPermissions.delete(id);
+        pending.resolve({ outcome: { outcome: 'cancelled' } });
+      }
+    }
+  }
+
+  public async listSessions(): Promise<ListSessionsResponse> {
+    const client = await this.getClient();
+    return client.connection.agent.request(methods.agent.session.list, {
+      _meta: {
+        types: ['user', 'scheduled', 'acp'],
+      },
+    });
+  }
+
+  public async newSession(
+    cwd: string,
+    mcpServers: McpServer[] = [],
+  ): Promise<NewSessionResponse> {
+    const client = await this.getClient();
+    return client.connection.agent.request(methods.agent.session.new, {
+      cwd,
+      mcpServers,
+      _meta: { client: 'goose-desktop' },
+    });
+  }
+
+  public async loadSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServer[] = [],
+  ): Promise<{ response: LoadSessionResponse; replayUpdates: Record<string, unknown>[] }> {
+    const client = await this.getClient();
+    const buffer: Record<string, unknown>[] = [];
+    this.replayBuffers.set(sessionId, buffer);
+    try {
+      const response = await client.connection.agent.request(methods.agent.session.load, {
+        sessionId,
+        cwd,
+        mcpServers,
+      });
+      return { response, replayUpdates: buffer };
+    } finally {
+      this.replayBuffers.delete(sessionId);
+    }
+  }
+
+  public async getSessionInfo(sessionId: string): Promise<GetSessionInfoResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.sessionInfo_unstable({ sessionId });
+  }
+
+  public async deleteSession(sessionId: string): Promise<void> {
+    const client = await this.getClient();
+    await client.connection.agent.request(methods.agent.session.delete, { sessionId });
+  }
+
+  public async renameSession(sessionId: string, title: string): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.sessionRename_unstable({ sessionId, title });
+  }
+
+  public async setArchived(sessionId: string, archived: boolean): Promise<void> {
+    const client = await this.getClient();
+    if (archived) {
+      await client.goose.sessionArchive_unstable({ sessionId });
+    } else {
+      await client.goose.sessionUnarchive_unstable({ sessionId });
+    }
+  }
+
+  public async exportSession(
+    sessionId: string,
+    format: 'json' | 'markdown',
+  ): Promise<ExportSessionResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.sessionExport_unstable({ sessionId, format });
+  }
+
+  public async setSessionMode(
+    sessionId: string,
+    modeId: 'auto' | 'approve' | 'smart_approve',
+  ): Promise<void> {
+    const client = await this.getClient();
+    await client.connection.agent.request(methods.agent.session.setMode, {
+      sessionId,
+      modeId,
+    });
+  }
+
+  public async setSessionProviderModel(
+    sessionId: string,
+    providerId: string,
+    modelName: string,
+    thinkingEffort?: string,
+  ): Promise<void> {
+    const client = await this.getClient();
+    await client.connection.agent.request(methods.agent.session.setConfigOption, {
+      sessionId,
+      configId: 'provider',
+      value: providerId,
+    });
+    await client.connection.agent.request(methods.agent.session.setConfigOption, {
+      sessionId,
+      configId: 'model',
+      value: modelName,
+    });
+    if (thinkingEffort) {
+      try {
+        await client.connection.agent.request(methods.agent.session.setConfigOption, {
+          sessionId,
+          configId: 'thinking_effort',
+          value: thinkingEffort,
+        });
+      } catch {
+        // Not all models/providers expose thinking_effort config option
+      }
+    }
+  }
+
+  public async promptSession(
+    sessionId: string,
+    prompt: ContentBlock[],
+  ): Promise<PromptResponse> {
+    const client = await this.getClient();
+    return client.connection.agent.request(methods.agent.session.prompt, {
+      sessionId,
+      prompt,
+    });
+  }
+
+  public async cancelPrompt(sessionId: string): Promise<void> {
+    this.cancelPermissionsForSession(sessionId);
+    const client = await this.getClient();
+    await client.connection.agent.notify(methods.agent.session.cancel, { sessionId });
+  }
+
+  public async listProviders(): Promise<ListProvidersResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.providersList_unstable({});
+  }
+
+  public async listConfigExtensions(): Promise<GetConfigExtensionsResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.configExtensionsList_unstable({});
+  }
+
+  public async setConfigExtensionEnabled(configKey: string, enabled: boolean): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.configExtensionsSetEnabled_unstable({ configKey, enabled });
+  }
+
+  public async addConfigExtension(
+    extension: AddConfigExtensionRequest_unstable['extension'],
+    enabled = true,
+  ): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.configExtensionsAdd_unstable({ extension, enabled });
+  }
+
+  public async removeConfigExtension(configKey: string): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.configExtensionsRemove_unstable({ configKey });
+  }
+
+  public close(): void {
+    for (const pending of this.pendingPermissions.values()) {
+      pending.resolve({ outcome: { outcome: 'cancelled' } });
+    }
+    this.pendingPermissions.clear();
+    this.replayBuffers.clear();
+    if (this.client) {
+      try {
+        this.client.connection.close();
+      } catch {
+        // Ignore close errors
+      }
+      this.client = null;
+    }
+    this.connectPromise = null;
+  }
+}

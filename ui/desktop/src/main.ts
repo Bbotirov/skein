@@ -29,7 +29,14 @@ import { execFileSync, spawn, execFile } from 'child_process';
 import { connectRemoteBackend } from './remoteBackends';
 import { installBackendCertificateVerifiers } from './backendCertificateVerifier';
 import { configureProxy } from './proxy';
-import { startGooseServe } from './gooseServe';
+import { startGooseServe, findGooseBinaryPath } from './gooseServe';
+import { ensureIsolatedGooseProviders } from './qoderBridge/providerConfig';
+import {
+  attachQoderBridgeWindow,
+  getQoderBridgeRuntime,
+  registerQoderBridgeIpc,
+  shutdownQoderBridge,
+} from './qoderBridge/registerBridge';
 import { getLoginShellPath } from './loginShellPath';
 import { GooseServeLeaseRegistry, type GooseServeLease } from './gooseServeLeaseRegistry';
 import { normalizeAcpHttpBaseUrl } from './acp/url';
@@ -178,6 +185,15 @@ function translateMenuLabels(items: MenuItem[]): void {
       translateMenuLabels(item.submenu.items);
     }
   }
+}
+
+// Apply isolated userData directory BEFORE SETTINGS_FILE and single-instance lock
+const userDataArg = process.argv.find((arg) => arg.startsWith('--user-data-dir='));
+const overrideUserDataDir =
+  process.env.QODER_USER_DATA_DIR?.trim() ||
+  (userDataArg ? userDataArg.slice('--user-data-dir='.length).trim() : '');
+if (overrideUserDataDir) {
+  app.setPath('userData', path.resolve(overrideUserDataDir));
 }
 
 // Settings management
@@ -441,9 +457,9 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
 
 // Apply single instance lock on Windows and Linux where it's needed for deep links
 // macOS uses the 'open-url' event instead
-let gotTheLock: boolean;
+let gotTheLock = true;
 let openUrlHandledLaunch = false;
-if (process.platform !== 'darwin') {
+if (process.platform !== 'darwin' && process.env.QODER_E2E !== '1') {
   gotTheLock = app.requestSingleInstanceLock();
 
   if (!gotTheLock) {
@@ -997,8 +1013,8 @@ const createChat = async (
     initialMessage,
     initialMessageNoAutoSubmit,
     dir,
-    resumeSessionId,
-    viewType,
+    resumeSessionId: _resumeSessionId,
+    viewType: _viewType,
     recipeDeeplink,
     recipeId,
     scheduledJobId,
@@ -1151,16 +1167,32 @@ const createChat = async (
     const localCertificateTrust = trustBackendCertificate('127.0.0.1', null);
 
     const loginShellPath = await getLoginShellPath(log);
+    const isolatedDefaults = ensureIsolatedGooseProviders(
+      appConfig.GOOSE_PATH_ROOT as string | undefined
+    );
+    const bridgeRuntime = getQoderBridgeRuntime();
+    const secretEnvMap = bridgeRuntime.getSecretEnvMap();
+    const gooseServeEnv: Record<string, string | undefined> = {
+      ...secretEnvMap,
+      GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
+      ...(appConfig.GOOSE_PATH_ROOT
+        ? { GOOSE_DISABLE_KEYRING: process.env.GOOSE_DISABLE_KEYRING ?? '1' }
+        : {}),
+      ...(isolatedDefaults.defaultProvider
+        ? { GOOSE_PROVIDER: isolatedDefaults.defaultProvider }
+        : {}),
+      ...(isolatedDefaults.defaultModel
+        ? { GOOSE_MODEL: isolatedDefaults.defaultModel }
+        : {}),
+    };
 
     let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
     try {
       gooseServeResult = await startGooseServe({
         serverSecret,
         dir: workingDir,
-        tls: true,
-        env: {
-          GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
-        },
+        tls: false,
+        env: gooseServeEnv,
         loginShellPath,
         isPackaged: app.isPackaged,
         resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
@@ -1168,36 +1200,22 @@ const createChat = async (
         diagnosticsDir: STARTUP_LOGS_DIR,
         readinessFetch: net.fetch as unknown as typeof globalThis.fetch,
       });
-      if (!gooseServeResult.certFingerprint) {
-        await gooseServeResult.cleanup();
-        throw new Error(
-          'goose serve started with TLS but did not return a certificate fingerprint'
-        );
-      }
-
-      const localCertFingerprint = normalizeFingerprint(gooseServeResult.certFingerprint);
-      if (
-        localCertificateTrust.trust.fingerprint &&
-        localCertificateTrust.trust.fingerprint !== localCertFingerprint
-      ) {
-        await gooseServeResult.cleanup();
-        throw new Error('goose serve TLS certificate fingerprint did not match readiness probe');
-      }
-      localCertificateTrust.trust.fingerprint = localCertFingerprint;
     } catch (error) {
       localCertificateTrust.release();
       log.error('goose serve failed to start', error);
-      dialog.showMessageBoxSync({
-        type: 'error',
-        title: 'Goose Failed to Start',
-        message: 'The backend server failed to start.',
-        detail: [
-          'Backend: goose serve',
-          'Readiness check: HTTPS GET /status',
-          `Startup error:\n${errorMessage(error)}`,
-        ].join('\n\n'),
-        buttons: ['OK'],
-      });
+      if (process.env.QODER_E2E !== '1') {
+        dialog.showMessageBoxSync({
+          type: 'error',
+          title: 'Goose Failed to Start',
+          message: 'The backend server failed to start.',
+          detail: [
+            'Backend: goose serve',
+            'Readiness check: HTTP GET /status',
+            `Startup error:\n${errorMessage(error)}`,
+          ].join('\n\n'),
+          buttons: ['OK'],
+        });
+      }
       app.quit();
       return;
     }
@@ -1228,28 +1246,23 @@ const createChat = async (
   let mainWindow: BrowserWindow;
   try {
     mainWindowState = windowStateKeeper({
-      defaultWidth: 940,
-      defaultHeight: 800,
+      defaultWidth: 1380,
+      defaultHeight: 860,
     });
 
     mainWindow = new BrowserWindow({
       show: false,
-      autoHideMenuBar: process.platform === 'linux',
-      titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
-      trafficLightPosition: process.platform === 'darwin' ? { x: 20, y: 16 } : undefined,
-      vibrancy: process.platform === 'darwin' ? 'window' : undefined,
-      frame: process.platform !== 'darwin',
-      // windowStateKeeper persists the outer window bounds (getBounds), so the
-      // window must be restored by outer bounds too. With useContentSize the saved
-      // outer height is reapplied as the content height, growing the window by the
-      // frame height on every launch on framed platforms (#9363).
+      autoHideMenuBar: true,
+      frame: false,
+      backgroundColor: '#10110e',
       x: mainWindowState.x,
       y: mainWindowState.y,
       width: mainWindowState.width,
       height: mainWindowState.height,
-      minWidth: 480,
-      minHeight: 400,
+      minWidth: 900,
+      minHeight: 620,
       resizable: true,
+      title: 'Qoder (vibe)',
       icon: windowIconPath,
       webPreferences: {
         spellcheck: settings.spellcheckEnabled ?? true,
@@ -1294,7 +1307,28 @@ const createChat = async (
     gooseServeLease = null;
   }
 
-  if (!app.isPackaged) {
+  let resolvedGooseBinary: string | null = null;
+  try {
+    resolvedGooseBinary = findGooseBinaryPath({
+      isPackaged: app.isPackaged,
+      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+    });
+  } catch {
+    resolvedGooseBinary = null;
+  }
+  registerQoderBridgeIpc();
+  attachQoderBridgeWindow(
+    mainWindow,
+    gooseServeLeases.get(mainWindow.id),
+    workingDir,
+    resolvedGooseBinary
+  );
+
+  if (
+    !app.isPackaged &&
+    process.env.QODER_E2E !== '1' &&
+    process.env.ENABLE_PLAYWRIGHT !== 'true'
+  ) {
     installExtension(REACT_DEVELOPER_TOOLS, {
       loadExtensionOptions: { allowFileAccess: true },
       session: mainWindow.webContents.session,
@@ -1388,40 +1422,6 @@ const createChat = async (
 
   const windowId = mainWindow.id;
   const url = getAppUrl();
-
-  let appPath = '/';
-  const routeMap: Record<string, string> = {
-    chat: '/',
-    pair: '/pair',
-    settings: '/settings',
-    sessions: '/sessions',
-    schedules: '/schedules',
-    recipes: '/recipes',
-    skills: '/skills',
-    permission: '/permission',
-    ConfigureProviders: '/configure-providers',
-  };
-
-  if (viewType) {
-    appPath = routeMap[viewType] || '/';
-  }
-  if (
-    appPath === '/' &&
-    (recipeDeeplink !== undefined || recipeId !== undefined || initialMessage)
-  ) {
-    appPath = '/pair';
-  }
-
-  let searchParams = new URLSearchParams();
-  if (resumeSessionId) {
-    searchParams.set('resumeSessionId', resumeSessionId);
-    if (appPath === '/') {
-      appPath = '/pair';
-    }
-  }
-
-  // Goose's react app uses HashRouter, so the path + search params follow a #/
-  url.hash = `${appPath}?${searchParams.toString()}`;
   let formattedUrl = formatUrl(url);
   log.info('Opening URL: ', formattedUrl);
   mainWindow.once('ready-to-show', () => {
@@ -2433,9 +2433,12 @@ async function appMain() {
   const rendererSession = session.fromPartition('persist:goose');
   await configureProxy(session.defaultSession, rendererSession);
 
-  // Ensure Windows shims are available before any MCP processes are spawned
-  await ensureWinShims();
+  // Ensure Windows shims are available before any MCP processes are spawned (skip in isolated runs)
+  if (!appConfig.GOOSE_PATH_ROOT && process.env.QODER_E2E !== '1') {
+    await ensureWinShims();
+  }
 
+  registerQoderBridgeIpc();
   registerUpdateIpcHandlers();
 
   // Handle microphone permission requests
@@ -2483,7 +2486,7 @@ async function appMain() {
     callback({ cancel: false, requestHeaders: details.requestHeaders });
   });
 
-  if (settings.showMenuBarIcon) {
+  if (settings.showMenuBarIcon && process.env.QODER_E2E !== '1') {
     createTray();
   }
 
@@ -3098,6 +3101,26 @@ async function getAllowList(): Promise<string[] | null> {
   const yamlContent = await fetchAllowlistContent(process.env.GOOSE_ALLOWLIST);
   return parseAllowlistCommands(yamlContent);
 }
+
+let qoderQuitting = false;
+app.on('before-quit', (event) => {
+  if (qoderQuitting) return;
+  qoderQuitting = true;
+  event.preventDefault();
+  void (async () => {
+    try {
+      await Promise.race([
+        (async () => {
+          await shutdownQoderBridge();
+          await gooseServeLeases.cleanupAll();
+        })(),
+        new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+      ]);
+    } finally {
+      app.quit();
+    }
+  })();
+});
 
 app.on('will-quit', async () => {
   const gooseServeLeaseCount = gooseServeLeases.activeLeaseCount();

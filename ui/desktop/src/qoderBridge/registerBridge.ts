@@ -1,0 +1,1487 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
+import type { GooseExtensionEntry } from '@aaif/goose-acp-client';
+import type { GooseServeLease } from '../gooseServeLeaseRegistry';
+import {
+  IPC_CHANNELS,
+  type AppInfo,
+  type EngineStatusDto,
+  type LaunchContext,
+} from '../shared/ipc';
+import type { SendChatRequest, StreamEvent } from '../shared/chat';
+import type { ComputerUseBannerState } from '../shared/computerUse';
+import type { AddMcpServerInput, McpServerStatus } from '../shared/mcp';
+import type {
+  AddProviderInput,
+  ModelDescriptor,
+  SafeProviderView,
+  ValidationRequest,
+  ValidationResult,
+} from '../shared/models';
+import type { DesktopPetState, PetActionPayload, PetPhase } from '../shared/pet';
+import type { SessionDetail, SessionStateFile, SessionSummary } from '../shared/session';
+import { slugifyPath } from '../shared/session';
+import type { ApprovalDecision } from '../shared/tools';
+import { AcpHostClient } from './acpHost';
+import {
+  createTurnStreamState,
+  mapPermissionModeToGooseMode,
+  reconstructMessagesFromReplay,
+  translatePermissionRequest,
+  translateSessionUpdateToStreamEvents,
+  type AcpTurnStreamState,
+} from './eventTranslator';
+import {
+  getNvidiaEnvKeySet,
+  parseE2eMcpServers,
+  resolveProviderAndModel,
+  toGooseCustomProviderName,
+  toSafeProviderSlug,
+  writeCustomProviderFileInRoot,
+} from './providerConfig';
+import { QoderUiStore } from './uiStore';
+
+export interface OverlayBridgeHooks {
+  onRunStart(sessionId: string, title: string): void;
+  onToolStart(
+    sessionId: string,
+    title: string,
+    toolId: string,
+    toolName: string,
+    isComputerControl: boolean,
+  ): void;
+  onToolEnd(sessionId: string, toolId: string, isComputerControl: boolean): void;
+  onApprovalWaiting(sessionId: string, waiting: boolean): void;
+  onRunEnd(sessionId: string, phase: 'idle' | 'failed'): void;
+  getBannerState(): ComputerUseBannerState;
+  cancelActive(): Promise<boolean>;
+  getPetState(): DesktopPetState;
+  setPetEnabled(enabled: boolean): DesktopPetState;
+  setPetSize(sizePercent: number): DesktopPetState;
+  setActivePet(petId: string): DesktopPetState;
+  setDemoActivity(demo: {
+    phase: PetPhase;
+    title: string;
+    detail: string;
+    activityOpen?: boolean;
+  }): DesktopPetState;
+  captureShots(): Promise<{ petShot: string; companionShot: string }>;
+  closeAll(): void;
+}
+
+interface ActiveRun {
+  runId: string;
+  messageId: string;
+  title: string;
+  aborted: boolean;
+  streamState: AcpTurnStreamState;
+}
+
+class QoderBridgeRuntime {
+  private mainWindow: BrowserWindow | null = null;
+  private lease: GooseServeLease | null = null;
+  private acpHost: AcpHostClient | null = null;
+  private uiStore: QoderUiStore;
+  private gooseRoot: string | undefined;
+  private defaultWorkingDir: string;
+  private gooseBinaryPath: string | null = null;
+  private activeRuns = new Map<string, ActiveRun>();
+  private overlayHooks: OverlayBridgeHooks | null = null;
+  private ipcRegistered = false;
+
+  constructor() {
+    this.gooseRoot = process.env.GOOSE_PATH_ROOT?.trim() || undefined;
+    const uiDir = this.gooseRoot
+      ? path.join(this.gooseRoot, 'qoder-ui')
+      : path.join(app.getPath('userData'), 'qoder-ui');
+    this.uiStore = new QoderUiStore(uiDir);
+    this.defaultWorkingDir = this.gooseRoot
+      ? path.join(this.gooseRoot, 'default-cwd')
+      : os.homedir();
+    fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
+  }
+
+  public getUiStore(): QoderUiStore {
+    return this.uiStore;
+  }
+
+  public getSecretEnvMap(): Record<string, string> {
+    return this.uiStore.getSecretEnvMap();
+  }
+
+  public setOverlayHooks(hooks: OverlayBridgeHooks): void {
+    this.overlayHooks = hooks;
+  }
+
+  public attachMainWindow(
+    win: BrowserWindow,
+    lease: GooseServeLease | null,
+    workingDir: string,
+    gooseBinaryPath?: string | null,
+  ): void {
+    this.mainWindow = win;
+    this.lease = lease;
+    if (workingDir && fs.existsSync(workingDir)) {
+      this.defaultWorkingDir = workingDir;
+    }
+    if (gooseBinaryPath !== undefined) {
+      this.gooseBinaryPath = gooseBinaryPath;
+    }
+
+    if (lease?.acpUrl) {
+      if (this.acpHost) {
+        this.acpHost.updateUrl(lease.acpUrl);
+      } else {
+        this.acpHost = new AcpHostClient(lease.acpUrl, {
+          onSessionUpdate: (sessionId, update) => this.handleLiveSessionUpdate(sessionId, update),
+          onPermissionRequest: (approvalId, req) => this.handlePermissionRequest(approvalId, req),
+        });
+      }
+      // Pre-warm ACP handshake in background so engine status & session list are instant
+      void this.acpHost.getClient().catch(() => undefined);
+    }
+
+    const pushWinState = () => {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.WINDOW_STATE_CHANGED, {
+          isMaximized: win.isMaximized(),
+          isFullScreen: win.isFullScreen(),
+        });
+      }
+    };
+    win.on('maximize', pushWinState);
+    win.on('unmaximize', pushWinState);
+    win.on('enter-full-screen', pushWinState);
+    win.on('leave-full-screen', pushWinState);
+    win.once('closed', () => {
+      if (this.mainWindow === win) {
+        this.mainWindow = null;
+      }
+    });
+  }
+
+  public getMainWindow(): BrowserWindow | null {
+    return this.mainWindow && !this.mainWindow.isDestroyed() ? this.mainWindow : null;
+  }
+
+  public async abortSession(sessionId: string): Promise<boolean> {
+    const run = this.activeRuns.get(sessionId);
+    if (run) {
+      run.aborted = true;
+    }
+    this.overlayHooks?.onRunEnd(sessionId, 'idle');
+    if (!this.acpHost) return false;
+    await this.acpHost.cancelPrompt(sessionId).catch(() => undefined);
+    return true;
+  }
+
+  public async shutdown(): Promise<void> {
+    for (const sessionId of [...this.activeRuns.keys()]) {
+      await this.abortSession(sessionId).catch(() => undefined);
+    }
+    this.activeRuns.clear();
+    this.overlayHooks?.closeAll();
+    if (this.acpHost) {
+      this.acpHost.close();
+      this.acpHost = null;
+    }
+  }
+
+  private emitToRenderer(channel: string, payload: unknown): void {
+    const win = this.getMainWindow();
+    if (win) {
+      win.webContents.send(channel, payload);
+    }
+  }
+
+  private handleLiveSessionUpdate(sessionId: string, update: Record<string, unknown>): void {
+    const run = this.activeRuns.get(sessionId);
+    if (!run) return;
+    const outcome = translateSessionUpdateToStreamEvents(
+      sessionId,
+      run.runId,
+      run.messageId,
+      update,
+      run.streamState,
+    );
+    for (const started of outcome.startedTools) {
+      this.overlayHooks?.onToolStart(
+        sessionId,
+        run.title,
+        started.toolId,
+        started.rawToolName,
+        started.isComputerControl,
+      );
+    }
+    for (const ended of outcome.endedTools) {
+      this.overlayHooks?.onToolEnd(sessionId, ended.toolId, ended.isComputerControl);
+    }
+    for (const ev of outcome.events) {
+      this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, ev);
+    }
+  }
+
+  private handlePermissionRequest(
+    approvalId: string,
+    request: import('@agentclientprotocol/sdk/unstable').RequestPermissionRequest,
+  ): void {
+    const sessionId = String(request.sessionId);
+    const run = this.activeRuns.get(sessionId);
+    const translated = translatePermissionRequest(
+      sessionId,
+      approvalId,
+      request as unknown as Record<string, unknown>,
+      run?.runId ?? 'acp-run',
+    );
+    this.overlayHooks?.onApprovalWaiting(sessionId, true);
+    this.emitToRenderer(IPC_CHANNELS.APPROVAL_REQUEST, translated);
+  }
+
+  private resolveEffectiveCwd(cwd?: string | null): string {
+    const candidate = cwd?.trim();
+    if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+      return candidate;
+    }
+    fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
+    return this.defaultWorkingDir;
+  }
+
+  private async ensureAcp(): Promise<AcpHostClient> {
+    if (!this.acpHost) {
+      if (!this.lease?.acpUrl) {
+        throw new Error('Goose ACP connection is not initialized');
+      }
+      this.acpHost = new AcpHostClient(this.lease.acpUrl, {
+        onSessionUpdate: (sessionId, update) => this.handleLiveSessionUpdate(sessionId, update),
+        onPermissionRequest: (approvalId, req) => this.handlePermissionRequest(approvalId, req),
+      });
+    }
+    await this.acpHost.getClient();
+    return this.acpHost;
+  }
+
+  private mapExtensionEntryToMcpStatus(entry: GooseExtensionEntry): McpServerStatus {
+    const ext = entry.extension;
+    const configKey = entry.configKey ?? (ext.type === 'mcp' ? ext.server.name : ext.name);
+    if (ext.type === 'mcp') {
+      const server = ext.server;
+      const isStdio = 'command' in server;
+      return {
+        name: server.name,
+        type: isStdio ? 'stdio' : server.type === 'sse' ? 'sse' : 'http',
+        scope: 'global',
+        enabled: entry.enabled,
+        trusted: false,
+        state: entry.enabled ? 'connected' : 'disabled',
+        tools: (ext.available_tools ?? []).map((t) => ({
+          name: t,
+          fullName: `${server.name}__${t}`,
+          description: '',
+          inputSchema: {},
+        })),
+        resources: [],
+        prompts: [],
+        hasOAuthToken: false,
+        logs: configKey ? [`configKey=${configKey}`] : [],
+      };
+    }
+
+    return {
+      name: ext.name,
+      type: 'in-process',
+      scope: 'builtin',
+      enabled: entry.enabled,
+      trusted: ext.name === 'developer',
+      state: entry.enabled ? 'connected' : 'disabled',
+      tools: (ext.available_tools ?? []).map((t) => ({
+        name: t,
+        fullName: `${ext.name}__${t}`,
+        description: ext.description ?? '',
+        inputSchema: {},
+      })),
+      resources: [],
+      prompts: [],
+      hasOAuthToken: false,
+      logs: [ext.description ?? ext.type],
+    };
+  }
+
+  private async listSessionsSummary(): Promise<SessionSummary[]> {
+    const host = await this.ensureAcp();
+    const res = await host.listSessions();
+    const settings = this.uiStore.getSettings();
+    const out: SessionSummary[] = [];
+
+    for (const s of res.sessions) {
+      const meta = (s._meta ?? {}) as Record<string, unknown>;
+      const uiMeta = this.uiStore.getSessionMeta(String(s.sessionId));
+      const cwd = s.cwd || uiMeta?.cwd || this.defaultWorkingDir;
+      const createdAt =
+        typeof meta.createdAt === 'string'
+          ? meta.createdAt
+          : s.updatedAt || new Date().toISOString();
+      const updatedAt = s.updatedAt || createdAt;
+      const modelFromGoose =
+        typeof meta.providerId === 'string' && typeof meta.modelId === 'string'
+          ? `goose::${meta.providerId}::${meta.modelId}`
+          : undefined;
+
+      out.push({
+        sessionId: String(s.sessionId),
+        title: s.title?.trim() || uiMeta?.title || 'Untitled session',
+        workspaceId: uiMeta?.workspaceId ?? null,
+        cwd,
+        slug: slugifyPath(cwd),
+        createdAt,
+        updatedAt,
+        pinned: uiMeta?.pinned ?? false,
+        unread: uiMeta?.unread ?? false,
+        archived: uiMeta?.archived ?? Boolean(meta.archivedAt),
+        isSideTask: uiMeta?.isSideTask,
+        qbotId: uiMeta?.qbotId,
+        qbotName: uiMeta?.qbotName,
+        systemPrompt: uiMeta?.systemPrompt,
+        allowedTools: uiMeta?.allowedTools,
+        draft: uiMeta?.draft,
+        modelId: uiMeta?.modelId || modelFromGoose || settings.model.defaultModelId,
+        reasoningEffort:
+          uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
+        contextWindow: uiMeta?.contextWindow ?? 200000,
+        generation: 1,
+        contextPercent: uiMeta?.contextPercent ?? 1,
+        messageCount: typeof meta.messageCount === 'number' ? meta.messageCount : 0,
+      });
+    }
+
+    return out.sort(
+      (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+    );
+  }
+
+  private async sendChatViaAcp(req: SendChatRequest): Promise<{ runId: string; messageId: string }> {
+    const host = await this.ensureAcp();
+    const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const messageId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const uiMeta = this.uiStore.getSessionMeta(req.sessionId);
+    const title = uiMeta?.title || req.prompt.trim().slice(0, 48) || 'Task';
+
+    const run: ActiveRun = {
+      runId,
+      messageId,
+      title,
+      aborted: false,
+      streamState: createTurnStreamState(`grp-${runId}`),
+    };
+    this.activeRuns.set(req.sessionId, run);
+    this.overlayHooks?.onRunStart(req.sessionId, title);
+
+    this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+      type: 'run_start',
+      sessionId: req.sessionId,
+      runId,
+      messageId,
+    } satisfies StreamEvent);
+
+    void (async () => {
+      try {
+        await host.setSessionMode(
+          req.sessionId,
+          mapPermissionModeToGooseMode(req.permissionMode),
+        );
+
+        const settings = this.uiStore.getSettings();
+        const target = resolveProviderAndModel(req.modelId, settings);
+        if (target) {
+          await host.setSessionProviderModel(
+            req.sessionId,
+            target.providerId,
+            target.modelName,
+            req.effort,
+          );
+        }
+
+        const promptBlocks: ContentBlock[] = [];
+        const parts: string[] = [];
+        if (req.prompt.trim()) parts.push(req.prompt.trim());
+        if (req.attachments?.length) {
+          for (const att of req.attachments) {
+            if (att.kind === 'image' && att.previewUrl?.startsWith('data:')) {
+              const match = /^data:([^;]+);base64,(.+)$/.exec(att.previewUrl);
+              if (match) {
+                promptBlocks.push({
+                  type: 'image',
+                  mimeType: match[1],
+                  data: match[2],
+                });
+              }
+            } else if (att.path || att.contextText) {
+              parts.push(
+                att.contextText
+                  ? `[Attachment ${att.name}]\n${att.contextText}`
+                  : `[Attached file: ${att.path}]`,
+              );
+            }
+          }
+        }
+        if (parts.length > 0 || promptBlocks.length === 0) {
+          promptBlocks.unshift({
+            type: 'text',
+            text: parts.join('\n\n') || req.prompt,
+          });
+        }
+
+        const response = await host.promptSession(req.sessionId, promptBlocks);
+        if (run.aborted || response.stopReason === 'cancelled') {
+          this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+          this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+            type: 'aborted',
+            sessionId: req.sessionId,
+            runId,
+            messageId,
+          } satisfies StreamEvent);
+          return;
+        }
+
+        const usage = response.usage
+          ? {
+              inputTokens: response.usage.inputTokens ?? 0,
+              outputTokens: response.usage.outputTokens ?? 0,
+            }
+          : undefined;
+        this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+        this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+          type: 'done',
+          sessionId: req.sessionId,
+          runId,
+          messageId,
+          usage,
+        } satisfies StreamEvent);
+      } catch (err) {
+        if (run.aborted) {
+          this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+          this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+            type: 'aborted',
+            sessionId: req.sessionId,
+            runId,
+            messageId,
+          } satisfies StreamEvent);
+        } else {
+          this.overlayHooks?.onRunEnd(req.sessionId, 'failed');
+          this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+            type: 'error',
+            sessionId: req.sessionId,
+            runId,
+            messageId,
+            error: err instanceof Error ? err.message : String(err),
+          } satisfies StreamEvent);
+        }
+      } finally {
+        if (this.activeRuns.get(req.sessionId)?.runId === runId) {
+          this.activeRuns.delete(req.sessionId);
+        }
+      }
+    })();
+
+    return { runId, messageId };
+  }
+
+  private getShotsDirectory(): string {
+    const fromEnv = process.env.QODER_SHOTS_DIR?.trim();
+    if (fromEnv) {
+      fs.mkdirSync(fromEnv, { recursive: true });
+      return fromEnv;
+    }
+    const repoShots = path.resolve(app.getAppPath(), '..', '..', 'docs', 'shots');
+    fs.mkdirSync(repoShots, { recursive: true });
+    return repoShots;
+  }
+
+  public resolveShotPath(filename: string): string {
+    if (path.isAbsolute(filename)) {
+      fs.mkdirSync(path.dirname(filename), { recursive: true });
+      return filename;
+    }
+    return path.join(this.getShotsDirectory(), path.basename(filename));
+  }
+
+  public registerIpc(): void {
+    if (this.ipcRegistered) return;
+    this.ipcRegistered = true;
+
+    // Window controls
+    ipcMain.handle(IPC_CHANNELS.WINDOW_MINIMIZE, () => {
+      this.getMainWindow()?.minimize();
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE, () => {
+      const win = this.getMainWindow();
+      if (!win) return false;
+      if (win.isMaximized()) win.unmaximize();
+      else win.maximize();
+      return win.isMaximized();
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_CLOSE, () => {
+      this.getMainWindow()?.close();
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_IS_MAXIMIZED, () => {
+      return this.getMainWindow()?.isMaximized() ?? false;
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_SET_ZOOM, (_ev, mode: 'reset' | 'in' | 'out') => {
+      const wc = this.getMainWindow()?.webContents;
+      if (!wc) return 0;
+      const cur = wc.getZoomLevel();
+      const next = mode === 'reset' ? 0 : mode === 'in' ? cur + 0.5 : cur - 0.5;
+      wc.setZoomLevel(next);
+      return next;
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_TOGGLE_FULLSCREEN, () => {
+      const win = this.getMainWindow();
+      if (!win) return false;
+      const next = !win.isFullScreen();
+      win.setFullScreen(next);
+      return next;
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_RELOAD, () => {
+      this.getMainWindow()?.webContents.reload();
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_FORCE_RELOAD, () => {
+      this.getMainWindow()?.webContents.reloadIgnoringCache();
+    });
+    ipcMain.handle(IPC_CHANNELS.WINDOW_NEW, () => {
+      // Single-window focus in S16-1
+      this.getMainWindow()?.focus();
+    });
+
+    // Settings
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_GET, () => this.uiStore.getSettings());
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_ev, patch: Record<string, unknown>) => {
+      const next = this.uiStore.updateSettings(patch);
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      return next;
+    });
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_RESET, () => {
+      const fresh = this.uiStore.resetSettings();
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, fresh);
+      return fresh;
+    });
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_SCAN_IMPORT, () => []);
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_RUN_IMPORT, () => ({
+      ok: false,
+      source: 'file',
+      sourcePath: '',
+      importedKeys: [],
+      skippedSecretKeys: [],
+      sshHostsImported: 0,
+      summary: 'Settings import is scheduled for S16-2',
+    }));
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_PICK_IMPORT_FILE, () => null);
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS, () => []);
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, (_ev, workspacePath: string) => ({
+      workspacePath,
+      indexedFiles: 0,
+      totalBytes: 0,
+      worktrees: [],
+      securityFindings: [],
+      gitBranch: 'main',
+      gitDirtyCount: 0,
+      scannedAt: new Date().toISOString(),
+    }));
+
+    // Workspaces
+    ipcMain.handle(IPC_CHANNELS.WORKSPACE_PICK_FOLDER, async () => {
+      const win = this.getMainWindow();
+      const res = await dialog.showOpenDialog(win ?? undefined!, {
+        properties: ['openDirectory'],
+      });
+      return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+    });
+    ipcMain.handle(IPC_CHANNELS.WORKSPACE_VALIDATE_PATH, (_ev, folderPath: string) => {
+      try {
+        const resolved = path.resolve(folderPath);
+        if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+          return {
+            ok: true,
+            resolvedPath: resolved,
+            name: path.basename(resolved) || resolved,
+          };
+        }
+        return { ok: false, message: 'Path is not an existing directory' };
+      } catch (err) {
+        return { ok: false, message: err instanceof Error ? err.message : String(err) };
+      }
+    });
+    ipcMain.handle(IPC_CHANNELS.WORKSPACES_LIST, () => this.uiStore.listWorkspaces());
+    ipcMain.handle(IPC_CHANNELS.WORKSPACES_ADD, (_ev, ws) => this.uiStore.addWorkspace(ws));
+    ipcMain.handle(IPC_CHANNELS.WORKSPACES_REMOVE, (_ev, id: string) =>
+      this.uiStore.removeWorkspace(id),
+    );
+
+    // Sessions & Chat -> Goose ACP
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_LIST, () => this.listSessionsSummary());
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_CREATE,
+      async (
+        _ev,
+        input: {
+          title?: string;
+          workspaceId?: string | null;
+          cwd?: string;
+          modelId: string;
+          reasoningEffort: string;
+          contextWindow: number;
+          isSideTask?: boolean;
+          qbotId?: string | null;
+          qbotName?: string;
+          systemPrompt?: string;
+          allowedTools?: string[];
+        },
+      ): Promise<SessionSummary> => {
+        const host = await this.ensureAcp();
+        const cwd = this.resolveEffectiveCwd(input.cwd);
+        const created = await host.newSession(cwd, parseE2eMcpServers());
+        const sessionId = String(created.sessionId);
+        const title = input.title?.trim() || 'New task';
+        await host.renameSession(sessionId, title).catch(() => undefined);
+
+        const meta = this.uiStore.upsertSessionMeta(sessionId, {
+          title,
+          cwd,
+          workspaceId: input.workspaceId ?? null,
+          modelId: input.modelId,
+          reasoningEffort: input.reasoningEffort as SessionUiMetaEffort,
+          contextWindow: input.contextWindow,
+          isSideTask: input.isSideTask,
+          qbotId: input.qbotId,
+          qbotName: input.qbotName,
+          systemPrompt: input.systemPrompt,
+          allowedTools: input.allowedTools,
+        });
+
+        const now = new Date().toISOString();
+        return {
+          sessionId,
+          title,
+          workspaceId: meta.workspaceId,
+          cwd,
+          slug: slugifyPath(cwd),
+          createdAt: now,
+          updatedAt: now,
+          pinned: false,
+          unread: false,
+          archived: false,
+          isSideTask: meta.isSideTask,
+          qbotId: meta.qbotId,
+          qbotName: meta.qbotName,
+          systemPrompt: meta.systemPrompt,
+          allowedTools: meta.allowedTools,
+          modelId: meta.modelId,
+          reasoningEffort: meta.reasoningEffort,
+          contextWindow: meta.contextWindow,
+          generation: 1,
+          contextPercent: 1,
+          messageCount: 0,
+        };
+      },
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_LOAD,
+      async (_ev, sessionId: string): Promise<SessionDetail | null> => {
+        const host = await this.ensureAcp();
+        const uiMeta = this.uiStore.getSessionMeta(sessionId);
+        let cwd = uiMeta?.cwd;
+        let infoTitle = uiMeta?.title;
+        let updatedAt = new Date().toISOString();
+        let createdAt = updatedAt;
+
+        try {
+          const info = await host.getSessionInfo(sessionId);
+          cwd = info.session.cwd || cwd;
+          infoTitle = info.session.title || infoTitle;
+          updatedAt = info.session.updatedAt || updatedAt;
+        } catch {
+          // Continue with UI meta cwd
+        }
+
+        const effectiveCwd = this.resolveEffectiveCwd(cwd);
+        const { replayUpdates } = await host.loadSession(
+          sessionId,
+          effectiveCwd,
+          parseE2eMcpServers(),
+        );
+        const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
+        const settings = this.uiStore.getSettings();
+
+        return {
+          sessionId,
+          title: infoTitle?.trim() || 'Restored task',
+          workspaceId: uiMeta?.workspaceId ?? null,
+          cwd: effectiveCwd,
+          slug: slugifyPath(effectiveCwd),
+          createdAt,
+          updatedAt,
+          pinned: uiMeta?.pinned ?? false,
+          unread: uiMeta?.unread ?? false,
+          archived: uiMeta?.archived ?? false,
+          isSideTask: uiMeta?.isSideTask,
+          qbotId: uiMeta?.qbotId,
+          qbotName: uiMeta?.qbotName,
+          systemPrompt: uiMeta?.systemPrompt,
+          allowedTools: uiMeta?.allowedTools,
+          draft: uiMeta?.draft,
+          modelId: uiMeta?.modelId || settings.model.defaultModelId,
+          reasoningEffort:
+            uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
+          contextWindow: uiMeta?.contextWindow ?? 200000,
+          generation: 1,
+          contextPercent: uiMeta?.contextPercent ?? 1,
+          messageCount: messages.length,
+          messages,
+          sidechainCount: 0,
+        };
+      },
+    );
+
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_SEND, (_ev, req: SendChatRequest) =>
+      this.sendChatViaAcp(req),
+    );
+    ipcMain.handle(IPC_CHANNELS.CHAT_SEND, (_ev, req: SendChatRequest) =>
+      this.sendChatViaAcp(req),
+    );
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_STOP, (_ev, sessionId: string) =>
+      this.abortSession(sessionId),
+    );
+    ipcMain.handle(IPC_CHANNELS.CHAT_STOP, (_ev, sessionId: string) =>
+      this.abortSession(sessionId),
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_RENAME,
+      async (_ev, sessionId: string, title: string): Promise<SessionStateFile | null> => {
+        const host = await this.ensureAcp();
+        await host.renameSession(sessionId, title).catch(() => undefined);
+        const meta = this.uiStore.upsertSessionMeta(sessionId, { title });
+        return this.metaToStateFile(sessionId, meta);
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_PIN,
+      (_ev, sessionId: string, pinned: boolean): SessionStateFile | null => {
+        const meta = this.uiStore.upsertSessionMeta(sessionId, { pinned });
+        return this.metaToStateFile(sessionId, meta);
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_UNREAD,
+      (_ev, sessionId: string, unread: boolean): SessionStateFile | null => {
+        const meta = this.uiStore.upsertSessionMeta(sessionId, { unread });
+        return this.metaToStateFile(sessionId, meta);
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_ARCHIVE,
+      async (_ev, sessionId: string, archived: boolean): Promise<SessionStateFile | null> => {
+        const host = await this.ensureAcp();
+        await host.setArchived(sessionId, archived).catch(() => undefined);
+        const meta = this.uiStore.upsertSessionMeta(sessionId, { archived });
+        return this.metaToStateFile(sessionId, meta);
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_DELETE, async (_ev, sessionId: string) => {
+      const host = await this.ensureAcp();
+      await host.deleteSession(sessionId);
+      this.uiStore.deleteSessionMeta(sessionId);
+      return true;
+    });
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_CLEAR_ARCHIVED, async () => {
+      const list = await this.listSessionsSummary();
+      let deleted = 0;
+      for (const s of list) {
+        if (s.archived) {
+          await this.acpHost?.deleteSession(s.sessionId).catch(() => undefined);
+          this.uiStore.deleteSessionMeta(s.sessionId);
+          deleted += 1;
+        }
+      }
+      return deleted;
+    });
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_SAVE_DRAFT,
+      (_ev, sessionId: string, draft: string) => {
+        const meta = this.uiStore.upsertSessionMeta(sessionId, { draft });
+        return this.metaToStateFile(sessionId, meta);
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_UPDATE_RUNTIME,
+      (
+        _ev,
+        sessionId: string,
+        patch: { modelId?: string; reasoningEffort?: SessionUiMetaEffort; contextWindow?: number },
+      ) => {
+        const meta = this.uiStore.upsertSessionMeta(sessionId, patch);
+        return this.metaToStateFile(sessionId, meta);
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_COMPACT, () => null);
+    ipcMain.handle(
+      IPC_CHANNELS.SESSIONS_EXPORT,
+      async (_ev, sessionId: string, format: 'json' | 'markdown' = 'markdown') => {
+        const host = await this.ensureAcp();
+        const exported = await host.exportSession(sessionId, format);
+        const win = this.getMainWindow();
+        const res = await dialog.showSaveDialog(win ?? undefined!, {
+          defaultPath: `goose-session-${sessionId}.${format === 'json' ? 'json' : 'md'}`,
+        });
+        if (res.canceled || !res.filePath) {
+          return { saved: false, path: null };
+        }
+        fs.writeFileSync(res.filePath, exported.data, 'utf8');
+        return { saved: true, path: res.filePath };
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_SEARCH, async (_ev, query: string) => {
+      const q = query.trim().toLowerCase();
+      const sessions = await this.listSessionsSummary().catch(() => []);
+      return sessions
+        .filter((s) => !s.archived && (!q || s.title.toLowerCase().includes(q)))
+        .slice(0, 30)
+        .map((s) => ({
+          kind: 'chat' as const,
+          id: s.sessionId,
+          title: s.title,
+          subtitle: s.cwd || 'Default workspace',
+          sessionId: s.sessionId,
+        }));
+    });
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_DAILY_COUNTS, async () => {
+      const sessions = await this.listSessionsSummary().catch(() => []);
+      const counts: Record<string, number> = {};
+      for (const s of sessions) {
+        const day = s.updatedAt.slice(0, 10);
+        if (day) counts[day] = (counts[day] ?? 0) + 1;
+      }
+      return counts;
+    });
+
+    // Tools approvals
+    ipcMain.handle(
+      IPC_CHANNELS.APPROVAL_RESPOND,
+      (_ev, approvalId: string, decision: ApprovalDecision) => {
+        for (const sid of this.activeRuns.keys()) {
+          this.overlayHooks?.onApprovalWaiting(sid, false);
+        }
+        return this.acpHost?.respondPermission(approvalId, decision) ?? false;
+      },
+    );
+
+    // Models & Providers
+    ipcMain.handle(IPC_CHANNELS.MODELS_LIST, async () => {
+      const settings = this.uiStore.getSettings();
+      const providers: SafeProviderView[] = settings.model.providers.map((p) => ({
+        id: p.id,
+        presetId: p.presetId,
+        label: p.label ?? p.id,
+        type: p.type,
+        protocol: p.protocol,
+        authType: p.authType,
+        baseUrl: p.baseUrl,
+        maskedKey:
+          p.apiKeyRef === 'env:NVIDIA_API_KEY'
+            ? getNvidiaEnvKeySet()
+              ? 'ENV:NVIDIA_API_KEY'
+              : ''
+            : p.authType === 'none'
+              ? ''
+              : '••••••••',
+        hasKey:
+          p.apiKeyRef === 'env:NVIDIA_API_KEY'
+            ? getNvidiaEnvKeySet()
+            : p.authType === 'none' || Boolean(this.uiStore.getInMemorySecret(p.id)),
+        models: p.models,
+        tokenPlan: p.tokenPlan,
+      }));
+
+      const models: ModelDescriptor[] = settings.model.customModels.map((cm) => ({
+        id: cm.id,
+        name: cm.label || cm.model,
+        providerId: cm.providerId,
+        providerName:
+          providers.find((p) => p.id === cm.providerId)?.label ?? cm.providerId,
+        providerColor: cm.providerId.includes('nvidia') ? '#76B900' : '#73CD94',
+        isDefault: cm.id === settings.model.defaultModelId,
+        rateLabel: 'BYOK',
+        maxContextWindow: cm.maxContextWindow ?? cm.contextWindow ?? 200000,
+        defaultContextWindow: cm.contextWindow ?? 128000,
+        supportsThinking: cm.capabilities.includes('thinking'),
+        defaultThinking: cm.capabilities.includes('thinking'),
+        defaultEffort: settings.model.defaultReasoningEffort,
+        capabilities: cm.capabilities,
+      }));
+
+      if (this.acpHost?.isConnected()) {
+        try {
+          const gooseProviders = await this.acpHost.listProviders();
+          for (const entry of gooseProviders.entries) {
+            if (!entry.configured && !entry.providerId.startsWith('custom_')) continue;
+            for (const m of entry.models) {
+              const id = `goose::${entry.providerId}::${m.id}`;
+              if (!models.some((existing) => existing.id === id)) {
+                models.push({
+                  id,
+                  name: m.id,
+                  providerId: entry.providerId,
+                  providerName: entry.providerName,
+                  providerColor: '#73CD94',
+                  isDefault: false,
+                  rateLabel: 'Goose',
+                  maxContextWindow: m.contextLimit ?? 128000,
+                  defaultContextWindow: m.contextLimit ?? 128000,
+                  supportsThinking: Boolean(m.reasoning),
+                  defaultThinking: Boolean(m.reasoning),
+                  defaultEffort: settings.model.defaultReasoningEffort,
+                  capabilities: ['tools', 'streaming', ...(m.reasoning ? (['thinking'] as const) : [])],
+                });
+              }
+            }
+          }
+        } catch {
+          // Ignore if ACP provider refresh fails
+        }
+      }
+
+      return { providers, models };
+    });
+
+    ipcMain.handle(
+      IPC_CHANNELS.MODELS_VALIDATE,
+      async (_ev, req: ValidationRequest): Promise<ValidationResult> => {
+        const cleanUrl = req.baseUrl.trim().replace(/\/+$/, '');
+        if (!cleanUrl) {
+          return { ok: false, models: [], message: 'Base URL is required' };
+        }
+        try {
+          const headers: Record<string, string> = {};
+          const key = req.apiKey.trim();
+          if (key && req.authType === 'bearer') {
+            headers.Authorization = `Bearer ${key}`;
+          } else if (key && req.authType === 'api-key') {
+            headers['x-api-key'] = key;
+          }
+          const resp = await fetch(`${cleanUrl}/models`, {
+            method: 'GET',
+            headers,
+            signal: AbortSignal.timeout(8000),
+          });
+          if (resp.ok) {
+            const json = (await resp.json().catch(() => ({}))) as {
+              data?: Array<{ id?: string }>;
+            };
+            const list = Array.isArray(json.data)
+              ? json.data.map((d) => String(d.id ?? '')).filter(Boolean)
+              : [];
+            return {
+              ok: true,
+              models: list,
+              message: `Connected (${resp.status})`,
+              statusCode: resp.status,
+            };
+          }
+          return {
+            ok: false,
+            models: [],
+            message: `Provider returned HTTP ${resp.status}`,
+            statusCode: resp.status,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            models: [],
+            message: err instanceof Error ? err.message : String(err),
+          };
+        }
+      },
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.MODELS_VALIDATE_PROVIDER,
+      async (): Promise<ValidationResult> => ({
+        ok: true,
+        models: [],
+        message: 'Provider configured in Goose',
+      }),
+    );
+
+    ipcMain.handle(
+      IPC_CHANNELS.MODELS_ADD_PROVIDER,
+      async (_ev, input: AddProviderInput): Promise<SafeProviderView> => {
+        const settings = this.uiStore.getSettings();
+        const provId = input.id?.trim() || `${input.presetId || 'custom'}-${Date.now()}`;
+        const safeSlug = toSafeProviderSlug(provId);
+        const envVarName = `QODER_BYOK_${safeSlug}`;
+        if (input.apiKey.trim()) {
+          this.uiStore.setInMemorySecret(envVarName, input.apiKey.trim());
+        }
+
+        const newProvider = {
+          id: provId,
+          presetId: input.presetId,
+          label: input.label.trim() || provId,
+          type: input.type,
+          protocol: input.protocol,
+          authType: input.authType,
+          baseUrl: input.baseUrl.trim(),
+          apiKeyRef: input.authType === 'none' ? '' : `mem:${envVarName}`,
+          tokenPlan: input.tokenPlan,
+          models: input.models,
+          enabled: true,
+        };
+
+        const newModels = input.models.map((m) => ({
+          id: `${provId}::${m}`,
+          label: m,
+          providerId: provId,
+          model: m,
+          contextWindow: input.contextWindow ?? 128000,
+          maxContextWindow: input.contextWindow ?? 128000,
+          capabilities: ['tools', 'streaming', 'thinking'] as Array<
+            'tools' | 'vision' | 'streaming' | 'thinking'
+          >,
+        }));
+
+        const next = this.uiStore.updateSettings({
+          model: {
+            providers: [
+              newProvider,
+              ...settings.model.providers.filter((p) => p.id !== provId),
+            ],
+            customModels: [
+              ...newModels,
+              ...settings.model.customModels.filter((m) => m.providerId !== provId),
+            ],
+          },
+        });
+
+        if (this.gooseRoot) {
+          writeCustomProviderFileInRoot(
+            this.gooseRoot,
+            newProvider,
+            next.model.customModels,
+            envVarName,
+          );
+        }
+
+        this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+
+        return {
+          id: newProvider.id,
+          presetId: newProvider.presetId,
+          label: newProvider.label ?? newProvider.id,
+          type: newProvider.type,
+          protocol: newProvider.protocol,
+          authType: newProvider.authType,
+          baseUrl: newProvider.baseUrl,
+          maskedKey: newProvider.authType === 'none' ? '' : '••••••••',
+          hasKey: newProvider.authType === 'none' || Boolean(input.apiKey.trim()),
+          models: newProvider.models,
+          tokenPlan: newProvider.tokenPlan,
+        };
+      },
+    );
+
+    ipcMain.handle(IPC_CHANNELS.MODELS_DELETE_PROVIDER, (_ev, providerId: string) => {
+      const settings = this.uiStore.getSettings();
+      const next = this.uiStore.updateSettings({
+        model: {
+          providers: settings.model.providers.filter((p) => p.id !== providerId),
+          customModels: settings.model.customModels.filter((m) => m.providerId !== providerId),
+        },
+      });
+      if (this.gooseRoot) {
+        const gName = toGooseCustomProviderName(providerId);
+        const filePath = path.join(this.gooseRoot, 'config', 'custom_providers', `${gName}.json`);
+        fs.rmSync(filePath, { force: true });
+      }
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      return true;
+    });
+
+    ipcMain.handle(IPC_CHANNELS.MODELS_SAVE_OVERRIDES, (_ev, overrides) => {
+      const next = this.uiStore.updateSettings({ model: { overrides } });
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      return next.model.overrides;
+    });
+
+    // Extensions / MCP -> Goose config extensions
+    ipcMain.handle(IPC_CHANNELS.MCP_LIST, async () => {
+      const host = await this.ensureAcp();
+      const res = await host.listConfigExtensions();
+      return res.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_SET_ENABLED, async (_ev, name: string, enabled: boolean) => {
+      const host = await this.ensureAcp();
+      const res = await host.listConfigExtensions();
+      const target = res.extensions.find(
+        (e) =>
+          (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name ||
+          e.configKey === name,
+      );
+      const configKey = target?.configKey ?? name;
+      await host.setConfigExtensionEnabled(configKey, enabled);
+      const refreshed = await host.listConfigExtensions();
+      const mapped = refreshed.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
+    });
+    ipcMain.handle(
+      IPC_CHANNELS.MCP_ADD_SERVER,
+      async (_ev, input: AddMcpServerInput): Promise<McpServerStatus[]> => {
+        const host = await this.ensureAcp();
+        const extension: import('@aaif/goose-acp-client').GooseExtension =
+          input.type === 'stdio'
+            ? {
+                type: 'mcp',
+                server: {
+                  name: input.name,
+                  command: input.command || '',
+                  args: input.args ?? [],
+                  env: Object.entries(input.env ?? {}).map(([name, value]) => ({ name, value })),
+                },
+                envKeys: [],
+              }
+            : {
+                type: 'mcp',
+                server: {
+                  type: 'http',
+                  name: input.name,
+                  url: input.url || '',
+                  headers: Object.entries(input.headers ?? {}).map(([name, value]) => ({
+                    name,
+                    value,
+                  })),
+                },
+                envKeys: [],
+              };
+        await host.addConfigExtension(extension, true);
+        const refreshed = await host.listConfigExtensions();
+        const mapped = refreshed.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+        this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+        return mapped;
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.MCP_REMOVE_SERVER, async (_ev, name: string) => {
+      const host = await this.ensureAcp();
+      const res = await host.listConfigExtensions();
+      const target = res.extensions.find(
+        (e) =>
+          (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name ||
+          e.configKey === name,
+      );
+      await host.removeConfigExtension(target?.configKey ?? name);
+      const refreshed = await host.listConfigExtensions();
+      const mapped = refreshed.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_SET_TRUSTED, async () => {
+      const host = await this.ensureAcp();
+      const res = await host.listConfigExtensions();
+      return res.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_RESTART, async () => {
+      const host = await this.ensureAcp();
+      const res = await host.listConfigExtensions();
+      return res.extensions.map((e) => this.mapExtensionEntryToMcpStatus(e));
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_CALL_TOOL, async () => ({
+      ok: false,
+      output: '',
+      error: 'Direct MCP tool invocation outside session is disabled in S16-1',
+    }));
+    ipcMain.handle(IPC_CHANNELS.MCP_SET_OAUTH_TOKEN, async () => []);
+    ipcMain.handle(IPC_CHANNELS.MCP_CLEAR_OAUTH_TOKEN, async () => []);
+
+    // Engine Status
+    ipcMain.handle(
+      IPC_CHANNELS.ENGINE_STATUS,
+      (): EngineStatusDto => ({
+        configuredEngine: 'goose',
+        runningEngine: this.lease && !this.lease.exited ? 'goose' : null,
+        running: Boolean(this.lease && !this.lease.exited),
+        gooseAvailable: Boolean(this.gooseBinaryPath),
+        gooseBinaryPath: this.gooseBinaryPath,
+        opencodeAvailable: false,
+        dataRoot: this.gooseRoot ?? this.uiStore.getUiDir(),
+      }),
+    );
+
+    // Computer Use & Pet / Companion (§4a)
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_STATUS, () => ({
+      enabled: true,
+      helperAvailable: true,
+      helperPath: 'builtin:computercontroller',
+      appshotEnabled: false,
+      appshotShortcut: 'shiftShift' as const,
+      browserConnectorEnabled: false,
+    }));
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_PING, () => ({
+      ok: true,
+      version: '1.62.0-goose',
+      dpiAware: true,
+    }));
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_LIST_APPS, () => []);
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, () => {
+      throw new Error('AppShot is not enabled in S16-1');
+    });
+    ipcMain.handle(
+      IPC_CHANNELS.COMPUTER_USE_BANNER_STATE,
+      (): ComputerUseBannerState =>
+        this.overlayHooks?.getBannerState() ?? {
+          active: false,
+          sessionId: null,
+          toolName: null,
+        },
+    );
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_CANCEL_ACTIVE, async () => {
+      return (await this.overlayHooks?.cancelActive()) ?? false;
+    });
+
+    ipcMain.handle(
+      IPC_CHANNELS.PET_GET_STATE,
+      (): DesktopPetState =>
+        this.overlayHooks?.getPetState() ?? {
+          enabled: false,
+          activePetId: 'qoduck',
+          phase: 'idle',
+          sizePercent: 100,
+          activityWidth: 380,
+          activityOpen: false,
+          activeTaskId: null,
+          activeTaskTitle: 'Qoder (vibe)',
+          activeDetail: 'Ready',
+        },
+    );
+    ipcMain.handle(IPC_CHANNELS.PET_SET_ENABLED, (_ev, enabled: boolean) =>
+      this.overlayHooks?.setPetEnabled(enabled),
+    );
+    ipcMain.handle(IPC_CHANNELS.PET_SET_SIZE, (_ev, sizePercent: number) =>
+      this.overlayHooks?.setPetSize(sizePercent),
+    );
+    ipcMain.handle(IPC_CHANNELS.PET_SET_ACTIVE, (_ev, petId: string) =>
+      this.overlayHooks?.setActivePet(petId),
+    );
+    ipcMain.handle(IPC_CHANNELS.PET_CATALOG, () => [
+      { id: 'qoduck', name: 'Qoduck', source: 'builtin' as const },
+      { id: 'kleidisDog', name: 'Kleidis Dog', source: 'builtin' as const },
+    ]);
+    ipcMain.handle(IPC_CHANNELS.PET_ACTION, async (_ev, payload: PetActionPayload) => {
+      if (payload.action === 'openWorkbench') {
+        this.getMainWindow()?.show();
+        this.getMainWindow()?.focus();
+      } else if (payload.action === 'stopActiveTask') {
+        await this.overlayHooks?.cancelActive();
+      }
+    });
+    ipcMain.handle(IPC_CHANNELS.PET_SET_CLICKABLE, () => undefined);
+    ipcMain.handle(IPC_CHANNELS.PET_SIMULATE_ACTIVITY, (_ev, demo) =>
+      this.overlayHooks?.setDemoActivity(demo),
+    );
+    ipcMain.handle(IPC_CHANNELS.PET_CAPTURE_SHOTS, async () => {
+      if (!this.overlayHooks) return { petShot: '', companionShot: '' };
+      return this.overlayHooks.captureShots();
+    });
+
+    // DnD
+    ipcMain.handle(IPC_CHANNELS.DND_INSPECT_PATHS, (_ev, paths: string[]) =>
+      paths.map((p) => {
+        try {
+          const st = fs.statSync(p);
+          return {
+            path: p,
+            name: path.basename(p),
+            exists: true,
+            isDirectory: st.isDirectory(),
+            size: st.size,
+            kind: st.isDirectory() ? 'directory' : 'file',
+          };
+        } catch {
+          return {
+            path: p,
+            name: path.basename(p),
+            exists: false,
+            isDirectory: false,
+            size: 0,
+            kind: 'file',
+          };
+        }
+      }),
+    );
+    ipcMain.on(IPC_CHANNELS.DND_START_FILE_DRAG, () => undefined);
+
+    // App
+    ipcMain.handle(
+      IPC_CHANNELS.APP_GET_INFO,
+      (): AppInfo => ({
+        name: 'Qoder (vibe) · Goose Shell',
+        version: `${app.getVersion()} (Goose v1.62.0 Apache-2.0)`,
+        electronVersion: process.versions.electron,
+        chromeVersion: process.versions.chrome,
+        nodeVersion: process.versions.node,
+        platform: process.platform,
+        dataDir: this.gooseRoot ?? this.uiStore.getUiDir(),
+      }),
+    );
+    ipcMain.handle(IPC_CHANNELS.APP_OPEN_DATA_DIR, async () => {
+      await shell.openPath(this.gooseRoot ?? this.uiStore.getUiDir());
+    });
+    ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string) => {
+      if (/^https?:\/\//i.test(url)) {
+        await shell.openExternal(url);
+      }
+    });
+    ipcMain.handle(
+      IPC_CHANNELS.APP_GET_LAUNCH_CONTEXT,
+      (): LaunchContext => ({
+        captureStage: null,
+        sessionId: null,
+      }),
+    );
+    ipcMain.handle(IPC_CHANNELS.APP_CAPTURE_PAGE, async (_ev, filename: string) => {
+      const win = this.getMainWindow();
+      if (!win) throw new Error('Main window unavailable for capturePage');
+      const img = await win.webContents.capturePage();
+      const target = this.resolveShotPath(filename);
+      fs.writeFileSync(target, img.toPNG());
+      return target;
+    });
+    ipcMain.handle(IPC_CHANNELS.APP_CAPTURE_DONE, () => undefined);
+    ipcMain.handle(IPC_CHANNELS.APP_RENDERER_LOG, (_ev, level: string, msg: string) => {
+      console.log(`[renderer:${level}]`, msg);
+    });
+
+    // Safe S16-2+ placeholders (no custom agent logic)
+    ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => []);
+    ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, () => false);
+    ipcMain.handle(IPC_CHANNELS.MEMORY_LIST, () => []);
+    ipcMain.handle(IPC_CHANNELS.MEMORY_GET, () => null);
+    ipcMain.handle(IPC_CHANNELS.MEMORY_SAVE, () => {
+      throw new Error('Memory UI adapter is scheduled for S16-2');
+    });
+    ipcMain.handle(IPC_CHANNELS.MEMORY_DELETE, () => false);
+    ipcMain.handle(IPC_CHANNELS.MEMORY_SEARCH, () => []);
+    ipcMain.handle(IPC_CHANNELS.RULES_LOAD, () => []);
+    ipcMain.handle(IPC_CHANNELS.RULES_SAVE_GLOBAL, () => {
+      throw new Error('Rules UI adapter is scheduled for S16-2');
+    });
+    ipcMain.handle(IPC_CHANNELS.SKILLS_LIST, () => []);
+    ipcMain.handle(IPC_CHANNELS.SKILLS_GET, () => null);
+    ipcMain.handle(IPC_CHANNELS.SKILLS_CREATE, () => {
+      throw new Error('Skills UI adapter is scheduled for S16-2');
+    });
+    ipcMain.handle(IPC_CHANNELS.AGENTS_LIST, () => []);
+    ipcMain.handle(IPC_CHANNELS.AGENTS_SAVE, () => {
+      throw new Error('Agents UI adapter is scheduled for S16-2');
+    });
+    ipcMain.handle(IPC_CHANNELS.AGENTS_DELETE, () => false);
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_LIST, () => ({
+      automations: [],
+      keepAwake: false,
+    }));
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_CREATE, () => {
+      throw new Error('Automations UI adapter is scheduled for S16-2');
+    });
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_UPDATE, () => null);
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_DELETE, () => false);
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_RUN_NOW, () => ({
+      ok: false,
+      error: 'Scheduled for S16-2',
+    }));
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, () => ({
+      automations: [],
+      keepAwake: false,
+    }));
+    ipcMain.handle(IPC_CHANNELS.HOOKS_TEST, () => ({
+      event: 'PreToolUse',
+      command: '',
+      shell: 'powershell',
+      ok: false,
+      decision: 'allow',
+      exitCode: 0,
+      timedOut: false,
+      durationMs: 0,
+      stdout: '',
+      stderr: '',
+    }));
+    ipcMain.handle(IPC_CHANNELS.HOOKS_HISTORY, () => []);
+    ipcMain.handle(IPC_CHANNELS.QBOTS_LIST, () => []);
+    ipcMain.handle(IPC_CHANNELS.QBOTS_CREATE, () => {
+      throw new Error('QBot recipes UI adapter is scheduled for S16-2');
+    });
+    ipcMain.handle(IPC_CHANNELS.QBOTS_UPDATE, () => null);
+    ipcMain.handle(IPC_CHANNELS.QBOTS_DUPLICATE, () => null);
+    ipcMain.handle(IPC_CHANNELS.QBOTS_DELETE, () => false);
+  }
+
+  private metaToStateFile(
+    sessionId: string,
+    meta: ReturnType<QoderUiStore['upsertSessionMeta']>,
+  ): SessionStateFile {
+    const cwd = this.resolveEffectiveCwd(meta.cwd);
+    const now = new Date().toISOString();
+    return {
+      sessionId,
+      title: meta.title || 'Task',
+      workspaceId: meta.workspaceId,
+      cwd,
+      slug: slugifyPath(cwd),
+      createdAt: now,
+      updatedAt: now,
+      pinned: meta.pinned,
+      unread: meta.unread,
+      archived: meta.archived,
+      isSideTask: meta.isSideTask,
+      qbotId: meta.qbotId,
+      qbotName: meta.qbotName,
+      systemPrompt: meta.systemPrompt,
+      allowedTools: meta.allowedTools,
+      draft: meta.draft,
+      modelId: meta.modelId,
+      reasoningEffort: meta.reasoningEffort,
+      contextWindow: meta.contextWindow,
+      generation: 1,
+      contextPercent: meta.contextPercent,
+    };
+  }
+}
+
+type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
+
+let runtimeInstance: QoderBridgeRuntime | null = null;
+
+export function getQoderBridgeRuntime(): QoderBridgeRuntime {
+  if (!runtimeInstance) {
+    runtimeInstance = new QoderBridgeRuntime();
+  }
+  return runtimeInstance;
+}
+
+export function registerQoderBridgeIpc(): void {
+  getQoderBridgeRuntime().registerIpc();
+}
+
+export function attachQoderBridgeWindow(
+  win: BrowserWindow,
+  lease: GooseServeLease | null,
+  workingDir: string,
+  gooseBinaryPath?: string | null,
+): void {
+  getQoderBridgeRuntime().attachMainWindow(win, lease, workingDir, gooseBinaryPath);
+}
+
+export async function shutdownQoderBridge(): Promise<void> {
+  if (runtimeInstance) {
+    await runtimeInstance.shutdown();
+  }
+}

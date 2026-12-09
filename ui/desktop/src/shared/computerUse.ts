@@ -86,3 +86,9 @@ export interface ComputerUseRuntimeStatus {
   appshotShortcut: 'shiftShift' | 'ctrlCtrl' | 'altAlt';
   browserConnectorEnabled: boolean;
 }
+
+export interface ComputerUseBannerState {
+  active: boolean;
+  sessionId: string | null;
+  toolName: string | null;
+}

@@ -11,6 +11,19 @@ import type { StartRecipePayload } from './types/recipeDeepLink';
 import type { Settings, SettingKey } from './utils/settings';
 import { defaultSettings } from './utils/settings';
 import type { OpenExternalUrlResult } from './utils/urlSecurity';
+import { IPC_CHANNELS, type DeepLinkPayload, type QoderApi } from './shared/ipc';
+import type { AutomationsSnapshot } from './shared/automations';
+import type { StreamEvent } from './shared/chat';
+import type { AppShotPayload, ComputerUseBannerState } from './shared/computerUse';
+import type { McpServerStatus } from './shared/mcp';
+import type { DesktopPetState, PetPointerSample } from './shared/pet';
+import type { AppSettings, ModelOverride } from './shared/settings';
+import type {
+  ApprovalDecision,
+  ApprovalRequest,
+  BackgroundProcessInfo,
+  TodoItem,
+} from './shared/tools';
 
 // Mapping from settings keys to their old localStorage keys for lazy migration
 const localStorageKeyMap: Partial<Record<SettingKey, string>> = {
@@ -379,14 +392,208 @@ const appConfigAPI: AppConfigAPI = {
   getAll: () => ({ ...config, GOOSE_LOCALE: getAppLocale() }),
 };
 
+function subscribeQoder<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, payload: T): void => cb(payload);
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+  };
+}
+
+const qoderAPI: QoderApi = {
+  window: {
+    minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
+    toggleMaximize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE),
+    close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
+    isMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
+    setZoom: (mode) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_SET_ZOOM, mode),
+    toggleFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_TOGGLE_FULLSCREEN),
+    reload: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_RELOAD),
+    forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_FORCE_RELOAD),
+    newWindow: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_NEW, sessionId),
+    onStateChanged: (cb) => subscribeQoder(IPC_CHANNELS.WINDOW_STATE_CHANGED, cb),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET),
+    update: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
+    reset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
+    onChanged: (cb) => subscribeQoder<AppSettings>(IPC_CHANNELS.SETTINGS_CHANGED, cb),
+    scanImportSources: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SCAN_IMPORT),
+    runImport: (source, customPath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RUN_IMPORT, { source, customPath }),
+    pickImportFile: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_PICK_IMPORT_FILE),
+    runNetworkDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS),
+    scanWorkspace: (workspacePath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, workspacePath),
+  },
+  workspace: {
+    pickFolder: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_PICK_FOLDER),
+    validatePath: (folderPath) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_VALIDATE_PATH, folderPath),
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_LIST),
+    add: (ws) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_ADD, ws),
+    remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_REMOVE, id),
+  },
+  chat: {
+    send: (req) => ipcRenderer.invoke(IPC_CHANNELS.CHAT_SEND, req),
+    stop: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHAT_STOP, sessionId),
+    onStreamEvent: (cb) => subscribeQoder<StreamEvent>(IPC_CHANNELS.CHAT_STREAM_EVENT, cb),
+  },
+  models: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.MODELS_LIST),
+    validate: (req) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_VALIDATE, req),
+    validateProvider: (providerId) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_VALIDATE_PROVIDER, providerId),
+    addProvider: (input) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_ADD_PROVIDER, input),
+    deleteProvider: (providerId) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_DELETE_PROVIDER, providerId),
+    saveOverrides: (overrides: Record<string, ModelOverride>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MODELS_SAVE_OVERRIDES, overrides),
+  },
+  sessions: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST),
+    create: (input) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_CREATE, input),
+    load: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LOAD, sessionId),
+    send: (req) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SEND, req),
+    stop: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_STOP, sessionId),
+    rename: (sessionId, title) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_RENAME, sessionId, title),
+    pin: (sessionId, pinned) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_PIN, sessionId, pinned),
+    setUnread: (sessionId, unread) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_UNREAD, sessionId, unread),
+    archive: (sessionId, archived) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_ARCHIVE, sessionId, archived),
+    delete: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_DELETE, sessionId),
+    clearArchived: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_CLEAR_ARCHIVED),
+    saveDraft: (sessionId, draft) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SAVE_DRAFT, sessionId, draft),
+    updateRuntime: (sessionId, patch) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_UPDATE_RUNTIME, sessionId, patch),
+    compact: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_COMPACT, sessionId),
+    exportHistory: (sessionId, format) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_EXPORT, sessionId, format),
+    search: (query) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SEARCH, query),
+    dailyCounts: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_DAILY_COUNTS),
+  },
+  tools: {
+    onApprovalRequest: (cb) => subscribeQoder<ApprovalRequest>(IPC_CHANNELS.APPROVAL_REQUEST, cb),
+    respondApproval: (approvalId: string, decision: ApprovalDecision) =>
+      ipcRenderer.invoke(IPC_CHANNELS.APPROVAL_RESPOND, approvalId, decision),
+  },
+  processes: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.PROCESSES_LIST),
+    kill: (processId: string) => ipcRenderer.invoke(IPC_CHANNELS.PROCESSES_KILL, processId),
+    onUpdate: (cb) => subscribeQoder<BackgroundProcessInfo[]>(IPC_CHANNELS.PROCESSES_UPDATE, cb),
+  },
+  todos: {
+    onUpdate: (cb) =>
+      subscribeQoder<{ sessionId: string; todos: TodoItem[] }>(IPC_CHANNELS.TODOS_UPDATE, cb),
+  },
+  knowledge: {
+    listMemories: (scope, cwd) => ipcRenderer.invoke(IPC_CHANNELS.MEMORY_LIST, scope, cwd),
+    getMemory: (slug, scope, cwd) => ipcRenderer.invoke(IPC_CHANNELS.MEMORY_GET, slug, scope, cwd),
+    saveMemory: (input) => ipcRenderer.invoke(IPC_CHANNELS.MEMORY_SAVE, input),
+    deleteMemory: (slug, scope, cwd) => ipcRenderer.invoke(IPC_CHANNELS.MEMORY_DELETE, slug, scope, cwd),
+    searchMemories: (query, cwd) => ipcRenderer.invoke(IPC_CHANNELS.MEMORY_SEARCH, query, cwd),
+    loadRules: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.RULES_LOAD, cwd),
+    saveGlobalRules: (content) => ipcRenderer.invoke(IPC_CHANNELS.RULES_SAVE_GLOBAL, content),
+    listSkills: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST, cwd),
+    getSkill: (nameOrSlug, cwd) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET, nameOrSlug, cwd),
+    createSkill: (input) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CREATE, input),
+    listAgents: () => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_LIST),
+    saveAgent: (input) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_SAVE, input),
+    deleteAgent: (slug) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_DELETE, slug),
+  },
+  mcp: {
+    list: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.MCP_LIST, cwd),
+    addServer: (input) => ipcRenderer.invoke(IPC_CHANNELS.MCP_ADD_SERVER, input),
+    removeServer: (name) => ipcRenderer.invoke(IPC_CHANNELS.MCP_REMOVE_SERVER, name),
+    setEnabled: (name, enabled) => ipcRenderer.invoke(IPC_CHANNELS.MCP_SET_ENABLED, name, enabled),
+    setTrusted: (name, trusted) => ipcRenderer.invoke(IPC_CHANNELS.MCP_SET_TRUSTED, name, trusted),
+    restart: (name) => ipcRenderer.invoke(IPC_CHANNELS.MCP_RESTART, name),
+    callTool: (fullToolName, args) => ipcRenderer.invoke(IPC_CHANNELS.MCP_CALL_TOOL, fullToolName, args),
+    setOAuthToken: (name, token) => ipcRenderer.invoke(IPC_CHANNELS.MCP_SET_OAUTH_TOKEN, name, token),
+    clearOAuthToken: (name) => ipcRenderer.invoke(IPC_CHANNELS.MCP_CLEAR_OAUTH_TOKEN, name),
+    onStatusChanged: (cb) => subscribeQoder<McpServerStatus[]>(IPC_CHANNELS.MCP_STATUS_CHANGED, cb),
+  },
+  pet: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.PET_GET_STATE),
+    setEnabled: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.PET_SET_ENABLED, enabled),
+    setSize: (sizePercent) => ipcRenderer.invoke(IPC_CHANNELS.PET_SET_SIZE, sizePercent),
+    setActivePet: (petId) => ipcRenderer.invoke(IPC_CHANNELS.PET_SET_ACTIVE, petId),
+    catalog: () => ipcRenderer.invoke(IPC_CHANNELS.PET_CATALOG),
+    action: (payload) => ipcRenderer.invoke(IPC_CHANNELS.PET_ACTION, payload),
+    setClickable: (clickable) => ipcRenderer.invoke(IPC_CHANNELS.PET_SET_CLICKABLE, clickable),
+    onStateChanged: (cb) => subscribeQoder<DesktopPetState>(IPC_CHANNELS.PET_STATE_CHANGED, cb),
+    onPointerSample: (cb) => subscribeQoder<PetPointerSample>(IPC_CHANNELS.PET_POINTER_SAMPLE, cb),
+    setDemoActivity: (demo) => ipcRenderer.invoke(IPC_CHANNELS.PET_SIMULATE_ACTIVITY, demo),
+    captureShots: () => ipcRenderer.invoke(IPC_CHANNELS.PET_CAPTURE_SHOTS),
+  },
+  computerUse: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_STATUS),
+    ping: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_PING),
+    listApps: (includeAll?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_LIST_APPS, includeAll),
+    captureAppShot: (opts) => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, opts),
+    onAppShotCaptured: (cb) => subscribeQoder<AppShotPayload>(IPC_CHANNELS.COMPUTER_USE_APPSHOT_CAPTURED, cb),
+    getBannerState: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_BANNER_STATE),
+    cancelActive: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CANCEL_ACTIVE),
+    onBannerStateChanged: (cb) =>
+      subscribeQoder<ComputerUseBannerState>(IPC_CHANNELS.COMPUTER_USE_BANNER_CHANGED, cb),
+  },
+  automations: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_LIST),
+    create: (input) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_CREATE, input),
+    update: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_UPDATE, id, patch),
+    delete: (id) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_DELETE, id),
+    runNow: (id) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_RUN_NOW, id),
+    setKeepAwake: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, enabled),
+    onChanged: (cb) => subscribeQoder<AutomationsSnapshot>(IPC_CHANNELS.AUTOMATIONS_CHANGED, cb),
+  },
+  hooks: {
+    test: (input) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_TEST, input),
+    history: () => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_HISTORY),
+  },
+  engine: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),
+  },
+  qbots: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_LIST),
+    create: (input) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_CREATE, input),
+    update: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_UPDATE, id, patch),
+    duplicate: (id) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_DUPLICATE, id),
+    delete: (id) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_DELETE, id),
+  },
+  dnd: {
+    getPathForFile: (file) => {
+      try {
+        if (file && typeof webUtils?.getPathForFile === 'function') {
+          const p = webUtils.getPathForFile(file as File);
+          if (p) return p;
+        }
+      } catch {
+        // Synthetic File without disk backing
+      }
+      const legacy = (file as { path?: unknown } | null)?.path;
+      return typeof legacy === 'string' ? legacy : '';
+    },
+    inspectPaths: (paths) => ipcRenderer.invoke(IPC_CHANNELS.DND_INSPECT_PATHS, paths),
+    startFileDrag: (filePath) => {
+      ipcRenderer.send(IPC_CHANNELS.DND_START_FILE_DRAG, filePath);
+    },
+  },
+  app: {
+    getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
+    openDataDir: () => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_DATA_DIR),
+    openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url),
+    getLaunchContext: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_LAUNCH_CONTEXT),
+    capturePage: (filename) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_PAGE, filename),
+    signalCaptureDone: (ok, error) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_DONE, ok, error),
+    logRenderer: (level, message) => ipcRenderer.invoke(IPC_CHANNELS.APP_RENDERER_LOG, level, message),
+    onDeepLink: (cb) => subscribeQoder<DeepLinkPayload>(IPC_CHANNELS.APP_DEEP_LINK, cb),
+  },
+};
+
 // Expose the APIs
 contextBridge.exposeInMainWorld('electron', electronAPI);
 contextBridge.exposeInMainWorld('appConfig', appConfigAPI);
+contextBridge.exposeInMainWorld('qoder', qoderAPI);
 
 // Type declaration for TypeScript
 declare global {
   interface Window {
     electron: ElectronAPI;
     appConfig: AppConfigAPI;
+    qoder: QoderApi;
   }
 }

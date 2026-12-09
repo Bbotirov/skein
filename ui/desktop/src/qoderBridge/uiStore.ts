@@ -1,0 +1,300 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_SETTINGS,
+  mergeSettingsPatch,
+  type AppSettings,
+  type CustomModelConfig,
+  type ModelProviderConfig,
+  type ThinkingEffort,
+} from '../shared/settings';
+import type { WorkspaceRecordDto } from '../shared/ipc';
+import {
+  E2E_MOCK_MODEL,
+  QODER_E2E_MODEL_ID,
+  QODER_E2E_PROVIDER_ID,
+  NVIDIA_DEFAULT_MODEL,
+  QODER_NVIDIA_MODEL_ID,
+  QODER_NVIDIA_PROVIDER_ID,
+  getNvidiaEnvKeySet,
+  writeUtf8NoBom,
+} from './providerConfig';
+
+export interface SessionUiMeta {
+  workspaceId: string | null;
+  cwd?: string;
+  title?: string;
+  pinned: boolean;
+  unread: boolean;
+  archived: boolean;
+  isSideTask?: boolean;
+  qbotId?: string | null;
+  qbotName?: string;
+  systemPrompt?: string;
+  allowedTools?: string[];
+  draft?: string;
+  modelId: string;
+  reasoningEffort: ThinkingEffort;
+  contextWindow: number;
+  contextPercent: number;
+}
+
+export class QoderUiStore {
+  private readonly uiDir: string;
+  private readonly settingsPath: string;
+  private readonly workspacesPath: string;
+  private readonly sessionMetaPath: string;
+  private readonly inMemorySecrets = new Map<string, string>();
+  private settings: AppSettings;
+  private workspaces: WorkspaceRecordDto[];
+  private sessionMeta: Record<string, SessionUiMeta>;
+
+  constructor(uiDir: string) {
+    this.uiDir = path.resolve(uiDir);
+    fs.mkdirSync(this.uiDir, { recursive: true });
+    this.settingsPath = path.join(this.uiDir, 'ui-settings.json');
+    this.workspacesPath = path.join(this.uiDir, 'workspaces.json');
+    this.sessionMetaPath = path.join(this.uiDir, 'session-meta.json');
+
+    this.settings = this.loadSettings();
+    this.workspaces = this.loadWorkspaces();
+    this.sessionMeta = this.loadSessionMeta();
+    this.syncBuiltInEnvProviders();
+  }
+
+  public getUiDir(): string {
+    return this.uiDir;
+  }
+
+  public setInMemorySecret(key: string, value: string): void {
+    if (value.trim()) {
+      this.inMemorySecrets.set(key, value.trim());
+    }
+  }
+
+  public getInMemorySecret(key: string): string | undefined {
+    return this.inMemorySecrets.get(key);
+  }
+
+  public getSecretEnvMap(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, v] of this.inMemorySecrets.entries()) {
+      out[k] = v;
+    }
+    return out;
+  }
+
+  private loadSettings(): AppSettings {
+    try {
+      if (fs.existsSync(this.settingsPath)) {
+        const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8'));
+        return mergeSettingsPatch(DEFAULT_SETTINGS, raw as Record<string, unknown>);
+      }
+    } catch {
+      // Fallback to default settings
+    }
+    return mergeSettingsPatch(DEFAULT_SETTINGS, {});
+  }
+
+  private saveSettings(): void {
+    writeUtf8NoBom(this.settingsPath, `${JSON.stringify(this.settings, null, 2)}\n`);
+  }
+
+  private syncBuiltInEnvProviders(): void {
+    const providers: ModelProviderConfig[] = [...this.settings.model.providers];
+    const customModels: CustomModelConfig[] = [...this.settings.model.customModels];
+    let changed = false;
+
+    const upsertProvider = (prov: ModelProviderConfig, modelCfg: CustomModelConfig) => {
+      if (!providers.some((p) => p.id === prov.id)) {
+        providers.unshift(prov);
+        changed = true;
+      }
+      if (!customModels.some((m) => m.id === modelCfg.id)) {
+        customModels.unshift(modelCfg);
+        changed = true;
+      }
+    };
+
+    if (getNvidiaEnvKeySet()) {
+      upsertProvider(
+        {
+          id: QODER_NVIDIA_PROVIDER_ID,
+          presetId: 'nvidia-nim',
+          label: 'NVIDIA NIM',
+          type: 'preset',
+          protocol: 'openai',
+          authType: 'bearer',
+          baseUrl: 'https://integrate.api.nvidia.com/v1',
+          apiKeyRef: 'env:NVIDIA_API_KEY',
+          models: [NVIDIA_DEFAULT_MODEL],
+          enabled: true,
+        },
+        {
+          id: QODER_NVIDIA_MODEL_ID,
+          label: NVIDIA_DEFAULT_MODEL,
+          providerId: QODER_NVIDIA_PROVIDER_ID,
+          model: NVIDIA_DEFAULT_MODEL,
+          contextWindow: 131072,
+          maxContextWindow: 131072,
+          capabilities: ['tools', 'streaming', 'thinking'],
+        },
+      );
+    }
+
+    const mockUrl = process.env.QODER_E2E_MOCK_URL?.trim();
+    if (mockUrl) {
+      upsertProvider(
+        {
+          id: QODER_E2E_PROVIDER_ID,
+          presetId: 'custom-openai',
+          label: 'E2E Mock OpenAI',
+          type: 'openai-compatible',
+          protocol: 'openai',
+          authType: 'none',
+          baseUrl: mockUrl,
+          apiKeyRef: '',
+          models: [E2E_MOCK_MODEL],
+          enabled: true,
+        },
+        {
+          id: QODER_E2E_MODEL_ID,
+          label: E2E_MOCK_MODEL,
+          providerId: QODER_E2E_PROVIDER_ID,
+          model: E2E_MOCK_MODEL,
+          contextWindow: 128000,
+          maxContextWindow: 128000,
+          capabilities: ['tools', 'streaming', 'thinking'],
+        },
+      );
+    }
+
+    let defaultModelId = this.settings.model.defaultModelId;
+    if (mockUrl) {
+      defaultModelId = QODER_E2E_MODEL_ID;
+      changed = true;
+    } else if (
+      getNvidiaEnvKeySet() &&
+      (!defaultModelId || defaultModelId === 'local-deepseek-flash')
+    ) {
+      defaultModelId = QODER_NVIDIA_MODEL_ID;
+      changed = true;
+    }
+
+    if (changed) {
+      this.settings = mergeSettingsPatch(this.settings, {
+        model: {
+          defaultModelId,
+          providers,
+          customModels,
+        },
+      });
+      this.saveSettings();
+    }
+  }
+
+  public getSettings(): AppSettings {
+    return this.settings;
+  }
+
+  public updateSettings(patch: Record<string, unknown>): AppSettings {
+    this.settings = mergeSettingsPatch(this.settings, patch);
+    this.saveSettings();
+    return this.settings;
+  }
+
+  public resetSettings(): AppSettings {
+    this.settings = mergeSettingsPatch(DEFAULT_SETTINGS, {});
+    this.syncBuiltInEnvProviders();
+    this.saveSettings();
+    return this.settings;
+  }
+
+  private loadWorkspaces(): WorkspaceRecordDto[] {
+    try {
+      if (fs.existsSync(this.workspacesPath)) {
+        const parsed = JSON.parse(fs.readFileSync(this.workspacesPath, 'utf8'));
+        if (Array.isArray(parsed)) return parsed as WorkspaceRecordDto[];
+      }
+    } catch {
+      // Fallback
+    }
+    return [];
+  }
+
+  private saveWorkspaces(): void {
+    writeUtf8NoBom(this.workspacesPath, `${JSON.stringify(this.workspaces, null, 2)}\n`);
+  }
+
+  public listWorkspaces(): WorkspaceRecordDto[] {
+    return [...this.workspaces];
+  }
+
+  public addWorkspace(ws: Omit<WorkspaceRecordDto, 'id'>): WorkspaceRecordDto {
+    const existing = this.workspaces.find(
+      (x) => path.resolve(x.path).toLowerCase() === path.resolve(ws.path).toLowerCase(),
+    );
+    if (existing) return existing;
+    const item: WorkspaceRecordDto = {
+      ...ws,
+      id: `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    };
+    this.workspaces = [item, ...this.workspaces];
+    this.saveWorkspaces();
+    return item;
+  }
+
+  public removeWorkspace(id: string): boolean {
+    const next = this.workspaces.filter((w) => w.id !== id);
+    if (next.length === this.workspaces.length) return false;
+    this.workspaces = next;
+    this.saveWorkspaces();
+    return true;
+  }
+
+  private loadSessionMeta(): Record<string, SessionUiMeta> {
+    try {
+      if (fs.existsSync(this.sessionMetaPath)) {
+        const parsed = JSON.parse(fs.readFileSync(this.sessionMetaPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, SessionUiMeta>;
+        }
+      }
+    } catch {
+      // Fallback
+    }
+    return {};
+  }
+
+  private saveSessionMeta(): void {
+    writeUtf8NoBom(this.sessionMetaPath, `${JSON.stringify(this.sessionMeta, null, 2)}\n`);
+  }
+
+  public getSessionMeta(sessionId: string): SessionUiMeta | undefined {
+    return this.sessionMeta[sessionId];
+  }
+
+  public upsertSessionMeta(sessionId: string, patch: Partial<SessionUiMeta>): SessionUiMeta {
+    const prev: SessionUiMeta = this.sessionMeta[sessionId] ?? {
+      workspaceId: null,
+      pinned: false,
+      unread: false,
+      archived: false,
+      modelId: this.settings.model.defaultModelId,
+      reasoningEffort: this.settings.model.defaultReasoningEffort,
+      contextWindow: 200000,
+      contextPercent: 1,
+    };
+    const next: SessionUiMeta = { ...prev, ...patch };
+    this.sessionMeta[sessionId] = next;
+    this.saveSessionMeta();
+    return next;
+  }
+
+  public deleteSessionMeta(sessionId: string): void {
+    if (sessionId in this.sessionMeta) {
+      delete this.sessionMeta[sessionId];
+      this.saveSessionMeta();
+    }
+  }
+}

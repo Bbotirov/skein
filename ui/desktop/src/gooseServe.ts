@@ -86,7 +86,8 @@ export const findGooseBinaryPath = (options: FindGooseBinaryOptions = {}): strin
     possiblePaths.push(
       path.join(process.cwd(), 'src', 'bin', binaryName),
       path.join(process.cwd(), '..', '..', 'target', 'release', binaryName),
-      path.join(process.cwd(), '..', '..', 'target', 'debug', binaryName)
+      path.join(process.cwd(), '..', '..', 'target', 'debug', binaryName),
+      path.join(os.homedir(), '.local', 'bin', binaryName)
     );
   }
 
