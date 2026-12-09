@@ -1,0 +1,121 @@
+import type { ThinkingEffort } from './settings';
+
+export type ToolCallStatus = 'running' | 'done' | 'failed' | 'aborted';
+
+export interface ToolImageAttachment {
+  url: string;
+  width?: number;
+  height?: number;
+  label?: string;
+}
+
+export interface ToolDiff {
+  filePath: string;
+  before: string;
+  after: string;
+}
+
+export interface ToolCallItem {
+  id: string;
+  name: string;
+  summary: string;
+  input?: Record<string, unknown>;
+  output?: string;
+  error?: string;
+  status: ToolCallStatus;
+  durationMs?: number;
+  diff?: ToolDiff;
+  images?: ToolImageAttachment[];
+}
+
+export type ContentBlock =
+  | {
+      type: 'thinking';
+      phrase: string;
+      text: string;
+      active: boolean;
+      durationMs?: number;
+    }
+  | {
+      type: 'tool_group';
+      id: string;
+      status: 'running' | 'done';
+      startedAt: number;
+      durationSec?: number;
+      tools: ToolCallItem[];
+    }
+  | {
+      type: 'text';
+      text: string;
+    };
+
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  kind: 'file' | 'image';
+  path?: string;
+  size?: number;
+  mimeType?: string;
+  previewUrl?: string;
+  contextText?: string;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd?: number;
+}
+
+export interface TranscriptMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  blocks: ContentBlock[];
+  attachments?: MessageAttachment[];
+  timestamp: string;
+  usage?: TokenUsage;
+  status?: 'streaming' | 'done' | 'aborted' | 'error';
+  errorMessage?: string;
+  isSidechain?: boolean;
+}
+
+export interface SendChatRequest {
+  sessionId: string;
+  prompt: string;
+  modelId: string;
+  effort: ThinkingEffort;
+  cwd?: string;
+  permissionMode: 'askEveryTime' | 'autoApprove' | 'fullAccess';
+  planMode?: boolean;
+  goalMode?: boolean;
+  systemPrompt?: string;
+  qbotId?: string;
+  allowedTools?: string[];
+  attachments?: MessageAttachment[];
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+}
+
+export type StreamEvent =
+  | { type: 'run_start'; sessionId: string; runId: string; messageId: string }
+  | { type: 'thinking_start'; sessionId: string; runId: string; messageId: string; phrase: string }
+  | { type: 'thinking_delta'; sessionId: string; runId: string; messageId: string; delta: string }
+  | { type: 'tool_start'; sessionId: string; runId: string; messageId: string; groupId: string; tool: ToolCallItem }
+  | {
+      type: 'tool_end';
+      sessionId: string;
+      runId: string;
+      messageId: string;
+      groupId: string;
+      toolId: string;
+      status: ToolCallStatus;
+      output?: string;
+      error?: string;
+      durationMs?: number;
+      diff?: ToolDiff;
+      artifactPath?: string;
+      images?: ToolImageAttachment[];
+    }
+  | { type: 'text_delta'; sessionId: string; runId: string; messageId: string; delta: string }
+  | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage }
+  | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
+  | { type: 'aborted'; sessionId: string; runId: string; messageId: string }
+  | { type: 'error'; sessionId: string; runId: string; messageId: string; error: string };

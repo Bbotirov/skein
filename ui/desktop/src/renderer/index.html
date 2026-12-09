@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="bee-dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      :root {
+        --qoder-boot-bg: #10110e;
+        --qoder-boot-logo-base: rgba(230, 206, 106, 0.72);
+        --qoder-boot-logo-sweep: rgba(242, 241, 232, 0.65);
+      }
+      html,
+      body,
+      #root {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        background: var(--qoder-boot-bg);
+      }
+      #qoder-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: grid;
+        place-items: center;
+        background: var(--qoder-boot-bg);
+        -webkit-app-region: drag;
+        transition: opacity 150ms ease-out;
+      }
+      #qoder-boot-splash[data-hidden='true'] {
+        pointer-events: none;
+        opacity: 0;
+      }
+      .qoder-boot-mark {
+        position: relative;
+        width: 68px;
+        height: 68px;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        color: var(--qoder-boot-logo-base);
+      }
+      .qoder-boot-mark::after {
+        content: '';
+        position: absolute;
+        inset: -40%;
+        background: linear-gradient(
+          115deg,
+          transparent 35%,
+          var(--qoder-boot-logo-sweep) 50%,
+          transparent 65%
+        );
+        transform: translateX(-100%);
+        animation: qoder-boot-sweep 1.9s ease-in-out infinite;
+        mix-blend-mode: screen;
+      }
+      @keyframes qoder-boot-sweep {
+        0% {
+          transform: translateX(-100%);
+        }
+        68%,
+        100% {
+          transform: translateX(100%);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="qoder-boot-splash" role="status" aria-label="Loading Qoder (vibe)">
+      <div class="qoder-boot-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="60" height="60" fill="none">
+          <path
+            d="M32 8C18.745 8 8 18.745 8 32s10.745 24 24 24c5.13 0 9.884-1.61 13.783-4.35L53 56l-3.8-8.2A23.88 23.88 0 0 0 56 32c0-13.255-10.745-24-24-24Z"
+            stroke="currentColor"
+            stroke-width="3.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <circle cx="32" cy="32" r="9.5" stroke="currentColor" stroke-width="3.2" />
+        </svg>
+      </div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

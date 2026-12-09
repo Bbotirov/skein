@@ -1,0 +1,239 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  Pencil,
+  Pin,
+  Mail,
+  GitBranch,
+  MoreHorizontal,
+  ChevronRight,
+  ExternalLink,
+  Copy,
+  Download,
+  Archive,
+  Trash2,
+} from 'lucide-react';
+import type { TaskItem } from '../store/sessionStore';
+import { useSessionStore } from '../store/sessionStore';
+import { useAppStore } from '../store/appStore';
+
+export interface TaskContextMenuProps {
+  task: TaskItem;
+  position: { left: number; top: number };
+  onClose: () => void;
+  onStartRename: () => void;
+}
+
+export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
+  task,
+  position,
+  onClose,
+  onStartRename,
+}) => {
+  const { t } = useTranslation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const togglePinTask = useSessionStore((s) => s.togglePinTask);
+  const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
+  const createTask = useSessionStore((s) => s.createTask);
+  const compactTask = useSessionStore((s) => s.compactTask);
+  const exportTask = useSessionStore((s) => s.exportTask);
+  const archiveTask = useSessionStore((s) => s.archiveTask);
+  const deleteTask = useSessionStore((s) => s.deleteTask);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const navigate = useAppStore((s) => s.navigate);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const handleExport = async () => {
+    const res = await exportTask(task.id, 'markdown');
+    if (res.saved) {
+      pushToast(t('taskMenu.exportedNotice'), 'success');
+    }
+    onClose();
+  };
+
+  return (
+    <div
+      ref={ref}
+      className="menu-popup"
+      style={{ left: Math.min(position.left, window.innerWidth - 230), top: position.top, minWidth: 196 }}
+      role="menu"
+    >
+      <button
+        type="button"
+        className="menu-item"
+        onClick={() => {
+          onClose();
+          onStartRename();
+        }}
+      >
+        <span className="menu-item-left">
+          <Pencil size={14} />
+          <span>{t('taskMenu.rename')}</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="menu-item"
+        onClick={() => {
+          togglePinTask(task.id);
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <Pin size={14} />
+          <span>{task.pinned ? t('taskMenu.unpinGlobally') : t('taskMenu.pinGlobally')}</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="menu-item"
+        onClick={() => {
+          toggleUnreadTask(task.id);
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <Mail size={14} />
+          <span>{t('taskMenu.markAsUnread')}</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="menu-item"
+        onClick={async () => {
+          const side = await createTask(`Side task from: ${task.title}`, {
+            workspaceId: task.workspaceId,
+            isSideTask: true,
+          });
+          navigate('chat', { taskId: side.id });
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <GitBranch size={14} />
+          <span>{t('taskMenu.startSideTask')}</span>
+        </span>
+      </button>
+
+      <div
+        style={{ position: 'relative' }}
+        onMouseEnter={() => setMoreOpen(true)}
+        onMouseLeave={() => setMoreOpen(false)}
+      >
+        <button
+          type="button"
+          className="menu-item"
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          <span className="menu-item-left">
+            <MoreHorizontal size={14} />
+            <span>{t('taskMenu.more')}</span>
+          </span>
+          <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+        </button>
+
+        {moreOpen && (
+          <div className="menu-popup" style={{ position: 'absolute', left: '100%', top: -4, marginLeft: 4, minWidth: 185 }}>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                void window.qoder.window.newWindow(task.id);
+                onClose();
+              }}
+            >
+              <span className="menu-item-left">
+                <ExternalLink size={14} />
+                <span>{t('taskMenu.openInNewWindow')}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                void navigator.clipboard.writeText(task.id);
+                pushToast(t('taskMenu.taskIdCopied'));
+                onClose();
+              }}
+            >
+              <span className="menu-item-left">
+                <Copy size={14} />
+                <span>{t('taskMenu.copyTaskId')}</span>
+              </span>
+            </button>
+            <button type="button" className="menu-item" onClick={() => void handleExport()}>
+              <span className="menu-item-left">
+                <Download size={14} />
+                <span>{t('taskMenu.exportHistory')}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                void compactTask(task.id).then(() => {
+                  pushToast('Session compacted to compression-v2', 'success');
+                });
+                onClose();
+              }}
+            >
+              <span className="menu-item-left">
+                <Archive size={14} />
+                <span>Compact context</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="menu-separator" />
+
+      <button
+        type="button"
+        className="menu-item danger"
+        onClick={() => {
+          archiveTask(task.id);
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <Archive size={14} />
+          <span>{t('taskMenu.archive')}</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="menu-item danger"
+        onClick={() => {
+          deleteTask(task.id);
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <Trash2 size={14} />
+          <span>{t('taskMenu.permanentlyDelete')}</span>
+        </span>
+      </button>
+    </div>
+  );
+};

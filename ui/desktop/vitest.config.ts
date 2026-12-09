@@ -13,7 +13,6 @@ const cfg = {
   test: {
     globals: true,
     environment: 'jsdom',
-    setupFiles: ['./src/test/setup.ts'],
     css: true,
     include: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}'],
   },

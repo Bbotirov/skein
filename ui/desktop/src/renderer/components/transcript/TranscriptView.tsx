@@ -1,0 +1,162 @@
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import type { TranscriptMessage } from '../../../shared/chat';
+import { useAppStore } from '../../store/appStore';
+import { UserMessage } from './UserMessage';
+import { ToolGroup } from './ToolGroup';
+import { ThinkingIndicator } from './ThinkingIndicator';
+import { MarkdownContent } from './MarkdownContent';
+
+export interface TranscriptViewHandle {
+  scrollToBottom: () => void;
+}
+
+export interface TranscriptViewProps {
+  messages: TranscriptMessage[];
+}
+
+export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptViewProps>(
+  ({ messages }, ref) => {
+    const parentRef = useRef<HTMLDivElement>(null);
+    const stickToBottomRef = useRef(true);
+    const layoutWideSplit = useAppStore((s) => s.layoutWideSplit);
+
+    const virtualizer = useVirtualizer({
+      count: messages.length,
+      getScrollElement: () => parentRef.current,
+      estimateSize: () => 92,
+      overscan: 10,
+    });
+
+    const scrollToBottom = () => {
+      if (messages.length === 0) return;
+      stickToBottomRef.current = true;
+      virtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
+      const el = parentRef.current;
+      if (el) {
+        requestAnimationFrame(() => {
+          el.scrollTop = el.scrollHeight;
+        });
+      }
+    };
+
+    useImperativeHandle(ref, () => ({ scrollToBottom }));
+
+    useEffect(() => {
+      if (stickToBottomRef.current && messages.length > 0) {
+        const el = parentRef.current;
+        if (el) {
+          requestAnimationFrame(() => {
+            el.scrollTop = el.scrollHeight;
+          });
+        }
+      }
+    }, [messages]);
+
+    const handleScroll = () => {
+      const el = parentRef.current;
+      if (!el) return;
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      stickToBottomRef.current = distanceFromBottom < 80;
+    };
+
+    return (
+      <div
+        ref={parentRef}
+        onScroll={handleScroll}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          padding: '14px 24px 18px',
+        }}
+      >
+        <div
+          className="selectable-text"
+          style={{
+            maxWidth: layoutWideSplit ? '100%' : 'var(--content-max-width)',
+            margin: '0 auto',
+            position: 'relative',
+            height: `${virtualizer.getTotalSize()}px`,
+            fontFamily: 'var(--font-active)',
+            fontSize: 'var(--chat-font-size)',
+            lineHeight: 'var(--chat-line-height)',
+          }}
+        >
+          {virtualizer.getVirtualItems().map((virtualRow) => {
+            const msg = messages[virtualRow.index];
+            return (
+              <div
+                key={msg.id}
+                data-index={virtualRow.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${virtualRow.start}px)`,
+                  paddingBottom: 16,
+                }}
+              >
+                {msg.role === 'user' ? (
+                  <UserMessage
+                    text={msg.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n')}
+                    attachments={msg.attachments}
+                  />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {msg.blocks.map((block, bIdx) => {
+                      if (block.type === 'thinking') {
+                        return (
+                          <ThinkingIndicator
+                            key={`${msg.id}-th-${bIdx}`}
+                            phrase={block.phrase}
+                            text={block.text}
+                            active={block.active}
+                          />
+                        );
+                      }
+                      if (block.type === 'tool_group') {
+                        return (
+                          <ToolGroup
+                            key={block.id}
+                            status={block.status}
+                            startedAt={block.startedAt}
+                            tools={block.tools}
+                          />
+                        );
+                      }
+                      return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} />;
+                    })}
+
+                    {msg.status === 'aborted' && (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        Generation stopped by user.
+                      </div>
+                    )}
+                    {msg.status === 'error' && msg.errorMessage && (
+                      <div
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: 8,
+                          background: 'var(--danger-dim)',
+                          color: 'var(--danger-soft)',
+                          fontSize: 12.5,
+                        }}
+                      >
+                        {msg.errorMessage}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  },
+);
+
+TranscriptView.displayName = 'TranscriptView';

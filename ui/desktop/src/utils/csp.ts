@@ -100,8 +100,8 @@ export function buildCSP(externalBackend?: ExternalBackendConfig): string {
   return (
     "default-src 'self';" +
     "style-src 'self' 'unsafe-inline';" +
-    "script-src 'self' 'unsafe-inline';" +
-    "img-src 'self' data: https:;" +
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';" +
+    "img-src 'self' data: blob: https:;" +
     `connect-src ${connectSrc};` +
     "object-src 'none';" +
     "frame-src 'self' https: http:;" +
@@ -110,7 +110,7 @@ export function buildCSP(externalBackend?: ExternalBackendConfig): string {
     "form-action 'none';" +
     "base-uri 'self';" +
     "manifest-src 'self';" +
-    "worker-src 'self';" +
+    "worker-src 'self' blob:;" +
     upgradeDirective
   );
 }

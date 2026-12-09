@@ -1,0 +1,134 @@
+import { useEffect } from 'react';
+import { DEFAULT_SHORTCUTS } from '../settings/VoiceAndAttentionPanels';
+import { useAppStore } from '../store/appStore';
+import { useSessionStore } from '../store/sessionStore';
+import { useSettingsStore } from '../store/settingsStore';
+
+function normalizeEventKey(rawKey: string): string {
+  if (rawKey === ' ') return 'space';
+  if (rawKey === 'ArrowUp') return 'up';
+  if (rawKey === 'ArrowDown') return 'down';
+  if (rawKey === 'ArrowLeft') return 'left';
+  if (rawKey === 'ArrowRight') return 'right';
+  return rawKey.toLowerCase();
+}
+
+function eventMatchesCombo(e: KeyboardEvent, combo: string): boolean {
+  const parts = combo.split('+').filter(Boolean);
+  if (parts.length === 0) return false;
+  const keyToken = parts[parts.length - 1].toLowerCase();
+  const modifiers = new Set(parts.slice(0, -1).map((p) => p.toLowerCase()));
+
+  const wantCtrl = modifiers.has('ctrl') || modifiers.has('cmd') || modifiers.has('meta');
+  const wantAlt = modifiers.has('alt');
+  const wantShift = modifiers.has('shift');
+
+  if ((e.ctrlKey || e.metaKey) !== wantCtrl) return false;
+  if (e.altKey !== wantAlt) return false;
+  if (e.shiftKey !== wantShift) return false;
+
+  return normalizeEventKey(e.key) === keyToken;
+}
+
+const SHORTCUT_DEFAULTS = new Map(DEFAULT_SHORTCUTS.map((d) => [d.id, d.defaultCombo]));
+
+export function useGlobalShortcuts(): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const store = useAppStore.getState();
+      const session = useSessionStore.getState();
+      const overrides = useSettingsStore.getState().settings.shortcuts ?? {};
+
+      const matches = (id: string, fallback: string): boolean => {
+        const activeCombo = overrides[id] || SHORTCUT_DEFAULTS.get(id) || fallback;
+        return eventMatchesCombo(e, activeCombo);
+      };
+
+      if (matches('nav.settings', 'Ctrl+,')) {
+        e.preventDefault();
+        store.navigate('settings', { settingsTab: 'general' });
+        return;
+      }
+      if (matches('task.new', 'Ctrl+N')) {
+        e.preventDefault();
+        store.navigate('new-task');
+        return;
+      }
+      if (matches('task.newWindow', 'Ctrl+Shift+N')) {
+        e.preventDefault();
+        void window.qoder.window.newWindow();
+        return;
+      }
+      if (matches('nav.sidebar', 'Ctrl+B')) {
+        e.preventDefault();
+        store.toggleLeftSidebar();
+        return;
+      }
+      if (matches('nav.rightDock', 'Ctrl+Alt+B')) {
+        e.preventDefault();
+        store.toggleRightDock();
+        return;
+      }
+      if (matches('task.search', 'Ctrl+Shift+F')) {
+        e.preventDefault();
+        store.setOpenModal('globalSearch');
+        return;
+      }
+      if (matches('nav.back', 'Ctrl+[')) {
+        e.preventDefault();
+        store.goBack();
+        return;
+      }
+      if (matches('nav.forward', 'Ctrl+]')) {
+        e.preventDefault();
+        store.goForward();
+        return;
+      }
+      if (matches('nav.cycleView', 'Ctrl+Tab')) {
+        e.preventDefault();
+        const cycle = ['new-task', 'automations', 'qbot', 'my-attention', 'extensions'] as const;
+        const idx = cycle.indexOf(store.activeView as (typeof cycle)[number]);
+        const nextView = cycle[(idx + 1) % cycle.length];
+        store.navigate(nextView);
+        return;
+      }
+      if (matches('task.switchModel', 'Ctrl+/')) {
+        e.preventDefault();
+        store.setOpenModal('manageModels');
+        return;
+      }
+      if (matches('voice.toggle', 'Ctrl+Shift+V')) {
+        e.preventDefault();
+        store.pushToast('Voice input hotkey triggered (Settings → Voice)', 'info');
+        return;
+      }
+      if (matches('system.feedback', 'Ctrl+Alt+F')) {
+        e.preventDefault();
+        store.setOpenModal('feedback');
+        return;
+      }
+      if (matches('system.quickNote', 'Ctrl+9')) {
+        e.preventDefault();
+        store.setOpenModal('quickNotes');
+        return;
+      }
+      if (matches('system.close', 'Ctrl+W')) {
+        e.preventDefault();
+        void window.qoder.window.close();
+        return;
+      }
+      if (matches('task.planMode', 'Shift+Tab')) {
+        e.preventDefault();
+        session.togglePlanMode();
+        return;
+      }
+      if (e.key === 'F11') {
+        e.preventDefault();
+        void window.qoder.window.toggleFullscreen();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+}

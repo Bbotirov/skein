@@ -1,0 +1,427 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu } from 'lucide-react';
+import type { McpServerStatus } from '../../shared/mcp';
+import { Toggle } from './Toggle';
+import { useAppStore } from '../store/appStore';
+
+export interface McpConnectorsPanelProps {
+  activeCwd?: string;
+  showAdd?: boolean;
+  onToggleAdd?: (open: boolean) => void;
+  showHeaderBar?: boolean;
+}
+
+export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
+  activeCwd,
+  showAdd,
+  onToggleAdd,
+  showHeaderBar = true,
+}) => {
+  const pushToast = useAppStore((s) => s.pushToast);
+  const [servers, setServers] = useState<McpServerStatus[]>([]);
+  const [internalShowAdd, setInternalShowAdd] = useState(false);
+  const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [tokenEditingFor, setTokenEditingFor] = useState<string | null>(null);
+  const [tokenInput, setTokenInput] = useState('');
+
+  // Add server form state
+  const [srvType, setSrvType] = useState<'stdio' | 'http' | 'sse'>('stdio');
+  const [srvName, setSrvName] = useState('');
+  const [srvCommand, setSrvCommand] = useState('');
+  const [srvArgs, setSrvArgs] = useState('');
+  const [srvUrl, setSrvUrl] = useState('');
+  const [srvOAuthToken, setSrvOAuthToken] = useState('');
+  const [srvTrusted, setSrvTrusted] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const isAddOpen = showAdd !== undefined ? showAdd : internalShowAdd;
+  const setAddOpen = (open: boolean) => {
+    if (onToggleAdd) onToggleAdd(open);
+    else setInternalShowAdd(open);
+  };
+
+  const refresh = useCallback(async () => {
+    if (!window.qoder?.mcp) return;
+    setServers(await window.qoder.mcp.list(activeCwd));
+  }, [activeCwd]);
+
+  useEffect(() => {
+    void refresh();
+    if (!window.qoder?.mcp?.onStatusChanged) return;
+    return window.qoder.mcp.onStatusChanged((next) => setServers(next));
+  }, [refresh]);
+
+  const handleAddServer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!srvName.trim() || !window.qoder?.mcp) return;
+    if (srvType === 'stdio' && !srvCommand.trim()) return;
+    if ((srvType === 'http' || srvType === 'sse') && !srvUrl.trim()) return;
+
+    setBusy(true);
+    try {
+      const next = await window.qoder.mcp.addServer({
+        name: srvName.trim(),
+        type: srvType,
+        command: srvType === 'stdio' ? srvCommand.trim() : undefined,
+        args:
+          srvType === 'stdio' && srvArgs.trim()
+            ? srvArgs.trim().split(/\s+/).filter(Boolean)
+            : undefined,
+        url: srvType !== 'stdio' ? srvUrl.trim() : undefined,
+        oauthToken: srvOAuthToken.trim() || undefined,
+        trusted: srvTrusted,
+      });
+      setServers(next);
+      setSrvName('');
+      setSrvCommand('');
+      setSrvArgs('');
+      setSrvUrl('');
+      setSrvOAuthToken('');
+      setSrvTrusted(false);
+      setAddOpen(false);
+      pushToast(`MCP server "${srvName.trim()}" added`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusColor = (st: McpServerStatus['state']): string => {
+    if (st === 'connected') return 'var(--ok)';
+    if (st === 'connecting') return 'var(--accent)';
+    if (st === 'error') return 'var(--danger)';
+    return 'var(--text-faint)';
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {showHeaderBar && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+            Configured MCP Servers ({servers.length})
+          </div>
+          <button
+            type="button"
+            className="qv-btn qv-btn-primary"
+            style={{ height: 30 }}
+            onClick={() => setAddOpen(!isAddOpen)}
+          >
+            <Plus size={13} />
+            <span>Add MCP Server</span>
+          </button>
+        </div>
+      )}
+
+      {isAddOpen && (
+        <form
+          onSubmit={(e) => void handleAddServer(e)}
+          style={{
+            padding: 16,
+            borderRadius: 12,
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-raised)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ fontSize: 13.5, fontWeight: 600 }}>Connect MCP Server (~/.qoder-vibe/mcp.json)</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              className="qv-input"
+              style={{ flex: 1 }}
+              placeholder="Server name (e.g. agent-bus)"
+              value={srvName}
+              onChange={(e) => setSrvName(e.target.value)}
+            />
+            <select
+              className="qv-select"
+              style={{ width: 130 }}
+              value={srvType}
+              onChange={(e) => setSrvType(e.target.value as 'stdio' | 'http' | 'sse')}
+            >
+              <option value="stdio">stdio</option>
+              <option value="http">http</option>
+              <option value="sse">sse</option>
+            </select>
+          </div>
+
+          {srvType === 'stdio' ? (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="qv-input"
+                style={{ flex: 1 }}
+                placeholder="Command (e.g. node)"
+                value={srvCommand}
+                onChange={(e) => setSrvCommand(e.target.value)}
+              />
+              <input
+                className="qv-input"
+                style={{ flex: 2 }}
+                placeholder="Arguments (space-separated path/flags)"
+                value={srvArgs}
+                onChange={(e) => setSrvArgs(e.target.value)}
+              />
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="qv-input"
+                style={{ flex: 2 }}
+                placeholder="https://example.com/mcp"
+                value={srvUrl}
+                onChange={(e) => setSrvUrl(e.target.value)}
+              />
+              <input
+                type="password"
+                className="qv-input"
+                style={{ flex: 1 }}
+                placeholder="Bearer / OAuth token (saved in Vault)"
+                value={srvOAuthToken}
+                onChange={(e) => setSrvOAuthToken(e.target.value)}
+              />
+            </div>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={srvTrusted}
+                onChange={(e) => setSrvTrusted(e.target.checked)}
+              />
+              <span>Trust mutating tools on this server under Full access</span>
+            </label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="qv-btn" onClick={() => setAddOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="qv-btn qv-btn-primary" disabled={busy}>
+                {busy ? 'Connecting...' : 'Save & Connect'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {servers.length === 0 ? (
+        <div
+          style={{
+            padding: 18,
+            borderRadius: 12,
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-raised)',
+            fontSize: 12.5,
+            color: 'var(--text-faint)',
+          }}
+        >
+          No MCP servers registered yet. Add one via UI or place mcp.json inside ~/.qoder-vibe/.
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {servers.map((srv) => (
+            <div
+              key={srv.name}
+              style={{
+                padding: '14px 16px',
+                borderRadius: 12,
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-raised)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span
+                    title={srv.state}
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 9999,
+                      background: statusColor(srv.state),
+                      flexShrink: 0,
+                    }}
+                  />
+                  {srv.type === 'stdio' ? (
+                    <Terminal size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                  ) : srv.type === 'in-process' ? (
+                    <Cpu size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                  ) : (
+                    <Globe size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                  )}
+                  <span style={{ fontSize: 13.5, fontWeight: 600 }}>{srv.name}</span>
+                  <span className="qv-badge-beta">{srv.type}</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{srv.scope}</span>
+                  <span style={{ fontSize: 11.5, color: srv.state === 'error' ? 'var(--danger-soft)' : 'var(--text-muted)' }}>
+                    {srv.state} · {srv.tools.length} tool(s)
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="qv-btn"
+                    style={{ height: 28, color: srv.trusted ? 'var(--ok)' : 'var(--text-muted)' }}
+                    title={srv.trusted ? 'Server trusted' : 'Server untrusted (prompts on tool use)'}
+                    onClick={async () => setServers(await window.qoder.mcp.setTrusted(srv.name, !srv.trusted))}
+                  >
+                    {srv.trusted ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                    <span>{srv.trusted ? 'Trusted' : 'Untrusted'}</span>
+                  </button>
+
+                  {(srv.type === 'http' || srv.type === 'sse') && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 28 }}
+                      onClick={() => {
+                        if (tokenEditingFor === srv.name) {
+                          setTokenEditingFor(null);
+                        } else {
+                          setTokenEditingFor(srv.name);
+                          setTokenInput('');
+                        }
+                      }}
+                    >
+                      <Key size={13} />
+                      <span>{srv.hasOAuthToken ? 'OAuth Stored' : 'Set Token'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="qv-btn"
+                    style={{ height: 28, padding: '0 8px' }}
+                    title="Restart server"
+                    onClick={async () => setServers(await window.qoder.mcp.restart(srv.name))}
+                  >
+                    <RefreshCw size={13} />
+                  </button>
+
+                  <Toggle
+                    checked={srv.enabled}
+                    onChange={async (v) => setServers(await window.qoder.mcp.setEnabled(srv.name, v))}
+                  />
+
+                  {srv.scope === 'global' && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 28, padding: '0 8px', color: 'var(--danger-soft)' }}
+                      title={`Remove ${srv.name}`}
+                      onClick={async () => setServers(await window.qoder.mcp.removeServer(srv.name))}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {tokenEditingFor === srv.name && (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input
+                    type="password"
+                    className="qv-input"
+                    style={{ flex: 1, height: 28 }}
+                    placeholder="Paste OAuth Bearer token (stored encrypted in Vault)..."
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="qv-btn qv-btn-primary"
+                    style={{ height: 28 }}
+                    onClick={async () => {
+                      if (!tokenInput.trim()) return;
+                      setServers(await window.qoder.mcp.setOAuthToken(srv.name, tokenInput.trim()));
+                      setTokenEditingFor(null);
+                      setTokenInput('');
+                    }}
+                  >
+                    Save to Vault
+                  </button>
+                  {srv.hasOAuthToken && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 28, color: 'var(--danger-soft)' }}
+                      onClick={async () => {
+                        setServers(await window.qoder.mcp.clearOAuthToken(srv.name));
+                        setTokenEditingFor(null);
+                      }}
+                    >
+                      Logout
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {srv.error && (
+                <div style={{ fontSize: 12, color: 'var(--danger-soft)', fontFamily: 'var(--font-mono)' }}>
+                  {srv.error}
+                </div>
+              )}
+
+              {srv.tools.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {srv.tools.map((tool) => (
+                    <span
+                      key={tool.fullName}
+                      title={tool.description || tool.fullName}
+                      style={{
+                        fontSize: 11.5,
+                        fontFamily: 'var(--font-mono)',
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        background: 'var(--bg-app)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      {tool.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {srv.logs.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
+                    onClick={() =>
+                      setExpandedLogs((prev) => ({ ...prev, [srv.name]: !prev[srv.name] }))
+                    }
+                  >
+                    {expandedLogs[srv.name] ? 'Hide server logs' : `Show server logs (${srv.logs.length})`}
+                  </button>
+                  {expandedLogs[srv.name] && (
+                    <pre
+                      style={{
+                        margin: '6px 0 0',
+                        padding: 8,
+                        borderRadius: 6,
+                        background: 'var(--bg-code)',
+                        fontSize: 11,
+                        fontFamily: 'var(--font-mono)',
+                        color: 'var(--text-muted)',
+                        maxHeight: 120,
+                        overflowY: 'auto',
+                        whiteSpace: 'pre-wrap',
+                      }}
+                    >
+                      {srv.logs.join('\n')}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

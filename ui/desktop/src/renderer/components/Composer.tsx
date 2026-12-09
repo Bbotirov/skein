@@ -1,0 +1,1013 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  Plus,
+  Paperclip,
+  AlertTriangle,
+  ShieldCheck,
+  ShieldAlert,
+  ChevronDown,
+  ChevronRight,
+  Mic,
+  ArrowUp,
+  Square,
+  AudioLines,
+  Target,
+  ListTodo,
+  Presentation,
+  AppWindow,
+  History,
+  Puzzle,
+  Sparkles,
+  Laptop,
+  Folder,
+  Check,
+  Settings,
+  Camera,
+  X,
+  File as FileIcon,
+  GripVertical,
+  Upload,
+} from 'lucide-react';
+import type { MessageAttachment } from '../../shared/chat';
+import {
+  DND_MIME_ATTACHMENT_ID,
+  formatFileSize,
+  hasExternalFileTransfer,
+} from '../../shared/dnd';
+import { BUILTIN_DEMO_MODELS, EFFORT_LABELS, PROVIDER_PRESETS, type ModelDescriptor } from '../../shared/models';
+import type { ThinkingEffort } from '../../shared/settings';
+import { useAppStore } from '../store/appStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { useSessionStore, type PermissionMode } from '../store/sessionStore';
+import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
+import { ContextMeter } from './ContextMeter';
+import { ModelBrandIcon } from './ModelBrandIcon';
+
+export type ComposerAttachment = MessageAttachment;
+
+export interface ComposerProps {
+  mode: 'new-task' | 'chat';
+  isStreaming?: boolean;
+  contextPercent?: number;
+  onSend: (text: string, attachments: ComposerAttachment[]) => void;
+  onStop?: () => void;
+  onScrollToBottom?: () => void;
+}
+
+export const Composer: React.FC<ComposerProps> = ({
+  mode,
+  isStreaming = false,
+  contextPercent = 0,
+  onSend,
+  onStop,
+  onScrollToBottom,
+}) => {
+  const { t } = useTranslation();
+  const [text, setText] = useState('');
+  const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | null>(null);
+  const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | null>(null);
+  const [historyFilter, setHistoryFilter] = useState('');
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [draggingAttId, setDraggingAttId] = useState<string | null>(null);
+  const [dragOverAttId, setDragOverAttId] = useState<string | null>(null);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const dragDepthRef = useRef(0);
+
+  const navigate = useAppStore((s) => s.navigate);
+  const setOpenModal = useAppStore((s) => s.setOpenModal);
+  const pushToast = useAppStore((s) => s.pushToast);
+
+  const settings = useSettingsStore((s) => s.settings);
+  const tasks = useSessionStore((s) => s.tasks);
+  const workspaces = useSessionStore((s) => s.workspaces);
+  const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
+  const setActiveWorkspaceId = useSessionStore((s) => s.setActiveWorkspaceId);
+  const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
+  const permissionMode = useSessionStore((s) => s.permissionMode);
+  const setPermissionMode = useSessionStore((s) => s.setPermissionMode);
+  const goalMode = useSessionStore((s) => s.goalMode);
+  const planMode = useSessionStore((s) => s.planMode);
+  const toggleGoalMode = useSessionStore((s) => s.toggleGoalMode);
+  const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
+  const selectedModelId = useSessionStore((s) => s.selectedModelId);
+  const selectedEffort = useSessionStore((s) => s.selectedEffort);
+  const setSelectedModel = useSessionStore((s) => s.setSelectedModel);
+  const setSelectedEffort = useSessionStore((s) => s.setSelectedEffort);
+  const pendingAttachments = useSessionStore((s) => s.pendingComposerAttachments);
+  const removePendingAttachment = useSessionStore((s) => s.removeComposerAttachment);
+  const reorderComposerAttachments = useSessionStore((s) => s.reorderComposerAttachments);
+  const clearPendingAttachments = useSessionStore((s) => s.clearComposerAttachments);
+
+  const allAttachments = pendingAttachments;
+
+  const availableModels = useMemo<ModelDescriptor[]>(() => {
+    const customList: ModelDescriptor[] = settings.model.customModels.map((cm) => {
+      const prov = settings.model.providers.find((p) => p.id === cm.providerId);
+      const preset = PROVIDER_PRESETS.find((pr) => pr.id === prov?.presetId);
+      return {
+        id: cm.id,
+        name: cm.label || cm.model,
+        providerId: cm.providerId,
+        providerName: prov?.label ?? preset?.label ?? cm.providerId,
+        providerColor: preset?.color ?? '#73CD94',
+        isDefault: false,
+        rateLabel: cm.inputPricePer1M ? `$${cm.inputPricePer1M}/1M` : 'BYOK',
+        maxContextWindow: cm.maxContextWindow ?? cm.contextWindow ?? 200000,
+        defaultContextWindow: cm.contextWindow ?? 128000,
+        supportsThinking: cm.capabilities.includes('thinking'),
+        defaultThinking: cm.capabilities.includes('thinking'),
+        defaultEffort: settings.model.defaultReasoningEffort,
+        capabilities: cm.capabilities,
+      };
+    });
+    const combined = [...customList, ...BUILTIN_DEMO_MODELS];
+    return combined.filter((m) => settings.model.overrides[m.id]?.visible !== false);
+  }, [settings.model]);
+
+  const activeModel =
+    availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? BUILTIN_DEMO_MODELS[0];
+
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const maxH = Math.round(window.innerHeight * 0.36);
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 44), maxH)}px`;
+  }, [text]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (controlsRef.current && !controlsRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+        setPlusSubmenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setPlusSubmenu(null);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
+
+  useEffect(() => {
+    const resetDragState = () => {
+      dragDepthRef.current = 0;
+      setIsDragOver(false);
+      setDraggingAttId(null);
+      setDragOverAttId(null);
+    };
+    window.addEventListener('dragend', resetDragState);
+    window.addEventListener('drop', resetDragState);
+    return () => {
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('drop', resetDragState);
+    };
+  }, []);
+
+  const handleSubmit = () => {
+    if (isStreaming) {
+      onStop?.();
+      return;
+    }
+    const trimmed = text.trim();
+    const combined = [...pendingAttachments];
+    if (!trimmed && combined.length === 0) return;
+    onSend(trimmed, combined);
+    setText('');
+    clearPendingAttachments();
+  };
+
+  const addFiles = (files: FileList | File[]) => {
+    void ingestDroppedOrPickedFiles(files);
+  };
+
+  const permColor =
+    permissionMode === 'fullAccess'
+      ? 'var(--danger-soft)'
+      : permissionMode === 'autoApprove'
+        ? 'var(--accent)'
+        : 'var(--text-secondary)';
+
+  return (
+    <div style={{ width: '100%', maxWidth: 'var(--content-max-width)', margin: '0 auto', position: 'relative' }} ref={controlsRef}>
+      <div
+        data-testid="composer-drop-zone"
+        data-drag-over={isDragOver ? 'true' : 'false'}
+        className="qv-drop-zone"
+        onDragEnter={(e) => {
+          if (!hasExternalFileTransfer(e.dataTransfer?.types)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current += 1;
+          setIsDragOver(true);
+        }}
+        onDragOver={(e) => {
+          if (!hasExternalFileTransfer(e.dataTransfer?.types)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+          if (!isDragOver) setIsDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!hasExternalFileTransfer(e.dataTransfer?.types)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) {
+            setIsDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          if (!hasExternalFileTransfer(e.dataTransfer?.types) && e.dataTransfer.files.length === 0) {
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepthRef.current = 0;
+          setIsDragOver(false);
+          if (e.dataTransfer.files.length > 0) {
+            addFiles(e.dataTransfer.files);
+          }
+        }}
+        style={{
+          position: 'relative',
+          borderRadius: 16,
+          background: isDragOver ? 'var(--accent-dim)' : 'var(--bg-container)',
+          border: isDragOver ? '1.5px dashed var(--accent)' : '1px solid var(--border-default)',
+          padding: '12px 13px 9px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        {isDragOver && (
+          <div
+            data-testid="composer-drop-hint"
+            style={{
+              position: 'absolute',
+              top: 8,
+              right: 12,
+              padding: '2px 8px',
+              borderRadius: 6,
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--accent)',
+              color: 'var(--accent)',
+              fontSize: 11.5,
+              fontWeight: 500,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              pointerEvents: 'none',
+              zIndex: 10,
+            }}
+          >
+            <Upload size={12} />
+            <span>{t('composer.dropFilesHint')}</span>
+          </div>
+        )}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 44,
+            height: 2,
+            borderRadius: 2,
+            background: 'var(--border-strong)',
+            opacity: 0.6,
+          }}
+        />
+        {(goalMode || planMode || allAttachments.length > 0) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {goalMode && (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  background: 'var(--accent-dim)',
+                  color: 'var(--accent)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Target size={12} /> {t('composer.goal')}
+                <button type="button" onClick={toggleGoalMode}><X size={11} /></button>
+              </span>
+            )}
+            {planMode && (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  background: 'var(--info-dim)',
+                  color: 'var(--info)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <ListTodo size={12} /> {t('composer.plan')}
+                <button type="button" onClick={togglePlanMode}><X size={11} /></button>
+              </span>
+            )}
+            {allAttachments.map((att) => (
+              <span
+                key={att.id}
+                data-testid="composer-attachment-chip"
+                data-attachment-id={att.id}
+                data-attachment-name={att.name}
+                data-attachment-kind={att.kind}
+                data-dragging={draggingAttId === att.id ? 'true' : 'false'}
+                data-reorder-target={dragOverAttId === att.id ? 'true' : 'false'}
+                className="qv-attachment-chip"
+                draggable
+                onDragStart={(e) => {
+                  setDraggingAttId(att.id);
+                  if (e.dataTransfer) {
+                    e.dataTransfer.effectAllowed = 'move';
+                    try {
+                      e.dataTransfer.setData(DND_MIME_ATTACHMENT_ID, att.id);
+                      e.dataTransfer.setData('text/plain', att.id);
+                    } catch {
+                      // Ignore synthetic read-only dataTransfer errors
+                    }
+                  }
+                }}
+                onDragOver={(e) => {
+                  const hasInternalType = e.dataTransfer?.types
+                    ? Array.from(e.dataTransfer.types).includes(DND_MIME_ATTACHMENT_ID)
+                    : false;
+                  if (!draggingAttId && !hasInternalType) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                  if (dragOverAttId !== att.id) {
+                    setDragOverAttId(att.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverAttId === att.id) {
+                    setDragOverAttId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  const sourceId = e.dataTransfer?.getData(DND_MIME_ATTACHMENT_ID) || draggingAttId;
+                  if (!sourceId) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  reorderComposerAttachments(sourceId, att.id);
+                  setDraggingAttId(null);
+                  setDragOverAttId(null);
+                }}
+                onDragEnd={() => {
+                  setDraggingAttId(null);
+                  setDragOverAttId(null);
+                }}
+                style={{
+                  fontSize: 11.5,
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-default)',
+                  color: 'var(--text-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <GripVertical size={11} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
+                {att.kind === 'image' && att.previewUrl ? (
+                  <img
+                    src={att.previewUrl}
+                    alt={att.name}
+                    draggable={false}
+                    style={{ width: 20, height: 15, objectFit: 'cover', borderRadius: 3 }}
+                  />
+                ) : (
+                  <FileIcon size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                )}
+                <span>{att.name}</span>
+                {att.size !== undefined && (
+                  <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                    {formatFileSize(att.size)}
+                  </span>
+                )}
+                {att.contextText && (
+                  <span
+                    style={{
+                      fontSize: 9.5,
+                      padding: '0 4px',
+                      borderRadius: 4,
+                      background: 'var(--accent-dim)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    UIA
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="composer-attachment-remove"
+                  aria-label={`Remove ${att.name}`}
+                  onClick={() => removePendingAttachment(att.id)}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <textarea
+          ref={textareaRef}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const files = e.clipboardData?.files;
+            if (files && files.length > 0) addFiles(files);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              handleSubmit();
+            }
+          }}
+          rows={2}
+          placeholder={t('composer.placeholderDictate')}
+          style={{
+            width: '100%',
+            resize: 'none',
+            border: 'none',
+            outline: 'none',
+            background: 'transparent',
+            fontSize: 13.5,
+            lineHeight: 1.5,
+            color: 'var(--text-primary)',
+            userSelect: 'text',
+          }}
+        />
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) addFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          {/* Left controls */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              aria-label="Composer options"
+              onClick={() => {
+                setPlusSubmenu(null);
+                setOpenMenu(openMenu === 'plus' ? null : 'plus');
+              }}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 9999,
+                border: '1px solid var(--border-default)',
+                background: openMenu === 'plus' ? 'var(--bg-active)' : 'var(--bg-raised)',
+                color: 'var(--text-secondary)',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              {openMenu === 'plus' ? <X size={14} /> : <Plus size={14} />}
+            </button>
+
+            <button
+              type="button"
+              title={t('composer.attachFiles')}
+              aria-label={t('composer.attachFiles')}
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 7,
+                display: 'grid',
+                placeItems: 'center',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <Paperclip size={14} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOpenMenu(openMenu === 'permissions' ? null : 'permissions')}
+              style={{
+                height: 26,
+                padding: '0 8px',
+                borderRadius: 7,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 12.5,
+                color: permColor,
+              }}
+            >
+              {permissionMode === 'fullAccess' ? (
+                <AlertTriangle size={13} />
+              ) : permissionMode === 'autoApprove' ? (
+                <ShieldAlert size={13} />
+              ) : (
+                <ShieldCheck size={13} />
+              )}
+              <span>{t(`composer.${permissionMode}`)}</span>
+              <ChevronDown size={12} />
+            </button>
+          </div>
+
+          {/* Right controls */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <button
+                type="button"
+                data-testid="composer-model-btn"
+                onClick={() => setOpenMenu(openMenu === 'model' ? null : 'model')}
+                style={{
+                  height: 26,
+                  padding: '0 6px',
+                  borderRadius: 6,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 12.5,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <ModelBrandIcon
+                  id={activeModel.id}
+                  providerId={activeModel.providerId}
+                  color={activeModel.providerColor}
+                  size={14}
+                />
+                <span>{activeModel.name}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOpenMenu(openMenu === 'effort' ? null : 'effort')}
+                style={{
+                  height: 26,
+                  padding: '0 6px',
+                  borderRadius: 6,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 12.5,
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <span>{EFFORT_LABELS[selectedEffort]}</span>
+                <ChevronDown size={12} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              title="Voice input"
+              aria-label="Voice input"
+              onClick={() => pushToast(t('composer.voiceUnavailable'))}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 7,
+                display: 'grid',
+                placeItems: 'center',
+                color: 'var(--text-muted)',
+              }}
+            >
+              <Mic size={15} />
+            </button>
+
+            <button
+              type="button"
+              aria-label={isStreaming ? t('transcript.stop') : 'Send'}
+              onClick={handleSubmit}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 9,
+                background: 'var(--accent)',
+                color: 'var(--on-accent)',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              {isStreaming ? (
+                <Square size={12} fill="currentColor" />
+              ) : text.trim().length > 0 || allAttachments.length > 0 ? (
+                <ArrowUp size={15} strokeWidth={2.3} />
+              ) : (
+                <AudioLines size={15} />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer line under composer */}
+      <div
+        style={{
+          marginTop: 6,
+          padding: '0 4px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: 12,
+          color: 'var(--text-muted)',
+        }}
+      >
+        {mode === 'new-task' ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (workspaces.length === 0) {
+                setOpenModal('newWorkspace');
+              } else {
+                const idx = workspaces.findIndex((w) => w.id === activeWorkspaceId);
+                const next = workspaces[(idx + 1) % (workspaces.length + 1)];
+                setActiveWorkspaceId(next ? next.id : null);
+              }
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: 12 }}
+          >
+            <Folder size={13} />
+            <span>{activeWorkspace ? activeWorkspace.name : t('composer.noWorkspaceSelected')}</span>
+          </button>
+        ) : (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Laptop size={13} />
+            <span>{t('composer.localExecution')}</span>
+          </span>
+        )}
+
+        {mode === 'chat' && (
+          <ContextMeter
+            percent={contextPercent}
+            showScrollButton={Boolean(onScrollToBottom)}
+            onScrollToBottom={onScrollToBottom}
+          />
+        )}
+      </div>
+
+      {/* + Popover Menu (65-composer-plus-menu.png) */}
+      {openMenu === 'plus' && (
+        <div
+          className="menu-popup"
+          style={{ position: 'absolute', left: 10, bottom: 72, minWidth: 200 }}
+        >
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              toggleGoalMode();
+              setOpenMenu(null);
+            }}
+          >
+            <span className="menu-item-left">
+              <Target size={14} />
+              <span>{t('composer.goal')}</span>
+            </span>
+            {goalMode && <Check size={14} style={{ color: 'var(--accent)' }} />}
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              togglePlanMode();
+              setOpenMenu(null);
+            }}
+          >
+            <span className="menu-item-left">
+              <ListTodo size={14} />
+              <span>{t('composer.plan')}</span>
+            </span>
+            <span className="menu-shortcut">Shift+Tab</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpenMenu(null);
+              pushToast('PPT plugin shortcut queued');
+            }}
+          >
+            <span className="menu-item-left">
+              <Presentation size={14} />
+              <span>{t('composer.ppt')}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpenMenu(null);
+              navigate('sites');
+            }}
+          >
+            <span className="menu-item-left">
+              <AppWindow size={14} />
+              <span>{t('composer.sites')}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpenMenu(null);
+              void window.qoder.computerUse
+                ?.captureAppShot({ allowSelf: false, emitEvent: true })
+                .catch((err) => pushToast(err instanceof Error ? err.message : String(err), 'error'));
+            }}
+          >
+            <span className="menu-item-left">
+              <Camera size={14} />
+              <span>AppShot</span>
+            </span>
+            <span className="menu-shortcut">Shift+Shift</span>
+          </button>
+
+          <div className="menu-separator" />
+
+          <button
+            type="button"
+            className="menu-item"
+            onMouseEnter={() => setPlusSubmenu('history')}
+            onClick={() => setPlusSubmenu('history')}
+          >
+            <span className="menu-item-left">
+              <History size={14} />
+              <span>{t('composer.taskHistory')}</span>
+            </span>
+            <ChevronRight size={14} />
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onMouseEnter={() => setPlusSubmenu('plugin')}
+            onClick={() => setPlusSubmenu('plugin')}
+          >
+            <span className="menu-item-left">
+              <Puzzle size={14} />
+              <span>{t('composer.plugin')}</span>
+            </span>
+            <ChevronRight size={14} />
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onMouseEnter={() => setPlusSubmenu('skill')}
+            onClick={() => setPlusSubmenu('skill')}
+          >
+            <span className="menu-item-left">
+              <Sparkles size={14} />
+              <span>{t('composer.skill')}</span>
+            </span>
+            <ChevronRight size={14} />
+          </button>
+
+          {plusSubmenu === 'history' && (
+            <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 280 }}>
+              <input
+                className="qv-input"
+                style={{ width: '100%', marginBottom: 6 }}
+                placeholder={t('composer.searchTaskHistory')}
+                value={historyFilter}
+                onChange={(e) => setHistoryFilter(e.target.value)}
+              />
+              {tasks
+                .filter((x) => !x.archived && x.title.toLowerCase().includes(historyFilter.toLowerCase()))
+                .slice(0, 7)
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      setActiveTaskId(item.id);
+                      navigate('chat', { taskId: item.id });
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      # {item.title}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          )}
+
+          {plusSubmenu === 'plugin' && (
+            <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 220 }}>
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  navigate('settings', { settingsTab: 'extensionManagement' });
+                }}
+              >
+                <span>{t('composer.managePlugins')}</span>
+              </button>
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  navigate('extensions');
+                }}
+              >
+                <span>{t('composer.explorePlugins')}</span>
+              </button>
+            </div>
+          )}
+
+          {plusSubmenu === 'skill' && (
+            <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 220 }}>
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  navigate('extensions');
+                }}
+              >
+                <span>{t('composer.manageSkills')}</span>
+              </button>
+              <button
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setOpenMenu(null);
+                  navigate('extensions');
+                }}
+              >
+                <span>{t('composer.exploreSkills')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Permissions Popover (69-composer-permissions.png) */}
+      {openMenu === 'permissions' && (
+        <div
+          className="menu-popup"
+          style={{ position: 'absolute', left: 76, bottom: 72, width: 320, padding: 6 }}
+        >
+          {(['askEveryTime', 'autoApprove', 'fullAccess'] as PermissionMode[]).map((pm) => {
+            const active = permissionMode === pm;
+            const isFull = pm === 'fullAccess';
+            return (
+              <button
+                key={pm}
+                type="button"
+                className="menu-item"
+                style={{ alignItems: 'flex-start', padding: '7px 10px' }}
+                onClick={() => {
+                  setPermissionMode(pm);
+                  setOpenMenu(null);
+                }}
+              >
+                <div style={{ display: 'flex', gap: 9, alignItems: 'flex-start' }}>
+                  <span style={{ marginTop: 2, color: isFull ? 'var(--danger-soft)' : 'var(--text-secondary)' }}>
+                    {isFull ? <AlertTriangle size={14} /> : pm === 'autoApprove' ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
+                  </span>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: isFull ? 'var(--danger-soft)' : 'var(--text-primary)' }}>
+                      {t(`composer.${pm}`)}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: isFull ? 'var(--danger-soft)' : 'var(--text-muted)', opacity: isFull ? 0.85 : 1 }}>
+                      {t(`composer.${pm}Desc`)}
+                    </div>
+                  </div>
+                </div>
+                {active && <Check size={14} style={{ color: isFull ? 'var(--danger-soft)' : 'var(--accent)', flexShrink: 0, marginTop: 2 }} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Model Picker Popover (04-model-picker.png) */}
+      {openMenu === 'model' && (
+        <div
+          className="menu-popup"
+          style={{ position: 'absolute', right: 86, bottom: 72, width: 300, padding: 0, overflow: 'hidden' }}
+        >
+          <div
+            style={{
+              padding: '7px 12px',
+              background: 'var(--ok-dim)',
+              color: 'var(--ok)',
+              fontSize: 12,
+              fontWeight: 500,
+              borderBottom: '1px solid var(--border-subtle)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <Sparkles size={13} style={{ flexShrink: 0 }} />
+            <span>{t('composer.offPeakBanner')}</span>
+          </div>
+          <div style={{ padding: 5, maxHeight: 300, overflowY: 'auto' }}>
+            {availableModels.map((model) => {
+              const selected = model.id === activeModel.id;
+              return (
+                <button
+                  key={model.id}
+                  type="button"
+                  className="menu-item"
+                  style={{ background: selected ? 'var(--bg-active)' : undefined }}
+                  onClick={() => {
+                    setSelectedModel(model.id);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-left" style={{ minWidth: 0 }}>
+                    <ModelBrandIcon
+                      id={model.id}
+                      providerId={model.providerId}
+                      color={model.providerColor}
+                      size={14}
+                    />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model.name}</span>
+                    {model.isNew && <span className="qv-badge-new">{t('common.newBadge')}</span>}
+                  </span>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', flexShrink: 0 }}>{model.rateLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ borderTop: '1px solid var(--border-subtle)', padding: 5 }}>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setOpenMenu(null);
+                setOpenModal('manageModels');
+              }}
+            >
+              <span className="menu-item-left">
+                <Settings size={14} />
+                <span>{t('composer.manageModels')}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Effort Popover (71-composer-effort-menu.png) */}
+      {openMenu === 'effort' && (
+        <div
+          className="menu-popup"
+          style={{ position: 'absolute', right: 70, bottom: 72, width: 165 }}
+        >
+          {(['medium', 'high', 'maximum', 'extraHigh'] as ThinkingEffort[]).map((eff) => (
+            <button
+              key={eff}
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                setSelectedEffort(eff);
+                setOpenMenu(null);
+              }}
+            >
+              <span>{EFFORT_LABELS[eff]}</span>
+              {selectedEffort === eff && <Check size={14} style={{ color: 'var(--accent)' }} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

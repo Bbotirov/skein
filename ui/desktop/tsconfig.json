@@ -40,6 +40,6 @@
     "alwaysStrict": true,
     "noImplicitReturns": true,
   },
-  "include": ["src", "tests/integration"],
+  "include": ["src"],
   "references": [{ "path": "./tsconfig.node.json" }],
 }

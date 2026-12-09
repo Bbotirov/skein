@@ -1,0 +1,507 @@
+import type { AgentEngineType, AppSettings, HookEventName, HookShell, ModelOverride, ThinkingEffort } from './settings';
+import type {
+  AutomationCreateInput,
+  AutomationRecord,
+  AutomationsSnapshot,
+  AutomationUpdateInput,
+} from './automations';
+import type { SendChatRequest, StreamEvent } from './chat';
+import type {
+  AddProviderInput,
+  ModelDescriptor,
+  SafeProviderView,
+  ValidationRequest,
+  ValidationResult,
+} from './models';
+import type { SearchHit, SessionDetail, SessionStateFile, SessionSummary } from './session';
+import type { ApprovalDecision, ApprovalRequest, BackgroundProcessInfo, TodoItem } from './tools';
+import type {
+  AgentProfile,
+  CreateSkillInput,
+  MemoryEntry,
+  MemoryScope,
+  RuleDoc,
+  SaveAgentInput,
+  SaveMemoryInput,
+  SkillDescriptor,
+} from './knowledge';
+import type { AddMcpServerInput, McpServerStatus } from './mcp';
+import type { DesktopPetState, PetActionPayload, PetCatalogEntry, PetPhase, PetPointerSample } from './pet';
+import type { AppShotPayload, ComputerAppInfo, ComputerUseRuntimeStatus } from './computerUse';
+import type { QBotCreateInput, QBotRecord, QBotUpdateInput } from './qbot';
+import type { PathInspectionResult, WorkspacePathValidationResult } from './dnd';
+
+export const IPC_CHANNELS = {
+  WINDOW_MINIMIZE: 'window:minimize',
+  WINDOW_MAXIMIZE_TOGGLE: 'window:maximize-toggle',
+  WINDOW_CLOSE: 'window:close',
+  WINDOW_IS_MAXIMIZED: 'window:is-maximized',
+  WINDOW_STATE_CHANGED: 'window:state-changed',
+  WINDOW_SET_ZOOM: 'window:set-zoom',
+  WINDOW_TOGGLE_FULLSCREEN: 'window:toggle-fullscreen',
+  WINDOW_RELOAD: 'window:reload',
+  WINDOW_FORCE_RELOAD: 'window:force-reload',
+  WINDOW_NEW: 'window:new',
+
+  SETTINGS_GET: 'settings:get',
+  SETTINGS_UPDATE: 'settings:update',
+  SETTINGS_RESET: 'settings:reset',
+  SETTINGS_CHANGED: 'settings:changed',
+  SETTINGS_SCAN_IMPORT: 'settings:scanImport',
+  SETTINGS_RUN_IMPORT: 'settings:runImport',
+  SETTINGS_PICK_IMPORT_FILE: 'settings:pickImportFile',
+  SETTINGS_NETWORK_DIAGNOSTICS: 'settings:networkDiagnostics',
+  SETTINGS_WORKSPACE_SCAN: 'settings:workspaceScan',
+
+  WORKSPACE_PICK_FOLDER: 'workspace:pick-folder',
+  WORKSPACE_VALIDATE_PATH: 'workspace:validate-path',
+  WORKSPACES_LIST: 'workspaces:list',
+  WORKSPACES_ADD: 'workspaces:add',
+  WORKSPACES_REMOVE: 'workspaces:remove',
+
+  DND_INSPECT_PATHS: 'dnd:inspect-paths',
+  DND_START_FILE_DRAG: 'dnd:start-file-drag',
+
+  CHAT_SEND: 'chat-session:send',
+  CHAT_STOP: 'chat-session:stop',
+  CHAT_STREAM_EVENT: 'chat-session:stream-event',
+
+  SESSIONS_LIST: 'sessions:list',
+  SESSIONS_CREATE: 'sessions:create',
+  SESSIONS_LOAD: 'sessions:load',
+  SESSIONS_SEND: 'sessions:send',
+  SESSIONS_STOP: 'sessions:stop',
+  SESSIONS_RENAME: 'sessions:rename',
+  SESSIONS_PIN: 'sessions:pin',
+  SESSIONS_UNREAD: 'sessions:unread',
+  SESSIONS_ARCHIVE: 'sessions:archive',
+  SESSIONS_DELETE: 'sessions:delete',
+  SESSIONS_CLEAR_ARCHIVED: 'sessions:clear-archived',
+  SESSIONS_SAVE_DRAFT: 'sessions:save-draft',
+  SESSIONS_UPDATE_RUNTIME: 'sessions:update-runtime',
+  SESSIONS_COMPACT: 'sessions:compact',
+  SESSIONS_EXPORT: 'sessions:export',
+  SESSIONS_SEARCH: 'sessions:search',
+  SESSIONS_DAILY_COUNTS: 'sessions:daily-counts',
+
+  MODELS_LIST: 'models:list',
+  MODELS_VALIDATE: 'models:validate',
+  MODELS_VALIDATE_PROVIDER: 'models:validate-provider',
+  MODELS_ADD_PROVIDER: 'models:add-provider',
+  MODELS_DELETE_PROVIDER: 'models:delete-provider',
+  MODELS_SAVE_OVERRIDES: 'models:save-overrides',
+
+  APPROVAL_REQUEST: 'tools:approval-request',
+  APPROVAL_RESPOND: 'tools:approval-respond',
+  PROCESSES_LIST: 'processes:list',
+  PROCESSES_KILL: 'processes:kill',
+  PROCESSES_UPDATE: 'processes:update',
+  TODOS_UPDATE: 'todos:update',
+
+  MEMORY_LIST: 'knowledge:memory-list',
+  MEMORY_GET: 'knowledge:memory-get',
+  MEMORY_SAVE: 'knowledge:memory-save',
+  MEMORY_DELETE: 'knowledge:memory-delete',
+  MEMORY_SEARCH: 'knowledge:memory-search',
+  RULES_LOAD: 'knowledge:rules-load',
+  RULES_SAVE_GLOBAL: 'knowledge:rules-save-global',
+  SKILLS_LIST: 'knowledge:skills-list',
+  SKILLS_GET: 'knowledge:skills-get',
+  SKILLS_CREATE: 'knowledge:skills-create',
+  AGENTS_LIST: 'knowledge:agents-list',
+  AGENTS_SAVE: 'knowledge:agents-save',
+  AGENTS_DELETE: 'knowledge:agents-delete',
+
+  MCP_LIST: 'mcp:list',
+  MCP_ADD_SERVER: 'mcp:add-server',
+  MCP_REMOVE_SERVER: 'mcp:remove-server',
+  MCP_SET_ENABLED: 'mcp:set-enabled',
+  MCP_SET_TRUSTED: 'mcp:set-trusted',
+  MCP_RESTART: 'mcp:restart',
+  MCP_CALL_TOOL: 'mcp:call-tool',
+  MCP_SET_OAUTH_TOKEN: 'mcp:set-oauth-token',
+  MCP_CLEAR_OAUTH_TOKEN: 'mcp:clear-oauth-token',
+  MCP_STATUS_CHANGED: 'mcp:status-changed',
+
+  PET_GET_STATE: 'desktop-pet:state-get',
+  PET_SET_ENABLED: 'desktop-pet:set-enabled',
+  PET_SET_SIZE: 'desktop-pet:set-size-percent',
+  PET_SET_ACTIVE: 'desktop-pet:set-active-pet',
+  PET_CATALOG: 'desktop-pet:catalog',
+  PET_ACTION: 'desktop-pet:action',
+  PET_SET_CLICKABLE: 'desktop-pet:set-clickable',
+  PET_STATE_CHANGED: 'desktop-pet:state',
+  PET_POINTER_SAMPLE: 'desktop-pet:pointer-sample',
+  PET_SIMULATE_ACTIVITY: 'companion-activity:set-demo',
+  PET_CAPTURE_SHOTS: 'desktop-pet:capture-shots',
+
+  COMPUTER_USE_STATUS: 'computer-use:status',
+  COMPUTER_USE_PING: 'computer-use:ping',
+  COMPUTER_USE_LIST_APPS: 'computer-use:list-apps',
+  COMPUTER_USE_CAPTURE_APPSHOT: 'computer-use:capture-appshot',
+  COMPUTER_USE_APPSHOT_CAPTURED: 'computer-use:appshot-captured',
+
+  AUTOMATIONS_LIST: 'automations:list',
+  AUTOMATIONS_CREATE: 'automations:create',
+  AUTOMATIONS_UPDATE: 'automations:update',
+  AUTOMATIONS_DELETE: 'automations:delete',
+  AUTOMATIONS_RUN_NOW: 'automations:runNow',
+  AUTOMATIONS_SET_KEEP_AWAKE: 'automations:setKeepAwake',
+  AUTOMATIONS_CHANGED: 'automations:changed',
+
+  HOOKS_TEST: 'hooks:test',
+  HOOKS_HISTORY: 'hooks:history',
+
+  ENGINE_STATUS: 'engine:status',
+
+  QBOTS_LIST: 'qbots:list',
+  QBOTS_CREATE: 'qbots:create',
+  QBOTS_UPDATE: 'qbots:update',
+  QBOTS_DUPLICATE: 'qbots:duplicate',
+  QBOTS_DELETE: 'qbots:delete',
+
+  APP_GET_INFO: 'app:get-info',
+  APP_OPEN_DATA_DIR: 'app:open-data-dir',
+  APP_OPEN_EXTERNAL: 'app:open-external',
+  APP_GET_LAUNCH_CONTEXT: 'app:get-launch-context',
+  APP_CAPTURE_PAGE: 'app:capture-page',
+  APP_CAPTURE_DONE: 'app:capture-done',
+  APP_RENDERER_LOG: 'app:renderer-log',
+  APP_DEEP_LINK: 'app:deep-link',
+} as const;
+
+export interface AppInfo {
+  name: string;
+  version: string;
+  electronVersion: string;
+  chromeVersion: string;
+  nodeVersion: string;
+  platform: string;
+  dataDir: string;
+}
+
+export interface LaunchContext {
+  captureStage: string | null;
+  sessionId: string | null;
+}
+
+export interface WindowControlApi {
+  minimize: () => Promise<void>;
+  toggleMaximize: () => Promise<boolean>;
+  close: () => Promise<void>;
+  isMaximized: () => Promise<boolean>;
+  setZoom: (mode: 'reset' | 'in' | 'out') => Promise<number>;
+  toggleFullscreen: () => Promise<boolean>;
+  reload: () => Promise<void>;
+  forceReload: () => Promise<void>;
+  newWindow: (sessionId?: string) => Promise<void>;
+  onStateChanged: (cb: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => () => void;
+}
+
+export type ImportSourceId = 'qoder' | 'codex' | 'ssh' | 'file';
+
+export interface ImportSourceSummary {
+  id: Exclude<ImportSourceId, 'file'>;
+  name: string;
+  path: string;
+  exists: boolean;
+  details: string;
+  itemCount: number;
+}
+
+export interface ImportRunResult {
+  ok: boolean;
+  source: ImportSourceId;
+  sourcePath: string;
+  importedKeys: string[];
+  skippedSecretKeys: string[];
+  sshHostsImported: number;
+  summary: string;
+  error?: string;
+}
+
+export interface NetworkCheckItem {
+  id: string;
+  label: string;
+  target: string;
+  ok: boolean;
+  statusCode?: number;
+  latencyMs: number;
+  message: string;
+}
+
+export interface WorkspaceScanResult {
+  workspacePath: string;
+  indexedFiles: number;
+  totalBytes: number;
+  worktrees: Array<{ path: string; branch: string; head: string; isBare?: boolean }>;
+  securityFindings: Array<{
+    file: string;
+    line: number;
+    rule: string;
+    severity: 'low' | 'medium' | 'high';
+    preview: string;
+  }>;
+  gitBranch: string;
+  gitDirtyCount: number;
+  scannedAt: string;
+}
+
+export interface SettingsApi {
+  get: () => Promise<AppSettings>;
+  update: (patch: Record<string, unknown>) => Promise<AppSettings>;
+  reset: () => Promise<AppSettings>;
+  onChanged: (cb: (settings: AppSettings) => void) => () => void;
+  scanImportSources: () => Promise<ImportSourceSummary[]>;
+  runImport: (source: ImportSourceId, customPath?: string) => Promise<ImportRunResult>;
+  pickImportFile: () => Promise<string | null>;
+  runNetworkDiagnostics: () => Promise<NetworkCheckItem[]>;
+  scanWorkspace: (workspacePath: string) => Promise<WorkspaceScanResult>;
+}
+
+export interface WorkspaceRecordDto {
+  id: string;
+  name: string;
+  path: string;
+  icon: string;
+  color: string;
+  indexed: boolean;
+}
+
+export interface WorkspaceApi {
+  pickFolder: () => Promise<string | null>;
+  validatePath: (folderPath: string) => Promise<WorkspacePathValidationResult>;
+  list: () => Promise<WorkspaceRecordDto[]>;
+  add: (ws: Omit<WorkspaceRecordDto, 'id'>) => Promise<WorkspaceRecordDto>;
+  remove: (id: string) => Promise<boolean>;
+}
+
+export interface DndApi {
+  getPathForFile: (file: unknown) => string;
+  inspectPaths: (paths: string[]) => Promise<PathInspectionResult[]>;
+  startFileDrag: (filePath: string) => void;
+}
+
+export interface SessionsApi {
+  list: () => Promise<SessionSummary[]>;
+  create: (input: {
+    title?: string;
+    workspaceId?: string | null;
+    cwd?: string;
+    modelId: string;
+    reasoningEffort: ThinkingEffort;
+    contextWindow: number;
+    isSideTask?: boolean;
+    parentSessionId?: string | null;
+    qbotId?: string | null;
+    qbotName?: string;
+    systemPrompt?: string;
+    allowedTools?: string[];
+  }) => Promise<SessionSummary>;
+  load: (sessionId: string) => Promise<SessionDetail | null>;
+  send: (req: SendChatRequest) => Promise<{ runId: string; messageId: string }>;
+  stop: (sessionId: string) => Promise<boolean>;
+  rename: (sessionId: string, title: string) => Promise<SessionStateFile | null>;
+  pin: (sessionId: string, pinned: boolean) => Promise<SessionStateFile | null>;
+  setUnread: (sessionId: string, unread: boolean) => Promise<SessionStateFile | null>;
+  archive: (sessionId: string, archived: boolean) => Promise<SessionStateFile | null>;
+  delete: (sessionId: string) => Promise<boolean>;
+  clearArchived: () => Promise<number>;
+  saveDraft: (sessionId: string, draft: string) => Promise<SessionStateFile | null>;
+  updateRuntime: (
+    sessionId: string,
+    patch: { modelId?: string; reasoningEffort?: ThinkingEffort; contextWindow?: number },
+  ) => Promise<SessionStateFile | null>;
+  compact: (sessionId: string) => Promise<SessionDetail | null>;
+  exportHistory: (sessionId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
+  search: (query: string) => Promise<SearchHit[]>;
+  dailyCounts: () => Promise<Record<string, number>>;
+}
+
+export interface ChatApi {
+  send: (req: SendChatRequest) => Promise<{ runId: string; messageId: string }>;
+  stop: (sessionId: string) => Promise<boolean>;
+  onStreamEvent: (cb: (event: StreamEvent) => void) => () => void;
+}
+
+export interface ModelsApi {
+  list: () => Promise<{ providers: SafeProviderView[]; models: ModelDescriptor[] }>;
+  validate: (req: ValidationRequest) => Promise<ValidationResult>;
+  validateProvider: (providerId: string) => Promise<ValidationResult>;
+  addProvider: (input: AddProviderInput) => Promise<SafeProviderView>;
+  deleteProvider: (providerId: string) => Promise<boolean>;
+  saveOverrides: (overrides: Record<string, ModelOverride>) => Promise<Record<string, ModelOverride>>;
+}
+
+export interface ToolsApi {
+  onApprovalRequest: (cb: (req: ApprovalRequest) => void) => () => void;
+  respondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<boolean>;
+}
+
+export interface ProcessesApi {
+  list: () => Promise<BackgroundProcessInfo[]>;
+  kill: (processId: string) => Promise<boolean>;
+  onUpdate: (cb: (processes: BackgroundProcessInfo[]) => void) => () => void;
+}
+
+export interface TodosApi {
+  onUpdate: (cb: (payload: { sessionId: string; todos: TodoItem[] }) => void) => () => void;
+}
+
+export interface KnowledgeApi {
+  listMemories: (scope?: MemoryScope, cwd?: string) => Promise<MemoryEntry[]>;
+  getMemory: (slug: string, scope: MemoryScope, cwd?: string) => Promise<MemoryEntry | null>;
+  saveMemory: (input: SaveMemoryInput) => Promise<MemoryEntry>;
+  deleteMemory: (slug: string, scope: MemoryScope, cwd?: string) => Promise<boolean>;
+  searchMemories: (query: string, cwd?: string) => Promise<MemoryEntry[]>;
+  loadRules: (cwd?: string) => Promise<RuleDoc[]>;
+  saveGlobalRules: (content: string) => Promise<RuleDoc>;
+  listSkills: (cwd?: string) => Promise<SkillDescriptor[]>;
+  getSkill: (nameOrSlug: string, cwd?: string) => Promise<SkillDescriptor | null>;
+  createSkill: (input: CreateSkillInput) => Promise<SkillDescriptor>;
+  listAgents: () => Promise<AgentProfile[]>;
+  saveAgent: (input: SaveAgentInput) => Promise<AgentProfile>;
+  deleteAgent: (slug: string) => Promise<boolean>;
+}
+
+export interface McpApi {
+  list: (cwd?: string) => Promise<McpServerStatus[]>;
+  addServer: (input: AddMcpServerInput) => Promise<McpServerStatus[]>;
+  removeServer: (name: string) => Promise<McpServerStatus[]>;
+  setEnabled: (name: string, enabled: boolean) => Promise<McpServerStatus[]>;
+  setTrusted: (name: string, trusted: boolean) => Promise<McpServerStatus[]>;
+  restart: (name: string) => Promise<McpServerStatus[]>;
+  callTool: (fullToolName: string, args?: Record<string, unknown>) => Promise<{ ok: boolean; output: string; error?: string }>;
+  setOAuthToken: (name: string, token: string) => Promise<McpServerStatus[]>;
+  clearOAuthToken: (name: string) => Promise<McpServerStatus[]>;
+  onStatusChanged: (cb: (servers: McpServerStatus[]) => void) => () => void;
+}
+
+export interface PetApi {
+  getState: () => Promise<DesktopPetState>;
+  setEnabled: (enabled: boolean) => Promise<DesktopPetState>;
+  setSize: (sizePercent: number) => Promise<DesktopPetState>;
+  setActivePet: (petId: string) => Promise<DesktopPetState>;
+  catalog: () => Promise<PetCatalogEntry[]>;
+  action: (payload: PetActionPayload) => Promise<void>;
+  setClickable: (clickable: boolean) => Promise<void>;
+  onStateChanged: (cb: (state: DesktopPetState) => void) => () => void;
+  onPointerSample: (cb: (sample: PetPointerSample) => void) => () => void;
+  setDemoActivity: (demo: { phase: PetPhase; title: string; detail: string; activityOpen?: boolean }) => Promise<DesktopPetState>;
+  captureShots: () => Promise<{ petShot: string; companionShot: string }>;
+}
+
+export interface ComputerUseApi {
+  getStatus: () => Promise<ComputerUseRuntimeStatus>;
+  ping: () => Promise<{ ok: boolean; version: string; dpiAware: boolean }>;
+  listApps: (includeAll?: boolean) => Promise<ComputerAppInfo[]>;
+  captureAppShot: (opts?: { allowSelf?: boolean; emitEvent?: boolean }) => Promise<AppShotPayload>;
+  onAppShotCaptured: (cb: (payload: AppShotPayload) => void) => () => void;
+}
+
+export interface DeepLinkPayload {
+  kind: 'new-task' | 'settings' | 'session' | 'automations';
+  prompt?: string;
+  settingsTab?: string;
+  sessionId?: string;
+  rawUrl: string;
+}
+
+export interface HookSingleResultDto {
+  event: HookEventName;
+  command: string;
+  shell: HookShell;
+  ok: boolean;
+  decision: 'allow' | 'block' | 'approve';
+  reason?: string;
+  additionalContext?: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface HookHistoryEntryDto extends HookSingleResultDto {
+  id: string;
+  timestamp: string;
+  sessionId?: string;
+  toolName?: string;
+}
+
+export interface HooksApi {
+  test: (input: {
+    event: HookEventName;
+    command: string;
+    shell: HookShell;
+    timeout?: number;
+    cwd?: string;
+  }) => Promise<HookSingleResultDto>;
+  history: () => Promise<HookHistoryEntryDto[]>;
+}
+
+export interface AutomationsApi {
+  list: () => Promise<AutomationsSnapshot>;
+  create: (input: AutomationCreateInput) => Promise<AutomationRecord>;
+  update: (id: string, patch: AutomationUpdateInput) => Promise<AutomationRecord | null>;
+  delete: (id: string) => Promise<boolean>;
+  runNow: (id: string) => Promise<{ ok: boolean; sessionId?: string; error?: string }>;
+  setKeepAwake: (enabled: boolean) => Promise<AutomationsSnapshot>;
+  onChanged: (cb: (snapshot: AutomationsSnapshot) => void) => () => void;
+}
+
+export interface EngineStatusDto {
+  configuredEngine: AgentEngineType;
+  runningEngine: AgentEngineType | null;
+  running: boolean;
+  gooseAvailable: boolean;
+  gooseBinaryPath: string | null;
+  opencodeAvailable: boolean;
+  dataRoot: string;
+  lastError?: string;
+}
+
+export interface EngineApi {
+  getStatus: () => Promise<EngineStatusDto>;
+}
+
+export interface QBotsApi {
+  list: () => Promise<QBotRecord[]>;
+  create: (input: QBotCreateInput) => Promise<QBotRecord>;
+  update: (id: string, patch: QBotUpdateInput) => Promise<QBotRecord | null>;
+  duplicate: (id: string) => Promise<QBotRecord | null>;
+  delete: (id: string) => Promise<boolean>;
+}
+
+export interface AppApi {
+  getInfo: () => Promise<AppInfo>;
+  openDataDir: () => Promise<void>;
+  openExternal: (url: string) => Promise<void>;
+  getLaunchContext: () => Promise<LaunchContext>;
+  capturePage: (filename: string) => Promise<string>;
+  signalCaptureDone: (ok: boolean, error?: string) => Promise<void>;
+  logRenderer: (level: 'info' | 'warn' | 'error', message: string) => Promise<void>;
+  onDeepLink: (cb: (payload: DeepLinkPayload) => void) => () => void;
+}
+
+export interface QoderApi {
+  window: WindowControlApi;
+  settings: SettingsApi;
+  workspace: WorkspaceApi;
+  chat: ChatApi;
+  models: ModelsApi;
+  sessions: SessionsApi;
+  tools: ToolsApi;
+  processes: ProcessesApi;
+  todos: TodosApi;
+  knowledge: KnowledgeApi;
+  mcp: McpApi;
+  pet: PetApi;
+  computerUse: ComputerUseApi;
+  automations: AutomationsApi;
+  hooks: HooksApi;
+  engine: EngineApi;
+  qbots: QBotsApi;
+  dnd: DndApi;
+  app: AppApi;
+}

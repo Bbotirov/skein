@@ -1,0 +1,1225 @@
+import React, { useEffect } from 'react';
+import { useAppStore, type SettingsPageId } from './store/appStore';
+import { useSettingsStore } from './store/settingsStore';
+import { useSessionStore } from './store/sessionStore';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { TitleBar } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { HelpButton } from './components/HelpButton';
+import { CoreModals } from './components/modals/CoreModals';
+import { NewTaskView } from './views/NewTaskView';
+import { ChatView } from './views/ChatView';
+import { AutomationsView } from './views/AutomationsView';
+import {
+  ExtensionsView,
+  KnowledgeBaseView,
+  MyAttentionView,
+  QBotView,
+  RepoWikiView,
+  SitesView,
+} from './views/SecondaryViews';
+import { SettingsLayout } from './settings/SettingsLayout';
+
+export const App: React.FC = () => {
+  const initSettings = useSettingsStore((s) => s.init);
+  const activeView = useAppStore((s) => s.activeView);
+  const history = useAppStore((s) => s.history);
+  const historyIndex = useAppStore((s) => s.historyIndex);
+  const navigate = useAppStore((s) => s.navigate);
+  const goBack = useAppStore((s) => s.goBack);
+  const goForward = useAppStore((s) => s.goForward);
+  const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
+  const setOpenModal = useAppStore((s) => s.setOpenModal);
+  const setWindowWidth = useAppStore((s) => s.setWindowWidth);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const toasts = useAppStore((s) => s.toasts);
+  const activeTaskId = useSessionStore((s) => s.activeTaskId);
+  const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
+  const applyStreamEvent = useSessionStore((s) => s.applyStreamEvent);
+  const setPendingApproval = useSessionStore((s) => s.setPendingApproval);
+  const setProcessesSnapshot = useSessionStore((s) => s.setProcessesSnapshot);
+  const setSessionTodos = useSessionStore((s) => s.setSessionTodos);
+  const enqueueComposerAttachment = useSessionStore((s) => s.enqueueComposerAttachment);
+
+  useGlobalShortcuts();
+
+  useEffect(() => {
+    const unsubStream = window.qoder.chat.onStreamEvent((ev) => {
+      applyStreamEvent(ev);
+    });
+    const unsubApproval = window.qoder.tools?.onApprovalRequest
+      ? window.qoder.tools.onApprovalRequest((req) => setPendingApproval(req))
+      : undefined;
+    const unsubProcs = window.qoder.processes?.onUpdate
+      ? window.qoder.processes.onUpdate((list) => setProcessesSnapshot(list))
+      : undefined;
+    const unsubTodos = window.qoder.todos?.onUpdate
+      ? window.qoder.todos.onUpdate(({ sessionId, todos }) => setSessionTodos(sessionId, todos))
+      : undefined;
+    const unsubAppShot = window.qoder.computerUse?.onAppShotCaptured
+      ? window.qoder.computerUse.onAppShotCaptured((payload) => {
+          enqueueComposerAttachment(payload.attachment);
+          pushToast(`AppShot captured: ${payload.window.title || payload.window.processName || 'Window'}`);
+        })
+      : undefined;
+    const unsubDeepLink = window.qoder.app?.onDeepLink
+      ? window.qoder.app.onDeepLink((dl) => {
+          const appStore = useAppStore.getState();
+          const sessStore = useSessionStore.getState();
+          if (dl.kind === 'automations') {
+            appStore.navigate('automations');
+          } else if (dl.kind === 'settings') {
+            appStore.navigate('settings', {
+              settingsTab: (dl.settingsTab as SettingsPageId) || 'general',
+            });
+          } else if (dl.kind === 'session' && dl.sessionId) {
+            sessStore.setActiveTaskId(dl.sessionId);
+            appStore.navigate('chat', { taskId: dl.sessionId });
+          } else if (dl.kind === 'new-task') {
+            if (dl.prompt) {
+              void sessStore.createTask(dl.prompt).then((task) => {
+                appStore.navigate('chat', { taskId: task.id });
+              });
+            } else {
+              sessStore.setActiveTaskId(null);
+              appStore.navigate('new-task');
+            }
+          }
+        })
+      : undefined;
+    return () => {
+      unsubStream();
+      unsubApproval?.();
+      unsubProcs?.();
+      unsubTodos?.();
+      unsubAppShot?.();
+      unsubDeepLink?.();
+    };
+  }, [applyStreamEvent, enqueueComposerAttachment, pushToast, setPendingApproval, setProcessesSnapshot, setSessionTodos]);
+
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
+
+    const waitMs = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    const waitPaint = () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 260))),
+      );
+
+    window.__qoderCaptureScenario = async (stage: string) => {
+      const appState = useAppStore.getState();
+
+      const ensureDemoTask = async (title = 'Inspect Bee theme workspace shell') => {
+        const existing = useSessionStore.getState().tasks.find((t) => !t.archived);
+        if (existing) {
+          useSessionStore.getState().setActiveTaskId(existing.id);
+          await useSessionStore.getState().loadTask(existing.id);
+          return existing;
+        }
+        return useSessionStore.getState().createTask(title, { skipSend: true });
+      };
+
+      if (stage === 'S0') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark' } });
+        appState.navigate('new-task');
+        await waitPaint();
+        await window.qoder.app.capturePage('S0-bee-dark.png');
+
+        await useSettingsStore.getState().update({ appearance: { theme: 'forest', themeMode: 'dark' } });
+        await waitPaint();
+        await window.qoder.app.capturePage('S0-forest-dark.png');
+        return;
+      }
+
+      if (stage === 'S1') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const demo = await ensureDemoTask('Explore codebase structure');
+
+        // 1. Chat shell
+        useSessionStore.getState().setActiveTaskId(demo.id);
+        appState.navigate('chat', { taskId: demo.id });
+        await waitPaint();
+        await window.qoder.app.capturePage('S1-chat-shell.png');
+
+        // 2. New task view
+        appState.navigate('new-task');
+        await waitPaint();
+        await window.qoder.app.capturePage('S1-new-task.png');
+
+        // 3. Settings -> Appearance
+        appState.navigate('settings', { settingsTab: 'appearance' });
+        await waitPaint();
+        await window.qoder.app.capturePage('S1-appearance.png');
+
+        // 4. Global search modal over chat
+        appState.navigate('chat', { taskId: demo.id });
+        appState.setOpenModal('globalSearch');
+        await waitPaint();
+        await window.qoder.app.capturePage('S1-search.png');
+        appState.setOpenModal('none');
+
+        // 5. File menu open
+        const fileBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.menubar-btn')).find(
+          (b) => b.textContent?.trim() === 'File',
+        );
+        fileBtn?.click();
+        await waitPaint();
+        await window.qoder.app.capturePage('S1-menu-file.png');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+        // 6. Responsive 1180x768 check
+        appState.setWindowWidth(1180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S1-responsive-1180.png');
+        appState.setWindowWidth(1445);
+        return;
+      }
+
+      if (stage === 'S2') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+
+        const t1 = await useSessionStore
+          .getState()
+          .createTask('Explain context meter math and code highlighting');
+        appState.navigate('chat', { taskId: t1.id });
+
+        // Wait until tools are actively running (~220ms) to capture live streaming + Stop button
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S2-streaming-tools.png');
+
+        // Wait for stream completion + Shiki render
+        for (let i = 0; i < 40; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t1.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(120);
+        }
+
+        // Now run a prompt that simulates 1 failed tool call
+        const t2 = await useSessionStore.getState().createTask('Run failing verification check error');
+        appState.navigate('chat', { taskId: t2.id });
+        for (let i = 0; i < 40; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t2.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(120);
+        }
+        await waitMs(250);
+        const scroller = document.querySelector<HTMLElement>('.main-surface [style*="overflow-y: auto"]');
+        if (scroller) scroller.scrollTop = 120;
+        await waitPaint();
+        await window.qoder.app.capturePage('S2-tool-failed.png');
+        return;
+      }
+
+      if (stage === 'S3') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const demo = await ensureDemoTask('Inspect model picker and BYOK vault');
+        appState.navigate('chat', { taskId: demo.id });
+        await waitPaint();
+
+        // 1. Model Picker open
+        const modelBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+          b.textContent?.includes('DeepSeek-Flash'),
+        );
+        modelBtn?.click();
+        await waitPaint();
+        await window.qoder.app.capturePage('S3-model-picker.png');
+
+        // 2. Manage models modal open over chat
+        const manageBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+          b.textContent?.includes('Manage models'),
+        );
+        manageBtn?.click();
+        await waitPaint();
+        await window.qoder.app.capturePage('S3-manage-models.png');
+        appState.setOpenModal('none');
+
+        // 3. Settings -> Models
+        appState.navigate('settings', { settingsTab: 'models' });
+        await waitPaint();
+        await window.qoder.app.capturePage('S3-settings-models.png');
+
+        // 4. Add model dialog
+        appState.setOpenModal('addModel');
+        await waitPaint();
+        await window.qoder.app.capturePage('S3-add-model.png');
+        appState.setOpenModal('none');
+        return;
+      }
+
+      if (stage === 'S4-phase1') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const s = useSessionStore.getState();
+        const ws = await s.addWorkspace({
+          name: 'qoder-vibe-app',
+          path: 'C:\\Users\\user\\Desktop\\Agent-Workspace\\qoder-vibe-app',
+          icon: 'FolderKanban',
+          color: '#4584ff',
+          indexed: true,
+        });
+
+        useSessionStore.getState().setSelectedModel('local-qwen4-max');
+        useSessionStore.getState().setSelectedEffort('high');
+        const tA = await useSessionStore.getState().createTask('Audit JSONL session persistence tree', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+
+        useSessionStore.getState().setActiveTaskId(null);
+        useSessionStore.getState().setSelectedModel('local-deepseek-flash');
+        useSessionStore.getState().setSelectedEffort('maximum');
+        const tB = await useSessionStore.getState().createTask('Check parallel runner isolation', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+
+        // Focus tB so tA completes in background and gets marked unread
+        useSessionStore.getState().setActiveTaskId(tB.id);
+        appState.navigate('chat', { taskId: tB.id });
+
+        void useSessionStore
+          .getState()
+          .sendMessageToTask(tA.id, 'Explain context meter math and code highlighting');
+        void useSessionStore
+          .getState()
+          .sendMessageToTask(tB.id, 'Check parallel task isolation and status');
+
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S4-parallel-tasks.png');
+
+        // Wait for both parallel runs to persist cleanly to JSONL
+        for (let i = 0; i < 60; i++) {
+          const curTasks = useSessionStore.getState().tasks;
+          const a = curTasks.find((x) => x.id === tA.id);
+          const b = curTasks.find((x) => x.id === tB.id);
+          if (a?.status === 'idle' && b?.status === 'idle') break;
+          await waitMs(120);
+        }
+        await waitMs(350);
+        return;
+      }
+
+      if (stage === 'S4-phase2') {
+        const s = useSessionStore.getState();
+        if (s.workspaces.length === 0) {
+          throw new Error('Expected persisted workspace after restart');
+        }
+        const tA = s.tasks.find((x) => x.title.includes('Audit JSONL session persistence tree'));
+        const tB = s.tasks.find((x) => x.title.includes('Check parallel runner isolation'));
+        if (!tA || !tB) {
+          throw new Error(`Expected both persisted tasks after restart, found ${s.tasks.length}`);
+        }
+        if (tA.modelId !== 'local-qwen4-max') {
+          throw new Error(`Expected restored model local-qwen4-max for tA, got ${tA.modelId}`);
+        }
+        if (!tA.unread) {
+          throw new Error('Expected background-completed tA to retain unread flag across restart');
+        }
+
+        // Load second task too to verify full JSONL chain reconstruction, then display tA
+        await useSessionStore.getState().loadTask(tB.id);
+        const reloadedB = useSessionStore.getState().tasks.find((x) => x.id === tB.id);
+        if (!reloadedB || reloadedB.messages.length < 2) {
+          throw new Error(`Expected restored transcript for tB, got ${reloadedB?.messages.length ?? 0}`);
+        }
+
+        useSessionStore.getState().setActiveTaskId(tA.id);
+        await useSessionStore.getState().loadTask(tA.id);
+        const reloadedA = useSessionStore.getState().tasks.find((x) => x.id === tA.id);
+        if (!reloadedA || reloadedA.messages.length < 2) {
+          throw new Error(`Expected restored transcript for tA, got ${reloadedA?.messages.length ?? 0}`);
+        }
+
+        appState.navigate('chat', { taskId: tA.id });
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S4-sessions-restored.png');
+        return;
+      }
+
+      if (stage === 'S5') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const info = await window.qoder.app.getInfo();
+        const wsPath = `${info.dataDir}\\s5-workspace`;
+
+        const ws = await useSessionStore.getState().addWorkspace({
+          name: 's5-workspace',
+          path: wsPath,
+          icon: 'FolderKanban',
+          color: '#73CD94',
+          indexed: true,
+        });
+
+        useSessionStore.getState().setPermissionMode('fullAccess');
+        const t1 = await useSessionStore.getState().createTask('Run S5 workspace tools workflow', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: t1.id });
+
+        await useSessionStore.getState().sendMessageToTask(
+          t1.id,
+          [
+            '/write notes.ts :: export const version = 1;\\nexport const mode = "s5";',
+            '/edit notes.ts :: version = 1 :: version = 2',
+            '/read notes.ts',
+            '/todo Inspect diff;Verify shell output',
+            '/bash Write-Output "S5_BASH_VERIFIED"',
+          ].join('\n'),
+        );
+
+        for (let i = 0; i < 80; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t1.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(120);
+        }
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S5-tools-diff.png');
+
+        // 2. Dangerous command even under Full access mode -> must show red ApprovalBanner
+        useSessionStore.getState().setActiveTaskId(null);
+        useSessionStore.getState().setPermissionMode('fullAccess');
+        const t2 = await useSessionStore.getState().createTask('Test dangerous command confirmation', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: t2.id });
+
+        void useSessionStore.getState().sendMessageToTask(t2.id, '/bash rm -rf /tmp/danger-demo');
+
+        for (let i = 0; i < 40; i++) {
+          if (useSessionStore.getState().pendingApprovals[t2.id]) break;
+          await waitMs(80);
+        }
+        const pending = useSessionStore.getState().pendingApprovals[t2.id];
+        if (!pending || pending.riskLevel !== 'dangerous') {
+          throw new Error('Expected dangerous approval banner even under fullAccess mode');
+        }
+        await waitPaint();
+        await window.qoder.app.capturePage('S5-approval-dangerous.png');
+
+        // Deny via UI button
+        const denyBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')).find((b) =>
+          b.textContent?.includes('Deny'),
+        );
+        if (!denyBtn) throw new Error('Deny button not rendered in ApprovalBanner');
+        denyBtn.click();
+
+        for (let i = 0; i < 40; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t2.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(100);
+        }
+
+        const finalTask2 = useSessionStore.getState().tasks.find((x) => x.id === t2.id);
+        const toolBlocks = finalTask2?.messages
+          .flatMap((m) => m.blocks)
+          .filter((b): b is Extract<typeof b, { type: 'tool_group' }> => b.type === 'tool_group');
+        const failedTool = toolBlocks?.flatMap((g) => g.tools).find((tool) => tool.status === 'failed');
+        if (!failedTool || !failedTool.error?.includes('Permission denied')) {
+          throw new Error('Expected denied dangerous tool to record Permission denied failure');
+        }
+        return;
+      }
+
+      if (stage === 'S6') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const info = await window.qoder.app.getInfo();
+        const wsPath = `${info.dataDir}\\s6-workspace`;
+
+        await window.qoder.knowledge.saveGlobalRules(
+          '# Global Engineering Rules\n- Keep answers concise.\n- Verify typecheck and tests before completion.\n',
+        );
+        await window.qoder.knowledge.saveMemory({
+          scope: 'global',
+          title: 'agent-output-workspace',
+          category: 'specification',
+          summary: 'All generated apps and scripts belong in C:\\Users\\user\\Desktop\\Agent-Workspace',
+          content: 'Save generated deliverables cleanly in workspace directories.',
+        });
+        await window.qoder.knowledge.createSkill({
+          name: 'code-audit',
+          description: 'Audit TypeScript strictness, atomic writes, and secret hygiene.',
+          allowedTools: ['Read', 'Grep'],
+          body: '1. Verify TypeScript strict mode.\n2. Confirm atomic file writes.\n3. Check secret redaction.',
+        });
+        await window.qoder.knowledge.saveAgent({
+          name: 'reviewer',
+          description: 'Reviews module boundaries and architecture changes.',
+          skills: ['code-audit'],
+          mcpServers: [],
+          systemPrompt: 'You are a concise architecture reviewer auditing module boundaries.',
+        });
+
+        const ws = await useSessionStore.getState().addWorkspace({
+          name: 's6-workspace',
+          path: wsPath,
+          icon: 'FolderKanban',
+          color: '#73CD94',
+          indexed: true,
+        });
+
+        // 1. Settings -> Memory showing Memory Manager + AGENTS.md rules
+        appState.navigate('settings', { settingsTab: 'memory' });
+        await waitMs(350);
+        await waitPaint();
+        await window.qoder.app.capturePage('S6-memory-rules.png');
+
+        // 2. Chat executing Memory Search + UseSkill + RunSubagent (with sidechain)
+        useSessionStore.getState().setPermissionMode('fullAccess');
+        const t = await useSessionStore.getState().createTask('Verify memory, skills, and subagent sidechain', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: t.id });
+
+        await useSessionStore.getState().sendMessageToTask(
+          t.id,
+          [
+            '/memory search Agent-Workspace',
+            '/skill code-audit',
+            '/subagent reviewer :: Check module boundaries',
+          ].join('\n'),
+        );
+
+        for (let i = 0; i < 80; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(120);
+        }
+
+        const loadedDetail = await window.qoder.sessions.load(t.id);
+        if (!loadedDetail || loadedDetail.sidechainCount < 2) {
+          throw new Error(`Expected >=2 sidechain JSONL records from subagent, got ${loadedDetail?.sidechainCount ?? 0}`);
+        }
+
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S6-skill-subagent.png');
+        return;
+      }
+
+      if (stage === 'S7') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const info = await window.qoder.app.getInfo();
+        const wsPath = `${info.dataDir}\\s7-workspace`;
+
+        const statuses = await window.qoder.mcp.list(wsPath);
+        const demoSrv = statuses.find((s) => s.name === 'demo-stdio');
+        if (!demoSrv || demoSrv.state !== 'connected') {
+          throw new Error(`Expected connected demo-stdio MCP server, got ${demoSrv?.state ?? 'missing'} ${demoSrv?.error ?? ''}`);
+        }
+
+        // 1. Extensions -> Connectors view
+        appState.navigate('extensions');
+        await waitPaint();
+        const connBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+          b.textContent?.trim() === 'Connectors',
+        );
+        connBtn?.click();
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S7-mcp-connectors.png');
+
+        // 2. Chat executing real MCP stdio tool call
+        const ws = await useSessionStore.getState().addWorkspace({
+          name: 's7-workspace',
+          path: wsPath,
+          icon: 'FolderKanban',
+          color: '#73CD94',
+          indexed: true,
+        });
+        useSessionStore.getState().setPermissionMode('fullAccess');
+        const t = await useSessionStore.getState().createTask('Call stdio MCP echo tool', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: t.id });
+
+        await useSessionStore.getState().sendMessageToTask(
+          t.id,
+          '/mcp demo-stdio echo :: {"text":"Hello from stdio MCP"}',
+        );
+
+        for (let i = 0; i < 60; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(120);
+        }
+
+        const loaded = useSessionStore.getState().tasks.find((x) => x.id === t.id);
+        const assistantText = loaded?.messages
+          .filter((m) => m.role === 'assistant')
+          .flatMap((m) => m.blocks)
+          .map((b) => (b.type === 'text' ? b.text : ''))
+          .join('\n') ?? '';
+        if (!assistantText.includes('Hello from stdio MCP')) {
+          throw new Error(`Expected MCP echo response in assistant message, got: ${assistantText}`);
+        }
+
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S7-mcp-tool-call.png');
+        return;
+      }
+
+      if (stage === 'S8') {
+        await useSettingsStore.getState().update({
+          appearance: { theme: 'bee', themeMode: 'dark', language: 'en' },
+          desktopPet: { enabled: true, appearance: 'qoduck', sizePercent: 100, activityWidth: 380, dynamicIsland: false },
+        });
+        await window.qoder.pet.setEnabled(true);
+        await window.qoder.pet.setDemoActivity({
+          phase: 'running',
+          title: 'Qoder Desktop Clone Plan',
+          detail: 'Running · Tool call',
+          activityOpen: true,
+        });
+
+        appState.navigate('settings', { settingsTab: 'desktopPet' });
+        await waitMs(700);
+        await waitPaint();
+        await window.qoder.app.capturePage('S8-settings-pet.png');
+
+        await window.qoder.pet.captureShots();
+        await window.qoder.pet.setDemoActivity({ phase: 'idle', title: 'Qoder (vibe)', detail: 'Ready', activityOpen: false });
+        return;
+      }
+
+      if (stage === 'S9') {
+        await useSettingsStore.getState().update({
+          appearance: { theme: 'bee', themeMode: 'dark', language: 'en' },
+          computerUse: {
+            enabled: true,
+            browser: { connectorEnabled: false },
+            appshot: { enabled: true, shortcut: 'shiftShift' },
+          },
+        });
+        await waitMs(250);
+
+        appState.navigate('settings', { settingsTab: 'computerUse' });
+        await waitMs(300);
+        await waitPaint();
+        await window.qoder.app.capturePage('S9-settings-computer-use.png');
+
+        const apps = await window.qoder.computerUse.listApps(false);
+        const allWins = apps.flatMap((a) => a.windows);
+        const selfWin =
+          allWins.find((w) => (w.title ?? '').includes('Qoder') && (w.bounds?.width ?? 0) >= 400) ??
+          allWins.find((w) => (w.bounds?.width ?? 0) >= 400 && (w.bounds?.height ?? 0) >= 300) ??
+          allWins[0];
+        if (!selfWin) {
+          throw new Error(`Expected visible Electron window for S9 Computer Use test, found ${allWins.length} windows`);
+        }
+
+        await window.qoder.computerUse.captureAppShot({ allowSelf: true, emitEvent: true });
+        await waitMs(150);
+        const pendingAtts = [...useSessionStore.getState().pendingComposerAttachments];
+        if (pendingAtts.length === 0) {
+          throw new Error('Expected AppShot attachment in pendingComposerAttachments');
+        }
+
+        useSessionStore.getState().setPermissionMode('fullAccess');
+        const t = await useSessionStore.getState().createTask('Inspect foreground AppShot & Computer Use controls', {
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: t.id });
+        useSessionStore.getState().clearComposerAttachments();
+
+        await useSessionStore.getState().sendMessageToTask(
+          t.id,
+          [
+            '/computer list_apps',
+            `/computer state ${selfWin.id} text`,
+            '/computer key 0 :: Win+r',
+          ].join('\n'),
+          pendingAtts,
+        );
+
+        for (let i = 0; i < 90; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === t.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(120);
+        }
+
+        const loaded = useSessionStore.getState().tasks.find((x) => x.id === t.id);
+        const tools = loaded?.messages
+          .flatMap((m) => m.blocks)
+          .filter((b): b is Extract<typeof b, { type: 'tool_group' }> => b.type === 'tool_group')
+          .flatMap((g) => g.tools) ?? [];
+        const hasShotImg = tools.some((tl) => tl.status === 'done' && (tl.images?.length ?? 0) > 0);
+        const hasWinKeyDeny = tools.some(
+          (tl) => tl.status === 'failed' && (tl.error ?? '').includes('Windows/Meta key shortcuts are strictly prohibited'),
+        );
+        if (!hasShotImg) {
+          throw new Error('Expected Computer Use screenshot image attached to tool_end in S9 transcript');
+        }
+        if (!hasWinKeyDeny) {
+          throw new Error('Expected mandatory safety policy denial for Win+r shortcut in S9 transcript');
+        }
+
+        await waitMs(350);
+        const shotImgEl = Array.from(document.querySelectorAll<HTMLImageElement>('.main-surface img')).pop();
+        shotImgEl?.scrollIntoView({ block: 'center' });
+        await waitPaint();
+        await window.qoder.app.capturePage('S9-computer-use-appshot.png');
+        return;
+      }
+
+      if (stage === 'S10') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const info = await window.qoder.app.getInfo();
+
+        // 1. Settings -> Task Runtime (all 14 feed toggles)
+        appState.navigate('settings', { settingsTab: 'taskRuntime' });
+        await waitMs(350);
+        await waitPaint();
+        const feedToggles = document.querySelectorAll('[data-testid^="feed-toggle-"]');
+        if (feedToggles.length !== 14) {
+          throw new Error(`Expected 14 feed visibility toggles in TaskRuntimeSettingsPanel, got ${feedToggles.length}`);
+        }
+        await window.qoder.app.capturePage('S10-settings-task-runtime.png');
+
+        // 2. Verify live RightDock effect (quickNotes visibility toggle)
+        const s10Task = await useSessionStore.getState().createTask('Verify S10 live RightDock settings', {
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: s10Task.id });
+        useAppStore.getState().setRightDockOpen(true);
+        useAppStore.getState().setWindowWidth(Math.max(window.innerWidth, 1440));
+        await waitMs(250);
+        await waitPaint();
+
+        if (!document.querySelector('[data-testid="right-dock-quick-notes"]')) {
+          throw new Error('Expected Quick Notes section in RightDock when quickNotes visibility is visible');
+        }
+        await useSettingsStore.getState().update({
+          taskRuntime: { feed: { quickNotes: { visibility: 'hidden' } } },
+        });
+        await waitMs(150);
+        await waitPaint();
+        if (document.querySelector('[data-testid="right-dock-quick-notes"]')) {
+          throw new Error('Expected Quick Notes section in RightDock to hide immediately when set to hidden');
+        }
+        await useSettingsStore.getState().update({
+          taskRuntime: { feed: { quickNotes: { visibility: 'visible' } } },
+        });
+        await waitMs(150);
+        await waitPaint();
+        if (!document.querySelector('[data-testid="right-dock-quick-notes"]')) {
+          throw new Error('Expected Quick Notes section in RightDock to reappear when restored to visible');
+        }
+
+        // 3. Settings -> Voice (with hotwords chips)
+        await useSettingsStore.getState().update({ voice: { hotwords: ['Qoduck', 'Electron'] } });
+        appState.navigate('settings', { settingsTab: 'voice' });
+        await waitMs(300);
+        await waitPaint();
+        await window.qoder.app.capturePage('S10-settings-voice.png');
+
+        // 4. Settings -> Data Import
+        appState.navigate('settings', { settingsTab: 'dataImport' });
+        await waitMs(350);
+        await waitPaint();
+        await window.qoder.app.capturePage('S10-settings-data-import.png');
+
+        // 5. Settings -> Code Security (real workspace scan inside isolated dataDir)
+        await useSessionStore.getState().addWorkspace({
+          name: 's10-data',
+          path: info.dataDir,
+          icon: 'ShieldCheck',
+          color: '#E6CE6A',
+          indexed: true,
+        });
+        appState.navigate('settings', { settingsTab: 'codeSecurity' });
+        await waitMs(250);
+        await waitPaint();
+        const scanBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+          b.textContent?.includes('Run security scan'),
+        );
+        if (!scanBtn) {
+          throw new Error('Expected Run security scan button on Code Security settings page');
+        }
+        scanBtn.click();
+        await waitMs(450);
+        await waitPaint();
+        await window.qoder.app.capturePage('S10-settings-code-security.png');
+        return;
+      }
+
+      if (stage === 'S11') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+
+        // 1. Configure a PreToolUse hook & run a live test in Settings -> Hooks
+        await useSettingsStore.getState().update({
+          hooks: {
+            PreToolUse: [
+              {
+                hooks: [
+                  {
+                    type: 'command',
+                    command: 'Write-Output \'{"decision":"allow","reason":"S11 verified"}\'',
+                    shell: 'powershell',
+                    timeout: 10,
+                    enabled: true,
+                  },
+                ],
+              },
+            ],
+          },
+        });
+        appState.navigate('settings', { settingsTab: 'hooks' });
+        await waitMs(300);
+        await waitPaint();
+        const testHookBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+          (b) => b.textContent?.trim() === 'Test',
+        );
+        testHookBtn?.click();
+        await waitMs(900);
+        await waitPaint();
+        await window.qoder.app.capturePage('S11-settings-hooks.png');
+
+        // 2. Create and run a local cron automation, inspect view + modal
+        const createdAuto = await window.qoder.automations.create({
+          name: 'Daily Workspace Digest',
+          prompt: '#Objective\nSummarize active branch and workspace health.\n#Steps\n1. Check git status.\n2. Produce brief summary.',
+          scheduleType: 'daily',
+          timeOfDay: '09:00',
+          taskOutput: 'independent',
+          executionAuthorized: false,
+          enabled: true,
+        });
+        await window.qoder.automations.runNow(createdAuto.id);
+        await useSessionStore.getState().initFromMain();
+        appState.navigate('automations');
+        await waitMs(350);
+        await waitPaint();
+        await window.qoder.app.capturePage('S11-automations.png');
+
+        appState.setOpenModal('createAutomation');
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S11-create-automation.png');
+        appState.setOpenModal('none');
+
+        // 3. Themes parity shots: Mint Dark & Parchment Light
+        appState.navigate('settings', { settingsTab: 'appearance' });
+        await useSettingsStore.getState().update({ appearance: { theme: 'mint', themeMode: 'dark' } });
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S11-theme-mint-dark.png');
+
+        await useSettingsStore.getState().update({ appearance: { theme: 'parchment', themeMode: 'light' } });
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S11-theme-parchment-light.png');
+
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark' } });
+        return;
+      }
+
+      if (stage === 'S12') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+
+        // 1. Home / New Task parity shot
+        appState.navigate('new-task');
+        await waitMs(250);
+        await waitPaint();
+        await window.qoder.app.capturePage('S12-home-bee-dark.png');
+
+        // 2. Smoke-audit ALL 28 Settings pages for non-empty render without errors
+        const allSettingsTabs: SettingsPageId[] = [
+          'profile',
+          'general',
+          'myAttention',
+          'keyboardShortcuts',
+          'appearance',
+          'voice',
+          'desktopPet',
+          'dataImport',
+          'taskRuntime',
+          'models',
+          'memory',
+          'computerUse',
+          'builtinBrowser',
+          'network',
+          'extensionManagement',
+          'agent',
+          'agentTeam',
+          'hooks',
+          'mobile',
+          'sshServers',
+          'remoteDevices',
+          'cloud',
+          'git',
+          'worktrees',
+          'workspaceIndex',
+          'codeSecurity',
+          'archived',
+          'experiments',
+        ];
+        for (const tab of allSettingsTabs) {
+          appState.navigate('settings', { settingsTab: tab });
+          await waitMs(45);
+          await waitPaint();
+          const contentLen = document.querySelector('main.main-surface')?.textContent?.trim().length ?? 0;
+          if (contentLen === 0) {
+            throw new Error(`Settings page "${tab}" rendered empty main content during S12 audit`);
+          }
+        }
+
+        // 3. Settings -> Profile shot
+        appState.navigate('settings', { settingsTab: 'profile' });
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S12-settings-profile.png');
+
+        // 4. My Attention shot
+        appState.navigate('my-attention');
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S12-my-attention.png');
+
+        // 5. QBot shot
+        appState.navigate('qbot');
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S12-qbot.png');
+        return;
+      }
+
+      if (stage === 'S13') {
+        await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+        const info = await window.qoder.app.getInfo();
+        const wsPath = `${info.dataDir}\\s13-workspace`;
+        const ws = await useSessionStore.getState().addWorkspace({
+          name: 'qoder-vibe-app',
+          path: wsPath,
+          icon: 'FolderKanban',
+          color: '#E5BF52',
+          indexed: true,
+        });
+
+        useSessionStore.getState().setPermissionMode('fullAccess');
+        const chatTask = await useSessionStore.getState().createTask('Verify UI parity and inspect workspace files', {
+          workspaceId: ws.id,
+          skipSend: true,
+        });
+        appState.navigate('chat', { taskId: chatTask.id });
+        await useSessionStore.getState().sendMessageToTask(
+          chatTask.id,
+          [
+            '/write parity.ts :: export const stage = "S13";\\nexport const theme = "bee";',
+            '/edit parity.ts :: stage = "S13" :: stage = "S13-verified"',
+            '/read parity.ts',
+          ].join('\n'),
+        );
+        for (let i = 0; i < 60; i++) {
+          const cur = useSessionStore.getState().tasks.find((x) => x.id === chatTask.id);
+          if (cur?.status === 'idle') break;
+          await waitMs(100);
+        }
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-main-chat.png');
+
+        // Model picker popover (exclude sidebar "Automations" button!)
+        const modelBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
+          b.textContent?.includes('DeepSeek-Flash'),
+        );
+        modelBtn?.click();
+        await waitMs(150);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-model-picker.png');
+
+        // Manage models modal
+        const manageBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+          b.textContent?.includes('Manage models'),
+        );
+        if (manageBtn) {
+          manageBtn.click();
+        } else {
+          appState.setOpenModal('manageModels');
+        }
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-manage-models.png');
+
+        // Add model modal
+        appState.setOpenModal('addModel');
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-add-model.png');
+
+        // Global search & New workspace modals
+        appState.setOpenModal('globalSearch');
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-search.png');
+
+        appState.setOpenModal('newWorkspace');
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-new-workspace.png');
+        appState.setOpenModal('none');
+
+        // File menu
+        const fileBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.menubar-btn')).find(
+          (b) => b.textContent?.trim() === 'File',
+        );
+        fileBtn?.click();
+        await waitMs(150);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-menu-file.png');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+        // New Task view
+        appState.navigate('new-task');
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-new-task.png');
+
+        // Automations & Create Automation modal
+        appState.navigate('automations');
+        await waitMs(220);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-automations.png');
+
+        appState.setOpenModal('createAutomation');
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-create-automation.png');
+        appState.setOpenModal('none');
+
+        // Priority Settings pages
+        const s13SettingsShots: Array<[SettingsPageId, string]> = [
+          ['general', 'S13-settings-general.png'],
+          ['appearance', 'S13-settings-appearance.png'],
+          ['desktopPet', 'S13-settings-pet.png'],
+          ['models', 'S13-settings-models.png'],
+          ['computerUse', 'S13-settings-computer-use.png'],
+          ['memory', 'S13-settings-memory.png'],
+          ['hooks', 'S13-settings-hooks.png'],
+          ['taskRuntime', 'S13-settings-task-runtime.png'],
+          ['voice', 'S13-settings-voice.png'],
+          ['dataImport', 'S13-settings-data-import.png'],
+          ['codeSecurity', 'S13-settings-code-security.png'],
+        ];
+        for (const [tab, file] of s13SettingsShots) {
+          appState.navigate('settings', { settingsTab: tab });
+          await waitMs(180);
+          await waitPaint();
+          await window.qoder.app.capturePage(file);
+        }
+
+        // QBot & My Attention
+        appState.navigate('qbot');
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-qbot.png');
+
+        appState.navigate('my-attention');
+        await waitMs(180);
+        await waitPaint();
+        await window.qoder.app.capturePage('S13-my-attention.png');
+
+        // Companion & Pet overlays
+        await useSettingsStore.getState().update({
+          desktopPet: { enabled: true, appearance: 'qoduck', sizePercent: 100, activityWidth: 380, dynamicIsland: false },
+        });
+        await window.qoder.pet.setEnabled(true);
+        await window.qoder.pet.setDemoActivity({
+          phase: 'running',
+          title: 'Qoder Desktop Clone Plan',
+          detail: 'Running · Tool call',
+          activityOpen: true,
+        });
+        await waitMs(650);
+        await window.qoder.pet.captureShots();
+        await window.qoder.pet.setDemoActivity({ phase: 'idle', title: 'Qoder (vibe)', detail: 'Ready', activityOpen: false });
+        await window.qoder.pet.setEnabled(false);
+        await useSettingsStore.getState().update({ desktopPet: { enabled: false } });
+        return;
+      }
+    };
+
+    const boot = async () => {
+      cleanup = await initSettings();
+      if (cancelled) return;
+
+      let launchCtx: { captureStage: string | null; sessionId: string | null } = {
+        captureStage: null,
+        sessionId: null,
+      };
+      try {
+        launchCtx = await window.qoder.app.getLaunchContext();
+        await useSessionStore.getState().initFromMain(launchCtx.sessionId);
+      } catch {
+        // Fallback when running outside Electron preload
+      }
+
+      const splash = document.getElementById('qoder-boot-splash');
+      if (splash) {
+        splash.setAttribute('data-hidden', 'true');
+        setTimeout(() => splash.remove(), 180);
+      }
+
+      if (launchCtx.captureStage && window.__qoderCaptureScenario) {
+        await waitMs(220);
+        try {
+          await window.__qoderCaptureScenario(launchCtx.captureStage);
+          await window.qoder.app.signalCaptureDone(true);
+        } catch (err) {
+          await window.qoder.app.signalCaptureDone(false, String(err));
+        }
+      } else {
+        const restoredTaskId = useSessionStore.getState().activeTaskId;
+        if (restoredTaskId) {
+          useAppStore.getState().navigate('chat', { taskId: restoredTaskId });
+        }
+      }
+    };
+
+    void boot();
+
+    const onResize = () => setWindowWidth(window.innerWidth);
+    onResize();
+    window.addEventListener('resize', onResize);
+
+    const onWindowDragOver = (e: DragEvent) => {
+      if (!e.defaultPrevented) {
+        e.preventDefault();
+        if (e.dataTransfer) {
+          e.dataTransfer.dropEffect = 'none';
+        }
+      }
+    };
+    const onWindowDrop = (e: DragEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener('dragover', onWindowDragOver);
+    window.addEventListener('drop', onWindowDrop);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+      cleanup?.();
+    };
+  }, [initSettings, setWindowWidth]);
+
+  const handleBack = () => {
+    const entry = goBack();
+    if (entry?.taskId) setActiveTaskId(entry.taskId);
+  };
+
+  const handleForward = () => {
+    const entry = goForward();
+    if (entry?.taskId) setActiveTaskId(entry.taskId);
+  };
+
+  const renderMainContent = () => {
+    switch (activeView) {
+      case 'new-task':
+        return <NewTaskView />;
+      case 'chat':
+        return <ChatView />;
+      case 'automations':
+        return <AutomationsView />;
+      case 'qbot':
+        return <QBotView />;
+      case 'my-attention':
+        return <MyAttentionView />;
+      case 'extensions':
+        return <ExtensionsView />;
+      case 'repo-wiki':
+        return <RepoWikiView />;
+      case 'knowledge-base':
+        return <KnowledgeBaseView />;
+      case 'sites':
+        return <SitesView />;
+      default:
+        return <NewTaskView />;
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <TitleBar
+        canGoBack={historyIndex > 0}
+        canGoForward={historyIndex < history.length - 1}
+        onBack={handleBack}
+        onForward={handleForward}
+        onToggleSidebar={toggleLeftSidebar}
+        onNewTask={() => {
+          setActiveTaskId(null);
+          navigate('new-task');
+        }}
+        onOpenSettings={() => navigate('settings', { settingsTab: 'general' })}
+        onOpenAbout={() => setOpenModal('about')}
+        canExportSession={Boolean(activeTaskId)}
+        hideMenuBar={activeView === 'settings'}
+        onExportMarkdown={async () => {
+          if (!activeTaskId) return;
+          const res = await window.qoder.sessions.exportHistory(activeTaskId, 'markdown');
+          if (res.saved && res.path) {
+            pushToast(`Exported session to ${res.path}`, 'success');
+          }
+        }}
+        onNotify={(msg) => pushToast(msg)}
+      />
+
+      <div className="app-body">
+        <Sidebar />
+
+        {activeView === 'settings' ? (
+          <SettingsLayout />
+        ) : (
+          <main className="main-surface">{renderMainContent()}</main>
+        )}
+      </div>
+
+      <CoreModals />
+      <HelpButton />
+
+      {toasts.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 20,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            zIndex: 350,
+          }}
+        >
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              data-testid="toast-item"
+              style={{
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-strong)',
+                boxShadow: 'var(--shadow-popover)',
+                padding: '8px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                color: toast.tone === 'error' ? 'var(--danger-soft)' : 'var(--text-primary)',
+              }}
+            >
+              {toast.message}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

@@ -1,7 +1,12 @@
 import Electron, { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { RecipeDto } from '@aaif/goose-acp-client';
 import type { AcpConnectionInfo } from './gooseServeLeaseRegistry';
-import { Recipe } from './recipe';
 import type { GooseApp } from './types/apps';
+
+type Recipe = RecipeDto & {
+  scheduledJobId?: string;
+  isScheduledExecution?: boolean;
+};
 import type { StartRecipePayload } from './types/recipeDeepLink';
 import type { Settings, SettingKey } from './utils/settings';
 import { defaultSettings } from './utils/settings';

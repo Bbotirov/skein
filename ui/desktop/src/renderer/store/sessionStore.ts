@@ -1,0 +1,920 @@
+import { create } from 'zustand';
+import type { ThinkingEffort } from '../../shared/settings';
+import type {
+  MessageAttachment,
+  StreamEvent,
+  TranscriptMessage,
+} from '../../shared/chat';
+import type { SessionSummary } from '../../shared/session';
+import type { ApprovalDecision, ApprovalRequest, BackgroundProcessInfo, TodoItem } from '../../shared/tools';
+import {
+  mergeAttachmentsWithLimits,
+  reorderAttachmentsById,
+  type IncomingAttachmentCandidate,
+  type MergeAttachmentsResult,
+} from '../../shared/dnd';
+import { useAppStore } from './appStore';
+import { useSettingsStore } from './settingsStore';
+
+export type PermissionMode = 'askEveryTime' | 'autoApprove' | 'fullAccess';
+
+export interface WorkspaceItem {
+  id: string;
+  name: string;
+  path: string;
+  icon: string;
+  color: string;
+  indexed: boolean;
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  workspaceId: string | null;
+  cwd: string;
+  updatedAt: string;
+  createdAt?: string;
+  pinned: boolean;
+  unread: boolean;
+  archived: boolean;
+  isSideTask?: boolean;
+  qbotId?: string | null;
+  qbotName?: string;
+  systemPrompt?: string;
+  allowedTools?: string[];
+  modelId: string;
+  effort: ThinkingEffort;
+  contextWindow: number;
+  contextPercent: number;
+  status: 'idle' | 'running' | 'waiting' | 'failed';
+  messages: TranscriptMessage[];
+  loaded?: boolean;
+  queuedPrompts: Array<{ prompt: string; attachments?: MessageAttachment[] }>;
+}
+
+export interface BackgroundProcessItem {
+  id: string;
+  sessionId?: string;
+  command: string;
+  pid: number;
+  status: 'running' | 'done' | 'failed';
+  exitCode?: number | null;
+  output: string;
+}
+
+export interface AutomationItem {
+  id: string;
+  name: string;
+  prompt: string;
+  schedule: string;
+  timezone: string;
+  workspaceId: string | null;
+  enabled: boolean;
+  lastRunAt?: string;
+}
+
+interface SessionState {
+  workspaces: WorkspaceItem[];
+  activeWorkspaceId: string | null;
+  tasks: TaskItem[];
+  activeTaskId: string | null;
+  hydrated: boolean;
+  dailyCounts: Record<string, number>;
+  permissionMode: PermissionMode;
+  goalMode: boolean;
+  planMode: boolean;
+  selectedModelId: string;
+  selectedEffort: ThinkingEffort;
+  backgroundProcesses: BackgroundProcessItem[];
+  pendingApprovals: Record<string, ApprovalRequest>;
+  todosByTask: Record<string, TodoItem[]>;
+  artifacts: Array<{ id: string; title: string; path: string }>;
+  sources: Array<{ id: string; title: string; path: string }>;
+  quickNotesText: string;
+  automations: AutomationItem[];
+  pendingComposerAttachments: MessageAttachment[];
+
+  initFromMain: (preferredSessionId?: string | null) => Promise<void>;
+  enqueueComposerAttachment: (att: MessageAttachment) => void;
+  addComposerAttachments: (incoming: IncomingAttachmentCandidate[]) => MergeAttachmentsResult;
+  removeComposerAttachment: (id: string) => void;
+  reorderComposerAttachments: (sourceId: string, targetId: string) => void;
+  clearComposerAttachments: () => void;
+  refreshDailyCounts: () => Promise<void>;
+  addWorkspace: (ws: Omit<WorkspaceItem, 'id'>) => Promise<WorkspaceItem>;
+  setActiveWorkspaceId: (id: string | null) => void;
+  setActiveTaskId: (id: string | null) => void;
+  loadTask: (taskId: string) => Promise<void>;
+  createTask: (
+    prompt: string,
+    opts?: {
+      workspaceId?: string | null;
+      cwd?: string;
+      isSideTask?: boolean;
+      skipSend?: boolean;
+      attachments?: MessageAttachment[];
+      modelId?: string;
+      effort?: ThinkingEffort;
+      qbotId?: string | null;
+      qbotName?: string;
+      systemPrompt?: string;
+      allowedTools?: string[];
+    },
+  ) => Promise<TaskItem>;
+  sendMessageToTask: (taskId: string, prompt: string, attachments?: MessageAttachment[]) => Promise<void>;
+  stopTask: (taskId: string) => void;
+  compactTask: (taskId: string) => Promise<void>;
+  exportTask: (taskId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
+  applyStreamEvent: (ev: StreamEvent) => void;
+  seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
+  renameTask: (taskId: string, title: string) => void;
+  togglePinTask: (taskId: string) => void;
+  toggleUnreadTask: (taskId: string, unread?: boolean) => void;
+  archiveTask: (taskId: string) => void;
+  unarchiveTask: (taskId: string) => void;
+  deleteTask: (taskId: string) => void;
+  clearArchivedTasks: () => void;
+  setPermissionMode: (mode: PermissionMode) => void;
+  toggleGoalMode: () => void;
+  togglePlanMode: () => void;
+  setSelectedModel: (modelId: string) => void;
+  setSelectedEffort: (effort: ThinkingEffort) => void;
+  setPendingApproval: (req: ApprovalRequest) => void;
+  respondApproval: (sessionId: string, approvalId: string, decision: ApprovalDecision) => Promise<void>;
+  setProcessesSnapshot: (processes: BackgroundProcessInfo[]) => void;
+  setSessionTodos: (sessionId: string, todos: TodoItem[]) => void;
+  killBackgroundProcess: (id: string) => void;
+  setQuickNotesText: (text: string) => void;
+  addAutomation: (item: Omit<AutomationItem, 'id'>) => void;
+  toggleAutomation: (id: string) => void;
+  deleteAutomation: (id: string) => void;
+}
+
+function summaryToTaskItem(s: SessionSummary): TaskItem {
+  return {
+    id: s.sessionId,
+    title: s.title,
+    workspaceId: s.workspaceId,
+    cwd: s.cwd,
+    updatedAt: s.updatedAt,
+    createdAt: s.createdAt,
+    pinned: s.pinned,
+    unread: s.unread,
+    archived: s.archived,
+    isSideTask: s.isSideTask,
+    qbotId: s.qbotId,
+    qbotName: s.qbotName,
+    systemPrompt: s.systemPrompt,
+    allowedTools: s.allowedTools,
+    modelId: s.modelId,
+    effort: s.reasoningEffort,
+    contextWindow: s.contextWindow,
+    contextPercent: s.contextPercent,
+    status: 'idle',
+    messages: [],
+    loaded: false,
+    queuedPrompts: [],
+  };
+}
+
+export function reduceStreamEventOnMessages(
+  messages: TranscriptMessage[],
+  ev: StreamEvent,
+): TranscriptMessage[] {
+  const next = [...messages];
+  const idx = next.findIndex((m) => m.id === ev.messageId);
+
+  if (ev.type === 'run_start') {
+    if (idx === -1) {
+      next.push({
+        id: ev.messageId,
+        role: 'assistant',
+        timestamp: new Date().toISOString(),
+        status: 'streaming',
+        blocks: [],
+      });
+    }
+    return next;
+  }
+
+  if (idx === -1) return messages;
+  const msg: TranscriptMessage = { ...next[idx], blocks: [...next[idx].blocks] };
+
+  switch (ev.type) {
+    case 'thinking_start': {
+      const thIdx = msg.blocks.findIndex((b) => b.type === 'thinking');
+      if (thIdx === -1) {
+        msg.blocks.push({ type: 'thinking', phrase: ev.phrase, text: '', active: true });
+      } else {
+        const prev = msg.blocks[thIdx] as Extract<TranscriptMessage['blocks'][number], { type: 'thinking' }>;
+        msg.blocks[thIdx] = { ...prev, phrase: ev.phrase, active: true };
+      }
+      break;
+    }
+    case 'thinking_delta': {
+      const thIdx = msg.blocks.findIndex((b) => b.type === 'thinking');
+      if (thIdx !== -1) {
+        const prev = msg.blocks[thIdx] as Extract<TranscriptMessage['blocks'][number], { type: 'thinking' }>;
+        msg.blocks[thIdx] = { ...prev, text: prev.text + ev.delta };
+      }
+      break;
+    }
+    case 'tool_start': {
+      msg.blocks = msg.blocks.map((b) => (b.type === 'thinking' ? { ...b, active: false } : b));
+      const tgIdx = msg.blocks.findIndex((b) => b.type === 'tool_group' && b.id === ev.groupId);
+      if (tgIdx === -1) {
+        msg.blocks.push({
+          type: 'tool_group',
+          id: ev.groupId,
+          status: 'running',
+          startedAt: Date.now(),
+          tools: [ev.tool],
+        });
+      } else {
+        const prev = msg.blocks[tgIdx] as Extract<TranscriptMessage['blocks'][number], { type: 'tool_group' }>;
+        msg.blocks[tgIdx] = { ...prev, status: 'running', tools: [...prev.tools, ev.tool] };
+      }
+      break;
+    }
+    case 'tool_end': {
+      const tgIdx = msg.blocks.findIndex((b) => b.type === 'tool_group' && b.id === ev.groupId);
+      if (tgIdx !== -1) {
+        const prev = msg.blocks[tgIdx] as Extract<TranscriptMessage['blocks'][number], { type: 'tool_group' }>;
+        const updatedTools = prev.tools.map((tool) =>
+          tool.id === ev.toolId
+            ? {
+                ...tool,
+                status: ev.status,
+                output: ev.output,
+                error: ev.error,
+                durationMs: ev.durationMs,
+                diff: ev.diff,
+                images: ev.images,
+              }
+            : tool,
+        );
+        msg.blocks[tgIdx] = {
+          ...prev,
+          status: updatedTools.every((t) => t.status !== 'running') ? 'done' : 'running',
+          tools: updatedTools,
+        };
+      }
+      break;
+    }
+    case 'text_delta': {
+      msg.blocks = msg.blocks.map((b) => (b.type === 'thinking' ? { ...b, active: false } : b));
+      const last = msg.blocks[msg.blocks.length - 1];
+      if (last && last.type === 'text') {
+        msg.blocks[msg.blocks.length - 1] = { type: 'text', text: last.text + ev.delta };
+      } else {
+        msg.blocks.push({ type: 'text', text: ev.delta });
+      }
+      break;
+    }
+    case 'usage':
+      msg.usage = ev.usage;
+      break;
+    case 'done':
+      msg.blocks = msg.blocks.map((b) =>
+        b.type === 'thinking'
+          ? { ...b, active: false }
+          : b.type === 'tool_group'
+            ? { ...b, status: 'done' }
+            : b,
+      );
+      msg.status = 'done';
+      if (ev.usage) msg.usage = ev.usage;
+      break;
+    case 'aborted':
+      msg.blocks = msg.blocks.map((b) =>
+        b.type === 'thinking'
+          ? { ...b, active: false }
+          : b.type === 'tool_group'
+            ? {
+                ...b,
+                status: 'done',
+                tools: b.tools.map((t) => (t.status === 'running' ? { ...t, status: 'aborted' } : t)),
+              }
+            : b,
+      );
+      msg.status = 'aborted';
+      break;
+    case 'error':
+      msg.blocks = msg.blocks.map((b) => (b.type === 'thinking' ? { ...b, active: false } : b));
+      msg.status = 'error';
+      msg.errorMessage = ev.error;
+      break;
+  }
+
+  next[idx] = msg;
+  return next;
+}
+
+export const useSessionStore = create<SessionState>((set, get) => ({
+  workspaces: [],
+  activeWorkspaceId: null,
+  tasks: [],
+  activeTaskId: null,
+  hydrated: false,
+  dailyCounts: {},
+  permissionMode: 'fullAccess',
+  goalMode: false,
+  planMode: false,
+  selectedModelId: 'local-deepseek-flash',
+  selectedEffort: 'maximum',
+  backgroundProcesses: [],
+  pendingApprovals: {},
+  todosByTask: {},
+  artifacts: [],
+  sources: [],
+  quickNotesText: 'Local workspace notes — persisted locally.',
+  automations: [],
+  pendingComposerAttachments: [],
+
+  enqueueComposerAttachment: (att) =>
+    set((s) => {
+      if (s.pendingComposerAttachments.some((x) => x.id === att.id)) {
+        return s;
+      }
+      const merged = mergeAttachmentsWithLimits(s.pendingComposerAttachments, [att]);
+      return merged.added.length > 0 ? { pendingComposerAttachments: merged.next } : s;
+    }),
+
+  addComposerAttachments: (incoming) => {
+    const merged = mergeAttachmentsWithLimits(get().pendingComposerAttachments, incoming);
+    if (merged.added.length > 0) {
+      set({ pendingComposerAttachments: merged.next });
+    }
+    return merged;
+  },
+
+  removeComposerAttachment: (id) =>
+    set((s) => {
+      const target = s.pendingComposerAttachments.find((x) => x.id === id);
+      if (
+        target?.previewUrl?.startsWith('blob:') &&
+        typeof URL !== 'undefined' &&
+        typeof URL.revokeObjectURL === 'function'
+      ) {
+        try {
+          URL.revokeObjectURL(target.previewUrl);
+        } catch {
+          // Ignore revoke failures
+        }
+      }
+      return {
+        pendingComposerAttachments: s.pendingComposerAttachments.filter((x) => x.id !== id),
+      };
+    }),
+
+  reorderComposerAttachments: (sourceId, targetId) =>
+    set((s) => ({
+      pendingComposerAttachments: reorderAttachmentsById(
+        s.pendingComposerAttachments,
+        sourceId,
+        targetId,
+      ),
+    })),
+
+  clearComposerAttachments: () => set({ pendingComposerAttachments: [] }),
+
+  initFromMain: async (preferredSessionId) => {
+    if (typeof window === 'undefined' || !window.qoder?.sessions) {
+      set({ hydrated: true });
+      return;
+    }
+
+    const [wsList, sessList, counts, procList] = await Promise.all([
+      window.qoder.workspace.list(),
+      window.qoder.sessions.list(),
+      window.qoder.sessions.dailyCounts(),
+      window.qoder.processes?.list ? window.qoder.processes.list() : Promise.resolve([]),
+    ]);
+
+    const mappedTasks = sessList.map(summaryToTaskItem);
+    const targetId =
+      (preferredSessionId && mappedTasks.some((t) => t.id === preferredSessionId) ? preferredSessionId : null) ??
+      mappedTasks.find((t) => !t.archived)?.id ??
+      null;
+
+    const modelCfg = useSettingsStore.getState().settings.model;
+
+    set({
+      workspaces: wsList,
+      activeWorkspaceId: wsList[0]?.id ?? null,
+      tasks: mappedTasks,
+      activeTaskId: targetId,
+      selectedModelId: modelCfg.defaultModelId || 'local-deepseek-flash',
+      selectedEffort: modelCfg.defaultReasoningEffort || 'maximum',
+      dailyCounts: counts,
+      backgroundProcesses: procList.map((p) => ({
+        id: p.id,
+        sessionId: p.sessionId,
+        command: p.command,
+        pid: p.pid,
+        status: p.status,
+        exitCode: p.exitCode,
+        output: p.output,
+      })),
+      hydrated: true,
+    });
+
+    if (targetId) {
+      await get().loadTask(targetId);
+    }
+  },
+
+  refreshDailyCounts: async () => {
+    if (typeof window === 'undefined' || !window.qoder?.sessions) return;
+    const counts = await window.qoder.sessions.dailyCounts();
+    set({ dailyCounts: counts });
+  },
+
+  addWorkspace: async (ws) => {
+    if (typeof window !== 'undefined' && window.qoder?.workspace?.add) {
+      const saved = await window.qoder.workspace.add(ws);
+      set((s) => ({
+        workspaces: s.workspaces.some((x) => x.id === saved.id)
+          ? s.workspaces
+          : [...s.workspaces, saved],
+        activeWorkspaceId: saved.id,
+      }));
+      return saved;
+    }
+    const item: WorkspaceItem = { ...ws, id: `ws-${Date.now()}` };
+    set((s) => ({ workspaces: [...s.workspaces, item], activeWorkspaceId: item.id }));
+    return item;
+  },
+
+  setActiveWorkspaceId: (id) => set({ activeWorkspaceId: id }),
+
+  setActiveTaskId: (id) => {
+    set({ activeTaskId: id });
+    if (id) {
+      void get().loadTask(id);
+    }
+  },
+
+  loadTask: async (taskId) => {
+    const current = get().tasks.find((t) => t.id === taskId);
+    if (current?.status === 'running') {
+      set({
+        selectedModelId: current.modelId,
+        selectedEffort: current.effort,
+      });
+      return;
+    }
+    if (typeof window === 'undefined' || !window.qoder?.sessions) return;
+    const detail = await window.qoder.sessions.load(taskId);
+    if (!detail) return;
+    set((s) => ({
+      selectedModelId: detail.modelId,
+      selectedEffort: detail.reasoningEffort,
+      tasks: s.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...summaryToTaskItem(detail),
+              messages: detail.messages,
+              loaded: true,
+              status: t.status === 'running' ? 'running' : 'idle',
+              queuedPrompts: t.queuedPrompts,
+            }
+          : t,
+      ),
+    }));
+  },
+
+  createTask: async (prompt, opts) => {
+    const state = get();
+    const wsId = opts?.workspaceId !== undefined ? opts.workspaceId : state.activeWorkspaceId;
+    const ws = state.workspaces.find((w) => w.id === wsId) ?? null;
+    const effectiveCwd = opts?.cwd !== undefined ? opts.cwd : (ws?.path ?? '');
+    const effectiveModelId = opts?.modelId || state.selectedModelId;
+    const effectiveEffort = opts?.effort || state.selectedEffort;
+    const hasAttachments = Boolean(opts?.attachments && opts.attachments.length > 0);
+    const fallbackTitle = opts?.qbotName
+      ? `${opts.qbotName} session`
+      : hasAttachments
+        ? opts!.attachments![0].name
+        : 'New task';
+    const title = prompt.trim().slice(0, 48) || fallbackTitle;
+
+    let task: TaskItem;
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      const summary = await window.qoder.sessions.create({
+        title: opts?.isSideTask ? `Side: ${title}` : title,
+        workspaceId: ws?.id ?? null,
+        cwd: effectiveCwd,
+        modelId: effectiveModelId,
+        reasoningEffort: effectiveEffort,
+        contextWindow: 200000,
+        isSideTask: opts?.isSideTask,
+        qbotId: opts?.qbotId ?? null,
+        qbotName: opts?.qbotName,
+        systemPrompt: opts?.systemPrompt,
+        allowedTools: opts?.allowedTools,
+      });
+      task = { ...summaryToTaskItem(summary), loaded: true };
+    } else {
+      task = {
+        id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: opts?.isSideTask ? `Side: ${title}` : title,
+        workspaceId: ws?.id ?? null,
+        cwd: effectiveCwd,
+        updatedAt: new Date().toISOString(),
+        pinned: false,
+        unread: false,
+        archived: false,
+        isSideTask: opts?.isSideTask,
+        qbotId: opts?.qbotId ?? null,
+        qbotName: opts?.qbotName,
+        systemPrompt: opts?.systemPrompt,
+        allowedTools: opts?.allowedTools,
+        modelId: effectiveModelId,
+        effort: effectiveEffort,
+        contextWindow: 200000,
+        contextPercent: 1,
+        status: 'idle',
+        messages: [],
+        loaded: true,
+        queuedPrompts: [],
+      };
+    }
+
+    set((s) => ({
+      tasks: [task, ...s.tasks],
+      activeTaskId: task.id,
+      selectedModelId: effectiveModelId,
+      selectedEffort: effectiveEffort,
+    }));
+
+    void get().refreshDailyCounts();
+
+    if ((prompt.trim() || hasAttachments) && !opts?.skipSend) {
+      await get().sendMessageToTask(task.id, prompt, opts?.attachments);
+    }
+    return task;
+  },
+
+  sendMessageToTask: async (taskId, prompt, attachments) => {
+    const trimmed = prompt.trim();
+    if (!trimmed && (!attachments || attachments.length === 0)) return;
+    const state = get();
+    const task = state.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+
+    const inputPolicy = useSettingsStore.getState().settings.taskRuntime.inputWhileRunning;
+    if (task.status === 'running') {
+      if (inputPolicy === 'block') {
+        useAppStore
+          .getState()
+          .pushToast('Waiting for current turn to finish (Input while running: Block)', 'info');
+        return;
+      }
+      if (inputPolicy === 'queue') {
+        set((s) => ({
+          tasks: s.tasks.map((t) =>
+            t.id === taskId
+              ? { ...t, queuedPrompts: [...t.queuedPrompts, { prompt: trimmed, attachments }] }
+              : t,
+          ),
+        }));
+        return;
+      }
+      if (inputPolicy === 'interrupt') {
+        get().stopTask(taskId);
+      }
+    }
+
+    const userMsg: TranscriptMessage = {
+      id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role: 'user',
+      timestamp: new Date().toISOString(),
+      attachments,
+      blocks: [{ type: 'text', text: trimmed }],
+    };
+
+    const history = task.messages.map((m) => ({
+      role: m.role,
+      content: m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n'),
+    }));
+
+    set((s) => ({
+      tasks: s.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              updatedAt: new Date().toISOString(),
+              status: 'running',
+              messages: [...t.messages, userMsg],
+            }
+          : t,
+      ),
+    }));
+
+    const req = {
+      sessionId: taskId,
+      prompt: trimmed,
+      modelId: task.modelId || state.selectedModelId,
+      effort: task.effort || state.selectedEffort,
+      cwd: task.cwd,
+      permissionMode: state.permissionMode,
+      planMode: state.planMode,
+      goalMode: state.goalMode,
+      ...(task.systemPrompt ? { systemPrompt: task.systemPrompt } : {}),
+      ...(task.qbotId ? { qbotId: task.qbotId } : {}),
+      ...(task.allowedTools?.length ? { allowedTools: task.allowedTools } : {}),
+      attachments,
+      history,
+    };
+
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      await window.qoder.sessions.send(req);
+    } else if (typeof window !== 'undefined' && window.qoder?.chat) {
+      await window.qoder.chat.send(req);
+    }
+  },
+
+  stopTask: (taskId) => {
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.stop(taskId);
+    } else if (typeof window !== 'undefined' && window.qoder?.chat) {
+      void window.qoder.chat.stop(taskId);
+    }
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, status: 'idle', queuedPrompts: [] } : t)),
+    }));
+  },
+
+  compactTask: async (taskId) => {
+    if (typeof window === 'undefined' || !window.qoder?.sessions) return;
+    const detail = await window.qoder.sessions.compact(taskId);
+    if (!detail) return;
+    set((s) => ({
+      tasks: s.tasks.map((t) =>
+        t.id === taskId
+          ? { ...summaryToTaskItem(detail), messages: detail.messages, loaded: true }
+          : t,
+      ),
+    }));
+  },
+
+  exportTask: async (taskId, format = 'markdown') => {
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      return window.qoder.sessions.exportHistory(taskId, format);
+    }
+    return { saved: false, path: null };
+  },
+
+  applyStreamEvent: (ev) => {
+    let nextQueuedToRun: { prompt: string; attachments?: MessageAttachment[] } | null = null;
+    const isFocused = get().activeTaskId === ev.sessionId;
+    const artifactToAdd =
+      ev.type === 'tool_end' && ev.artifactPath
+        ? {
+            id: `art-${ev.toolId}`,
+            title: ev.artifactPath.split(/[\\/]/).pop() || ev.artifactPath,
+            path: ev.artifactPath,
+          }
+        : null;
+    const clearPending = ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error';
+
+    set((s) => {
+      const nextApprovals = clearPending ? { ...s.pendingApprovals } : s.pendingApprovals;
+      if (clearPending) {
+        delete nextApprovals[ev.sessionId];
+      }
+      const nextArtifacts =
+        artifactToAdd && !s.artifacts.some((a) => a.path === artifactToAdd.path)
+          ? [artifactToAdd, ...s.artifacts]
+          : s.artifacts;
+
+      return {
+        pendingApprovals: nextApprovals,
+        artifacts: nextArtifacts,
+        tasks: s.tasks.map((t) => {
+          if (t.id !== ev.sessionId) return t;
+          const nextMessages = reduceStreamEventOnMessages(t.messages, ev);
+          let nextStatus = t.status;
+          let nextPct = t.contextPercent;
+          let nextQueue = t.queuedPrompts;
+          let nextUnread = t.unread;
+
+          if (ev.type === 'usage' || (ev.type === 'done' && ev.usage)) {
+            const u = ev.usage!;
+            const total = u.inputTokens + u.outputTokens;
+            nextPct = Math.max(nextPct, Math.min(99, Math.round((total / Math.max(t.contextWindow, 10000)) * 100) || 1));
+          }
+          if (ev.type === 'done') {
+            nextStatus = 'idle';
+            if (!isFocused) {
+              nextUnread = true;
+              if (typeof window !== 'undefined' && window.qoder?.sessions) {
+                void window.qoder.sessions.setUnread(ev.sessionId, true);
+              }
+            }
+            if (t.queuedPrompts.length > 0) {
+              nextQueuedToRun = t.queuedPrompts[0];
+              nextQueue = t.queuedPrompts.slice(1);
+            }
+          } else if (ev.type === 'aborted') {
+            nextStatus = 'idle';
+          } else if (ev.type === 'error') {
+            nextStatus = 'failed';
+          }
+
+          return {
+            ...t,
+            status: nextStatus,
+            unread: nextUnread,
+            contextPercent: nextPct,
+            updatedAt: new Date().toISOString(),
+            messages: nextMessages,
+            queuedPrompts: nextQueue,
+          };
+        }),
+      };
+    });
+
+    if (nextQueuedToRun) {
+      const queued: { prompt: string; attachments?: MessageAttachment[] } = nextQueuedToRun;
+      void get().sendMessageToTask(ev.sessionId, queued.prompt, queued.attachments);
+    }
+  },
+
+  seedMessagesForTest: (taskId, messages) =>
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, messages } : t)),
+    })),
+
+  renameTask: (taskId, title) => {
+    const clean = title.trim();
+    if (!clean) return;
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, title: clean } : t)),
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.rename(taskId, clean);
+    }
+  },
+
+  togglePinTask: (taskId) => {
+    const target = get().tasks.find((t) => t.id === taskId);
+    const nextPinned = !target?.pinned;
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, pinned: nextPinned } : t)),
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.pin(taskId, nextPinned);
+    }
+  },
+
+  toggleUnreadTask: (taskId, unread) => {
+    const target = get().tasks.find((t) => t.id === taskId);
+    const nextUnread = unread ?? !target?.unread;
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, unread: nextUnread } : t)),
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.setUnread(taskId, nextUnread);
+    }
+  },
+
+  archiveTask: (taskId) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, archived: true } : t)),
+      activeTaskId: s.activeTaskId === taskId ? null : s.activeTaskId,
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.archive(taskId, true);
+    }
+  },
+
+  unarchiveTask: (taskId) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, archived: false } : t)),
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.archive(taskId, false);
+    }
+  },
+
+  deleteTask: (taskId) => {
+    set((s) => ({
+      tasks: s.tasks.filter((t) => t.id !== taskId),
+      activeTaskId: s.activeTaskId === taskId ? null : s.activeTaskId,
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.delete(taskId);
+    }
+  },
+
+  clearArchivedTasks: () => {
+    set((s) => ({
+      tasks: s.tasks.filter((t) => !t.archived),
+    }));
+    if (typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.clearArchived();
+    }
+  },
+
+  setPermissionMode: (mode) => set({ permissionMode: mode }),
+  toggleGoalMode: () => set((s) => ({ goalMode: !s.goalMode })),
+  togglePlanMode: () => set((s) => ({ planMode: !s.planMode })),
+
+  setSelectedModel: (modelId) => {
+    const activeId = get().activeTaskId;
+    set((s) => ({
+      selectedModelId: modelId,
+      tasks: s.tasks.map((t) => (t.id === activeId ? { ...t, modelId } : t)),
+    }));
+    if (activeId && typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.updateRuntime(activeId, { modelId });
+    }
+    if (typeof window !== 'undefined' && window.qoder?.settings) {
+      void useSettingsStore.getState().update({ model: { defaultModelId: modelId } });
+    }
+  },
+
+  setSelectedEffort: (effort) => {
+    const activeId = get().activeTaskId;
+    set((s) => ({
+      selectedEffort: effort,
+      tasks: s.tasks.map((t) => (t.id === activeId ? { ...t, effort } : t)),
+    }));
+    if (activeId && typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.updateRuntime(activeId, { reasoningEffort: effort });
+    }
+    if (typeof window !== 'undefined' && window.qoder?.settings) {
+      void useSettingsStore.getState().update({ model: { defaultReasoningEffort: effort } });
+    }
+  },
+
+  setPendingApproval: (req) =>
+    set((s) => ({
+      pendingApprovals: { ...s.pendingApprovals, [req.sessionId]: req },
+      tasks: s.tasks.map((t) => (t.id === req.sessionId ? { ...t, status: 'waiting' } : t)),
+    })),
+
+  respondApproval: async (sessionId, approvalId, decision) => {
+    set((s) => {
+      const next = { ...s.pendingApprovals };
+      delete next[sessionId];
+      return {
+        pendingApprovals: next,
+        tasks: s.tasks.map((t) =>
+          t.id === sessionId && t.status === 'waiting' ? { ...t, status: 'running' } : t,
+        ),
+      };
+    });
+    if (typeof window !== 'undefined' && window.qoder?.tools) {
+      await window.qoder.tools.respondApproval(approvalId, decision);
+    }
+  },
+
+  setProcessesSnapshot: (processes) =>
+    set({
+      backgroundProcesses: processes.map((p) => ({
+        id: p.id,
+        sessionId: p.sessionId,
+        command: p.command,
+        pid: p.pid,
+        status: p.status,
+        exitCode: p.exitCode,
+        output: p.output,
+      })),
+    }),
+
+  setSessionTodos: (sessionId, todos) =>
+    set((s) => ({
+      todosByTask: { ...s.todosByTask, [sessionId]: todos },
+    })),
+
+  killBackgroundProcess: (id) => {
+    if (typeof window !== 'undefined' && window.qoder?.processes?.kill) {
+      void window.qoder.processes.kill(id);
+    }
+    set((s) => ({
+      backgroundProcesses: s.backgroundProcesses.map((p) =>
+        p.id === id ? { ...p, status: 'failed', output: `${p.output}\n[Process stopped by user]\n` } : p,
+      ),
+    }));
+  },
+
+  setQuickNotesText: (text) => set({ quickNotesText: text }),
+
+  addAutomation: (item) =>
+    set((s) => ({
+      automations: [{ ...item, id: `auto-${Date.now()}` }, ...s.automations],
+    })),
+
+  toggleAutomation: (id) =>
+    set((s) => ({
+      automations: s.automations.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)),
+    })),
+
+  deleteAutomation: (id) =>
+    set((s) => ({
+      automations: s.automations.filter((a) => a.id !== id),
+    })),
+}));
