@@ -2,10 +2,18 @@ import crypto from 'node:crypto';
 import {
   DEFAULT_GOOSE_MCP_HOST_CAPABILITIES,
   type AddConfigExtensionRequest_unstable,
+  type CustomProviderCreateRequest_unstable,
+  type CustomProviderCreateResponse_unstable,
+  type CustomProviderDeleteResponse_unstable,
+  type CustomProviderUpdateRequest_unstable,
+  type CustomProviderUpdateResponse_unstable,
   type ExportSessionResponse_unstable,
   type GetConfigExtensionsResponse_unstable,
   type GetSessionInfoResponse_unstable,
   type ListProvidersResponse_unstable,
+  type PreferenceValue,
+  type ProviderReadinessCheckResponse_unstable,
+  type RefreshProviderInventoryResponse_unstable,
 } from '@aaif/goose-acp-client';
 import {
   methods,
@@ -25,6 +33,7 @@ import {
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import { connectGooseAcpClient, type GooseAcpClient } from '../acp/gooseAcpClient';
 import type { ApprovalDecision } from '../shared/tools';
+import { extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
 import { mapDecisionToOptionId } from './eventTranslator';
 
 export interface AcpHostListeners {
@@ -309,18 +318,25 @@ export class AcpHostClient {
     }
 
     if (thinkingEffort) {
-      try {
-        const effRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
-          sessionId,
-          configId: 'thinking_effort',
-          value: thinkingEffort,
-        });
-        if (Array.isArray(effRes?.configOptions)) {
-          latestOptions = effRes.configOptions;
-          this.sessionConfigOptions.set(sessionId, latestOptions);
+      const effortOpt = extractThinkingEffortOptions(latestOptions);
+      const validEffort = mapUiEffortToGooseValue(
+        thinkingEffort,
+        effortOpt.supported ? effortOpt.values : latestOptions ? [] : undefined,
+      );
+      if (validEffort) {
+        try {
+          const effRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
+            sessionId,
+            configId: 'thinking_effort',
+            value: validEffort,
+          });
+          if (Array.isArray(effRes?.configOptions)) {
+            latestOptions = effRes.configOptions;
+            this.sessionConfigOptions.set(sessionId, latestOptions);
+          }
+        } catch {
+          // Not all models/providers expose thinking_effort config option
         }
-      } catch {
-        // Not all models/providers expose thinking_effort config option
       }
     }
     return latestOptions;
@@ -346,6 +362,56 @@ export class AcpHostClient {
   public async listProviders(): Promise<ListProvidersResponse_unstable> {
     const client = await this.getClient();
     return client.goose.providersList_unstable({});
+  }
+
+  public async createCustomProvider(
+    params: CustomProviderCreateRequest_unstable,
+  ): Promise<CustomProviderCreateResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.providersCustomCreate_unstable(params);
+  }
+
+  public async updateCustomProvider(
+    params: CustomProviderUpdateRequest_unstable,
+  ): Promise<CustomProviderUpdateResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.providersCustomUpdate_unstable(params);
+  }
+
+  public async deleteCustomProvider(
+    providerId: string,
+  ): Promise<CustomProviderDeleteResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.providersCustomDelete_unstable({ providerId });
+  }
+
+  public async checkProviderReadiness(
+    providerId: string,
+  ): Promise<ProviderReadinessCheckResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.providersReadinessCheck_unstable({ providerId });
+  }
+
+  public async refreshProviderInventory(
+    providerIds?: string[],
+  ): Promise<RefreshProviderInventoryResponse_unstable> {
+    const client = await this.getClient();
+    return client.goose.providersInventoryRefresh_unstable(
+      providerIds ? { providerIds } : {},
+    );
+  }
+
+  public async saveDefaults(providerId: string, modelId?: string): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.defaultsSave_unstable({
+      providerId,
+      modelId: modelId ?? null,
+    });
+  }
+
+  public async savePreferences(values: PreferenceValue[]): Promise<void> {
+    const client = await this.getClient();
+    await client.goose.preferencesSave_unstable({ values });
   }
 
   public async listConfigExtensions(): Promise<GetConfigExtensionsResponse_unstable> {

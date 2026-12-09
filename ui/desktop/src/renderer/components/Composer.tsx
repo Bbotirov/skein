@@ -36,7 +36,7 @@ import {
   hasExternalFileTransfer,
 } from '../../shared/dnd';
 import { BUILTIN_DEMO_MODELS, EFFORT_LABELS, PROVIDER_PRESETS, type ModelDescriptor } from '../../shared/models';
-import type { ThinkingEffort } from '../../shared/settings';
+import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settings';
 import { useAppStore } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore, type PermissionMode } from '../store/sessionStore';
@@ -83,6 +83,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const settings = useSettingsStore((s) => s.settings);
   const tasks = useSessionStore((s) => s.tasks);
+  const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const setActiveWorkspaceId = useSessionStore((s) => s.setActiveWorkspaceId);
@@ -95,6 +96,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
   const selectedModelId = useSessionStore((s) => s.selectedModelId);
   const selectedEffort = useSessionStore((s) => s.selectedEffort);
+  const activeAvailableEfforts = useSessionStore((s) => s.activeAvailableEfforts);
   const setSelectedModel = useSessionStore((s) => s.setSelectedModel);
   const setSelectedEffort = useSessionStore((s) => s.setSelectedEffort);
   const pendingAttachments = useSessionStore((s) => s.pendingComposerAttachments);
@@ -130,6 +132,25 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const activeModel =
     availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? BUILTIN_DEMO_MODELS[0];
+
+  const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null;
+  const acpEfforts = activeTask ? activeTask.availableEfforts : activeAvailableEfforts;
+  const activeModelOverride = settings.model.overrides[activeModel.id];
+  const effortSupported =
+    activeModel.supportsThinking &&
+    activeModelOverride?.thinking !== false &&
+    !(Array.isArray(acpEfforts) && acpEfforts.length === 0);
+  const allowedEfforts: ThinkingEffort[] = useMemo(() => {
+    if (!effortSupported) return [];
+    if (Array.isArray(acpEfforts) && acpEfforts.length > 0) {
+      return acpEfforts;
+    }
+    return [...GOOSE_THINKING_EFFORTS];
+  }, [effortSupported, acpEfforts]);
+  const effectiveEffort: ThinkingEffort =
+    allowedEfforts.includes(selectedEffort)
+      ? selectedEffort
+      : allowedEfforts[0] ?? 'medium';
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
 
@@ -571,23 +592,47 @@ export const Composer: React.FC<ComposerProps> = ({
                 <span>{activeModel.name}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setOpenMenu(openMenu === 'effort' ? null : 'effort')}
-                style={{
-                  height: 26,
-                  padding: '0 6px',
-                  borderRadius: 6,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  fontSize: 12.5,
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <span>{EFFORT_LABELS[selectedEffort]}</span>
-                <ChevronDown size={12} />
-              </button>
+              {effortSupported ? (
+                <button
+                  type="button"
+                  data-testid="composer-effort-btn"
+                  onClick={() => setOpenMenu(openMenu === 'effort' ? null : 'effort')}
+                  style={{
+                    height: 26,
+                    padding: '0 6px',
+                    borderRadius: 6,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 12.5,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <span>{EFFORT_LABELS[effectiveEffort]}</span>
+                  <ChevronDown size={12} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  data-testid="effort-unavailable"
+                  title={t('composer.effortUnavailableHint')}
+                  style={{
+                    height: 26,
+                    padding: '0 6px',
+                    borderRadius: 6,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 12,
+                    color: 'var(--text-faint)',
+                    opacity: 0.7,
+                    cursor: 'not-allowed',
+                  }}
+                >
+                  <span>{t('composer.effortUnavailable')}</span>
+                </button>
+              )}
             </div>
 
             <button
@@ -986,16 +1031,18 @@ export const Composer: React.FC<ComposerProps> = ({
         </div>
       )}
 
-      {/* Effort Popover (71-composer-effort-menu.png) */}
-      {openMenu === 'effort' && (
+      {/* Effort Popover (Goose 1:1 thinking_effort) */}
+      {openMenu === 'effort' && effortSupported && allowedEfforts.length > 0 && (
         <div
+          data-testid="composer-effort-menu"
           className="menu-popup"
           style={{ position: 'absolute', right: 70, bottom: 72, width: 165 }}
         >
-          {(['medium', 'high', 'maximum', 'extraHigh'] as ThinkingEffort[]).map((eff) => (
+          {allowedEfforts.map((eff) => (
             <button
               key={eff}
               type="button"
+              data-testid={`composer-effort-option-${eff}`}
               className="menu-item"
               onClick={() => {
                 setSelectedEffort(eff);
@@ -1003,7 +1050,7 @@ export const Composer: React.FC<ComposerProps> = ({
               }}
             >
               <span>{EFFORT_LABELS[eff]}</span>
-              {selectedEffort === eff && <Check size={14} style={{ color: 'var(--accent)' }} />}
+              {effectiveEffort === eff && <Check size={14} style={{ color: 'var(--accent)' }} />}
             </button>
           ))}
         </div>

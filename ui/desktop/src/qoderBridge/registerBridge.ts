@@ -26,6 +26,7 @@ import type { SessionDetail, SessionStateFile, SessionSummary } from '../shared/
 import { slugifyPath } from '../shared/session';
 import type { ApprovalDecision } from '../shared/tools';
 import { AcpHostClient } from './acpHost';
+import { extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
 import {
   createTurnStreamState,
   mapPermissionModeToGooseMode,
@@ -37,6 +38,7 @@ import {
 import {
   getNvidiaEnvKeySet,
   parseE2eMcpServers,
+  resolveGooseEndpoint,
   resolveProviderAndModel,
   toGooseCustomProviderName,
   toSafeProviderSlug,
@@ -418,12 +420,22 @@ class QoderBridgeRuntime {
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
         if (target) {
-          await host.setSessionProviderModel(
+          const validEffort = mapUiEffortToGooseValue(req.effort) ?? undefined;
+          const updatedOpts = await host.setSessionProviderModel(
             req.sessionId,
             target.providerId,
             target.modelName,
-            req.effort,
+            validEffort,
           );
+          if (updatedOpts) {
+            const extracted = extractThinkingEffortOptions(updatedOpts);
+            this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+              type: 'config_options',
+              sessionId: req.sessionId,
+              availableEfforts: extracted.values,
+              ...(extracted.current ? { currentEffort: extracted.current } : {}),
+            } satisfies StreamEvent);
+          }
         }
 
         const promptBlocks: ContentBlock[] = [];
@@ -668,6 +680,23 @@ class QoderBridgeRuntime {
         const title = input.title?.trim() || 'New task';
         await host.renameSession(sessionId, title).catch(() => undefined);
 
+        const settings = this.uiStore.getSettings();
+        const target = resolveProviderAndModel(input.modelId, settings);
+        if (target) {
+          await host
+            .setSessionProviderModel(
+              sessionId,
+              target.providerId,
+              target.modelName,
+              mapUiEffortToGooseValue(input.reasoningEffort) ?? undefined,
+            )
+            .catch(() => undefined);
+        }
+        const configOptions = host.getSessionConfigOptions(sessionId);
+        const availableEfforts = configOptions
+          ? extractThinkingEffortOptions(configOptions).values
+          : undefined;
+
         const meta = this.uiStore.upsertSessionMeta(sessionId, {
           title,
           cwd,
@@ -705,6 +734,7 @@ class QoderBridgeRuntime {
           generation: 1,
           contextPercent: 1,
           messageCount: 0,
+          ...(availableEfforts !== undefined ? { availableEfforts } : {}),
         };
       },
     );
@@ -736,6 +766,10 @@ class QoderBridgeRuntime {
         );
         const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
         const settings = this.uiStore.getSettings();
+        const configOptions = host.getSessionConfigOptions(sessionId);
+        const availableEfforts = configOptions
+          ? extractThinkingEffortOptions(configOptions).values
+          : undefined;
 
         return {
           sessionId,
@@ -764,6 +798,7 @@ class QoderBridgeRuntime {
           messageCount: messages.length,
           messages,
           sidechainCount: 0,
+          ...(availableEfforts !== undefined ? { availableEfforts } : {}),
         };
       },
     );
@@ -817,6 +852,10 @@ class QoderBridgeRuntime {
         });
 
         const now = new Date().toISOString();
+        const configOptions = host.getSessionConfigOptions(forkedId);
+        const availableEfforts = configOptions
+          ? extractThinkingEffortOptions(configOptions).values
+          : undefined;
         return {
           sessionId: forkedId,
           title: forkTitle,
@@ -842,6 +881,7 @@ class QoderBridgeRuntime {
           messageCount: messages.length,
           messages,
           sidechainCount: 0,
+          ...(availableEfforts !== undefined ? { availableEfforts } : {}),
         };
       },
     );
@@ -921,12 +961,37 @@ class QoderBridgeRuntime {
     );
     ipcMain.handle(
       IPC_CHANNELS.SESSIONS_UPDATE_RUNTIME,
-      (
+      async (
         _ev,
         sessionId: string,
         patch: { modelId?: string; reasoningEffort?: SessionUiMetaEffort; contextWindow?: number },
       ) => {
         const meta = this.uiStore.upsertSessionMeta(sessionId, patch);
+        if (this.acpHost?.isConnected() && (patch.modelId !== undefined || patch.reasoningEffort !== undefined)) {
+          const settings = this.uiStore.getSettings();
+          const target = resolveProviderAndModel(meta.modelId, settings);
+          if (target) {
+            try {
+              const updatedOpts = await this.acpHost.setSessionProviderModel(
+                sessionId,
+                target.providerId,
+                target.modelName,
+                mapUiEffortToGooseValue(meta.reasoningEffort) ?? undefined,
+              );
+              if (updatedOpts) {
+                const extracted = extractThinkingEffortOptions(updatedOpts);
+                this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+                  type: 'config_options',
+                  sessionId,
+                  availableEfforts: extracted.values,
+                  ...(extracted.current ? { currentEffort: extracted.current } : {}),
+                } satisfies StreamEvent);
+              }
+            } catch {
+              // Session might not be loaded on ACP server yet
+            }
+          }
+        }
         return this.metaToStateFile(sessionId, meta);
       },
     );
@@ -1112,11 +1177,94 @@ class QoderBridgeRuntime {
 
     ipcMain.handle(
       IPC_CHANNELS.MODELS_VALIDATE_PROVIDER,
-      async (): Promise<ValidationResult> => ({
-        ok: true,
-        models: [],
-        message: 'Provider configured in Goose',
-      }),
+      async (_ev, providerId: string): Promise<ValidationResult> => {
+        const settings = this.uiStore.getSettings();
+        const provider = settings.model.providers.find((p) => p.id === providerId);
+        const gooseName = toGooseCustomProviderName(providerId);
+
+        if (provider) {
+          let apiKey = '';
+          if (provider.apiKeyRef === 'env:NVIDIA_API_KEY') {
+            apiKey = process.env.NVIDIA_API_KEY?.trim() ?? '';
+          } else if (provider.apiKeyRef.startsWith('mem:')) {
+            apiKey = this.uiStore.getInMemorySecret(provider.apiKeyRef.slice('mem:'.length)) ?? '';
+          }
+
+          if (provider.authType !== 'none' && !apiKey) {
+            return {
+              ok: false,
+              models: [],
+              message: 'API key is not configured in env or active session memory',
+            };
+          }
+
+          const cleanUrl = provider.baseUrl.trim().replace(/\/+$/, '');
+          if (cleanUrl) {
+            try {
+              const headers: Record<string, string> = {};
+              if (apiKey && provider.authType === 'bearer') {
+                headers.Authorization = `Bearer ${apiKey}`;
+              } else if (apiKey && provider.authType === 'api-key') {
+                headers['x-api-key'] = apiKey;
+              }
+              const resp = await fetch(`${cleanUrl}/models`, {
+                method: 'GET',
+                headers,
+                signal: AbortSignal.timeout(5000),
+              });
+              if (resp.ok) {
+                const json = (await resp.json().catch(() => ({}))) as {
+                  data?: Array<{ id?: string }>;
+                };
+                const list = Array.isArray(json.data)
+                  ? json.data.map((d) => String(d.id ?? '')).filter(Boolean)
+                  : provider.models;
+                return {
+                  ok: true,
+                  models: list,
+                  message: `Connected (${resp.status})`,
+                  statusCode: resp.status,
+                };
+              }
+              return {
+                ok: false,
+                models: [],
+                message: `Provider returned HTTP ${resp.status}`,
+                statusCode: resp.status,
+              };
+            } catch (err) {
+              return {
+                ok: false,
+                models: [],
+                message: err instanceof Error ? err.message : String(err),
+              };
+            }
+          }
+        }
+
+        if (this.acpHost?.isConnected()) {
+          try {
+            const check = await this.acpHost.checkProviderReadiness(gooseName);
+            return {
+              ok: check.ready,
+              models: [],
+              message: check.ready ? 'Provider ready in Goose' : check.error || 'Provider is not ready',
+            };
+          } catch (err) {
+            return {
+              ok: false,
+              models: [],
+              message: err instanceof Error ? err.message : String(err),
+            };
+          }
+        }
+
+        return {
+          ok: false,
+          models: [],
+          message: `Provider "${providerId}" not found or Goose not connected`,
+        };
+      },
     );
 
     ipcMain.handle(
@@ -1178,6 +1326,44 @@ class QoderBridgeRuntime {
           );
         }
 
+        if (this.acpHost?.isConnected()) {
+          const gooseProviderName = toGooseCustomProviderName(provId);
+          const endpoint = resolveGooseEndpoint(newProvider.baseUrl, newProvider.protocol);
+          const engine = newProvider.protocol === 'anthropic' ? 'anthropic' : 'openai';
+          const trimmedKey = input.apiKey.trim();
+          try {
+            await this.acpHost.updateCustomProvider({
+              providerId: gooseProviderName,
+              engine,
+              displayName: newProvider.label,
+              apiUrl: endpoint.baseUrl,
+              apiKey: trimmedKey || null,
+              models: newProvider.models,
+              supportsStreaming: true,
+              requiresAuth: newProvider.authType !== 'none',
+              basePath: endpoint.basePath ?? null,
+              preservesThinking: true,
+              toolshim: false,
+            });
+          } catch {
+            await this.acpHost
+              .createCustomProvider({
+                engine,
+                displayName: newProvider.label,
+                apiUrl: endpoint.baseUrl,
+                apiKey: trimmedKey || null,
+                models: newProvider.models,
+                supportsStreaming: true,
+                requiresAuth: newProvider.authType !== 'none',
+                basePath: endpoint.basePath ?? null,
+                preservesThinking: true,
+                toolshim: false,
+              })
+              .catch(() => undefined);
+          }
+          await this.acpHost.refreshProviderInventory([gooseProviderName]).catch(() => undefined);
+        }
+
         this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
 
         return {
@@ -1196,7 +1382,7 @@ class QoderBridgeRuntime {
       },
     );
 
-    ipcMain.handle(IPC_CHANNELS.MODELS_DELETE_PROVIDER, (_ev, providerId: string) => {
+    ipcMain.handle(IPC_CHANNELS.MODELS_DELETE_PROVIDER, async (_ev, providerId: string) => {
       const settings = this.uiStore.getSettings();
       const next = this.uiStore.updateSettings({
         model: {
@@ -1204,10 +1390,13 @@ class QoderBridgeRuntime {
           customModels: settings.model.customModels.filter((m) => m.providerId !== providerId),
         },
       });
+      const gName = toGooseCustomProviderName(providerId);
       if (this.gooseRoot) {
-        const gName = toGooseCustomProviderName(providerId);
         const filePath = path.join(this.gooseRoot, 'config', 'custom_providers', `${gName}.json`);
         fs.rmSync(filePath, { force: true });
+      }
+      if (this.acpHost?.isConnected()) {
+        await this.acpHost.deleteCustomProvider(gName).catch(() => undefined);
       }
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return true;

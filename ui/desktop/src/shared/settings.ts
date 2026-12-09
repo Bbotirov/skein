@@ -11,8 +11,28 @@ export type ThemeId = `${ThemeName}-${ThemeMode}`;
 export const LanguageSchema = z.enum(['en', 'ru', 'zh', 'zh-HK', 'ko-KR']);
 export type AppLanguage = z.infer<typeof LanguageSchema>;
 
-export const ThinkingEffortSchema = z.enum(['medium', 'high', 'maximum', 'extraHigh']);
-export type ThinkingEffort = z.infer<typeof ThinkingEffortSchema>;
+export const GOOSE_THINKING_EFFORTS = ['off', 'low', 'medium', 'high', 'max'] as const;
+export type ThinkingEffort = (typeof GOOSE_THINKING_EFFORTS)[number];
+
+export function normalizeThinkingEffort(value: unknown): ThinkingEffort {
+  if (
+    value === 'off' ||
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'max'
+  ) {
+    return value;
+  }
+  if (value === 'maximum') return 'high';
+  if (value === 'extraHigh') return 'max';
+  return 'medium';
+}
+
+export const ThinkingEffortSchema = z.preprocess(
+  normalizeThinkingEffort,
+  z.enum(GOOSE_THINKING_EFFORTS),
+);
 
 export const ProviderProtocolSchema = z.enum(['openai', 'openai-responses', 'anthropic']);
 export type ProviderProtocol = z.infer<typeof ProviderProtocolSchema>;
@@ -60,7 +80,12 @@ export type CustomModelConfig = z.infer<typeof CustomModelConfigSchema>;
 export const ModelOverrideSchema = z
   .object({
     thinking: z.boolean().default(true),
-    thinkingEffort: ThinkingEffortSchema.nullable().default('maximum'),
+    thinkingEffort: z
+      .preprocess(
+        (v) => (v === null || v === undefined ? null : normalizeThinkingEffort(v)),
+        z.enum(GOOSE_THINKING_EFFORTS).nullable(),
+      )
+      .default('medium'),
     visible: z.boolean().default(true),
     contextWindow: z.number().int().positive().default(200000),
   })
@@ -301,21 +326,23 @@ export const SettingsSchema = z
     model: z
       .object({
         defaultModelId: z.string().default('local-deepseek-flash'),
-        defaultReasoningEffort: ThinkingEffortSchema.default('maximum'),
+        defaultReasoningEffort: ThinkingEffortSchema.default('medium'),
         providers: z.array(ModelProviderConfigSchema).default([]),
         customModels: z.array(CustomModelConfigSchema).default([]),
         overrides: z.record(z.string(), ModelOverrideSchema).default({}),
-        effortValues: z.array(ThinkingEffortSchema).default(['medium', 'high', 'maximum', 'extraHigh']),
+        effortValues: z
+          .array(ThinkingEffortSchema)
+          .default(['off', 'low', 'medium', 'high', 'max']),
         contextWindowMarks: z.array(z.number().int()).default([200000, 400000, 1000000]),
       })
       .passthrough()
       .default({
         defaultModelId: 'local-deepseek-flash',
-        defaultReasoningEffort: 'maximum',
+        defaultReasoningEffort: 'medium',
         providers: [],
         customModels: [],
         overrides: {},
-        effortValues: ['medium', 'high', 'maximum', 'extraHigh'],
+        effortValues: ['off', 'low', 'medium', 'high', 'max'],
         contextWindowMarks: [200000, 400000, 1000000],
       }),
     autoMemoryEnabled: z.boolean().default(true),

@@ -45,6 +45,7 @@ export interface TaskItem {
   allowedTools?: string[];
   modelId: string;
   effort: ThinkingEffort;
+  availableEfforts?: ThinkingEffort[] | null;
   contextWindow: number;
   contextPercent: number;
   status: 'idle' | 'running' | 'waiting' | 'failed';
@@ -86,6 +87,7 @@ interface SessionState {
   planMode: boolean;
   selectedModelId: string;
   selectedEffort: ThinkingEffort;
+  activeAvailableEfforts: ThinkingEffort[] | null | undefined;
   backgroundProcesses: BackgroundProcessItem[];
   pendingApprovals: Record<string, ApprovalRequest>;
   todosByTask: Record<string, TodoItem[]>;
@@ -171,6 +173,7 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     allowedTools: s.allowedTools,
     modelId: s.modelId,
     effort: s.reasoningEffort,
+    availableEfforts: s.availableEfforts,
     contextWindow: s.contextWindow,
     contextPercent: s.contextPercent,
     status: 'idle',
@@ -184,7 +187,7 @@ export function reduceStreamEventOnMessages(
   messages: TranscriptMessage[],
   ev: StreamEvent,
 ): TranscriptMessage[] {
-  if (ev.type === 'session_title') return messages;
+  if (ev.type === 'session_title' || ev.type === 'config_options') return messages;
   const next = [...messages];
   const idx = next.findIndex((m) => m.id === ev.messageId);
 
@@ -325,7 +328,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   goalMode: false,
   planMode: false,
   selectedModelId: 'local-deepseek-flash',
-  selectedEffort: 'maximum',
+  selectedEffort: 'medium',
+  activeAvailableEfforts: undefined,
   backgroundProcesses: [],
   pendingApprovals: {},
   todosByTask: {},
@@ -409,7 +413,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       tasks: mappedTasks,
       activeTaskId: targetId,
       selectedModelId: modelCfg.defaultModelId || 'local-deepseek-flash',
-      selectedEffort: modelCfg.defaultReasoningEffort || 'maximum',
+      selectedEffort: modelCfg.defaultReasoningEffort || 'medium',
+      activeAvailableEfforts: undefined,
       dailyCounts: counts,
       backgroundProcesses: procList.map((p) => ({
         id: p.id,
@@ -466,6 +471,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         set({
           selectedModelId: current.modelId,
           selectedEffort: current.effort,
+          activeAvailableEfforts: current.availableEfforts,
         });
       }
       return;
@@ -479,6 +485,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         ? {
             selectedModelId: detail.modelId,
             selectedEffort: detail.reasoningEffort,
+            activeAvailableEfforts: detail.availableEfforts,
           }
         : {}),
       tasks: s.tasks.map((t) =>
@@ -514,6 +521,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       activeTaskId: forkedTask.id,
       selectedModelId: detail.modelId,
       selectedEffort: detail.reasoningEffort,
+      activeAvailableEfforts: detail.availableEfforts,
     }));
     void get().refreshDailyCounts();
     return forkedTask.id;
@@ -581,6 +589,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       activeTaskId: task.id,
       selectedModelId: effectiveModelId,
       selectedEffort: effectiveEffort,
+      activeAvailableEfforts: task.availableEfforts,
     }));
 
     void get().refreshDailyCounts();
@@ -705,6 +714,26 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (ev.type === 'session_title') {
       set((s) => ({
         tasks: s.tasks.map((t) => (t.id === ev.sessionId ? { ...t, title: ev.title } : t)),
+      }));
+      return;
+    }
+    if (ev.type === 'config_options') {
+      set((s) => ({
+        ...(s.activeTaskId === ev.sessionId
+          ? {
+              activeAvailableEfforts: ev.availableEfforts,
+              ...(ev.currentEffort ? { selectedEffort: ev.currentEffort } : {}),
+            }
+          : {}),
+        tasks: s.tasks.map((t) =>
+          t.id === ev.sessionId
+            ? {
+                ...t,
+                availableEfforts: ev.availableEfforts,
+                ...(ev.currentEffort ? { effort: ev.currentEffort } : {}),
+              }
+            : t,
+        ),
       }));
       return;
     }
@@ -879,7 +908,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const activeId = get().activeTaskId;
     set((s) => ({
       selectedModelId: modelId,
-      tasks: s.tasks.map((t) => (t.id === activeId ? { ...t, modelId } : t)),
+      activeAvailableEfforts: undefined,
+      tasks: s.tasks.map((t) =>
+        t.id === activeId ? { ...t, modelId, availableEfforts: undefined } : t,
+      ),
     }));
     if (activeId && typeof window !== 'undefined' && window.qoder?.sessions) {
       void window.qoder.sessions.updateRuntime(activeId, { modelId });

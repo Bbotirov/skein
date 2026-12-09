@@ -268,7 +268,7 @@ export const App: React.FC = () => {
 
         useSessionStore.getState().setActiveTaskId(null);
         useSessionStore.getState().setSelectedModel('local-deepseek-flash');
-        useSessionStore.getState().setSelectedEffort('maximum');
+        useSessionStore.getState().setSelectedEffort('medium');
         const tB = await useSessionStore.getState().createTask('Check parallel runner isolation', {
           workspaceId: ws.id,
           skipSend: true,

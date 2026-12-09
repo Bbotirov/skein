@@ -55,7 +55,7 @@ const QBotEditorModal: React.FC = () => {
   const [description, setDescription] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [modelId, setModelId] = useState('');
-  const [effort, setEffort] = useState<ThinkingEffort>('maximum');
+  const [effort, setEffort] = useState<ThinkingEffort>('medium');
   const [tools, setTools] = useState<string[]>(['Read', 'Grep']);
   const [workspace, setWorkspace] = useState('');
   const [models, setModels] = useState<ModelDescriptor[]>([]);
@@ -80,7 +80,7 @@ const QBotEditorModal: React.FC = () => {
       setDescription('');
       setSystemPrompt('');
       setModelId(selectedModelId || 'local-deepseek-flash');
-      setEffort(selectedEffort || 'maximum');
+      setEffort(selectedEffort || 'medium');
       setTools(['Read', 'Grep']);
       setWorkspace('');
     }
@@ -282,7 +282,7 @@ const QBotEditorModal: React.FC = () => {
                 value={effort}
                 onChange={(e) => setEffort(e.target.value as ThinkingEffort)}
               >
-                {(['medium', 'high', 'maximum', 'extraHigh'] as const).map((eff) => (
+                {(['off', 'low', 'medium', 'high', 'max'] as const).map((eff) => (
                   <option key={eff} value={eff}>
                     {EFFORT_LABELS[eff]}
                   </option>

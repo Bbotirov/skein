@@ -116,6 +116,12 @@ export type StreamEvent =
     }
   | { type: 'text_delta'; sessionId: string; runId: string; messageId: string; delta: string }
   | { type: 'session_title'; sessionId: string; title: string }
+  | {
+      type: 'config_options';
+      sessionId: string;
+      availableEfforts: ThinkingEffort[] | null;
+      currentEffort?: ThinkingEffort;
+    }
   | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage }
   | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
   | { type: 'aborted'; sessionId: string; runId: string; messageId: string }

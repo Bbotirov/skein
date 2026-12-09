@@ -192,6 +192,17 @@ describe('qoderBridge/eventTranslator', () => {
     expect(dangerousReq.riskLevel).toBe('dangerous');
     expect(mapDecisionToOptionId('allow_session', dangerousReq.options ?? [])).toBe('opt-always');
     expect(mapDecisionToOptionId('reject_always', dangerousReq.options ?? [])).toBe('opt-reject-always');
+
+    for (const cmd of ['rm -rf /', 'format C: /fs:NTFS', 'shutdown /s /t 0', 'diskpart', 'del /s /q C:\\temp']) {
+      const req = translatePermissionRequest('sess-1', 'apr-deny', {
+        toolCall: {
+          rawInput: { command: cmd },
+          _meta: { goose: { toolCall: { toolName: 'developer__shell' } } },
+        },
+        options: [],
+      });
+      expect(req.riskLevel).toBe('dangerous');
+    }
   });
 
   it('detects computer-control tools accurately', () => {

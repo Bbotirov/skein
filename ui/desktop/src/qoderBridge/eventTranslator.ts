@@ -11,6 +11,7 @@ import type {
   ApprovalRequest,
   ApprovalRiskLevel,
 } from '../shared/tools';
+import { extractThinkingEffortOptions } from './effortMapping';
 
 export interface AcpTurnStreamState {
   thinkingStarted: boolean;
@@ -391,6 +392,17 @@ export function translateSessionUpdateToStreamEvents(
       break;
     }
 
+    case 'config_option_update': {
+      const extracted = extractThinkingEffortOptions(update.configOptions);
+      events.push({
+        type: 'config_options',
+        sessionId,
+        availableEfforts: extracted.values,
+        ...(extracted.current ? { currentEffort: extracted.current } : {}),
+      });
+      break;
+    }
+
     default:
       break;
   }
@@ -572,11 +584,14 @@ function applyEventsToMessage(msg: TranscriptMessage, events: StreamEvent[]): vo
 }
 
 const DANGEROUS_SHELL_PATTERNS: RegExp[] = [
-  /\brm\s+-rf\b/i,
+  /\brm\s+-[a-z]*r[a-z]*f\b/i,
+  /\brm\s+-[a-z]*f[a-z]*r\b/i,
   /\bdel\s+\/[sfq]/i,
   /\bRemove-Item\b.*-Recurse/i,
-  /\bformat\s+[a-z]:/i,
+  /\bformat(\.com|\.exe)?\s+[a-z]:/i,
+  /\bformat\s+\/[a-z]/i,
   /\bshutdown\b/i,
+  /\bdiskpart\b/i,
   /\bmkfs\b/i,
 ];
 

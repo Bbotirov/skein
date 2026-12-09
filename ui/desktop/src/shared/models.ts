@@ -423,7 +423,7 @@ export const BUILTIN_DEMO_MODELS: ModelDescriptor[] = [
     defaultContextWindow: 400000,
     supportsThinking: true,
     defaultThinking: true,
-    defaultEffort: 'extraHigh',
+    defaultEffort: 'max',
     capabilities: ['tools', 'streaming', 'thinking'],
   },
   {
@@ -454,7 +454,7 @@ export const BUILTIN_DEMO_MODELS: ModelDescriptor[] = [
     defaultContextWindow: 400000,
     supportsThinking: true,
     defaultThinking: true,
-    defaultEffort: 'maximum',
+    defaultEffort: 'high',
     capabilities: ['tools', 'streaming', 'thinking'],
   },
   {
@@ -469,7 +469,7 @@ export const BUILTIN_DEMO_MODELS: ModelDescriptor[] = [
     defaultContextWindow: 200000,
     supportsThinking: true,
     defaultThinking: true,
-    defaultEffort: 'maximum',
+    defaultEffort: 'high',
     capabilities: ['tools', 'streaming', 'thinking'],
   },
   {
@@ -484,7 +484,7 @@ export const BUILTIN_DEMO_MODELS: ModelDescriptor[] = [
     defaultContextWindow: 200000,
     supportsThinking: true,
     defaultThinking: true,
-    defaultEffort: 'maximum',
+    defaultEffort: 'high',
     capabilities: ['tools', 'streaming', 'thinking'],
   },
   {
@@ -515,16 +515,17 @@ export const BUILTIN_DEMO_MODELS: ModelDescriptor[] = [
     defaultContextWindow: 200000,
     supportsThinking: true,
     defaultThinking: true,
-    defaultEffort: 'maximum',
+    defaultEffort: 'high',
     capabilities: ['tools', 'streaming', 'thinking'],
   },
 ];
 
 export const EFFORT_LABELS: Record<ThinkingEffort, string> = {
+  off: 'Off',
+  low: 'Low',
   medium: 'Medium',
   high: 'High',
-  maximum: 'Maximum',
-  extraHigh: 'Extra high',
+  max: 'Max',
 };
 
 export function formatContextMark(tokens: number): string {

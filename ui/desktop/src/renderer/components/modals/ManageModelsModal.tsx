@@ -8,7 +8,7 @@ import {
   formatContextMark,
   type ModelDescriptor,
 } from '../../../shared/models';
-import type { ModelOverride, ThinkingEffort } from '../../../shared/settings';
+import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
 import { useAppStore } from '../../store/appStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { ModelBrandIcon } from '../ModelBrandIcon';
@@ -317,12 +317,16 @@ export const ManageModelsModal: React.FC = () => {
                               color: 'var(--text-secondary)',
                               cursor: 'pointer',
                             }}
-                            value={row.thinkingEffort ?? 'maximum'}
+                            value={
+                              row.thinkingEffort && GOOSE_THINKING_EFFORTS.includes(row.thinkingEffort)
+                                ? row.thinkingEffort
+                                : 'medium'
+                            }
                             onChange={(e) =>
                               updateRow(model.id, { thinkingEffort: e.target.value as ThinkingEffort })
                             }
                           >
-                            {(['medium', 'high', 'maximum', 'extraHigh'] as ThinkingEffort[]).map((eff) => (
+                            {GOOSE_THINKING_EFFORTS.map((eff) => (
                               <option key={eff} value={eff} style={{ background: 'var(--bg-raised)' }}>
                                 {EFFORT_LABELS[eff]}
                               </option>

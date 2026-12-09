@@ -126,6 +126,7 @@ export interface SessionStateFile {
 
 export interface SessionSummary extends SessionStateFile {
   messageCount: number;
+  availableEfforts?: ThinkingEffort[] | null;
 }
 
 export interface SessionDetail extends SessionSummary {
