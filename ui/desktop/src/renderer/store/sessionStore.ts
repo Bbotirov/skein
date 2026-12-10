@@ -59,15 +59,7 @@ export interface TaskItem {
   queuedPrompts: Array<{ prompt: string; attachments?: MessageAttachment[] }>;
 }
 
-export interface BackgroundProcessItem {
-  id: string;
-  sessionId?: string;
-  command: string;
-  pid: number;
-  status: 'running' | 'done' | 'failed';
-  exitCode?: number | null;
-  output: string;
-}
+export type BackgroundProcessItem = BackgroundProcessInfo;
 
 export interface AutomationItem {
   id: string;
@@ -442,15 +434,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       selectedEffort: modelCfg.defaultReasoningEffort || 'medium',
       activeAvailableEfforts: undefined,
       dailyCounts: counts,
-      backgroundProcesses: procList.map((p) => ({
-        id: p.id,
-        sessionId: p.sessionId,
-        command: p.command,
-        pid: p.pid,
-        status: p.status,
-        exitCode: p.exitCode,
-        output: p.output,
-      })),
+      backgroundProcesses: procList,
       hydrated: true,
     });
 
@@ -977,18 +961,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  setProcessesSnapshot: (processes) =>
-    set({
-      backgroundProcesses: processes.map((p) => ({
-        id: p.id,
-        sessionId: p.sessionId,
-        command: p.command,
-        pid: p.pid,
-        status: p.status,
-        exitCode: p.exitCode,
-        output: p.output,
-      })),
-    }),
+  setProcessesSnapshot: (processes) => set({ backgroundProcesses: processes }),
 
   setSessionTodos: (sessionId, todos) =>
     set((s) => ({
@@ -999,11 +972,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (typeof window !== 'undefined' && window.qoder?.processes?.kill) {
       void window.qoder.processes.kill(id);
     }
-    set((s) => ({
-      backgroundProcesses: s.backgroundProcesses.map((p) =>
-        p.id === id ? { ...p, status: 'failed', output: `${p.output}\n[Process stopped by user]\n` } : p,
-      ),
-    }));
   },
 
   setQuickNotesText: (text) => {

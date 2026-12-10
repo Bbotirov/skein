@@ -86,3 +86,14 @@
 | Хранение | `<dataDir>/usage/usage.json`, запись каждого хода чата и automations (tokens, model, provider, duration, session, status), атомарно через tmp+rename, UTF-8 без BOM |
 
 Токены берутся из ответа `session/prompt` Goose (Goose учитывает usage из финального стрим-чанка провайдера). Проверено: `usageStore.test.ts`, E2E `S16_3_ONLY=usage` (1234/56 токенов, цена → $0.0045, данные и цена после рестарта), скриншот S16-3-09.
+
+## S16-3 — блок F (Processes)
+
+| Экран / контрол | Было | Стало |
+|---|---|---|
+| RightDock → «Background processes» | IPC `processes:list` всегда `[]`, `processes:kill` → `false`; кнопка kill ставила `failed` только в UI | секция «Processes»: активные и последние (до 30) tool-call из ACP текущей задачи: команда, статус (Running/Done/Failed/Stopped), длительность (тикает раз в секунду у running) |
+| Кнопка Stop (иконка у running-строки и кнопка в развёрнутом виде) | мёртвая (ничего не останавливала) | `window.confirm` → `session/cancel` хода через `abortSession`, запись помечается `cancelled`; Goose сам завершает дочерний процесс shell |
+| Развёрнутый вид процесса | показывал фиктивный PID | имя инструмента, длительность, статус, вывод инструмента (если ACP его прислал) или «No output reported by the agent.» |
+| Строка `PID {{pid}}` (i18n) | всегда 0 | удалена: ACP не сообщает PID |
+
+Трекер `qoderBridge/processTracker.ts` (тест `processTracker.test.ts`, 2 теста). Проверено E2E `S16_3_ONLY=processes`: агент запускает `node -e "setTimeout(...,30000)" S16_3_SLEEP_MARKER` → строка running в панели → Stop с подтверждением → статус `cancelled`, `Get-CimInstance Win32_Process` не находит node.exe с маркером; скриншоты S16-3-10/11.

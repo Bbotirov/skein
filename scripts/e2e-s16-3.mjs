@@ -476,6 +476,14 @@ const MOCK_HANDLERS = {
     reply.text('STRESS_DONE');
   },
   S16_3_RETRY_PING: ({ reply }) => reply.text('RETRY_PING_OK'),
+  S16_3_SLEEP: ({ body, toolTurns, stats, reply }) => {
+    if (toolTurns.length === 0) {
+      const spec = pickToolSpec(body.tools, ['shell', 'developer__shell']);
+      stats.sleepTool = spec?.name ?? null;
+      return reply.tool(spec?.name ?? 'shell', { command: SLEEP_COMMAND });
+    }
+    reply.text('SLEEP_TURN_DONE');
+  },
   S16_3_USAGE_PING: ({ reply }) =>
     reply.text('USAGE_PING_OK', { prompt_tokens: 1234, completion_tokens: 56, total_tokens: 1290 }),
   S16_3_CODE_SEARCH: ({ body, toolTurns, toolText, stats, reply }) => {
@@ -496,6 +504,24 @@ const MOCK_HANDLERS = {
 };
 
 const CODE_MARKER = 'SKEIN_CODE_MARKER_77';
+const SLEEP_MARKER = 'S16_3_SLEEP_MARKER';
+const SLEEP_COMMAND = `node -e "setTimeout(() => {}, 30000)" ${SLEEP_MARKER}`;
+
+function findSleepPids() {
+  const out = execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-Command',
+      `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*${SLEEP_MARKER}*' } | ForEach-Object { $_.ProcessId }`,
+    ],
+    { encoding: 'utf8' },
+  );
+  return out
+    .split(/\r?\n/)
+    .map((l) => Number(l.trim()))
+    .filter((n) => n > 0);
+}
 
 function writeToolCall(body, reply, file, content) {
   const spec = pickToolSpec(body.tools, ['write', 'developer__write']);
@@ -890,12 +916,72 @@ async function verifyUsagePersisted(ctx, mainPage) {
   log('Phase B: usage persisted');
 }
 
+// ---------------------------------------------------------------------------
+// F. Processes panel
+// ---------------------------------------------------------------------------
+async function scenarioProcesses(ctx) {
+  const { mainPage, electronApp, mock } = ctx;
+  log('Scenario F: processes panel shows running tool call, Stop cancels it, no orphans');
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((w) => w.isVisible()) ?? BrowserWindow.getAllWindows()[0];
+    win.setSize(1500, 900);
+  });
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, 'S16_3_SLEEP run a long command');
+  const item = mainPage.locator('[data-testid="process-item"][data-status="running"]');
+  await poll(
+    async () => {
+      const allow = mainPage.locator('[data-testid="approval-allow-once"]');
+      if ((await allow.count()) > 0) await allow.first().click().catch(() => undefined);
+      return (await item.count()) > 0;
+    },
+    { timeoutMs: 45000, intervalMs: 200, label: 'running process visible in RightDock' },
+  );
+  assert.ok(mock.stats.sleepTool, 'shell tool must be offered to the model');
+  const pidsRunning = await poll(() => {
+    const pids = findSleepPids();
+    return pids.length > 0 ? pids : null;
+  }, { timeoutMs: 15000, label: 'sleep node.exe started by the agent' });
+  log('sleep pids', pidsRunning.join(','));
+  const text = await item.first().innerText();
+  assert.ok(text.includes(SLEEP_MARKER), `process row shows the command, got: ${text}`);
+  const procId = await item.first().getAttribute('data-process-id');
+  const listed = await mainPage.evaluate(() => window.qoder.processes.list());
+  assert.ok(listed.some((p) => p.id === procId && p.status === 'running' && p.command.includes(SLEEP_MARKER)));
+  await sleep(1200);
+  ctx.shots.push(await shot(mainPage, 'S16-3-10-processes-running.png'));
+
+  let dialogMessage = '';
+  mainPage.once('dialog', (d) => {
+    dialogMessage = d.message();
+    void d.accept();
+  });
+  await mainPage.locator(`[data-testid="process-stop-${procId}"]`).click();
+  await mainPage
+    .locator(`[data-testid="process-item"][data-process-id="${procId}"][data-status="cancelled"]`)
+    .waitFor({ state: 'visible', timeout: 15000 });
+  assert.match(dialogMessage, /session\/cancel/, 'Stop asks for confirmation');
+  await waitTurnIdle(mainPage, 20000);
+  await poll(() => findSleepPids().length === 0, { timeoutMs: 15000, label: 'sleep node.exe terminated after Stop' });
+  const after = await mainPage.evaluate(() => window.qoder.processes.list());
+  const rec = after.find((p) => p.id === procId);
+  assert.equal(rec.status, 'cancelled');
+  assert.ok(rec.durationMs > 0);
+  ctx.shots.push(await shot(mainPage, 'S16-3-11-processes-stopped.png'));
+  log('Scenario F PASS');
+}
+
+function finalCheckProcesses() {
+  assert.equal(findSleepPids().length, 0, 'no orphan sleep node.exe after the run');
+}
+
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
   { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
   { id: 'checkpoints', prepare: prepareCheckpoints, run: scenarioCheckpoints },
   { id: 'compaction-retry', prepare: prepareCompaction, run: scenarioCompactionRetry },
   { id: 'usage', run: scenarioUsage, verifyAfterRestart: verifyUsagePersisted },
+  { id: 'processes', run: scenarioProcesses, finalCheck: finalCheckProcesses },
 ];
 
 async function main() {

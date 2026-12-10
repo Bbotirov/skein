@@ -37,6 +37,7 @@ import {
 import { AcpHostClient } from './acpHost';
 import { CheckpointsHost } from './checkpointsHost';
 import { UsageStore } from './usageStore';
+import { ToolProcessTracker } from './processTracker';
 import type { UsageFilter, UsagePrice } from '../shared/usage';
 import {
   GooseLogTail,
@@ -154,6 +155,9 @@ class QoderBridgeRuntime {
   private automations: AutomationsHost;
   private checkpoints: CheckpointsHost;
   private usage: UsageStore;
+  private processes = new ToolProcessTracker((list) =>
+    this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
+  );
   private keepAwakeBlockerId: number | null = null;
   private textCollectors = new Map<string, string[]>();
   private readOnlyToolsTrusted = false;
@@ -432,6 +436,21 @@ class QoderBridgeRuntime {
       this.overlayHooks?.onToolEnd(sessionId, ended.toolId, ended.isComputerControl);
     }
     for (const ev of outcome.events) {
+      if (ev.type === 'tool_start') {
+        this.processes.start(sessionId, this.resolveEffectiveCwd(this.uiStore.getSessionMeta(sessionId)?.cwd), {
+          toolId: ev.tool.id,
+          name: ev.tool.name,
+          summary: ev.tool.summary,
+          input: ev.tool.input,
+        });
+      } else if (ev.type === 'tool_end') {
+        this.processes.end(
+          sessionId,
+          ev.toolId,
+          ev.status === 'done' ? 'done' : ev.status === 'aborted' ? 'aborted' : 'failed',
+          ev.output ?? ev.error,
+        );
+      }
       if (ev.type === 'session_title') {
         this.uiStore.upsertSessionMeta(sessionId, { title: ev.title });
       }
@@ -1054,6 +1073,10 @@ class QoderBridgeRuntime {
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.activeRuns.delete(req.sessionId);
         }
+        this.processes.cancelSession(
+          req.sessionId,
+          run.aborted ? '[Stopped — session/cancel sent]' : '[Turn ended before the tool reported completion]',
+        );
         this.recordUsage({
           sessionId: req.sessionId,
           sessionTitle: this.uiStore.getSessionMeta(req.sessionId)?.title || title,
@@ -2654,8 +2677,14 @@ class QoderBridgeRuntime {
     });
 
     // Safe S16-2+ placeholders (no custom agent logic)
-    ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => []);
-    ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, () => false);
+    ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => this.processes.list());
+    ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, async (_ev, processId: string) => {
+      const info = this.processes.get(processId);
+      if (!info || info.status !== 'running') return false;
+      await this.abortSession(info.sessionId);
+      this.processes.cancelSession(info.sessionId);
+      return true;
+    });
     ipcMain.handle(
       IPC_CHANNELS.MEMORY_LIST,
       (_ev, scope?: import('../shared/knowledge').MemoryScope, cwd?: string) =>

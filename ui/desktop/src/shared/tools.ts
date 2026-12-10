@@ -36,17 +36,21 @@ export interface ApprovalRequest {
   createdAt: string;
 }
 
+/** An agent tool call reported over ACP, shown in the Processes panel. */
 export interface BackgroundProcessInfo {
   id: string;
   sessionId: string;
+  toolCallId: string;
+  toolName: string;
   command: string;
   cwd: string;
-  pid: number;
-  status: 'running' | 'done' | 'failed';
+  pid: number | null;
+  status: 'running' | 'done' | 'failed' | 'cancelled';
   exitCode: number | null;
   output: string;
   startedAt: string;
   endedAt?: string;
+  durationMs?: number;
 }
 
 export interface TodoItem {

@@ -15,6 +15,23 @@ import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  const s = Math.round(ms / 100) / 10;
+  if (s < 60) return `${s.toFixed(1)} s`;
+  return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
+
 export const RightDock: React.FC = () => {
   const { t } = useTranslation();
   const rightDockOpen = useAppStore((s) => s.rightDockOpen);
@@ -55,6 +72,8 @@ export const RightDock: React.FC = () => {
     }
     return undefined;
   }, [activeCwd, activeTaskId]);
+  const taskProcesses = activeTaskId ? backgroundProcesses.filter((p) => p.sessionId === activeTaskId) : [];
+  const now = useNow(taskProcesses.some((p) => p.status === 'running'));
 
   if (!rightDockOpen || windowWidth < 1400 || taskRuntime.taskMonitor.mode === 'off') {
     return null;
@@ -67,7 +86,21 @@ export const RightDock: React.FC = () => {
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const expandedProcess = backgroundProcesses.find((p) => p.id === expandedProcessId);
+  const expandedProcess = taskProcesses.find((p) => p.id === expandedProcessId);
+  const durationOf = (p: (typeof backgroundProcesses)[number]) =>
+    formatDuration(p.durationMs ?? Math.max(0, now - new Date(p.startedAt).getTime()));
+  const statusLabel = (status: (typeof backgroundProcesses)[number]['status']) =>
+    status === 'failed'
+      ? t('dock.failedBadge')
+      : status === 'running'
+        ? t('dock.runningBadge')
+        : status === 'cancelled'
+          ? t('dock.cancelledBadge')
+          : t('dock.exitedBadge');
+  const stopProcess = (id: string, command: string) => {
+    if (!window.confirm(t('dock.stopConfirm', { command }))) return;
+    killBackgroundProcess(id);
+  };
 
   if (expandedProcess) {
     return (
@@ -109,8 +142,10 @@ export const RightDock: React.FC = () => {
                 {expandedProcess.command}
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>{t('dock.pidLabel', { pid: expandedProcess.pid })}</span>
+                <span>{expandedProcess.toolName}</span>
+                <span data-testid="process-detail-duration">{durationOf(expandedProcess)}</span>
                 <span
+                  data-testid="process-detail-status"
                   style={{
                     color:
                       expandedProcess.status === 'failed'
@@ -120,11 +155,7 @@ export const RightDock: React.FC = () => {
                           : 'var(--text-secondary)',
                   }}
                 >
-                  {expandedProcess.status === 'failed'
-                    ? t('dock.failedBadge')
-                    : expandedProcess.status === 'running'
-                      ? t('dock.runningBadge')
-                      : t('dock.exitedBadge')}
+                  {statusLabel(expandedProcess.status)}
                 </span>
               </div>
             </div>
@@ -133,7 +164,8 @@ export const RightDock: React.FC = () => {
                 type="button"
                 className="qv-btn"
                 style={{ color: 'var(--danger-soft)', height: 26 }}
-                onClick={() => killBackgroundProcess(expandedProcess.id)}
+                data-testid="process-detail-stop"
+                onClick={() => stopProcess(expandedProcess.id, expandedProcess.command)}
               >
                 {t('dock.killProcess')}
               </button>
@@ -157,7 +189,7 @@ export const RightDock: React.FC = () => {
               whiteSpace: 'pre-wrap',
             }}
           >
-            {expandedProcess.output}
+            {expandedProcess.output || t('dock.noOutput')}
           </pre>
         </div>
       </aside>
@@ -192,12 +224,16 @@ export const RightDock: React.FC = () => {
         </button>
         {!collapsed.processes && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {backgroundProcesses.length === 0 ? (
+            {taskProcesses.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noProcesses')}</div>
             ) : (
-              backgroundProcesses.map((proc) => (
+              taskProcesses.map((proc) => (
                 <div
                   key={proc.id}
+                  data-testid="process-item"
+                  data-process-id={proc.id}
+                  data-status={proc.status}
+                  title={`${proc.command}\n${statusLabel(proc.status)} · ${durationOf(proc)}`}
                   onClick={() => setExpandedProcessId(proc.id)}
                   style={{
                     height: 30,
@@ -226,13 +262,16 @@ export const RightDock: React.FC = () => {
                       {proc.command}
                     </span>
                   </span>
+                  <span style={{ fontSize: 11, color: 'var(--text-faint)', flexShrink: 0 }}>{durationOf(proc)}</span>
                   {proc.status === 'running' ? (
                     <button
                       type="button"
                       title={t('dock.killProcess')}
+                      aria-label={t('dock.killProcess')}
+                      data-testid={`process-stop-${proc.id}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        killBackgroundProcess(proc.id);
+                        stopProcess(proc.id, proc.command);
                       }}
                       style={{ color: 'var(--danger-soft)', display: 'grid', placeItems: 'center', flexShrink: 0 }}
                     >
@@ -244,7 +283,12 @@ export const RightDock: React.FC = () => {
                         width: 7,
                         height: 7,
                         borderRadius: 9999,
-                        background: proc.status === 'failed' ? 'var(--danger)' : 'var(--ok)',
+                        background:
+                          proc.status === 'failed'
+                            ? 'var(--danger)'
+                            : proc.status === 'cancelled'
+                              ? 'var(--text-faint)'
+                              : 'var(--ok)',
                         flexShrink: 0,
                       }}
                     />
