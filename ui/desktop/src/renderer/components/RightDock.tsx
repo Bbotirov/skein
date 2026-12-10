@@ -14,6 +14,9 @@ import { DND_MIME_ARTIFACT_PATH } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../store/subagentStore';
+import { collectSubagentTools } from './transcript/subagentGrouping';
+import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCard';
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
@@ -50,6 +53,11 @@ export const RightDock: React.FC = () => {
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const activeCwd = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
   const activeTodos = activeTaskId ? todosByTask[activeTaskId] ?? [] : [];
+  const activeMessages = useSessionStore(
+    (s) => s.tasks.find((task) => task.id === activeTaskId)?.messages,
+  );
+  const subagentEntries = useSubagentStore((s) => s.entries);
+  const subagentTools = activeMessages ? collectSubagentTools(activeMessages) : [];
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [skillNames, setSkillNames] = useState<string[]>([]);
@@ -73,7 +81,13 @@ export const RightDock: React.FC = () => {
     return undefined;
   }, [activeCwd, activeTaskId]);
   const taskProcesses = activeTaskId ? backgroundProcesses.filter((p) => p.sessionId === activeTaskId) : [];
-  const now = useNow(taskProcesses.some((p) => p.status === 'running'));
+  const now = useNow(
+    taskProcesses.some((p) => p.status === 'running') ||
+      subagentTools.some(({ tool }) => {
+        const id = tool.subagent?.subagentSessionId;
+        return resolveSubagentView(tool, id ? subagentEntries[id] : undefined).status === 'running';
+      }),
+  );
 
   if (!rightDockOpen || windowWidth < 1400 || taskRuntime.taskMonitor.mode === 'off') {
     return null;
@@ -299,6 +313,71 @@ export const RightDock: React.FC = () => {
           </div>
         )}
       </section>
+      )}
+
+      {/* Subagents */}
+      {isSectionVisible('subagents') && subagentTools.length > 0 && (
+        <section data-testid="right-dock-subagents">
+          <button
+            type="button"
+            onClick={() => toggleSection('subagents')}
+            style={{ width: '100%', textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
+          >
+            <span>{t('subagents.section')} ({subagentTools.length})</span>
+          </button>
+          {!collapsed.subagents && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {subagentTools.map(({ tool, startedAt }) => {
+                const id = tool.subagent?.subagentSessionId;
+                const view = resolveSubagentView(tool, id ? subagentEntries[id] : undefined);
+                const sec = subagentDurationSec(view.activity, now, startedAt);
+                return (
+                  <div
+                    key={tool.id}
+                    data-testid="right-dock-subagent"
+                    data-status={view.status}
+                    title={subagentTaskTitle(tool, view.activity?.instructions)}
+                    style={{
+                      padding: '5px 8px',
+                      borderRadius: 8,
+                      background: 'var(--bg-raised)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 2,
+                      minWidth: 0,
+                    }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 9999,
+                          flexShrink: 0,
+                          background:
+                            view.status === 'running'
+                              ? 'var(--accent)'
+                              : view.status === 'completed'
+                                ? 'var(--ok)'
+                                : view.status === 'failed'
+                                  ? 'var(--danger)'
+                                  : 'var(--text-faint)',
+                        }}
+                      />
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {subagentTaskTitle(tool, view.activity?.instructions) || subagentDisplayName(tool, t('subagents.adHoc'))}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--text-faint)', paddingLeft: 13 }}>
+                      {t(`subagents.${view.status}`, { sec })}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Plan / Todos */}

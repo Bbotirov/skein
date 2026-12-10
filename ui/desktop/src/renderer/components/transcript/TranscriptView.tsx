@@ -6,6 +6,9 @@ import { UserMessage } from './UserMessage';
 import { ToolGroup } from './ToolGroup';
 import { ThinkingIndicator } from './ThinkingIndicator';
 import { MarkdownContent } from './MarkdownContent';
+import { SubagentCard } from './SubagentCard';
+import { useSettingsStore } from '../../store/settingsStore';
+import { splitToolsForSubagents } from './subagentGrouping';
 
 export interface TranscriptViewHandle {
   scrollToBottom: () => void;
@@ -13,13 +16,17 @@ export interface TranscriptViewHandle {
 
 export interface TranscriptViewProps {
   messages: TranscriptMessage[];
+  sessionId?: string;
 }
 
 export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptViewProps>(
-  ({ messages }, ref) => {
+  ({ messages, sessionId }, ref) => {
     const parentRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
     const layoutWideSplit = useAppStore((s) => s.layoutWideSplit);
+    const subagentsVisible = useSettingsStore(
+      (s) => s.settings.taskRuntime.feed?.subagents?.visibility !== 'hidden',
+    );
 
     const virtualizer = useVirtualizer({
       count: messages.length,
@@ -118,13 +125,40 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                         );
                       }
                       if (block.type === 'tool_group') {
+                        const { subagentTools, otherTools } = splitToolsForSubagents(
+                          block.tools,
+                          subagentsVisible && Boolean(sessionId),
+                        );
+                        if (subagentTools.length === 0) {
+                          return (
+                            <ToolGroup
+                              key={block.id}
+                              status={block.status}
+                              startedAt={block.startedAt}
+                              tools={block.tools}
+                            />
+                          );
+                        }
                         return (
-                          <ToolGroup
-                            key={block.id}
-                            status={block.status}
-                            startedAt={block.startedAt}
-                            tools={block.tools}
-                          />
+                          <div key={block.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                            {otherTools.length > 0 && (
+                              <ToolGroup
+                                status={otherTools.some((x) => x.status === 'running') ? 'running' : 'done'}
+                                startedAt={block.startedAt}
+                                tools={otherTools}
+                              />
+                            )}
+                            <div data-testid="subagents-inline" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                              {subagentTools.map((tool) => (
+                                <SubagentCard
+                                  key={tool.id}
+                                  parentSessionId={sessionId as string}
+                                  tool={tool}
+                                  fallbackStartedAt={block.startedAt}
+                                />
+                              ))}
+                            </div>
+                          </div>
                         );
                       }
                       if (block.type === 'notice') {

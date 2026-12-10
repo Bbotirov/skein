@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2, Save, Search, Brain, BookText, Cpu, Pencil } from 'lucide-react';
+import { Plus, Trash2, Save, Search, Brain, BookText, Cpu, Pencil, Bot } from 'lucide-react';
 import type { EngineStatusDto } from '../../shared/ipc';
 import type { MemoryEntry, MemoryScope, RuleDoc } from '../../shared/knowledge';
 import type { AppSettings } from '../../shared/settings';
+import type { LocalSubagentProfile } from '../../shared/subagents';
+import { useSessionStore } from '../store/sessionStore';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, lastRowStyle, rowStyle, SettingRow } from './SettingsPrimitives';
@@ -411,6 +413,18 @@ export const MemoryAndRulesPanel: React.FC<{
 export const AgentsSettingsPanel: React.FC = () => {
   const { t } = useTranslation();
   const [engineStatus, setEngineStatus] = useState<EngineStatusDto | null>(null);
+  const [profiles, setProfiles] = useState<LocalSubagentProfile[] | null>(null);
+  const activeCwd = useSessionStore(
+    (s) => s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.path,
+  );
+
+  useEffect(() => {
+    if (!window.qoder?.subagents) return;
+    void window.qoder.subagents
+      .listLocal(activeCwd)
+      .then(setProfiles)
+      .catch(() => setProfiles([]));
+  }, [activeCwd]);
 
   useEffect(() => {
     if (!window.qoder?.engine?.getStatus) return;
@@ -454,6 +468,41 @@ export const AgentsSettingsPanel: React.FC = () => {
           </span>
         </SettingRow>
       </div>
+
+      <div style={cardStyle} data-testid="local-subagents-card">
+        <SettingRow
+          icon={<Bot size={15} style={{ color: 'var(--accent)' }} />}
+          title={t('subagents.localTitle')}
+          desc={t('subagents.localDesc')}
+          last={!profiles || profiles.length === 0}
+        >
+          <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{profiles?.length ?? 0}</span>
+        </SettingRow>
+        {profiles && profiles.length === 0 && (
+          <div data-testid="local-subagents-empty" style={{ ...lastRowStyle, fontSize: 12.5, color: 'var(--text-muted)' }}>
+            {t('subagents.localEmpty')}
+          </div>
+        )}
+        {profiles?.map((p, i) => (
+          <div
+            key={p.file}
+            data-testid="local-subagent-row"
+            style={{ ...(i === profiles.length - 1 ? lastRowStyle : rowStyle), flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}
+            title={p.file}
+          >
+            <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+              {p.name}
+              <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-faint)' }}>{p.origin}</span>
+            </span>
+            {(p.description || p.model) && (
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {[p.description, p.model].filter(Boolean).join(' · ')}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text-faint)', lineHeight: 1.5 }}>{t('subagents.localDelegationNote')}</div>
     </div>
   );
 };

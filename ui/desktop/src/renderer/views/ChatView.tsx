@@ -140,7 +140,7 @@ export const ChatView: React.FC = () => {
               position: 'relative',
             }}
           >
-            <TranscriptView ref={transcriptRef} messages={task.messages} />
+            <TranscriptView ref={transcriptRef} messages={task.messages} sessionId={task.id} />
             {chatDragOver && (
               <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
                 <Upload size={22} style={{ color: 'var(--accent)' }} />
