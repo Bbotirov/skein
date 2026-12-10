@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { TranscriptMessage } from '../../../shared/chat';
 import { useAppStore } from '../../store/appStore';
@@ -9,6 +9,7 @@ import { MarkdownContent } from './MarkdownContent';
 import { SubagentCard } from './SubagentCard';
 import { useSettingsStore } from '../../store/settingsStore';
 import { splitToolsForSubagents } from './subagentGrouping';
+import { pickSubagentColor, subagentColorsForMessages } from './subagentColors';
 
 export interface TranscriptViewHandle {
   scrollToBottom: () => void;
@@ -27,6 +28,8 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
     const subagentsVisible = useSettingsStore(
       (s) => s.settings.taskRuntime.feed?.subagents?.visibility !== 'hidden',
     );
+
+    const subagentColors = useMemo(() => subagentColorsForMessages(messages), [messages]);
 
     const virtualizer = useVirtualizer({
       count: messages.length,
@@ -154,6 +157,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                   key={tool.id}
                                   parentSessionId={sessionId as string}
                                   tool={tool}
+                                  color={pickSubagentColor(subagentColors, tool).hex}
                                   fallbackStartedAt={block.startedAt}
                                 />
                               ))}

@@ -16,6 +16,7 @@ import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../store/subagentStore';
 import { collectSubagentTools } from './transcript/subagentGrouping';
+import { pickSubagentColor, subagentColorsForMessages, type SubagentColor } from './transcript/subagentColors';
 import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCard';
 
 function formatDuration(ms: number): string {
@@ -58,6 +59,7 @@ export const RightDock: React.FC = () => {
   );
   const subagentEntries = useSubagentStore((s) => s.entries);
   const subagentTools = activeMessages ? collectSubagentTools(activeMessages) : [];
+  const subagentColors = activeMessages ? subagentColorsForMessages(activeMessages) : new Map<string, SubagentColor>();
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [skillNames, setSkillNames] = useState<string[]>([]);
@@ -331,17 +333,20 @@ export const RightDock: React.FC = () => {
                 const id = tool.subagent?.subagentSessionId;
                 const view = resolveSubagentView(tool, id ? subagentEntries[id] : undefined);
                 const sec = subagentDurationSec(view.activity, now, startedAt);
+                const identity = pickSubagentColor(subagentColors, tool).hex;
                 return (
                   <div
                     key={tool.id}
                     data-testid="right-dock-subagent"
                     data-status={view.status}
+                    data-subagent-color={identity}
                     title={subagentTaskTitle(tool, view.activity?.instructions)}
                     style={{
                       padding: '5px 8px',
                       borderRadius: 8,
                       background: 'var(--bg-raised)',
                       border: '1px solid var(--border-subtle)',
+                      borderLeft: `2px solid ${identity}`,
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 2,
@@ -350,9 +355,20 @@ export const RightDock: React.FC = () => {
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                       <span
+                        data-testid="right-dock-subagent-identity"
+                        aria-hidden
+                        style={{ width: 8, height: 8, borderRadius: 9999, flexShrink: 0, background: identity }}
+                      />
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {subagentTaskTitle(tool, view.activity?.instructions) || subagentDisplayName(tool, t('subagents.adHoc'))}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--text-faint)', paddingLeft: 14, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span
+                        aria-hidden
                         style={{
-                          width: 7,
-                          height: 7,
+                          width: 6,
+                          height: 6,
                           borderRadius: 9999,
                           flexShrink: 0,
                           background:
@@ -365,11 +381,6 @@ export const RightDock: React.FC = () => {
                                   : 'var(--text-faint)',
                         }}
                       />
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {subagentTaskTitle(tool, view.activity?.instructions) || subagentDisplayName(tool, t('subagents.adHoc'))}
-                      </span>
-                    </span>
-                    <span style={{ fontSize: 11, color: 'var(--text-faint)', paddingLeft: 13 }}>
                       {t(`subagents.${view.status}`, { sec })}
                     </span>
                   </div>

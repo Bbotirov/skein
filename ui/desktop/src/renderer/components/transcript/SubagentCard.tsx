@@ -9,6 +9,7 @@ import {
   useSubagentStore,
 } from '../../store/subagentStore';
 import { MarkdownContent } from './MarkdownContent';
+import { colorWithAlpha, SUBAGENT_PALETTE } from './subagentColors';
 
 export const SUBAGENT_PAGE_SIZE = 8;
 
@@ -135,9 +136,11 @@ export interface SubagentCardProps {
   parentSessionId: string;
   tool: ToolCallItem;
   fallbackStartedAt?: number;
+  /** Identity color (hex) from subagentColors; status icons stay semantic. */
+  color?: string;
 }
 
-export function SubagentCard({ parentSessionId, tool, fallbackStartedAt }: SubagentCardProps) {
+export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color = SUBAGENT_PALETTE[0].hex }: SubagentCardProps) {
   const { t } = useTranslation();
   const subId = tool.subagent?.subagentSessionId;
   const entry = useSubagentStore((s) => (subId ? s.entries[subId] : undefined));
@@ -181,7 +184,14 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt }: Subag
       data-subagent-id={subId ?? ''}
       data-status={view.status}
       data-phase={view.phase}
-      style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+      data-subagent-color={color}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+        paddingLeft: 10,
+        borderLeft: `2px solid ${colorWithAlpha(color, 0.85)}`,
+      }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
         <button
@@ -194,6 +204,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt }: Subag
         >
           <span
             aria-hidden
+            data-testid="subagent-identity"
             style={{
               width: 18,
               height: 18,
@@ -201,10 +212,10 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt }: Subag
               flexShrink: 0,
               display: 'grid',
               placeItems: 'center',
-              background: 'radial-gradient(circle at 35% 30%, #ffd1e3, #f08fb6 70%)',
+              background: `radial-gradient(circle at 35% 30%, ${colorWithAlpha(color, 0.55)}, ${color} 70%)`,
             }}
           >
-            {view.status === 'running' && <Loader2 size={11} className="qv-spin" style={{ color: '#7a2950' }} />}
+            {view.status === 'running' && <Loader2 size={11} className="qv-spin" style={{ color: 'rgba(16, 17, 14, 0.75)' }} />}
           </span>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)', minWidth: 0 }}>
             {name}
@@ -248,7 +259,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt }: Subag
           style={{
             marginLeft: 8,
             paddingLeft: 18,
-            borderLeft: '1px solid var(--border-subtle)',
+            borderLeft: `1px solid ${colorWithAlpha(color, 0.35)}`,
             display: 'flex',
             flexDirection: 'column',
             gap: 7,
