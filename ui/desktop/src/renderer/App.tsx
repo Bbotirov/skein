@@ -13,11 +13,7 @@ import { ChatView } from './views/ChatView';
 import { AutomationsView } from './views/AutomationsView';
 import {
   ExtensionsView,
-  KnowledgeBaseView,
   MyAttentionView,
-  QBotView,
-  RepoWikiView,
-  SitesView,
 } from './views/SecondaryViews';
 import { SettingsLayout } from './settings/SettingsLayout';
 
@@ -719,20 +715,7 @@ export const App: React.FC = () => {
           throw new Error('Expected Quick Notes section in RightDock to reappear when restored to visible');
         }
 
-        // 3. Settings -> Voice (with hotwords chips)
-        await useSettingsStore.getState().update({ voice: { hotwords: ['Qoduck', 'Electron'] } });
-        appState.navigate('settings', { settingsTab: 'voice' });
-        await waitMs(300);
-        await waitPaint();
-        await window.qoder.app.capturePage('S10-settings-voice.png');
-
-        // 4. Settings -> Data Import
-        appState.navigate('settings', { settingsTab: 'dataImport' });
-        await waitMs(350);
-        await waitPaint();
-        await window.qoder.app.capturePage('S10-settings-data-import.png');
-
-        // 5. Settings -> Code Security (real workspace scan inside isolated dataDir)
+        // 3. Settings -> Code Security (real workspace scan inside isolated dataDir)
         await useSessionStore.getState().addWorkspace({
           name: 's10-data',
           path: info.dataDir,
@@ -836,36 +819,27 @@ export const App: React.FC = () => {
         await waitPaint();
         await window.qoder.app.capturePage('S12-home-bee-dark.png');
 
-        // 2. Smoke-audit ALL 28 Settings pages for non-empty render without errors
+        // 2. Smoke-audit active Settings pages for non-empty render without errors
         const allSettingsTabs: SettingsPageId[] = [
           'profile',
           'general',
           'myAttention',
           'keyboardShortcuts',
           'appearance',
-          'voice',
           'desktopPet',
-          'dataImport',
           'taskRuntime',
           'models',
           'memory',
           'computerUse',
-          'builtinBrowser',
           'network',
           'extensionManagement',
           'agent',
-          'agentTeam',
           'hooks',
-          'mobile',
-          'sshServers',
-          'remoteDevices',
-          'cloud',
           'git',
           'worktrees',
           'workspaceIndex',
           'codeSecurity',
           'archived',
-          'experiments',
         ];
         for (const tab of allSettingsTabs) {
           appState.navigate('settings', { settingsTab: tab });
@@ -888,12 +862,6 @@ export const App: React.FC = () => {
         await waitMs(220);
         await waitPaint();
         await window.qoder.app.capturePage('S12-my-attention.png');
-
-        // 5. QBot shot
-        appState.navigate('qbot');
-        await waitMs(220);
-        await waitPaint();
-        await window.qoder.app.capturePage('S12-qbot.png');
         return;
       }
 
@@ -1010,8 +978,6 @@ export const App: React.FC = () => {
           ['memory', 'S13-settings-memory.png'],
           ['hooks', 'S13-settings-hooks.png'],
           ['taskRuntime', 'S13-settings-task-runtime.png'],
-          ['voice', 'S13-settings-voice.png'],
-          ['dataImport', 'S13-settings-data-import.png'],
           ['codeSecurity', 'S13-settings-code-security.png'],
         ];
         for (const [tab, file] of s13SettingsShots) {
@@ -1020,12 +986,6 @@ export const App: React.FC = () => {
           await waitPaint();
           await window.qoder.app.capturePage(file);
         }
-
-        // QBot & My Attention
-        appState.navigate('qbot');
-        await waitMs(180);
-        await waitPaint();
-        await window.qoder.app.capturePage('S13-qbot.png');
 
         appState.navigate('my-attention');
         await waitMs(180);
@@ -1136,18 +1096,10 @@ export const App: React.FC = () => {
         return <ChatView />;
       case 'automations':
         return <AutomationsView />;
-      case 'qbot':
-        return <QBotView />;
       case 'my-attention':
         return <MyAttentionView />;
       case 'extensions':
         return <ExtensionsView />;
-      case 'repo-wiki':
-        return <RepoWikiView />;
-      case 'knowledge-base':
-        return <KnowledgeBaseView />;
-      case 'sites':
-        return <SitesView />;
       default:
         return <NewTaskView />;
     }

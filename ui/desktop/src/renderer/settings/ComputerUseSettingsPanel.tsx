@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Cpu, ExternalLink, Globe, Info, ShieldCheck } from 'lucide-react';
+import { Camera, Cpu, Globe, Info, ShieldCheck } from 'lucide-react';
 import type { ComputerUseRuntimeStatus } from '../../shared/computerUse';
 import type { AppSettings } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
@@ -187,26 +187,9 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span>
                     {cu.browser.connectorEnabled
-                      ? '1 browser profile bridge armed.'
-                      : '0 browser instances connected.'}
+                      ? 'Browser Playwright MCP bridge enabled.'
+                      : 'Browser connector disabled.'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      pushToast('Chrome connector extension ID: oknkojfamnpljdfpinkhbibicojelkoj (Manifest V3 bridge)')
-                    }
-                    style={{
-                      color: 'var(--accent)',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 3,
-                    }}
-                  >
-                    <span>Install browser extension</span>
-                    <ExternalLink size={11} />
-                  </button>
                 </div>
               </div>
             </div>

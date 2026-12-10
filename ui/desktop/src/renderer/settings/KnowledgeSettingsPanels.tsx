@@ -467,7 +467,7 @@ export const AgentsSettingsPanel: React.FC<{
     setSkillsText('');
     setSystemPrompt('');
     setShowCreate(false);
-    pushToast('Agent profile saved to ~/.qoder-vibe/agents', 'success');
+    pushToast('Agent profile saved locally', 'success');
     await loadAgents();
   };
 

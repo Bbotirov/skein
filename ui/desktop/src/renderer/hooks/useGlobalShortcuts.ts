@@ -86,7 +86,7 @@ export function useGlobalShortcuts(): void {
       }
       if (matches('nav.cycleView', 'Ctrl+Tab')) {
         e.preventDefault();
-        const cycle = ['new-task', 'automations', 'qbot', 'my-attention', 'extensions'] as const;
+        const cycle = ['new-task', 'automations', 'my-attention', 'extensions'] as const;
         const idx = cycle.indexOf(store.activeView as (typeof cycle)[number]);
         const nextView = cycle[(idx + 1) % cycle.length];
         store.navigate(nextView);
@@ -95,16 +95,6 @@ export function useGlobalShortcuts(): void {
       if (matches('task.switchModel', 'Ctrl+/')) {
         e.preventDefault();
         store.setOpenModal('manageModels');
-        return;
-      }
-      if (matches('voice.toggle', 'Ctrl+Shift+V')) {
-        e.preventDefault();
-        store.pushToast('Voice input hotkey triggered (Settings → Voice)', 'info');
-        return;
-      }
-      if (matches('system.feedback', 'Ctrl+Alt+F')) {
-        e.preventDefault();
-        store.setOpenModal('feedback');
         return;
       }
       if (matches('system.quickNote', 'Ctrl+9')) {

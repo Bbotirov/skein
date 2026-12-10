@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Terminal,
-  Plus,
   ArrowUpRight,
   CircleX,
   Wrench,
@@ -23,7 +22,6 @@ export const RightDock: React.FC = () => {
   const expandedProcessId = useAppStore((s) => s.rightDockExpandedProcessId);
   const setExpandedProcessId = useAppStore((s) => s.setRightDockExpandedProcessId);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
-  const pushToast = useAppStore((s) => s.pushToast);
 
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const backgroundProcesses = useSessionStore((s) => s.backgroundProcesses);
@@ -40,7 +38,6 @@ export const RightDock: React.FC = () => {
   const [skillNames, setSkillNames] = useState<string[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([]);
   const taskRuntime = useSettingsStore((s) => s.settings.taskRuntime);
-  const quickNoteExperiment = useSettingsStore((s) => s.settings.experiments.quickNote);
 
   useEffect(() => {
     if (window.qoder?.knowledge) {
@@ -405,15 +402,12 @@ export const RightDock: React.FC = () => {
           >
             {t('dock.artifact')}
           </button>
-          <button
-            type="button"
-            aria-label="Add artifact"
-            onClick={() => pushToast('Artifact viewer ready in S5+')}
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <Plus size={14} />
-          </button>
         </div>
+        {!collapsed.artifact && artifacts.length === 0 && (
+          <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }}>
+            {t('dock.noArtifacts')}
+          </div>
+        )}
         {!collapsed.artifact && artifacts.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {artifacts.map((art) => (
@@ -474,14 +468,6 @@ export const RightDock: React.FC = () => {
           >
             {t('dock.source')}
           </button>
-          <button
-            type="button"
-            aria-label="Add source"
-            onClick={() => pushToast('Add workspace source file')}
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <Plus size={14} />
-          </button>
         </div>
         {!collapsed.source && (
           <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }}>
@@ -491,21 +477,8 @@ export const RightDock: React.FC = () => {
       </section>
       )}
 
-      {/* Knowledge */}
-      {isSectionVisible('knowledge') && (
-      <section>
-        <button
-          type="button"
-          onClick={() => toggleSection('knowledge')}
-          style={{ width: '100%', textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 4 }}
-        >
-          {t('dock.knowledge')}
-        </button>
-      </section>
-      )}
-
       {/* Quick Notes */}
-      {isSectionVisible('quickNotes') && quickNoteExperiment && (
+      {isSectionVisible('quickNotes') && (
         <section data-testid="right-dock-quick-notes">
           <button
             type="button"

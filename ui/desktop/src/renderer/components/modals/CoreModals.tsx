@@ -475,11 +475,11 @@ export const CoreModals: React.FC = () => {
             <button
               type="button"
               className="qv-btn qv-btn-accent"
-              disabled={!wsName.trim()}
+              disabled={!wsName.trim() || !wsPath.trim()}
               onClick={async () => {
                 await addWorkspace({
                   name: wsName.trim(),
-                  path: wsPath.trim() || 'C:\\Users\\user\\Desktop\\Agent-Workspace',
+                  path: wsPath.trim(),
                   icon: wsIcon,
                   color: wsColor,
                   indexed: wsIndex,
@@ -576,9 +576,6 @@ export const CoreModals: React.FC = () => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <input type="radio" className="qv-radio" checked readOnly /> {t('dialogs.runLocally')}
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-faint)' }}>
-                    <input type="radio" className="qv-radio" disabled /> {t('dialogs.runInCloud')}
                   </label>
                 </div>
               </div>

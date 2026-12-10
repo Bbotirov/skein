@@ -4,9 +4,6 @@ import {
   Search,
   RefreshCw,
   SlidersHorizontal,
-  GitFork,
-  BookOpen,
-  AppWindow,
   Sparkles,
 } from 'lucide-react';
 import qoduck2 from '../../../resources/branding/Qoduck02-D2T2IjPH.webp';
@@ -15,8 +12,6 @@ import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
-
-export { QBotView } from './QBotView';
 
 export const MyAttentionView: React.FC = () => {
   const { t } = useTranslation();
@@ -504,138 +499,6 @@ export const ExtensionsView: React.FC = () => {
             </div>
           </>
         )}
-      </div>
-    </div>
-  );
-};
-
-export const RepoWikiView: React.FC = () => {
-  const { t } = useTranslation();
-  const [tab, setTab] = useState<'all' | 'generated' | 'notGenerated'>('all');
-
-  return (
-    <div style={{ flex: 1, minHeight: 0, padding: '24px 36px', overflowY: 'auto' }}>
-      <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('views.repoWikiBanner')}</h1>
-          <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>{t('views.repoWikiPromo')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          {(['all', 'generated', 'notGenerated'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setTab(k)}
-              className="qv-btn"
-              style={{
-                background: tab === k ? 'var(--bg-active)' : 'transparent',
-                borderColor: tab === k ? 'var(--border-strong)' : 'transparent',
-              }}
-            >
-              {k === 'all' ? t('views.filterAll') : k === 'generated' ? 'Generated' : 'Not generated'}
-            </button>
-          ))}
-        </div>
-        <div
-          style={{
-            minHeight: 240,
-            borderRadius: 12,
-            border: '1px dashed var(--border-default)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            textAlign: 'center',
-            padding: 24,
-          }}
-        >
-          <GitFork size={22} style={{ color: 'var(--text-muted)' }} />
-          <div style={{ fontSize: 14, fontWeight: 600 }}>{t('views.noEligibleProjects')}</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('views.noEligibleProjectsHint')}</div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export const KnowledgeBaseView: React.FC = () => {
-  const { t } = useTranslation();
-  const pushToast = useAppStore((s) => s.pushToast);
-
-  return (
-    <div style={{ flex: 1, minHeight: 0, padding: '24px 36px', overflowY: 'auto' }}>
-      <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('views.knowledgeBanner')}</h1>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>{t('views.knowledgeSub')}</p>
-        </div>
-        <div
-          style={{
-            minHeight: 260,
-            borderRadius: 12,
-            border: '1px dashed var(--border-default)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 10,
-            textAlign: 'center',
-            padding: 24,
-          }}
-        >
-          <BookOpen size={22} style={{ color: 'var(--text-muted)' }} />
-          <div style={{ fontSize: 14, fontWeight: 600 }}>{t('views.noKnowledgeBases')}</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('views.noKnowledgeBasesHint')}</div>
-          <button
-            type="button"
-            className="qv-btn qv-btn-accent"
-            onClick={() => pushToast(t('views.localModeHiddenHint'))}
-          >
-            {t('views.createKnowledgeBase')}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export const SitesView: React.FC = () => {
-  const { t } = useTranslation();
-  const pushToast = useAppStore((s) => s.pushToast);
-
-  return (
-    <div style={{ flex: 1, minHeight: 0, padding: '24px 36px', overflowY: 'auto' }}>
-      <div style={{ maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('views.sitesBanner')}</h1>
-          <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>{t('views.localModeHiddenHint')}</p>
-        </div>
-        <div
-          style={{
-            minHeight: 260,
-            borderRadius: 12,
-            border: '1px dashed var(--border-default)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 10,
-            textAlign: 'center',
-            padding: 24,
-          }}
-        >
-          <AppWindow size={22} style={{ color: 'var(--text-muted)' }} />
-          <div style={{ fontSize: 14, fontWeight: 600 }}>{t('views.sitesEmptyTitle')}</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('views.sitesEmptySub')}</div>
-          <button
-            type="button"
-            className="qv-btn qv-btn-accent"
-            onClick={() => pushToast(t('views.localModeHiddenHint'))}
-          >
-            {t('views.createSite')}
-          </button>
-        </div>
       </div>
     </div>
   );

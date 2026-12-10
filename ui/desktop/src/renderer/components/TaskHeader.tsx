@@ -2,10 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MoreHorizontal,
-  ChevronDown,
   GitBranch,
-  Zap,
-  ListChecks,
   PanelRight,
   Columns2,
 } from 'lucide-react';
@@ -81,12 +78,6 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           </span>
         )}
 
-        {task.qbotName && (
-          <span data-testid="task-qbot-badge" className="qv-badge-beta" style={{ flexShrink: 0 }}>
-            QBot: {task.qbotName}
-          </span>
-        )}
-
         <button
           type="button"
           className="titlebar-icon-btn"
@@ -101,11 +92,11 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <button
-          type="button"
-          onClick={() => pushToast(isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline'))}
+        <span
+          title={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
+          aria-label={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
           style={{
-            height: 26,
+            height: 24,
             padding: '0 8px',
             borderRadius: 9999,
             border: '1px solid var(--border-subtle)',
@@ -114,19 +105,19 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
             alignItems: 'center',
             gap: 6,
             color: 'var(--text-secondary)',
-            fontSize: 12,
+            fontSize: 11.5,
           }}
         >
           <span
             style={{
-              width: 8,
-              height: 8,
+              width: 7,
+              height: 7,
               borderRadius: 9999,
               background: isRunning ? 'var(--accent)' : 'var(--ok)',
             }}
           />
-          <ChevronDown size={12} />
-        </button>
+          <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>
+        </span>
 
         <button
           type="button"
@@ -146,24 +137,6 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           }}
         >
           <GitBranch size={15} />
-        </button>
-
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          title={t('taskHeader.diagnostics')}
-          onClick={() => pushToast(`${task.modelId} · ${task.effort} · Context ${task.contextPercent}%`)}
-        >
-          <Zap size={15} />
-        </button>
-
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          title={t('taskHeader.toggleProcesses')}
-          onClick={toggleRightDock}
-        >
-          <ListChecks size={15} />
         </button>
 
         <button

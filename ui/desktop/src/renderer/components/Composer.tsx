@@ -8,14 +8,10 @@ import {
   ShieldAlert,
   ChevronDown,
   ChevronRight,
-  Mic,
   ArrowUp,
   Square,
-  AudioLines,
   Target,
   ListTodo,
-  Presentation,
-  AppWindow,
   History,
   Puzzle,
   Sparkles,
@@ -473,7 +469,7 @@ export const Composer: React.FC<ComposerProps> = ({
             }
           }}
           rows={2}
-          placeholder={t('composer.placeholderDictate')}
+          placeholder={mode === 'new-task' ? t('composer.placeholderAsk') : t('composer.placeholderContinue')}
           style={{
             width: '100%',
             resize: 'none',
@@ -637,24 +633,8 @@ export const Composer: React.FC<ComposerProps> = ({
 
             <button
               type="button"
-              title="Voice input"
-              aria-label="Voice input"
-              onClick={() => pushToast(t('composer.voiceUnavailable'))}
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: 7,
-                display: 'grid',
-                placeItems: 'center',
-                color: 'var(--text-muted)',
-              }}
-            >
-              <Mic size={15} />
-            </button>
-
-            <button
-              type="button"
               aria-label={isStreaming ? t('transcript.stop') : 'Send'}
+              disabled={!isStreaming && text.trim().length === 0 && allAttachments.length === 0}
               onClick={handleSubmit}
               style={{
                 width: 30,
@@ -664,14 +644,17 @@ export const Composer: React.FC<ComposerProps> = ({
                 color: 'var(--on-accent)',
                 display: 'grid',
                 placeItems: 'center',
+                opacity: !isStreaming && text.trim().length === 0 && allAttachments.length === 0 ? 0.45 : 1,
+                cursor:
+                  !isStreaming && text.trim().length === 0 && allAttachments.length === 0
+                    ? 'default'
+                    : 'pointer',
               }}
             >
               {isStreaming ? (
                 <Square size={12} fill="currentColor" />
-              ) : text.trim().length > 0 || allAttachments.length > 0 ? (
-                <ArrowUp size={15} strokeWidth={2.3} />
               ) : (
-                <AudioLines size={15} />
+                <ArrowUp size={15} strokeWidth={2.3} />
               )}
             </button>
           </div>
@@ -756,32 +739,6 @@ export const Composer: React.FC<ComposerProps> = ({
               <span>{t('composer.plan')}</span>
             </span>
             <span className="menu-shortcut">Shift+Tab</span>
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              setOpenMenu(null);
-              pushToast('PPT plugin shortcut queued');
-            }}
-          >
-            <span className="menu-item-left">
-              <Presentation size={14} />
-              <span>{t('composer.ppt')}</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              setOpenMenu(null);
-              navigate('sites');
-            }}
-          >
-            <span className="menu-item-left">
-              <AppWindow size={14} />
-              <span>{t('composer.sites')}</span>
-            </span>
           </button>
           <button
             type="button"
@@ -906,16 +863,6 @@ export const Composer: React.FC<ComposerProps> = ({
                 }}
               >
                 <span>{t('composer.manageSkills')}</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setOpenMenu(null);
-                  navigate('extensions', { extensionsTab: 'skills' });
-                }}
-              >
-                <span>{t('composer.exploreSkills')}</span>
               </button>
             </div>
           )}

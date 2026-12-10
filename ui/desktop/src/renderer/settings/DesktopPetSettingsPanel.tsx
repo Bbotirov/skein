@@ -72,7 +72,7 @@ export const DesktopPetSettingsPanel: React.FC<{
               <div>
                 <div style={{ fontSize: 13.5, fontWeight: 500 }}>Current appearance</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                  Built-in Qoduck, Kleidis Dog, and Petdex packs from ~/.qoder-vibe/pets
+                  Built-in Qoduck, Kleidis Dog, and local Petdex packs
                 </div>
               </div>
             </div>
@@ -187,22 +187,6 @@ export const DesktopPetSettingsPanel: React.FC<{
                 onChange={(e) => void update({ desktopPet: { activityWidth: Number(e.target.value) } })}
               />
             </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Top of screen */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Top of screen</span>
-        <div style={cardStyle}>
-          <div style={{ ...rowStyle, borderBottom: 'none' }}>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 500 }}>Show Dynamic Island</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                Dynamic Island currently supports macOS only.
-              </div>
-            </div>
-            <Toggle checked={dp.dynamicIsland} onChange={(v) => void update({ desktopPet: { dynamicIsland: v } })} />
           </div>
         </div>
       </div>

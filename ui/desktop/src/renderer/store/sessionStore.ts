@@ -327,6 +327,18 @@ export function reduceStreamEventOnMessages(
   return next;
 }
 
+function loadInitialQuickNotes(): string {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('skein.quickNotes');
+      if (saved !== null) return saved;
+    }
+  } catch {
+    // Ignore storage errors in non-browser tests
+  }
+  return '';
+}
+
 export const useSessionStore = create<SessionState>((set, get) => ({
   workspaces: [],
   activeWorkspaceId: null,
@@ -346,7 +358,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   todosByTask: {},
   artifacts: [],
   sources: [],
-  quickNotesText: 'Local workspace notes — persisted locally.',
+  quickNotesText: loadInitialQuickNotes(),
   automations: [],
   pendingComposerAttachments: [],
 
@@ -1008,7 +1020,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }));
   },
 
-  setQuickNotesText: (text) => set({ quickNotesText: text }),
+  setQuickNotesText: (text) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('skein.quickNotes', text);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    set({ quickNotesText: text });
+  },
 
   addAutomation: (item) =>
     set((s) => ({

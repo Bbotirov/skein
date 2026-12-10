@@ -333,13 +333,12 @@ const BUILTIN_PLUGINS: BuiltinPluginDef[] = [
   { id: 'local-fs', name: 'Workspace Filesystem', description: 'Read, Edit, Write, Glob, and Grep tools', badge: 'Core' },
   { id: 'git-tools', name: 'Git & Worktrees', description: 'Status, diff, commit helpers, and worktree inspection', badge: 'Core' },
   { id: 'computer-use', name: 'Windows Computer Use & AppShot', description: 'Screen capture, UIA tree, and native window actions', badge: 'Native' },
-  { id: 'voice-notes', name: 'Voice & Dictation', description: 'Push-to-talk speech capture and Recording Notes', badge: 'Local' },
 ];
 
 const BUILTIN_COMMANDS = [
   { cmd: '/plan', desc: 'Switch turn into structured planning workflow' },
   { cmd: '/compact', desc: 'Summarize conversation history to save context window' },
-  { cmd: '/memory', desc: 'Search or write local memory notes (~/.qoder-vibe/memory)' },
+  { cmd: '/memory', desc: 'Search or write local Goose memory blocks' },
   { cmd: '/skill', desc: 'Load a SKILL.md procedure into active turn context' },
   { cmd: '/subagent', desc: 'Spawn an isolated sidechain worker with its own prompt' },
   { cmd: '/computer', desc: 'Invoke Windows Computer Use inspection & actions' },

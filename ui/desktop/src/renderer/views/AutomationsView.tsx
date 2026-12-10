@@ -33,7 +33,6 @@ export const AutomationsView: React.FC = () => {
     keepAwake: false,
   });
   const [tab, setTab] = useState<'automations' | 'templates' | 'history'>('automations');
-  const [filter, setFilter] = useState<'all' | 'local' | 'remote'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name'>('newest');
   const [runningId, setRunningId] = useState<string | null>(null);
   const prevHistoryLenRef = useRef<number | null>(null);
@@ -58,12 +57,12 @@ export const AutomationsView: React.FC = () => {
   }, []);
 
   const visibleAutomations = useMemo(() => {
-    const base = snapshot.automations.filter((a) => (filter === 'all' ? true : a.location === filter));
+    const base = snapshot.automations;
     if (sortBy === 'name') {
       return [...base].sort((a, b) => a.name.localeCompare(b.name));
     }
     return base;
-  }, [snapshot.automations, filter, sortBy]);
+  }, [snapshot.automations, sortBy]);
 
   const handleRunNow = async (id: string): Promise<void> => {
     if (!window.qoder?.automations) return;
@@ -194,25 +193,6 @@ export const AutomationsView: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ display: 'inline-flex', background: 'var(--bg-raised)', borderRadius: 8, padding: 2, border: '1px solid var(--border-subtle)' }}>
-              {(['all', 'local', 'remote'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setFilter(f)}
-                  style={{
-                    height: 24,
-                    padding: '0 10px',
-                    borderRadius: 6,
-                    fontSize: 12,
-                    background: filter === f ? 'var(--bg-active)' : 'transparent',
-                    color: filter === f ? 'var(--text-primary)' : 'var(--text-muted)',
-                  }}
-                >
-                  {t(`views.filter${f.charAt(0).toUpperCase() + f.slice(1)}`)}
-                </button>
-              ))}
-            </div>
             <select
               className="qv-select"
               style={{ height: 28, fontSize: 12 }}

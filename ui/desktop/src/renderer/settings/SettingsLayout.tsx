@@ -8,29 +8,20 @@ import {
   Bell,
   Keyboard,
   Palette,
-  Mic,
   Bird,
-  Download,
   Cpu,
   Boxes,
   Brain,
   MousePointerClick,
-  Globe,
   Wifi,
   LayoutGrid,
   Bot,
-  Users,
   Anchor,
-  Smartphone,
-  Server,
-  MonitorSmartphone,
-  CloudOff,
   GitBranch,
   FolderGit2,
   Database,
   ShieldCheck,
   Archive,
-  FlaskConical,
 } from 'lucide-react';
 import { useAppStore, type SettingsPageId } from '../store/appStore';
 import { SettingsPageContent } from './SettingsPages';
@@ -42,7 +33,7 @@ interface SettingsNavItem {
 }
 
 interface SettingsGroup {
-  groupKey: 'account' | 'management' | 'extensions' | 'devices' | 'coding' | 'other';
+  groupKey: 'account' | 'management' | 'extensions' | 'coding' | 'other';
   items: SettingsNavItem[];
 }
 
@@ -55,9 +46,7 @@ const GROUPS: SettingsGroup[] = [
       { id: 'myAttention', Icon: Bell },
       { id: 'keyboardShortcuts', Icon: Keyboard },
       { id: 'appearance', Icon: Palette },
-      { id: 'voice', Icon: Mic },
       { id: 'desktopPet', Icon: Bird },
-      { id: 'dataImport', Icon: Download },
     ],
   },
   {
@@ -67,7 +56,6 @@ const GROUPS: SettingsGroup[] = [
       { id: 'models', Icon: Boxes },
       { id: 'memory', Icon: Brain },
       { id: 'computerUse', Icon: MousePointerClick },
-      { id: 'builtinBrowser', Icon: Globe },
       { id: 'network', Icon: Wifi },
     ],
   },
@@ -76,17 +64,7 @@ const GROUPS: SettingsGroup[] = [
     items: [
       { id: 'extensionManagement', Icon: LayoutGrid },
       { id: 'agent', Icon: Bot, beta: true },
-      { id: 'agentTeam', Icon: Users, beta: true },
       { id: 'hooks', Icon: Anchor },
-    ],
-  },
-  {
-    groupKey: 'devices',
-    items: [
-      { id: 'mobile', Icon: Smartphone },
-      { id: 'sshServers', Icon: Server },
-      { id: 'remoteDevices', Icon: MonitorSmartphone },
-      { id: 'cloud', Icon: CloudOff },
     ],
   },
   {
@@ -102,7 +80,6 @@ const GROUPS: SettingsGroup[] = [
     groupKey: 'other',
     items: [
       { id: 'archived', Icon: Archive },
-      { id: 'experiments', Icon: FlaskConical },
     ],
   },
 ];

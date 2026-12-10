@@ -31,7 +31,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onOpenAbout,
   onExportMarkdown,
   canExportSession = false,
-  onNotify,
   rightSlot,
   hideMenuBar = false,
 }) => {
@@ -84,12 +83,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     } catch {
       // Ignore unsupported execCommand in synthetic targets
     }
-  };
-
-  const handleCheckUpdates = async () => {
-    setOpenMenu(null);
-    const info = await window.qoder.app.getInfo();
-    onNotify?.(t('menu.upToDate', { version: info.version }));
   };
 
   return (
@@ -317,9 +310,17 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
             {openMenu === 'help' && (
               <>
-                <button type="button" className="menu-item" onClick={() => void handleCheckUpdates()}>
-                  <span>{t('menu.checkUpdates')}</span>
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    void window.qoder.app.openDataDir();
+                  }}
+                >
+                  <span>{t('settings.general.openFolder')}</span>
                 </button>
+                <div className="menu-separator" />
                 <button
                   type="button"
                   className="menu-item"

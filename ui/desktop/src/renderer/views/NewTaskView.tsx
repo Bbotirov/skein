@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, PanelRight, Columns2, Upload } from 'lucide-react';
+import { PanelRight, Columns2, Upload } from 'lucide-react';
 import qoduckSticker from '../../../resources/branding/Qoduck01-Dwn546pz.webp';
 import { hasExternalFileTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
@@ -20,9 +20,6 @@ export const NewTaskView: React.FC = () => {
   const dailyCounts = useSessionStore((s) => s.dailyCounts);
   const createTask = useSessionStore((s) => s.createTask);
 
-  const [role, setRole] = useState<'roleDefault' | 'roleFullstack' | 'roleArchitect' | 'roleReviewer'>('roleDefault');
-  const [roleOpen, setRoleOpen] = useState(false);
-  const [cardTab, setCardTab] = useState<'sessions' | 'usage'>('sessions');
   const [dropActive, setDropActive] = useState(false);
   const dropDepthRef = useRef(0);
 
@@ -155,48 +152,15 @@ export const NewTaskView: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              position: 'relative',
             }}
           >
             <span>{t('home.whatCanBuild')}</span>
-            <button
-              type="button"
-              onClick={() => setRoleOpen((v) => !v)}
-              style={{
-                color: 'var(--text-secondary)',
-                borderBottom: '1px solid var(--border-strong)',
-                paddingBottom: 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 3,
-              }}
-            >
-              <span>{t(`home.${role}`)}</span>
-              <ChevronDown size={13} />
-            </button>
+            <span style={{ color: 'var(--text-secondary)' }}>{t('home.roleDefault')}</span>
             <span>{t('home.helpYouBuild')}</span>
-
-            {roleOpen && (
-              <div className="menu-popup" style={{ position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', marginTop: 6, minWidth: 180 }}>
-                {(['roleDefault', 'roleFullstack', 'roleArchitect', 'roleReviewer'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    className="menu-item"
-                    onClick={() => {
-                      setRole(r);
-                      setRoleOpen(false);
-                    }}
-                  >
-                    <span>{t(`home.${r}`)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Sessions / Credits Heatmap Card (53-new-task.png) */}
+        {/* Sessions Activity Heatmap Card */}
         <div
           style={{
             width: '100%',
@@ -209,26 +173,9 @@ export const NewTaskView: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 12.5 }}>
-              <button
-                type="button"
-                onClick={() => setCardTab('sessions')}
-                style={{
-                  fontWeight: cardTab === 'sessions' ? 600 : 400,
-                  color: cardTab === 'sessions' ? 'var(--text-primary)' : 'var(--text-muted)',
-                }}
-              >
+              <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                 {t('home.sessionsTab')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setCardTab('usage')}
-                style={{
-                  fontWeight: cardTab === 'usage' ? 600 : 400,
-                  color: cardTab === 'usage' ? 'var(--text-primary)' : 'var(--text-muted)',
-                }}
-              >
-                {t('home.usageTab')}
-              </button>
+              </span>
             </div>
           </div>
 
@@ -242,7 +189,7 @@ export const NewTaskView: React.FC = () => {
                       width: '100%',
                       aspectRatio: '1 / 1',
                       borderRadius: 2,
-                      background: cellColor(cardTab === 'usage' && lvl > 0 ? Math.max(1, lvl - 1) : lvl),
+                      background: cellColor(lvl),
                     }}
                   />
                 ))}

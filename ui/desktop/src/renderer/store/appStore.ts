@@ -4,12 +4,8 @@ export type MainView =
   | 'new-task'
   | 'chat'
   | 'automations'
-  | 'qbot'
   | 'my-attention'
   | 'extensions'
-  | 'repo-wiki'
-  | 'knowledge-base'
-  | 'sites'
   | 'settings';
 
 export type SettingsPageId =
@@ -18,29 +14,20 @@ export type SettingsPageId =
   | 'myAttention'
   | 'keyboardShortcuts'
   | 'appearance'
-  | 'voice'
   | 'desktopPet'
-  | 'dataImport'
   | 'taskRuntime'
   | 'models'
   | 'memory'
   | 'computerUse'
-  | 'builtinBrowser'
   | 'network'
   | 'extensionManagement'
   | 'agent'
-  | 'agentTeam'
   | 'hooks'
-  | 'mobile'
-  | 'sshServers'
-  | 'remoteDevices'
-  | 'cloud'
   | 'git'
   | 'worktrees'
   | 'workspaceIndex'
   | 'codeSecurity'
-  | 'archived'
-  | 'experiments';
+  | 'archived';
 
 export type ModalId =
   | 'none'
@@ -50,9 +37,7 @@ export type ModalId =
   | 'manageModels'
   | 'addModel'
   | 'quickNotes'
-  | 'about'
-  | 'feedback'
-  | 'helpShortcuts';
+  | 'about';
 
 export interface HistoryEntry {
   view: MainView;
@@ -78,7 +63,6 @@ interface AppState {
   rightDockExpandedProcessId: string | null;
   layoutWideSplit: boolean;
   openModal: ModalId;
-  pinnedRailItems: Array<'repo-wiki' | 'knowledge-base' | 'sites'>;
   windowWidth: number;
   toasts: ToastItem[];
 
@@ -101,7 +85,6 @@ interface AppState {
   setRightDockExpandedProcessId: (id: string | null) => void;
   toggleLayoutWideSplit: () => void;
   setOpenModal: (modal: ModalId) => void;
-  togglePinRailItem: (item: 'repo-wiki' | 'knowledge-base' | 'sites') => void;
   setWindowWidth: (width: number) => void;
   pushToast: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
@@ -119,7 +102,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightDockExpandedProcessId: null,
   layoutWideSplit: false,
   openModal: 'none',
-  pinnedRailItems: ['repo-wiki', 'knowledge-base', 'sites'],
   windowWidth: 1445,
   toasts: [],
 
@@ -199,13 +181,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleLayoutWideSplit: () => set((s) => ({ layoutWideSplit: !s.layoutWideSplit })),
 
   setOpenModal: (modal) => set({ openModal: modal }),
-
-  togglePinRailItem: (item) =>
-    set((s) => ({
-      pinnedRailItems: s.pinnedRailItems.includes(item)
-        ? s.pinnedRailItems.filter((x) => x !== item)
-        : [...s.pinnedRailItems, item],
-    })),
 
   setWindowWidth: (width) => set({ windowWidth: width }),
 

@@ -4,18 +4,14 @@ import {
   Plus,
   CalendarClock,
   Search,
-  Laptop,
-  Cloud,
   Folder,
   MoreHorizontal,
   Pin,
 } from 'lucide-react';
 import { hasWorkspaceDropTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
-import { useQBotStore } from '../store/qbotStore';
 import { useSessionStore, type TaskItem } from '../store/sessionStore';
 import { handleWorkspaceFolderDrop } from '../utils/dndFiles';
-import { QBOT_AVATAR_MAP } from '../views/QBotView';
 import { LeftRail } from './LeftRail';
 import { TaskContextMenu } from './TaskContextMenu';
 
@@ -28,7 +24,6 @@ export const Sidebar: React.FC = () => {
   const navigate = useAppStore((s) => s.navigate);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const setLeftSidebarWidth = useAppStore((s) => s.setLeftSidebarWidth);
-  const pushToast = useAppStore((s) => s.pushToast);
 
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
@@ -71,20 +66,6 @@ export const Sidebar: React.FC = () => {
     windowWidth >= 1100 &&
     (activeView === 'new-task' || activeView === 'chat' || activeView === 'automations');
 
-  const isQBotMinimalSidebar = !leftSidebarCollapsed && windowWidth >= 1100 && activeView === 'qbot';
-
-  const qbots = useQBotStore((s) => s.qbots);
-  const selectedQBotId = useQBotStore((s) => s.selectedQBotId);
-  const setSelectedQBotId = useQBotStore((s) => s.setSelectedQBotId);
-  const openQBotCreateModal = useQBotStore((s) => s.openCreateModal);
-  const loadQBots = useQBotStore((s) => s.loadQBots);
-
-  useEffect(() => {
-    if (isQBotMinimalSidebar) {
-      void loadQBots();
-    }
-  }, [isQBotMinimalSidebar, loadQBots]);
-
   const handleDragStart = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -100,74 +81,11 @@ export const Sidebar: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
-  if (!showFullSidebar && !isQBotMinimalSidebar) {
+  if (!showFullSidebar) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 2 }}>
         <LeftRail />
       </div>
-    );
-  }
-
-  if (isQBotMinimalSidebar) {
-    return (
-      <aside style={{ width: 230, display: 'flex', flexDirection: 'column', gap: 14, padding: '4px 4px 0 2px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 48 }}>
-          <button
-            type="button"
-            className="qv-input"
-            style={{ flex: 1, height: 30, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-muted)', padding: '0 10px' }}
-            onClick={() => setOpenModal('globalSearch')}
-          >
-            <Search size={13} />
-            <span style={{ fontSize: 12.5 }}>{t('nav.search')}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="qbot-sidebar-add-btn"
-            className="qv-btn"
-            style={{ width: 30, height: 30, padding: 0 }}
-            title={t('views.createFirstQbot')}
-            aria-label="Create QBot"
-            onClick={() => openQBotCreateModal()}
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-
-        <div style={{ flex: 1, display: 'flex', gap: 10, minHeight: 0 }}>
-          <div style={{ alignSelf: 'center' }}>
-            <LeftRail />
-          </div>
-          {qbots.length === 0 ? (
-            <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-faint)', fontSize: 12.5 }}>
-              {t('views.qbotNoBots')}
-            </div>
-          ) : (
-            <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {qbots.map((bot) => (
-                <button
-                  key={bot.id}
-                  type="button"
-                  className="task-row"
-                  data-active={selectedQBotId === bot.id}
-                  onClick={() => setSelectedQBotId(bot.id)}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <img
-                      src={QBOT_AVATAR_MAP[bot.avatar]}
-                      alt={bot.name}
-                      style={{ width: 18, height: 18, borderRadius: 9999, flexShrink: 0 }}
-                    />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {bot.name}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </aside>
     );
   }
 
@@ -215,41 +133,6 @@ export const Sidebar: React.FC = () => {
           <Search size={16} />
           <span>{t('nav.search')}</span>
         </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 8px 2px' }}>
-          <button
-            type="button"
-            title={t('nav.local')}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 7,
-              background: 'var(--bg-active)',
-              border: '1px solid var(--border-strong)',
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <Laptop size={14} />
-          </button>
-          <button
-            type="button"
-            title={t('nav.cloud')}
-            onClick={() => pushToast(t('nav.cloud'))}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 7,
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--text-muted)',
-              opacity: 0.45,
-            }}
-          >
-            <Cloud size={14} />
-          </button>
-        </div>
       </div>
 
       {/* Lower section: Floating LeftRail + Workspaces & Recent Tasks */}

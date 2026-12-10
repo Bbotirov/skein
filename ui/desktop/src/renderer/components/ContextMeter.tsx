@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowDown } from 'lucide-react';
 
 export interface ContextMeterProps {
   percent: number;
@@ -6,7 +7,11 @@ export interface ContextMeterProps {
   onScrollToBottom?: () => void;
 }
 
-export const ContextMeter: React.FC<ContextMeterProps> = ({ percent }) => {
+export const ContextMeter: React.FC<ContextMeterProps> = ({
+  percent,
+  showScrollButton = false,
+  onScrollToBottom,
+}) => {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
 
   return (
@@ -35,6 +40,18 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({ percent }) => {
       <span style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 28, textAlign: 'right' }}>
         {clamped}%
       </span>
+      {showScrollButton && onScrollToBottom && (
+        <button
+          type="button"
+          className="titlebar-icon-btn"
+          style={{ width: 20, height: 20 }}
+          aria-label="Scroll to bottom"
+          title="Scroll to bottom"
+          onClick={onScrollToBottom}
+        >
+          <ArrowDown size={12} />
+        </button>
+      )}
     </div>
   );
 };

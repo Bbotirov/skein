@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   Anchor,
   Bell,
-  BellRing,
   ChevronDown,
   FolderOpen,
   HelpCircle,
@@ -14,7 +13,6 @@ import {
   Shield,
   ShieldCheck,
   Sun,
-  Terminal,
   Trash2,
 } from 'lucide-react';
 import qoduck1 from '../../../resources/branding/Qoduck01-Dwn546pz.webp';
@@ -38,21 +36,14 @@ import { TaskRuntimeSettingsPanel } from './TaskRuntimeSettingsPanel';
 import {
   KeyboardShortcutsPanel,
   MyAttentionSettingsPanel,
-  VoiceSettingsPanel,
 } from './VoiceAndAttentionPanels';
 import {
-  AgentTeamSettingsPanel,
-  DataImportSettingsPanel,
   ExtensionManagementPanel,
   NetworkSettingsPanel,
 } from './DataImportAndNetworkPanels';
 import {
-  CloudSettingsPanel,
   CodeSecuritySettingsPanel,
   GitSettingsPanel,
-  MobileSettingsPanel,
-  RemoteDevicesSettingsPanel,
-  SshServersPanel,
   WorkspaceIndexSettingsPanel,
   WorktreesSettingsPanel,
 } from './CodingAndDevicesPanels';
@@ -530,21 +521,11 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               icon={<HelpCircle size={14} />}
               title={t('settings.general.waitingForAnswer')}
               desc={t('settings.general.waitingForAnswerDesc')}
+              last
             >
               <Toggle
                 checked={g.notifications.waitingForAnswer}
                 onChange={(v) => void update({ general: { notifications: { waitingForAnswer: v } } })}
-              />
-            </SettingRow>
-            <SettingRow
-              icon={<BellRing size={14} />}
-              title={t('settings.general.qbotMessage')}
-              desc={t('settings.general.qbotMessageDesc')}
-              last
-            >
-              <Toggle
-                checked={g.notifications.qbotMessage}
-                onChange={(v) => void update({ general: { notifications: { qbotMessage: v } } })}
               />
             </SettingRow>
           </div>
@@ -594,7 +575,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                 {t('common.edit')}
               </button>
             </SettingRow>
-            <SettingRow title={t('settings.general.onWindowClose')}>
+            <SettingRow title={t('settings.general.onWindowClose')} last>
               <select
                 className="qv-select"
                 value={g.tray.onWindowClose}
@@ -603,14 +584,6 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                 <option value="quit">{t('settings.general.quitApp')}</option>
                 <option value="minimizeToTray">{t('settings.general.minimizeToTray')}</option>
               </select>
-            </SettingRow>
-            <SettingRow
-              icon={<Terminal size={14} />}
-              title={t('settings.general.vimMode')}
-              desc={t('settings.general.vimModeDesc')}
-              last
-            >
-              <Toggle checked={g.vimMode} onChange={(v) => void update({ general: { vimMode: v } })} />
             </SettingRow>
           </div>
         </div>
@@ -993,34 +966,6 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
     );
   }
 
-  if (page === 'experiments') {
-    const exp = settings.experiments;
-    const items: Array<[keyof typeof exp, string]> = [
-      ['recoverableSideTasks', 'Recoverable side tasks'],
-      ['multiLevelDelegation', 'Allow multi-level delegation'],
-      ['quickNote', 'Quick Note'],
-      ['responseAnnotations', 'Response annotations'],
-      ['workspaceActions', 'Workspace Actions'],
-      ['recordingNote', 'Recording Note'],
-      ['voiceDiscussion', 'Voice Discussion'],
-    ];
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.experiments')}</h1>
-        <div style={cardStyle}>
-          {items.map(([key, label], idx) => (
-            <SettingRow key={key} title={label} last={idx === items.length - 1}>
-              <Toggle
-                checked={Boolean(exp[key])}
-                onChange={(v) => void update({ experiments: { [key]: v } })}
-              />
-            </SettingRow>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   if (page === 'taskRuntime') {
     return <TaskRuntimeSettingsPanel settings={settings} update={update} />;
   }
@@ -1029,64 +974,16 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
     return <MyAttentionSettingsPanel settings={settings} update={update} />;
   }
 
-  if (page === 'voice') {
-    return <VoiceSettingsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'dataImport') {
-    return <DataImportSettingsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'builtinBrowser') {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.builtinBrowser')}</h1>
-        <div style={cardStyle}>
-          <SettingRow
-            title="Use built-in browser for terminal links"
-            desc="Open URLs clicked in terminal logs or tool outputs inside the Qoder (vibe) workbench"
-            last
-          >
-            <Toggle
-              checked={settings.inAppBrowser.useForTerminalLinks}
-              onChange={(v) => void update({ inAppBrowser: { useForTerminalLinks: v } })}
-            />
-          </SettingRow>
-        </div>
-      </div>
-    );
-  }
-
   if (page === 'network') {
     return <NetworkSettingsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'agentTeam') {
-    return <AgentTeamSettingsPanel settings={settings} update={update} />;
   }
 
   if (page === 'git') {
     return <GitSettingsPanel settings={settings} update={update} />;
   }
 
-  if (page === 'sshServers') {
-    return <SshServersPanel settings={settings} update={update} />;
-  }
-
   if (page === 'keyboardShortcuts') {
     return <KeyboardShortcutsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'mobile') {
-    return <MobileSettingsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'remoteDevices') {
-    return <RemoteDevicesSettingsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'cloud') {
-    return <CloudSettingsPanel />;
   }
 
   if (page === 'worktrees') {

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, Activity } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import type { DesktopPetState, PetPointerSample, PetVisualKey } from '../../shared/pet';
 import { getSpriteMapForPet, getLookFramesForPet } from './petAssets';
 
@@ -262,21 +262,6 @@ export const PetSurface: React.FC = () => {
           pointerEvents: hovered ? 'auto' : 'none',
         }}
       >
-        <button
-          type="button"
-          title="Voice input"
-          onClick={() => void window.qoder.pet.action({ action: 'startVoice' })}
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 9999,
-            display: 'grid',
-            placeItems: 'center',
-            color: '#F2F1E8',
-          }}
-        >
-          <Mic size={13} />
-        </button>
         <button
           type="button"
           title="Toggle Companion Activity"
