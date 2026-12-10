@@ -161,7 +161,7 @@ export const ChatView: React.FC = () => {
               onSend={(prompt, attachments) => sendMessageToTask(task.id, prompt, attachments)}
               onStop={() => stopTask(task.id)}
               onScrollToBottom={() => transcriptRef.current?.scrollToBottom()}
-              onCompact={() => void contextActions.compact()}
+              onCompact={() => contextActions.compact()}
               onClear={() => void contextActions.clear()}
             />
           </div>

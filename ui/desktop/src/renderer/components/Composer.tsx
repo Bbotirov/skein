@@ -42,6 +42,7 @@ import { useSessionStore, type PermissionMode } from '../store/sessionStore';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { ContextMeter } from './ContextMeter';
 import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
+import { ContextPopover } from './composer/ContextPopover';
 import {
   SLASH_ACTIONS,
   buildSlashItems,
@@ -65,7 +66,7 @@ export interface ComposerProps {
   onStop?: () => void;
   onScrollToBottom?: () => void;
   /** Manual compaction of the current task (`/compact`); omitted on the new-task screen. */
-  onCompact?: () => void;
+  onCompact?: () => Promise<boolean> | void;
   /** New Goose session in the same workspace, old one kept in history (`/clear`). */
   onClear?: () => void;
 }
@@ -82,7 +83,7 @@ export const Composer: React.FC<ComposerProps> = ({
 }) => {
   const { t } = useTranslation();
   const [text, setText] = useState('');
-  const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
   const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | null>(null);
   const [historyFilter, setHistoryFilter] = useState('');
   const [isDragOver, setIsDragOver] = useState(false);
@@ -840,9 +841,24 @@ export const Composer: React.FC<ComposerProps> = ({
             percent={contextPercent}
             showScrollButton={Boolean(onScrollToBottom)}
             onScrollToBottom={onScrollToBottom}
+            isOpen={openMenu === 'context'}
+            onOpen={activeTask && onCompact ? () => setOpenMenu(openMenu === 'context' ? null : 'context') : undefined}
           />
         )}
       </div>
+
+      {openMenu === 'context' && activeTask && onCompact && (
+        <ContextPopover
+          percent={contextPercent}
+          windowTokens={activeTask.contextWindow}
+          messages={activeTask.messages}
+          cwd={slashCwd}
+          systemPrompt={activeTask.systemPrompt}
+          isStreaming={isStreaming}
+          onCompress={async () => Boolean(await onCompact())}
+          onClose={() => setOpenMenu(null)}
+        />
+      )}
 
       {/* + Popover Menu (65-composer-plus-menu.png) */}
       {openMenu === 'plus' && (

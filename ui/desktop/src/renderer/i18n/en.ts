@@ -58,6 +58,13 @@ export const en = {
     pinItems: 'Pin navigation items',
     importSession: 'Import session or workspace',
   },
+  contextPopover: {
+    title: 'Context window',
+    description: 'Shows how much context this task uses. Compression summarizes earlier messages; it takes a moment and uses a small number of tokens.',
+    rows: { systemPrompt: 'System prompt', systemTools: 'System tools', skills: 'Skills ({{count}})', messages: 'Messages', other: 'Other' },
+    footnote: '~{{used}} of {{total}} tokens · estimated where the engine does not expose token counts',
+    compress: 'Compress context',
+  },
   taskActions: {
     compact: 'Compact context',
     clear: 'Clear conversation',

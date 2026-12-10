@@ -5,17 +5,32 @@ export interface ContextMeterProps {
   percent: number;
   showScrollButton?: boolean;
   onScrollToBottom?: () => void;
+  /** Opens the Context window popover. */
+  onOpen?: () => void;
+  isOpen?: boolean;
 }
 
 export const ContextMeter: React.FC<ContextMeterProps> = ({
   percent,
   showScrollButton = false,
   onScrollToBottom,
+  onOpen,
+  isOpen = false,
 }) => {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} aria-label={`Context usage ${clamped}%`}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <button
+        type="button"
+        data-testid="context-meter"
+        aria-label={`Context usage ${clamped}%`}
+        aria-expanded={isOpen}
+        title={`Context usage ${clamped}%`}
+        disabled={!onOpen}
+        onClick={onOpen}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 4px', borderRadius: 6, background: isOpen ? 'var(--bg-active)' : 'transparent', cursor: onOpen ? 'pointer' : 'default' }}
+      >
       <div
         style={{
           width: 56,
@@ -40,6 +55,7 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
       <span style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 28, textAlign: 'right' }}>
         {clamped}%
       </span>
+      </button>
       {showScrollButton && onScrollToBottom && (
         <button
           type="button"
