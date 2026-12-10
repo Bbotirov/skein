@@ -1,39 +1,60 @@
-# Отчёт S16-1: Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
+# Отчёт S16-1 / S16-2: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
 
-Дата: 2026-12-09  
+Дата: 2026-12-10  
 Автор: `Bbotirov`  
 Репозиторий: `C:\Users\user\Desktop\Agent-Workspace\qoder-goose-shell`  
 Базовый проект (upstream): `aaif-goose/goose` (тег `v1.62.0`, лицензия **Apache-2.0**)
 
 ---
 
-## 1. Цель этапа и архитектура
+## 1. Итоги S16-1 (кратко)
 
-На смене **S16-1** прекращено развитие собственного агентского движка в `qoder-vibe-app` (оставлен нетронутым как источник UI и fallback). В новом репозитории объединены:
-
-1. **Оболочка и агентский runtime — Goose Desktop `v1.62.0`**:
-   - Electron + `gooseServe.ts` поднимает `goose.exe` (`C:\Users\user\.local\bin\goose.exe`, дубликат в gitignored `ui/desktop/src/bin/goose.exe`) по ACP WebSocket + REST `/status`.
-   - Агентская логика (сессии, tool calls, permissions, стриминг, расширения/MCP, провайдеры) выполняется исключительно внутри `goose.exe`.
-2. **Пользовательский интерфейс — портированный UI Qoder (vibe)**:
-   - Из `qoder-vibe-app` перенесены **только** `src/renderer/**` (57 файлов), чистые типы `src/shared/**` (13 файлов), ассеты `resources/branding/**` (11 файлов) и `resources/pet/**` (105 файлов).
-   - Модули старого `src/main/**`, `src/preload/**`, `src/main/engine/**` и `resources/computer-use/**` **не переносились**.
-3. **Тонкий адаптер `window.qoder`** (`ui/desktop/src/qoderBridge/` + `src/preload.ts`):
-   - `acpHost.ts` — подключение к локальному Goose ACP WebSocket (`createWebSocketStream` из `@agentclientprotocol/sdk`, `GooseExtClient` из `@aaif/goose-acp-client`), приём `session/update` и `session/request_permission`.
-   - `eventTranslator.ts` — маппинг событий Goose ACP (`agent_thought_chunk`, `agent_message_chunk`, `tool_call`, `tool_call_update`, `usage_update`, `session/load` replay, permission options, `detectRiskLevel`, `isComputerControlTool`) в типы `src/shared/*` для Qoder React UI.
-   - `providerConfig.ts` — подготовка изолированной конфигурации `GOOSE_PATH_ROOT` (UTF-8 **без BOM**): `config/config.yaml` (включённый `developer`, переключаемый `computercontroller`) и `config/custom_providers/custom_nvidia_nim.json` с `"api_key_env": "NVIDIA_API_KEY"`.
-   - `uiStore.ts` — локальное хранение только UI-состояния (настройки темы/языка, список workspaces, метаданные сессий); секреты в файлы не записываются.
-   - `registerBridge.ts` — IPC-обработчики `window.qoder.*`, делегирующие операции в `AcpHostClient` и `QoderUiStore`.
-   - `computerUseBanner.ts` — менеджер оверлейных окон (§4a) для индикатора управления компьютером и плашки Companion Activity.
+На смене **S16-1** UI Qoder (vibe) (`src/renderer/**`, чистые типы `src/shared/**`, `resources/branding/**`, `resources/pet/**`) перенесён поверх **Goose Desktop v1.62.0** и связан с `goose.exe` через тонкий мост `window.qoder` (`src/qoderBridge/*` + `src/preload.ts`) по ACP WebSocket (`AcpHostClient`), с отдельным `always-on-top` окном управления ПК **«Qoder (vibe) is using your computer · Esc to cancel»** и Companion Activity. Регрессия S16-1 (`test:s16-e2e`, 5/5) стабильно проходит и на S16-2.
 
 ---
 
-## 2. Индикатор управления ПК (§4a)
+## 2. Архитектура и функциональность, реализованные в S16-2
 
-- Реализован в отдельном frameless/transparent `always-on-top` окне Electron (`BrowserWindow`, верхний край экрана по центру, `500×60`, `focusable: true`, `?surface=computer-use-banner`, компонент `ComputerUseBannerSurface.tsx`) с текстом **«Qoder (vibe) is using your computer · Esc to cancel»** и кнопкой `Cancel`.
-- Активируется при появлении tool call с `isComputerControlTool(...) === true` (встроенный `computercontroller` или MCP-сервер `computer-use`), скрывается по завершении инструмента или завершении хода.
-- Нажатие `Esc` в окне баннера или клик `Cancel` вызывает `window.qoder.computerUse.cancelActive()` -> ACP `session/cancel`. В smoke-тесте с mock MCP-инструментом `screen_capture` (задержка 12 с) отмена по `Esc` завершила ход за **1058 мс**.
-- Параллельно в нижнем правом углу отображается окно Companion Activity (`392×82`, `?surface=companion`, `CompanionActivitySurface.tsx`) со строкой статуса **«Running · Tool call»**.
-- Расширение `computercontroller` отображается в `window.qoder.mcp.list()` и переключается через `window.qoder.mcp.setEnabled(...)`.
+Все новые возможности встроены в тонкий мост `ui/desktop/src/qoderBridge/` и портированный UI без переноса старого движка из `qoder-vibe-app`:
+
+1. **Сессии и Fork (`da41d1d`)**:
+   - В `AcpHostClient` (`ui/desktop/src/qoderBridge/acpHost.ts`) и `registerBridge.ts` подключён `session/fork`.
+   - Кнопка Fork в `TaskHeader.tsx` и контекстном меню `TaskContextMenu.tsx` создаёт ответвление от текущей сессии без потери исходной истории; `rename`, `delete` и переключение сессий в `Sidebar.tsx` полностью синхронизированы.
+
+2. **Модели, настройки и строгий 1:1 `thinking_effort` (`69c6be2`)**:
+   - Реализован `ui/desktop/src/qoderBridge/effortMapping.ts` и юнит-тест `src/qoderBridge/__tests__/effortMapping.test.ts` (4/4): допустимые значения `off`, `low`, `medium`, `high`, `max` маппятся **строго 1:1** в ACP `session/set_config_option` (`thinking_effort`). Варианты `maximum`/`extraHigh` полностью удалены; список опций берётся из ACP config options, а если модель не поддерживает эффорт — пилюля в `Composer.tsx` честно отображает «Недоступно».
+   - `ManageModelsModal.tsx` и подмножество Settings (`models`, providers/BYOK, permission modes, appearance, agent) синхронизируются с Goose без сохранения ключей на диск; добавлен deny-лист опасных shell-команд (`eventTranslator.ts`).
+
+3. **MCP-менеджер (`Extensions → Connectors`) и дефолтные MCP (`59716e8`, `bd77fd8`)**:
+   - В `providerConfig.ts` и `McpConnectorsPanel.tsx` настроено чтение/включение/добавление/удаление/просмотр тулов и логов серверов в изолированном `GOOSE_PATH_ROOT/config/config.yaml` (UTF-8 без BOM).
+   - Дефолтно сконфигурированы `web-search` (`ui/desktop/resources/mcp-servers/web-search-mcp.mjs`, DuckDuckGo без ключа), `fetch` (`ui/desktop/resources/mcp-servers/fetch-mcp.mjs`), `playwright` и `context7`.
+   - Для keyless запуска `web-search` и `context7` поле `env_keys` оставлено пустым (`env_keys: []`), чтобы Goose не отклонял старт расширения из-за отсутствующего опционального секрета.
+
+4. **Skills Host и курированный стартовый набор §7.3 (`6176728`, `bd77fd8`)**:
+   - Реализован `ui/desktop/src/qoderBridge/skillsHost.ts` + юнит-тесты `skillsHost.test.ts` (3/3): хранение в `<dataDir>/skills/<pack>/<skill>/SKILL.md`, чтение проектных скиллов, синхронизация активных скиллов в изолированный `GOOSE_PATH_ROOT/config/skills/` для встроенного `load_skill` в Goose.
+   - Упакован курированный набор §7.3 (`ui/desktop/resources/starter-skills/**`, **36 скиллов** в пакетах `backend`, `frontend`, `infra`, `quality`, `superpowers`, без видео/анимационных и лишних скиллов).
+   - В `SecondaryViews.tsx` (`Extensions → Skills`) работают поиск, фильтр по пакетам, предпросмотр `SKILL.md`, создание, импорт папки и переключение активности; при возврате на вкладку `Skills` список обновляется актуальным состоянием.
+
+5. **Memory UI + встроенное расширение Goose `memory` (`63d8a61`)**:
+   - В `config.yaml` включено встроенное расширение `memory`.
+   - Реализован `ui/desktop/src/qoderBridge/memoryHost.ts` + `memoryHost.test.ts` (2/2) и UI Memory в `KnowledgeSettingsPanels.tsx`: создание, редактирование, удаление и поиск записей Global/Project в совместимом с Goose формате `<category>.txt` (UTF-8 без BOM).
+
+6. **Todo-панель в чате (`904e778`, `bd77fd8`)**:
+   - В `config.yaml` включено встроенное расширение Goose `todo` (`todo__todo_write`).
+   - Реализован `ui/desktop/src/qoderBridge/todoParser.ts` + `todoParser.test.ts` (4/4), трансляция live-обновлений и replay при `session/load`/`session/fork` в `IPC_CHANNELS.TODOS_UPDATE`, компонент `TodoPlanPanel.tsx` в `ChatView.tsx` и секция Plan в `RightDock.tsx` (с зафиксированным `EMPTY_TODOS` селектором под React 19 / Zustand v5).
+
+7. **`ask_user` MCP + `AskUserModal` + ACP Elicitation (`a69c6f1`)**:
+   - Добавлен stdio MCP-сервер `ui/desktop/resources/mcp-servers/ask-user-mcp.mjs`, зарегистрированный по умолчанию в `getSessionMcpServers()` для всех сессий (`newSession`, `loadSession`, `forkSession`).
+   - Локальный loopback HTTP callback-сервер (`ui/desktop/src/qoderBridge/askUserServer.ts` + `askUserServer.test.ts`) на `127.0.0.1:0` с одноразовым Bearer-токеном передаёт вопрос от инструмента `ask_user__ask_user` в `AskUserModal.tsx` (и обрабатывает `createElicitation` в `acpHost.ts`), возвращая выбор/свой ответ пользователя или отмену обратно в Goose без угадывания.
+
+8. **`AGENTS.md` и глобальные правила Skein (`7fc98c9`)**:
+   - Реализован `ui/desktop/src/qoderBridge/rulesHost.ts` + `rulesHost.test.ts` (2/2): чтение `<dataDir>/rules/AGENTS.md` (UTF-8 без BOM) и проектных `AGENTS.md`, `.goosehints`, `.qoder/AGENTS.md`.
+   - Правила инъектируются в активную сессию Goose через ACP `_goose/unstable/session/system-prompt/set` (`mode: 'append'`, ключ `skein_rules`) и редактируются в `KnowledgeSettingsPanels.tsx` (`Agent Rules (AGENTS.md)`).
+
+9. **Чистка мёртвых кнопок и аудит (`c33ac52`)**:
+   - Удалены тост-заглушки, элементы Voice, входные точки облачных разделов и QBot.
+   - Составлены [docs/DEAD-BUTTONS-AUDIT.md](./DEAD-BUTTONS-AUDIT.md) и [docs/KNOWN-EXCLUSIONS.md](./KNOWN-EXCLUSIONS.md).
+   - Проверка `rg -n "ready in|coming soon|not implemented|voiceUnavailable|localModeHiddenHint|S5\+" ui/desktop/src/renderer` даёт **0 совпадений**.
 
 ---
 
@@ -41,50 +62,56 @@
 
 | Проверка | Команда (из `ui/desktop`) | Результат |
 | --- | --- | --- |
-| TypeScript | `pnpm run typecheck` (`tsc --noEmit`) | Exit `0`, ошибок нет |
-| Unit-тесты | `pnpm run test:run` (`vitest run`) | Exit `0`: **23 passed \| 2 skipped (25)** файлов, **171 passed \| 19 skipped (190)** тестов (включая `src/qoderBridge/__tests__/eventTranslator.test.ts` — 5/5, `src/renderer/__tests__/*` — 6/6) |
-| Production build | `pnpm run build` (`build-goose-acp-client` + `scripts/build-all.mjs`) | Exit `0` (`main.cjs` `383.43 kB`, `preload.js` `26.00 kB`, renderer bundle собран) |
-| Стоковый Goose GUI | `node scripts/smoke-stock-goose.mjs` | Exit `0` (`isManagedBackend: true`, корректный старт и завершение на Windows) |
-| E2E Playwright-Electron | `pnpm run test:s16-e2e` (`scripts/e2e-s16.mjs`) | Exit `0`: все 5 сценариев пройдены, `0` `console.error`/`pageerror`, `0` остаточных `goose.exe` |
+| TypeScript | `pnpm run typecheck` (`tsc --noEmit`) | Exit `0`, **0 ошибок** |
+| Unit-тесты | `pnpm run test:run` (`vitest run`) | Exit `0`: **`29 passed \| 2 skipped (31)`** файлов, **`187 passed \| 19 skipped (206)`** тестов (все новые тесты S16-2 в `src/qoderBridge/__tests__/*` пройдены: `effortMapping` 4/4, `skillsHost` 3/3, `memoryHost` 2/2, `todoParser` 4/4, `rulesHost` 2/2, `askUserServer` 1/1, `eventTranslator` 5/5) |
+| Production build | `pnpm run build` (`build-goose-acp-client` + `scripts/build-all.mjs`) | Exit `0` |
+| Регрессия S16-1 | `pnpm run test:s16-e2e` (`scripts/e2e-s16.mjs`) | Exit `0`: **5/5** сценариев (живой NVIDIA NIM `S16_NVIDIA_STREAM_OK`, Write/Bash permissions + Abort, `computer-use` баннер + `Esc` за `1440 мс`, рестарт `session/load`), `0` ошибок консоли, `0` остаточных `goose.exe` |
+| E2E S16-2 | `pnpm run test:s16-2-e2e` (`scripts/e2e-s16-2.mjs`) | Exit `0`: **8/8** сценариев + Phase B restart persistence, UTF-8 без BOM, нетронутые `%APPDATA%\Block\goose`, `~/.config/goose` и `qoder-vibe-app`, `0` ошибок консоли, `0` остаточных `goose.exe` |
 
-### Сценарии `scripts/e2e-s16.mjs`
+### Сценарии `scripts/e2e-s16-2.mjs`
 
-1. **`boot`**: запуск встроенного UI Qoder на Goose ACP (`running: true`, `runningEngine: 'goose'`), проверка модалки «About Qoder» (`Goose Desktop v1.62.0`, `Apache-2.0`).
-2. **`stream-nvidia`**: живой стриминг через NVIDIA NIM (`custom_nvidia_nim`, модель `nvidia/nemotron-3.5-lightning-30b-a3b`, ключ только из `process.env.NVIDIA_API_KEY`) — получен токен `S16_NVIDIA_STREAM_OK`.
-3. **`tool-approval-abort`**:
-   - В режиме `Ask every time`: вызов `Write` показан в `ApprovalBanner` -> клик `Allow once` -> файл `s16-write-ok.txt` создан в изолированном `GOOSE_PATH_ROOT/default-cwd` с содержимым `S16_GOOSE_WRITE_VERIFIED`;
-   - Вызов `Bash` показан в `ApprovalBanner` -> клик `Deny` -> маркер `s16-shell-denied.txt` **не** создан;
-   - Медленный SSE-поток остановлен кнопкой `Stop` -> сервер зафиксировал обрыв соединения (`abortObserved === true`).
-4. **`computer-use-banner`**: проверено чтение/переключение `computercontroller` через `window.qoder.mcp`, вызов `computer-use__screen_capture` (через `scripts/mock-computer-use-mcp.mjs`, без воздействия на ОС) поднял зелёный `always-on-top` баннер и Companion Activity (`Running · Tool call`), нажатие `Esc` на баннере отменило выполнение за `1058 мс`.
-5. **`restart`**: повторный запуск Electron на том же `GOOSE_PATH_ROOT` + `QODER_USER_DATA_DIR` показал сохранённые сессии в `Sidebar`, клик по сессии восстановил транскрипт через `session/load`, follow-up запрос `S16_FOLLOWUP_TEST` получил ответ `S16_FOLLOWUP_CONFIRMED`.
+1. **`session-fork-rename-delete`**: переименование родительской задачи в `Parent Renamed`, клик Fork (`Fork: Parent Renamed`), отправка `S16_2_FORK_ONLY` только в форк и проверка изоляции от родителя, переключение без потери истории, удаление временной сессии.
+2. **`effort-and-settings`**: проверка 1:1 значений пилюли `thinking_effort` (без `maximum`/`extraHigh`, честное отображение допустимых опций или `Unavailable`), отображение `E2E Mock OpenAI` + `NVIDIA NIM` (`ENV:NVIDIA_API_KEY`) в `Settings → Models`.
+3. **`mcp-echo-via-goose`**: проверка дефолтного набора коннекторов (`web-search`, `fetch`, `playwright`, `context7`, `memory`, `todo`), добавление MCP-сервера `echo` (`scripts/mock-echo-mcp.mjs`) через UI, вызов `echo__echo` реальным `goose.exe` (`ECHO_ROUNDTRIP_OK:S16-2-PING`), удаление коннектора.
+4. **`skills-load`**: проверка курированного стартового набора §7.3 (без исключённых `gflow`, `dan-koe`, `subtitle-studio`, `zach-d-films`, `low-poly`), импорт папки `demo-e2e-skill`, поиск и предпросмотр в UI, вызов `load_skill` внутри `goose.exe` (`SKILL_LOADED_VERIFIED`).
+5. **`memory-persist`**: создание/редактирование/удаление Global & Project памяти в UI + вызов `memory__remember_memory(is_global: false)` со стороны `goose.exe` + проверка сохранения после полного перезапуска Electron (Phase B).
+6. **`todo-panel`**: вызов `todo__todo_write` со стороны `goose.exe`, отображение `Task plan 1 / 3` (`completed`, `in_progress`, `pending`) в `TodoPlanPanel`.
+7. **`ask-user-modal`**: вызов `ask_user__ask_user` со стороны `goose.exe`, появление модалки `AskUserModal` («Deploy target»), выбор `Option Beta`, отправка и возобновление генерации (`ASK_USER_CONFIRMED:Option Beta`).
+8. **`agents-md-rules`**: создание проектного `AGENTS.md` и сохранение глобальных правил в UI, проверка попадания обоих маркеров (`SKEIN_GLOBAL_RULE_99`, `SKEIN_PROJ_RULE_42`) в system prompt `goose.exe` (`RULES_VERIFIED_BOTH`) и сохранение после рестарта (Phase B).
 
 ---
 
 ## 4. Скриншоты (`docs/shots/`)
 
+### Новые скриншоты S16-2 (проверены визуально)
+
 | Файл | Сценарий | Что подтверждает |
 | --- | --- | --- |
-| `docs/shots/S16-00-stock-goose.png` | Блок 1 | Запуск стокового Goose Desktop v1.62.0 на Windows |
-| `docs/shots/S16-01-qoder-ui-home.png` | `boot` | Стартовый экран Qoder (vibe) в оболочке Goose, выбрана модель `nvidia/nemotron-3.5-lightning-30b-a3b` |
-| `docs/shots/S16-02-nvidia-stream.png` | `stream-nvidia` | Живой ответ NVIDIA NIM `S16_NVIDIA_STREAM_OK` и индикатор контекста |
-| `docs/shots/S16-03-approval-banner.png` | `tool-approval-abort` | Подтверждение `Write` в `ApprovalBanner` (`Allow once` / `Deny`) |
-| `docs/shots/S16-04-tools-done.png` | `tool-approval-abort` | Итог по инструментам: `Write` выполнен (`613ms`), `Bash` отклонён, поток прерван (`Generation stopped by user.`) |
-| `docs/shots/S16-05-computer-use-banner.png` | `computer-use-banner` | Отдельное зелёное окно `«Qoder (vibe) is using your computer · Esc to cancel»` |
-| `docs/shots/S16-06-companion-activity.png` | `computer-use-banner` | Плашка Companion Activity со статусом `Running · Tool call` |
-| `docs/shots/S16-07-restart-sessions.png` | `restart` | Список сессий в `Sidebar` после рестарта, восстановленная история и новый ответ |
+| [S16-2-01-session-fork.png](./shots/S16-2-01-session-fork.png) | `session-fork-rename-delete` | Форк `Fork: Parent Renamed` в `Sidebar` и `TaskHeader`, сохранённое сообщение родителя и сообщение форка, тост `Session forked` |
+| [S16-2-02-effort-settings.png](./shots/S16-2-02-effort-settings.png) | `effort-and-settings` | Раздел `Settings → Models` (`E2E Mock OpenAI`, `NVIDIA NIM (ENV:NVIDIA_API_KEY)`), чистый сайдбар настроек без облачных/голосовых заглушек |
+| [S16-2-03-mcp-manager.png](./shots/S16-2-03-mcp-manager.png) | `mcp-echo-via-goose` | Экран `Extensions → Connectors` с встроенными/MCP серверами (`developer`, `memory`, `todo`) и статусом подключённых инструментов |
+| [S16-2-04-skills-ui.png](./shots/S16-2-04-skills-ui.png) | `skills-load` | Экран `Extensions → Skills` (`37 / 37`), фильтры по пакетам, поиск и предпросмотр `SKILL.md` (`demo-e2e-skill`) |
+| [S16-2-05-memory-ui.png](./shots/S16-2-05-memory-ui.png) | `memory-persist` | Раздел `Settings → Memory` с сохранёнными записями `global` (`global-rule-note`) и `project` (`project_facts: e2e s16-2`), плюс секция `Agent Rules (AGENTS.md)` |
+| [S16-2-06-todo-panel.png](./shots/S16-2-06-todo-panel.png) | `todo-panel` | Вызов `todo__todo_write` и панель `Task plan 1 / 3` в `ChatView` (`Setup environment`, `Implement handler`, `Verify suite`) |
+| [S16-2-07-ask-user-modal.png](./shots/S16-2-07-ask-user-modal.png) | `ask-user-modal` | Модалка `AskUserModal` поверх активного tool call `ask_user__ask_user` с вариантами `Option Alpha` / `Option Beta` и кастомным полем |
+| [S16-2-08-agents-md-rules.png](./shots/S16-2-08-agents-md-rules.png) | `agents-md-rules` | Ответ `RULES_VERIFIED_BOTH`, подтверждающий инъекцию проектного `AGENTS.md` и глобальных правил в system prompt Goose |
+
+### Регрессионные скриншоты S16-1 (обновлены финальным прогоном `test:s16-e2e`)
+
+- `docs/shots/S16-01-qoder-ui-home.png`, `S16-02-nvidia-stream.png`, `S16-03-approval-banner.png`, `S16-04-tools-done.png`, `S16-05-computer-use-banner.png`, `S16-06-companion-activity.png`, `S16-07-restart-sessions.png`.
 
 ---
 
-## 5. Безопасность, изоляция и лицензирование
+## 5. Безопасность, изоляция и выявленные нюансы Windows
 
-- **Изоляция**: в тестах использовались `GOOSE_PATH_ROOT`, `GOOSE_DISABLE_KEYRING=1` и `--user-data-dir`; пользовательские директории `%APPDATA%\Block\goose`, `~/.config/goose` и репозиторий `qoder-vibe-app` не изменялись (проверено автоснимками до/после и `git status`).
-- **Секреты и кодировка**: `NVIDIA_API_KEY` считывается только из переменной окружения; в `custom_nvidia_nim.json` сохраняется лишь имя переменной (`"api_key_env": "NVIDIA_API_KEY"`). Все конфиги Goose записываются в UTF-8 **без BOM**.
-- **Apache-2.0**: сохранены корневой `LICENSE`, добавлен `THIRD_PARTY_NOTICES.md`, атрибуция добавлена в окно «About Qoder» (`Powered by Goose Desktop v1.62.0 (Apache-2.0)`).
+- **Изоляция и секреты**: все E2E-прогоны выполнены в `.tmp-e2e-s16*` (`GOOSE_PATH_ROOT`, `GOOSE_DISABLE_KEYRING=1`, `--user-data-dir`), без модификации `%APPDATA%\Block\goose`, `~/.config/goose` и `qoder-vibe-app`. API-ключи считываются из env, конфигурация и правила пишутся в UTF-8 **без BOM**.
+- **Нюанс 1 (Goose `memory` с `is_global: true` на Windows)**: встроенный инструмент `goose.exe` для `is_global: true` обращается к Windows Roaming `%APPDATA%\Block\goose\config\memory`, игнорируя `GOOSE_PATH_ROOT`. Локальный UI `memoryHost.ts` и проектная память `is_global: false` (`<cwd>/.goose/memory`) полностью изолированы и работают в рамках `GOOSE_PATH_ROOT`.
+- **Нюанс 2 (YAML-фронтматтер скиллов и `env_keys`)**: парсер `serde_yaml` внутри `goose.exe` строго требует закавыченные `description:` в `SKILL.md` при наличии `: ` или кавычек (исправлено в `frontend/shadcn/SKILL.md` и `quality/verification-loop/SKILL.md`), а переменные в `env_keys` `config.yaml` считаются обязательными при старте MCP (для keyless `web-search`/`context7` использовано `env_keys: []`).
 
 ---
 
-## 6. Отложено на S16-2
+## 6. Передача смене S16-3
 
-- Адаптация вторичных экранов к backend-механизмам Goose: `QBot` -> Goose recipes/subagents, `Memory` / `Rules` / `Skills` / `Agents` / `Automations` (поверх `goose schedule` и `.goosehints`/recipes).
-- Реальный вызов AppShot / OS computer-use с пользовательского рабочего стола (поверх проверенного в S16-1 контура `computercontroller` / MCP и зелёного баннера `Esc to cancel`).
-- Полноценный Settings import/diagnostics и упаковка установщика (`electron-forge make`).
+1. Интегрировать экран **Automations** (`AutomationsView.tsx`) с `goose schedule` / recipes (создание, cron-триггеры, ручной запуск и история).
+2. Расширить **Agents / Worktrees / Git UI** поверх встроенных возможностей Goose (`delegate` / subagents, git worktrees).
+3. Финализировать сборку дистрибутива под Windows (`electron-forge make`) и прогон реального AppShot / Windows UIA сценария вне mock-режима.

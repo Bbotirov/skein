@@ -197,6 +197,12 @@ export const ExtensionsView: React.FC = () => {
     void reloadSkills();
   }, [reloadSkills]);
 
+  useEffect(() => {
+    if (tab === 'skills') {
+      void reloadSkills();
+    }
+  }, [tab, reloadSkills]);
+
   const packs = ['all', ...Array.from(new Set(realSkills.map((s) => s.pack)))];
   const filteredSkills = realSkills.filter((sk) => {
     if (packFilter !== 'all' && sk.pack !== packFilter) return false;
