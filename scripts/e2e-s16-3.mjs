@@ -924,9 +924,21 @@ async function scenarioCompactionRetry(ctx) {
   ctx.shots.push(await shot(mainPage, 'S16-3-07-compaction-auto.png'));
 
   const before = mock.stats.compactionRequests;
-  await mainPage.locator('button[aria-label="Task actions"]').click();
-  await mainPage.locator('.menu-popup button.menu-item', { hasText: /^More$/ }).hover();
-  await mainPage.locator('[data-testid="task-context-compact"]').click();
+  // After a 600+ message turn the chat re-renders heavily and can drop the hover submenu
+  // between hover and click; reopen the menu instead of failing on a detached node.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await mainPage.keyboard.press('Escape');
+      await mainPage.locator('button[aria-label="Task actions"]').click();
+      await mainPage.locator('.menu-popup button.menu-item', { hasText: /^More$/ }).hover();
+      await mainPage.locator('[data-testid="task-context-compact"]').click({ timeout: 5000 });
+      break;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      log(`compact menu attempt ${attempt} failed, retrying`);
+      await sleep(1000);
+    }
+  }
   await poll(
     async () =>
       (await mainPage.locator('[data-testid="notice-compaction"]').allInnerTexts()).some((t) => t.includes('manual /compact')),
@@ -1047,7 +1059,19 @@ async function scenarioProcesses(ctx) {
       return (await item.count()) > 0;
     },
     { timeoutMs: 45000, intervalMs: 200, label: 'running process visible in RightDock' },
-  );
+  ).catch(async (err) => {
+    const diag = await mainPage
+      .evaluate(async () => ({
+        main: (await window.qoder.processes.list()).map((p) => `${p.sessionId}|${p.status}|${p.command.slice(0, 60)}`),
+        dockItems: document.querySelectorAll('[data-testid="process-item"]').length,
+        width: window.innerWidth,
+        approvals: document.querySelectorAll('[data-testid="approval-allow-once"]').length,
+      }))
+      .catch((e) => String(e));
+    log('F diagnostics', JSON.stringify(diag), 'sleepTool', mock.stats.sleepTool);
+    await shot(mainPage, 'S16-3-F-failure-debug.png').catch(() => undefined);
+    throw err;
+  });
   assert.ok(mock.stats.sleepTool, 'shell tool must be offered to the model');
   const pidsRunning = await poll(() => {
     const pids = findSleepPids();

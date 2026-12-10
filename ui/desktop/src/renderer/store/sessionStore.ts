@@ -487,7 +487,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       return;
     }
     if (typeof window === 'undefined' || !window.qoder?.sessions) return;
-    const detail = await window.qoder.sessions.load(taskId);
+    let detail: Awaited<ReturnType<typeof window.qoder.sessions.load>>;
+    try {
+      detail = await window.qoder.sessions.load(taskId);
+    } catch (err) {
+      // The task was deleted while its load was in flight: nothing left to show.
+      if (!get().tasks.some((t) => t.id === taskId)) return;
+      throw err;
+    }
     if (!detail) return;
     const isStillActive = get().activeTaskId === taskId;
     set((s) => ({

@@ -153,6 +153,7 @@ class QoderBridgeRuntime {
   private mcpErrors = new Map<string, string>();
   private askUserServer: AskUserBridgeServer;
   private sessionsWithRules = new Set<string>();
+  private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
   private automations: AutomationsHost;
   private checkpoints: CheckpointsHost;
   private usage: UsageStore;
@@ -213,6 +214,74 @@ class QoderBridgeRuntime {
           this.keepAwakeBlockerId !== null && powerSaveBlocker.isStarted(this.keepAwakeBlockerId),
       },
     });
+  }
+
+  private async loadSessionDetail(sessionId: string): Promise<SessionDetail | null> {
+    const host = await this.ensureAcp();
+    const uiMeta = this.uiStore.getSessionMeta(sessionId);
+    let cwd = uiMeta?.cwd;
+    let infoTitle = uiMeta?.title;
+    let updatedAt = new Date().toISOString();
+    let createdAt = updatedAt;
+
+    try {
+      const info = await host.getSessionInfo(sessionId);
+      cwd = info.session.cwd || cwd;
+      infoTitle = info.session.title || infoTitle;
+      updatedAt = info.session.updatedAt || updatedAt;
+    } catch {
+      // Continue with UI meta cwd
+    }
+
+    const effectiveCwd = this.resolveEffectiveCwd(cwd);
+    const { replayUpdates } = await host.loadSession(
+      sessionId,
+      effectiveCwd,
+      await this.getSessionMcpServers(effectiveCwd),
+    );
+    this.lastActiveSessionId = sessionId;
+    await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
+    const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
+    const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
+    if (replayedTodos !== null) {
+      this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
+        sessionId,
+        todos: replayedTodos,
+      });
+    }
+    const settings = this.uiStore.getSettings();
+    const configOptions = host.getSessionConfigOptions(sessionId);
+    const availableEfforts = configOptions
+      ? extractThinkingEffortOptions(configOptions).values
+      : undefined;
+
+    return {
+      sessionId,
+      title: infoTitle?.trim() || 'Restored task',
+      workspaceId: uiMeta?.workspaceId ?? null,
+      cwd: effectiveCwd,
+      slug: slugifyPath(effectiveCwd),
+      createdAt,
+      updatedAt,
+      pinned: uiMeta?.pinned ?? false,
+      unread: uiMeta?.unread ?? false,
+      archived: uiMeta?.archived ?? false,
+      isSideTask: uiMeta?.isSideTask,
+      parentSessionId: uiMeta?.parentSessionId ?? null,
+      systemPrompt: uiMeta?.systemPrompt,
+      allowedTools: uiMeta?.allowedTools,
+      draft: uiMeta?.draft,
+      modelId: uiMeta?.modelId || settings.model.defaultModelId,
+      reasoningEffort:
+        uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
+      contextWindow: uiMeta?.contextWindow ?? 200000,
+      generation: 1,
+      contextPercent: uiMeta?.contextPercent ?? 1,
+      messageCount: messages.length,
+      messages,
+      sidechainCount: 0,
+      ...(availableEfforts !== undefined ? { availableEfforts } : {}),
+    };
   }
 
   private async runAutomation(
@@ -1464,71 +1533,13 @@ class QoderBridgeRuntime {
     ipcMain.handle(
       IPC_CHANNELS.SESSIONS_LOAD,
       async (_ev, sessionId: string): Promise<SessionDetail | null> => {
-        const host = await this.ensureAcp();
-        const uiMeta = this.uiStore.getSessionMeta(sessionId);
-        let cwd = uiMeta?.cwd;
-        let infoTitle = uiMeta?.title;
-        let updatedAt = new Date().toISOString();
-        let createdAt = updatedAt;
-
+        const load = this.loadSessionDetail(sessionId);
+        this.pendingLoads.set(sessionId, load);
         try {
-          const info = await host.getSessionInfo(sessionId);
-          cwd = info.session.cwd || cwd;
-          infoTitle = info.session.title || infoTitle;
-          updatedAt = info.session.updatedAt || updatedAt;
-        } catch {
-          // Continue with UI meta cwd
+          return await load;
+        } finally {
+          if (this.pendingLoads.get(sessionId) === load) this.pendingLoads.delete(sessionId);
         }
-
-        const effectiveCwd = this.resolveEffectiveCwd(cwd);
-        const { replayUpdates } = await host.loadSession(
-          sessionId,
-          effectiveCwd,
-          await this.getSessionMcpServers(effectiveCwd),
-        );
-        this.lastActiveSessionId = sessionId;
-        await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
-        const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
-        const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
-        if (replayedTodos !== null) {
-          this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
-            sessionId,
-            todos: replayedTodos,
-          });
-        }
-        const settings = this.uiStore.getSettings();
-        const configOptions = host.getSessionConfigOptions(sessionId);
-        const availableEfforts = configOptions
-          ? extractThinkingEffortOptions(configOptions).values
-          : undefined;
-
-        return {
-          sessionId,
-          title: infoTitle?.trim() || 'Restored task',
-          workspaceId: uiMeta?.workspaceId ?? null,
-          cwd: effectiveCwd,
-          slug: slugifyPath(effectiveCwd),
-          createdAt,
-          updatedAt,
-          pinned: uiMeta?.pinned ?? false,
-          unread: uiMeta?.unread ?? false,
-          archived: uiMeta?.archived ?? false,
-          isSideTask: uiMeta?.isSideTask,
-          parentSessionId: uiMeta?.parentSessionId ?? null,
-          systemPrompt: uiMeta?.systemPrompt,
-          allowedTools: uiMeta?.allowedTools,
-          draft: uiMeta?.draft,
-          modelId: uiMeta?.modelId || settings.model.defaultModelId,
-          reasoningEffort:
-            uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
-          contextWindow: uiMeta?.contextWindow ?? 200000,
-          generation: 1,
-          contextPercent: uiMeta?.contextPercent ?? 1,
-          messageCount: messages.length,
-          messages,
-          sidechainCount: 0,
-          ...(availableEfforts !== undefined ? { availableEfforts } : {}),
-        };
       },
     );
 
@@ -1669,9 +1680,10 @@ class QoderBridgeRuntime {
       if (this.activeRuns.has(sessionId)) {
         await this.abortSession(sessionId).catch(() => undefined);
       }
+      await this.pendingLoads.get(sessionId)?.catch(() => undefined);
       const host = await this.ensureAcp();
       await host.deleteSession(sessionId);
-      this.checkpoints.forget(sessionId);
+      await this.checkpoints.forget(sessionId);
       this.sessionsWithRules.delete(sessionId);
       this.uiStore.deleteSessionMeta(sessionId);
       if (this.lastActiveSessionId === sessionId) {

@@ -112,10 +112,27 @@ export class CheckpointsHost {
     });
   }
 
-  public forget(sessionId: string): void {
+  /**
+   * Drops a session's checkpoints. Waits for a snapshot still running for that session (its git
+   * process holds files open on Windows) and retries the delete; never throws, so deleting the
+   * session itself cannot fail because of checkpoints.
+   */
+  public async forget(sessionId: string): Promise<boolean> {
+    await this.chains.get(sessionId)?.catch(() => undefined);
     this.lastSnapshotAt.delete(sessionId);
     this.chains.delete(sessionId);
-    fs.rmSync(this.sessionDir(sessionId), { recursive: true, force: true });
+    try {
+      await fs.promises.rm(this.sessionDir(sessionId), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
+      return true;
+    } catch (err) {
+      console.warn('[checkpoints] could not remove checkpoints of', sessionId, err);
+      return false;
+    }
   }
 
   private enqueue<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {

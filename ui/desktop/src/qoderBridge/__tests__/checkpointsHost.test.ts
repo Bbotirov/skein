@@ -75,4 +75,16 @@ describe('qoderBridge/checkpointsHost (shadow git)', () => {
     expect(await host.snapshot('s3', os.homedir(), 'home')).toBeNull();
     expect(await host.snapshot('s3', path.join(work, 'missing'), 'missing')).toBeNull();
   }, 60000);
+  it('forget waits for a running snapshot and removes the session checkpoints without throwing', async () => {
+    const work = mkTmp();
+    const dataDir = mkTmp();
+    fs.writeFileSync(path.join(work, 'a.txt'), 'v1');
+    const host = new CheckpointsHost({ dataDir, now: () => 5_000_000 });
+    const pending = host.snapshot('s-del', work, 'Before prompt');
+    await expect(host.forget('s-del')).resolves.toBe(true);
+    await pending;
+    expect(fs.existsSync(path.join(dataDir, 'checkpoints', 's-del'))).toBe(false);
+    expect(host.list('s-del')).toEqual([]);
+    await expect(host.forget('never-existed')).resolves.toBe(true);
+  }, 60000);
 });
