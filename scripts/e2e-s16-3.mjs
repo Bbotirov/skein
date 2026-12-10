@@ -444,7 +444,99 @@ async function backToApp(page) {
 
 const MOCK_HANDLERS = {
   S16_3_AUTOMATION_PING: ({ reply }) => reply.text('AUTOMATION_RUN_OK'),
+  S16_3_CODE_SEARCH: ({ body, toolTurns, toolText, stats, reply }) => {
+    if (toolTurns.length === 0) {
+      const spec = pickToolSpec(body.tools, ['code-index__search_code', 'search_code']);
+      if (!spec) {
+        reply.text('CODE_INDEX_TOOL_MISSING');
+        return;
+      }
+      stats.codeSearchTool = spec.name;
+      reply.tool(spec.name, { query: CODE_MARKER, limit: 5 });
+      return;
+    }
+    stats.codeSearchResult = toolText;
+    const line = toolText.split(/\r?\n/).find((l) => l.includes(CODE_MARKER)) ?? 'NO_HIT';
+    reply.text(`CODE_SEARCH_FOUND ${line}`);
+  },
 };
+
+const CODE_MARKER = 'SKEIN_CODE_MARKER_77';
+
+// ---------------------------------------------------------------------------
+// B. code-index MCP
+// ---------------------------------------------------------------------------
+function prepareCodeIndex(ctx) {
+  fs.mkdirSync(path.join(ctx.defaultCwd, 'src'), { recursive: true });
+  fs.writeFileSync(
+    path.join(ctx.defaultCwd, 'src', 'marker.ts'),
+    `export const a = 1;\n// ${CODE_MARKER} lives here\nexport const b = 2;\n`,
+  );
+  fs.mkdirSync(path.join(ctx.defaultCwd, 'node_modules', 'dep'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.defaultCwd, 'node_modules', 'dep', 'index.js'), `// ${CODE_MARKER} ignored\n`);
+}
+
+async function clickApprovalsUntilIdle(page, timeoutMs = 45000) {
+  await poll(
+    async () => {
+      const allow = page.locator('[data-testid="approval-allow-once"]');
+      if ((await allow.count()) > 0) await allow.first().click().catch(() => undefined);
+      const stopCount = await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').count();
+      return stopCount === 0 && (await allow.count()) === 0;
+    },
+    { timeoutMs, intervalMs: 200, label: 'turn idle (approvals auto-clicked)' },
+  );
+}
+
+async function scenarioCodeIndex(ctx) {
+  const { mainPage, mock } = ctx;
+  log('Scenario B: code-index MCP (search_code via Goose, Connectors toggle)');
+  const list = await mainPage.evaluate(() => window.qoder.mcp.list());
+  const ci = list.find((s) => s.name === 'code-index');
+  assert.ok(ci, 'code-index must be listed among MCP servers');
+  assert.equal(ci.enabled, true, 'code-index enabled by default');
+  assert.equal(ci.scope, 'builtin');
+
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, `S16_3_CODE_SEARCH find ${CODE_MARKER}`);
+  await clickApprovalsUntilIdle(mainPage, 60000);
+  const answer = await poll(
+    async () => {
+      const txt = await mainPage.locator('body').innerText();
+      return txt.includes('CODE_SEARCH_FOUND') ? txt : null;
+    },
+    { timeoutMs: 20000, label: 'code search answer rendered' },
+  );
+  assert.ok(mock.stats.codeSearchTool, 'mock must have seen the code-index search tool');
+  assert.match(mock.stats.codeSearchTool, /code-index__search_code$/);
+  assert.match(mock.stats.codeSearchResult ?? '', /src\/marker\.ts:2:/, 'tool result must contain path:line');
+  assert.ok(!/node_modules/.test(mock.stats.codeSearchResult ?? ''), 'node_modules must be ignored');
+  assert.match(answer, /CODE_SEARCH_FOUND\s+src\/marker\.ts:2\s*:\s*\/\/ SKEIN_CODE_MARKER_77/);
+  const dbDir = path.join(ctx.gooseRoot, 'data', 'code-index');
+  assert.ok(fs.existsSync(dbDir) && fs.readdirSync(dbDir).some((f) => f.endsWith('.sqlite')), 'index db in <dataDir>/code-index');
+  ctx.shots.push(await shot(mainPage, 'S16-3-03-code-index-answer.png'));
+
+  await openSettingsPage(mainPage, 'Extension management');
+  await mainPage.locator('button.qv-btn', { hasText: /^Connectors$/ }).click();
+  const toggle = mainPage.locator('[data-testid="mcp-toggle-code-index"]');
+  await toggle.waitFor({ state: 'visible', timeout: 10000 });
+  await toggle.scrollIntoViewIfNeeded();
+  ctx.shots.push(await shot(mainPage, 'S16-3-04-code-index-connectors.png'));
+  await toggle.click();
+  await poll(
+    async () => (await mainPage.evaluate(() => window.qoder.mcp.list())).find((s) => s.name === 'code-index')?.enabled === false,
+    { timeoutMs: 10000, label: 'code-index disabled' },
+  );
+  const settingsOff = await mainPage.evaluate(() => window.qoder.settings.get());
+  assert.equal(settingsOff.workspaceIndex.enabled, false);
+  await toggle.click();
+  await poll(
+    async () => (await mainPage.evaluate(() => window.qoder.mcp.list())).find((s) => s.name === 'code-index')?.enabled === true,
+    { timeoutMs: 10000, label: 'code-index re-enabled' },
+  );
+  await backToApp(mainPage);
+  log('Scenario B PASS');
+}
 
 // ---------------------------------------------------------------------------
 // A. Automations
@@ -547,6 +639,7 @@ async function verifyAutomationsPersisted(ctx, mainPage) {
 
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
+  { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
 ];
 
 async function main() {

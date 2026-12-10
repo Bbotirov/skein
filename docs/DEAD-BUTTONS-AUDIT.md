@@ -46,3 +46,13 @@
 | QBot | `QBotView.tsx`, `qbotStore.ts`, `shared/qbot.ts`, IPC/типы/i18n, поля `qbotId`/`qbotName` | — | — |
 
 Проверка: `rg -nI "scheduled for S16-2|Scheduled for S16-2|coming soon|not implemented|ready in S" ui/desktop/src` → **0 совпадений** (флаг `-I`: бинарник `src/bin/goose.exe` содержит эти слова в собственных строках Goose и не является UI).
+
+## S16-3 — блок B (code-index)
+
+| Экран / контрол | Было | Стало |
+|---|---|---|
+| Settings → Workspace index → Scan | синтетические цифры | реальный индекс `code-index` (SQLite FTS5), git branch/dirty/worktrees через `git -C` |
+| Settings → Code security | статические находки | `scanSecrets` по реальному индексу (превью маскируется) |
+| Extensions → Connectors → code-index | — | новый session-scoped stdio MCP; тумблер = `settings.workspaceIndex.enabled` + add/remove extension в активной сессии; Restart перерегистрирует сервер |
+
+Проверено: `codeIndex.test.ts` (2 теста), E2E `S16_3_ONLY=code-index` (поиск через Goose → `src/marker.ts:2`, node_modules проигнорирован, выключение/включение тумблером), скриншоты S16-3-03/04.

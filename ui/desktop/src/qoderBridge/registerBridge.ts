@@ -1,9 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron';
 import type { ContentBlock, CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
-import type { GooseExtensionEntry } from '@aaif/goose-acp-client';
+import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
 import {
   IPC_CHANNELS,
@@ -11,6 +12,7 @@ import {
   type EngineStatusDto,
   type LaunchContext,
   type NetworkCheckItem,
+  type WorkspaceScanResult,
 } from '../shared/ipc';
 import type { SendChatRequest, StreamEvent } from '../shared/chat';
 import type { ComputerUseBannerState } from '../shared/computerUse';
@@ -26,6 +28,12 @@ import type { DesktopPetState, PetActionPayload, PetPhase } from '../shared/pet'
 import type { SessionDetail, SessionStateFile, SessionSummary } from '../shared/session';
 import { slugifyPath } from '../shared/session';
 import type { ApprovalDecision, AskUserOption, AskUserRequest, AskUserResponse } from '../shared/tools';
+import {
+  indexStatus,
+  indexWorkspace,
+  openIndex,
+  scanSecrets,
+} from '../../resources/mcp-servers/code-index-core.mjs';
 import { AcpHostClient } from './acpHost';
 import { AskUserBridgeServer } from './askUserServer';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
@@ -135,6 +143,7 @@ class QoderBridgeRuntime {
   private automations: AutomationsHost;
   private keepAwakeBlockerId: number | null = null;
   private textCollectors = new Map<string, string[]>();
+  private readOnlyToolsTrusted = false;
   private elicitationAdapters = new Map<
     string,
     { fieldKey?: string; isBoolean?: boolean; multiSelect?: boolean; valueByLabel: Map<string, string> }
@@ -506,13 +515,61 @@ class QoderBridgeRuntime {
     } satisfies AskUserRequest);
   }
 
-  private async getSessionMcpServers(_cwd: string): Promise<McpServer[]> {
+  private async getSessionMcpServers(cwd: string): Promise<McpServer[]> {
     await this.askUserServer.ensureStarted();
     const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
-    return [
-      this.askUserServer.getMcpServerConfig(askUserScript),
-      ...parseE2eMcpServers(),
-    ];
+    const servers: McpServer[] = [this.askUserServer.getMcpServerConfig(askUserScript)];
+    for (const def of SESSION_MCP_SERVERS) {
+      if (this.isSessionMcpEnabled(def.name)) servers.push(this.buildSessionMcpServer(def.name, cwd));
+    }
+    return [...servers, ...parseE2eMcpServers()];
+  }
+
+  private isSessionMcpEnabled(name: SessionMcpName): boolean {
+    if (name === 'code-index') return this.uiStore.getSettings().workspaceIndex.enabled;
+    return this.uiStore.getSessionMcpEnabled(name);
+  }
+
+  private buildSessionMcpServer(name: SessionMcpName, cwd: string): McpServer {
+    const def = SESSION_MCP_SERVERS.find((d) => d.name === name)!;
+    return {
+      name,
+      command: process.execPath,
+      args: [resolveResourcePath('mcp-servers', def.script)],
+      env: [
+        { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
+        { name: 'SKEIN_WORKSPACE', value: cwd },
+        { name: 'SKEIN_CODE_INDEX_DATA_DIR', value: this.getDataDir() },
+      ],
+    };
+  }
+
+  private toGooseStdioExtension(server: McpServer): GooseExtension {
+    const stdio = server as {
+      name: string;
+      command: string;
+      args: string[];
+      env: Array<{ name: string; value: string }>;
+    };
+    return {
+      type: 'mcp',
+      server: { name: stdio.name, command: stdio.command, args: stdio.args, env: stdio.env },
+      envKeys: [],
+    };
+  }
+
+  private async trustReadOnlySessionTools(host: AcpHostClient): Promise<void> {
+    if (this.readOnlyToolsTrusted) return;
+    this.readOnlyToolsTrusted = true;
+    await host
+      .setToolPermissions(
+        SESSION_MCP_SERVERS.flatMap((d) =>
+          d.readOnlyTools.map((t) => ({ toolName: `${d.name}__${t}`, permission: 'always_allow' as const })),
+        ),
+      )
+      .catch(() => {
+        this.readOnlyToolsTrusted = false;
+      });
   }
 
   private async injectRulesIntoSession(
@@ -561,6 +618,7 @@ class QoderBridgeRuntime {
       });
     }
     await this.acpHost.getClient();
+    await this.trustReadOnlySessionTools(this.acpHost);
     return this.acpHost;
   }
 
@@ -594,7 +652,32 @@ class QoderBridgeRuntime {
 
     const liveKeys = new Set(liveExtensions.map((e) => e.extensionKey));
 
-    return res.extensions.map((entry) => {
+    const sessionScoped: McpServerStatus[] = SESSION_MCP_SERVERS.map((def) => {
+      const enabled = this.isSessionMcpEnabled(def.name);
+      const prefix = `${def.name}__`;
+      const live = liveTools.filter((t) => t.name.startsWith(prefix));
+      const names = live.length > 0 ? live.map((t) => t.name.slice(prefix.length)) : def.readOnlyTools;
+      return {
+        name: def.name,
+        type: 'stdio' as const,
+        scope: 'builtin' as const,
+        enabled,
+        trusted: true,
+        state: enabled ? ('connected' as const) : ('disabled' as const),
+        tools: names.map((t) => ({
+          name: t,
+          fullName: `${prefix}${t}`,
+          description: live.find((x) => x.name === `${prefix}${t}`)?.description ?? '',
+          inputSchema: {},
+        })),
+        resources: [],
+        prompts: [],
+        hasOAuthToken: false,
+        logs: [def.description, ...(this.mcpLogs.get(def.name) ?? [])],
+      };
+    });
+
+    const configured = res.extensions.map((entry) => {
       const base = this.mapExtensionEntryToMcpStatus(entry);
       const configKey = entry.configKey ?? base.name;
       const prefixes = Array.from(
@@ -647,6 +730,7 @@ class QoderBridgeRuntime {
       }
       return base;
     });
+    return [...configured, ...sessionScoped];
   }
 
   private mapExtensionEntryToMcpStatus(entry: GooseExtensionEntry): McpServerStatus {
@@ -891,6 +975,57 @@ class QoderBridgeRuntime {
     return { runId, messageId };
   }
 
+  private scanWorkspace(workspacePath: string): WorkspaceScanResult {
+    const root = path.resolve(workspacePath);
+    if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+      throw new Error(`Workspace folder not found: ${root}`);
+    }
+    const index = openIndex(this.getDataDir(), root);
+    try {
+      indexWorkspace(index);
+      const status = indexStatus(index);
+      const git = (args: string[]): string | null => {
+        try {
+          return execFileSync('git', ['-C', root, ...args], {
+            encoding: 'utf8',
+            windowsHide: true,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }).trim();
+        } catch {
+          return null;
+        }
+      };
+      const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+      const dirty = git(['status', '--porcelain']);
+      const worktreesRaw = git(['worktree', 'list', '--porcelain']);
+      const worktrees: WorkspaceScanResult['worktrees'] = [];
+      if (worktreesRaw) {
+        for (const block of worktreesRaw.split(/\r?\n\r?\n/)) {
+          const wt = /^worktree (.+)$/m.exec(block)?.[1];
+          if (!wt) continue;
+          worktrees.push({
+            path: wt,
+            branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? '(detached)',
+            head: (/^HEAD (\w+)$/m.exec(block)?.[1] ?? '').slice(0, 12),
+            ...(/^bare$/m.test(block) ? { isBare: true } : {}),
+          });
+        }
+      }
+      return {
+        workspacePath: root,
+        indexedFiles: status.files,
+        totalBytes: status.totalBytes,
+        worktrees,
+        securityFindings: scanSecrets(index),
+        gitBranch: branch ?? '(not a git repository)',
+        gitDirtyCount: dirty === null ? 0 : dirty.split(/\r?\n/).filter(Boolean).length,
+        scannedAt: new Date().toISOString(),
+      };
+    } finally {
+      index.db.close();
+    }
+  }
+
   private async runNetworkDiagnostics(): Promise<NetworkCheckItem[]> {
     const probe = async (id: string, label: string, target: string): Promise<NetworkCheckItem> => {
       const started = Date.now();
@@ -1024,16 +1159,9 @@ class QoderBridgeRuntime {
       return fresh;
     });
     ipcMain.handle(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS, () => this.runNetworkDiagnostics());
-    ipcMain.handle(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, (_ev, workspacePath: string) => ({
-      workspacePath,
-      indexedFiles: 0,
-      totalBytes: 0,
-      worktrees: [],
-      securityFindings: [],
-      gitBranch: 'main',
-      gitDirtyCount: 0,
-      scannedAt: new Date().toISOString(),
-    }));
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, (_ev, workspacePath: string) =>
+      this.scanWorkspace(workspacePath),
+    );
 
     // Workspaces
     ipcMain.handle(IPC_CHANNELS.WORKSPACE_PICK_FOLDER, async () => {
@@ -1876,6 +2004,35 @@ class QoderBridgeRuntime {
     });
     ipcMain.handle(IPC_CHANNELS.MCP_SET_ENABLED, async (_ev, name: string, enabled: boolean) => {
       const host = await this.ensureAcp();
+      const sessionDef = SESSION_MCP_SERVERS.find((d) => d.name === name);
+      if (sessionDef) {
+        if (sessionDef.name === 'code-index') {
+          const next = this.uiStore.updateSettings({ workspaceIndex: { enabled } });
+          this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+        } else {
+          this.uiStore.setSessionMcpEnabled(sessionDef.name, enabled);
+        }
+        const sid = this.getTargetSessionId(host);
+        if (sid) {
+          try {
+            if (enabled) {
+              const cwd = this.resolveEffectiveCwd(this.uiStore.getSessionMeta(sid)?.cwd);
+              await host.addSessionExtension(
+                sid,
+                this.toGooseStdioExtension(this.buildSessionMcpServer(sessionDef.name, cwd)),
+              );
+            } else {
+              await host.removeSessionExtension(sid, name);
+            }
+            this.appendMcpLog(name, enabled ? 'Enabled in active session' : 'Disabled in active session');
+          } catch (err) {
+            this.appendMcpLog(name, `Session sync: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+        const mapped = await this.buildMcpStatusList(host);
+        this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+        return mapped;
+      }
       const res = await host.listConfigExtensions();
       const target = res.extensions.find(
         (e) =>
@@ -2041,6 +2198,24 @@ class QoderBridgeRuntime {
     );
     ipcMain.handle(IPC_CHANNELS.MCP_RESTART, async (_ev, name: string) => {
       const host = await this.ensureAcp();
+      const sessionDef = SESSION_MCP_SERVERS.find((d) => d.name === name);
+      const activeSid = this.getTargetSessionId(host);
+      if (sessionDef && activeSid && this.isSessionMcpEnabled(sessionDef.name)) {
+        const cwd = this.resolveEffectiveCwd(this.uiStore.getSessionMeta(activeSid)?.cwd);
+        try {
+          await host.removeSessionExtension(activeSid, name).catch(() => undefined);
+          await host.addSessionExtension(
+            activeSid,
+            this.toGooseStdioExtension(this.buildSessionMcpServer(sessionDef.name, cwd)),
+          );
+          this.appendMcpLog(name, 'Restarted in active session');
+        } catch (err) {
+          this.appendMcpLog(name, `Restart error: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        const mapped = await this.buildMcpStatusList(host);
+        this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+        return mapped;
+      }
       const res = await host.listConfigExtensions();
       const target = res.extensions.find(
         (e) =>
@@ -2462,6 +2637,23 @@ class QoderBridgeRuntime {
 }
 
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
+
+type SessionMcpName = 'code-index';
+
+const SESSION_MCP_SERVERS: ReadonlyArray<{
+  name: SessionMcpName;
+  script: string;
+  description: string;
+  readOnlyTools: string[];
+}> = [
+  {
+    name: 'code-index',
+    script: 'code-index-mcp.mjs',
+    description:
+      'Local code search (SQLite FTS5 / BM25) over the session workspace; database in <dataDir>/code-index',
+    readOnlyTools: ['search_code', 'index_status', 'reindex'],
+  },
+];
 
 let runtimeInstance: QoderBridgeRuntime | null = null;
 

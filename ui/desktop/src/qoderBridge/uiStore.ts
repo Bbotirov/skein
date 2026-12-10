@@ -79,6 +79,24 @@ export class QoderUiStore {
     this.inMemorySecrets.delete(key);
   }
 
+  public getSessionMcpEnabled(name: string): boolean {
+    return this.readSessionMcpState()[name] !== false;
+  }
+
+  public setSessionMcpEnabled(name: string, enabled: boolean): void {
+    const state = { ...this.readSessionMcpState(), [name]: enabled };
+    writeUtf8NoBom(path.join(this.uiDir, 'session-mcp.json'), `${JSON.stringify(state, null, 2)}\n`);
+  }
+
+  private readSessionMcpState(): Record<string, boolean> {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(this.uiDir, 'session-mcp.json'), 'utf8'));
+      return raw && typeof raw === 'object' ? (raw as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  }
+
   public getSecretEnvMap(): Record<string, string> {
     const out: Record<string, string> = {};
     for (const [k, v] of this.inMemorySecrets.entries()) {

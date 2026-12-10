@@ -303,6 +303,8 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
 
                   <Toggle
                     checked={srv.enabled}
+                    testId={`mcp-toggle-${srv.name}`}
+                    ariaLabel={`Enable ${srv.name}`}
                     onChange={async (v) => setServers(await window.qoder.mcp.setEnabled(srv.name, v))}
                   />
 
