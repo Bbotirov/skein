@@ -1,4 +1,4 @@
-# Осознанные исключения локальной сборки Skein (S16-2, §2.6)
+# Осознанные исключения локальной сборки Skein (S16-2/S16-3, §2.6)
 
 Дата: 2026-12-10
 Автор: Bbotirov
@@ -9,9 +9,9 @@
    - Причина: не требуется в локальном десктоп-режиме S16 и опиралось на серверную/заглушечную инфраструктуру.
    - Что удалено: кнопка микрофона и `AudioLines` в `Composer`, кнопка голоса на `PetSurface`, страница настроек `Voice`, хоткей `Ctrl+Shift+V`, карточка `voice-notes` в списке встроенных плагинов.
 
-2. **QBot-конструктор (Отдельный экран `QBotView`)**
-   - Причина: в движке Goose роль специализированных ботов покрывается профилями субагентов (`Agent Profiles`, `AgentsSettingsPanel`), скиллами (`SKILL.md`) и подключёнными MCP-серверами.
-   - Что удалено: пункт `QBot` в `LeftRail`, минимальный сайдбар `QBot`, бейдж `QBot:` в `TaskHeader`, уведомление `qbotMessage` в общих настройках.
+2. **QBot (конструктор ролевых ботов)**
+   - Причина: решение пользователя 2026-12-09 — QBot не нужен.
+   - Что удалено (S16-2/S16-3): пункт `QBot` в `LeftRail`, сайдбар, бейдж в `TaskHeader`; в S16-3 полностью удалены остатки — `QBotView.tsx`, `qbotStore.ts`, `shared/qbot.ts`, IPC `qbots:*`, `window.qoder.qbots`, поля `qbotId`/`qbotName` в сессиях и запросах чата, настройка `qbotMessage`, ключи i18n.
 
 3. **Sites (Хостинг и превью статических сайтов)**
    - Причина: завязано на облачный хостинг/инфраструктуру деплоя. Для локальной веб-разработки агент использует терминал, локальный сервер и `Playwright MCP`.
@@ -40,3 +40,15 @@
 9. **Collaboration / Multi-user Agent Team**
    - Причина: многопользовательские командные пространства и облачный биллинг команды не применимы в персональном локальном приложении. Делегирование в рамках одной задачи реализуется встроенным механизмом `delegate` / субагентами Goose.
    - Что удалено: страница настроек `Agent Team`.
+
+10. **Settings import (импорт настроек Qoder/Codex/SSH)** — S16-3
+    - Причина: импорт был Qoder-специфичным (чтение `~/.qoder-vibe`, Codex, `~/.ssh/config`) и в shell не имел реализации (IPC возвращал заглушку).
+    - Что удалено: `DataImportSettingsPanel`, кнопка `Import ~/.ssh/config`, IPC `settings:scanImport` / `settings:runImport` / `settings:pickImportFile`, методы `window.qoder.settings.scanImportSources/runImport/pickImportFile`, типы `ImportSourceId`/`ImportSourceSummary`/`ImportRunResult`. Заодно удалён недостижимый код панелей `SshServersPanel`, `MobileSettingsPanel`, `RemoteDevicesSettingsPanel`, `CloudSettingsPanel`, `AgentTeamSettingsPanel`.
+
+11. **UI профилей субагентов (Agents)** — S16-3
+    - Проверено: Goose v1.62.0 даёт субагентов через встроенное platform-расширение `summon` (инструменты `summon__load` / `summon__delegate`, ad-hoc делегирование и запуск именованных источников). Источники агентов Goose ищет в проекте (`.goose/agents`, `.agents/agents`, `.claude/agents`) и глобально только в `~/.agents/agents/` — вне `GOOSE_PATH_ROOT`. Запись туда нарушает изоляцию (правило: пользовательские каталоги не трогать), отдельного ACP-метода для управления профилями нет.
+    - Решение: панель профилей и IPC `knowledge:agents-*` удалены (без throw-заглушек). Делегирование работает штатно через `summon__delegate`; проектные профили пользователь кладёт в `<workspace>/.agents/agents/*.md`. Страница `Settings → Agent` показывает только реальный статус движка Goose ACP; переключатель движка `builtin`/`opencode` удалён (в shell есть только Goose).
+
+12. **Hooks (HookRunner)** — S16-3
+    - Причина: страница `Settings → Hooks` сохраняла хуки, которые никогда не исполнялись, а кнопка `Test` возвращала фиктивный результат (`HOOKS_TEST` без запуска команды). Перехват `PreToolUse`/`PermissionRequest` поверх Goose требует отдельного HookRunner на событиях ACP — в скоуп S16-3 не входит.
+    - Что удалено: страница `Hooks` в настройках, IPC `hooks:test` / `hooks:history`, `window.qoder.hooks`, типы `HooksApi`/`HookSingleResultDto`/`HookHistoryEntryDto`. Возврат — отдельным блоком (кандидат S16-4/S17) с реальным исполнением хуков.

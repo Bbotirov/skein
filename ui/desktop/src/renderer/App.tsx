@@ -448,13 +448,6 @@ export const App: React.FC = () => {
           allowedTools: ['Read', 'Grep'],
           body: '1. Verify TypeScript strict mode.\n2. Confirm atomic file writes.\n3. Check secret redaction.',
         });
-        await window.qoder.knowledge.saveAgent({
-          name: 'reviewer',
-          description: 'Reviews module boundaries and architecture changes.',
-          skills: ['code-audit'],
-          mcpServers: [],
-          systemPrompt: 'You are a concise architecture reviewer auditing module boundaries.',
-        });
 
         const ws = await useSessionStore.getState().addWorkspace({
           name: 's6-workspace',
@@ -742,35 +735,6 @@ export const App: React.FC = () => {
       if (stage === 'S11') {
         await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
 
-        // 1. Configure a PreToolUse hook & run a live test in Settings -> Hooks
-        await useSettingsStore.getState().update({
-          hooks: {
-            PreToolUse: [
-              {
-                hooks: [
-                  {
-                    type: 'command',
-                    command: 'Write-Output \'{"decision":"allow","reason":"S11 verified"}\'',
-                    shell: 'powershell',
-                    timeout: 10,
-                    enabled: true,
-                  },
-                ],
-              },
-            ],
-          },
-        });
-        appState.navigate('settings', { settingsTab: 'hooks' });
-        await waitMs(300);
-        await waitPaint();
-        const testHookBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
-          (b) => b.textContent?.trim() === 'Test',
-        );
-        testHookBtn?.click();
-        await waitMs(900);
-        await waitPaint();
-        await window.qoder.app.capturePage('S11-settings-hooks.png');
-
         // 2. Create and run a local cron automation, inspect view + modal
         const createdAuto = await window.qoder.automations.create({
           name: 'Daily Workspace Digest',
@@ -834,7 +798,6 @@ export const App: React.FC = () => {
           'network',
           'extensionManagement',
           'agent',
-          'hooks',
           'git',
           'worktrees',
           'workspaceIndex',
@@ -976,7 +939,6 @@ export const App: React.FC = () => {
           ['models', 'S13-settings-models.png'],
           ['computerUse', 'S13-settings-computer-use.png'],
           ['memory', 'S13-settings-memory.png'],
-          ['hooks', 'S13-settings-hooks.png'],
           ['taskRuntime', 'S13-settings-task-runtime.png'],
           ['codeSecurity', 'S13-settings-code-security.png'],
         ];

@@ -88,7 +88,6 @@ export interface SendChatRequest {
   planMode?: boolean;
   goalMode?: boolean;
   systemPrompt?: string;
-  qbotId?: string;
   allowedTools?: string[];
   attachments?: MessageAttachment[];
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;

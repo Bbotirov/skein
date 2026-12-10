@@ -22,7 +22,6 @@ export type SettingsPageId =
   | 'network'
   | 'extensionManagement'
   | 'agent'
-  | 'hooks'
   | 'git'
   | 'worktrees'
   | 'workspaceIndex'

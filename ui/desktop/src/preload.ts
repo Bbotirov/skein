@@ -420,10 +420,6 @@ const qoderAPI: QoderApi = {
     update: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
     reset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
     onChanged: (cb) => subscribeQoder<AppSettings>(IPC_CHANNELS.SETTINGS_CHANGED, cb),
-    scanImportSources: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SCAN_IMPORT),
-    runImport: (source, customPath) =>
-      ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RUN_IMPORT, { source, customPath }),
-    pickImportFile: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_PICK_IMPORT_FILE),
     runNetworkDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS),
     scanWorkspace: (workspacePath) =>
       ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, workspacePath),
@@ -502,9 +498,6 @@ const qoderAPI: QoderApi = {
     importSkillsFolder: (folderPath, cwd) =>
       ipcRenderer.invoke(IPC_CHANNELS.SKILLS_IMPORT_FOLDER, folderPath, cwd),
     openSkillsDir: () => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_OPEN_DIR),
-    listAgents: () => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_LIST),
-    saveAgent: (input) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_SAVE, input),
-    deleteAgent: (slug) => ipcRenderer.invoke(IPC_CHANNELS.AGENTS_DELETE, slug),
   },
   mcp: {
     list: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.MCP_LIST, cwd),
@@ -551,19 +544,8 @@ const qoderAPI: QoderApi = {
     setKeepAwake: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, enabled),
     onChanged: (cb) => subscribeQoder<AutomationsSnapshot>(IPC_CHANNELS.AUTOMATIONS_CHANGED, cb),
   },
-  hooks: {
-    test: (input) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_TEST, input),
-    history: () => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_HISTORY),
-  },
   engine: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),
-  },
-  qbots: {
-    list: () => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_LIST),
-    create: (input) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_CREATE, input),
-    update: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_UPDATE, id, patch),
-    duplicate: (id) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_DUPLICATE, id),
-    delete: (id) => ipcRenderer.invoke(IPC_CHANNELS.QBOTS_DELETE, id),
   },
   dnd: {
     getPathForFile: (file) => {

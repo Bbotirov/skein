@@ -1,4 +1,4 @@
-# Аудит мёртвых кнопок и заглушек (S16-2)
+# Аудит мёртвых кнопок и заглушек (S16-2 / S16-3)
 
 Дата: 2026-12-10
 Автор: Bbotirov
@@ -33,3 +33,16 @@
 
 - `rg -n "ready in|coming soon|not implemented|voiceUnavailable|localModeHiddenHint|S5\+" ui/desktop/src/renderer` → **0 совпадений**.
 - Проверка всех оставшихся вызовов `pushToast(...)` в `ui/desktop/src/renderer`: используются исключительно для подтверждений выполненных операций (сохранение/удаление памяти, правил, скиллов, MCP, моделей, экспорт истории, копирование пути, fork/compact) и вывода ошибок.
+
+## S16-3 — блок A (остатки заглушек S16-2)
+
+| Экран / Компонент | Удалено | Починено / Подключено | Оставлено и почему |
+|---|---|---|---|
+| `AutomationsView.tsx` + `CoreModals.tsx` (`Create automation`) | Редактируемое поле таймзоны (расписание считается в локальном времени — поле стало подписью) | IPC `automations:*` подключены к `AutomationsHost` (свой планировщик в main: cron-парсер + таймер, персист `<dataDir>/automations/automations.json`); `Run now` и запуски по расписанию создают реальную сессию Goose через ACP (`session/new` → `session/prompt`), история со статусом/длительностью/итогом; `Keep device awake` → `powerSaveBlocker` (метка `active`); новый тип расписания «Every N minutes»; ошибки валидации (cron) — тостом; удаление — с подтверждением | Шаблоны, сортировка, `Open session`, вкл/выкл, `Merged/Independent` (merged переиспользует одну сессию), `Execution authorization` (режим Goose `auto` vs `approve`), срок действия |
+| `Settings → Agent` (`KnowledgeSettingsPanels.tsx`) | Список/создание/удаление профилей агентов (IPC бросал `throw`), переключатель движка `builtin`/`opencode` (в shell нет этих движков) | Статус Goose ACP (реальный `engine.getStatus`) | См. `KNOWN-EXCLUSIONS.md` п.11 |
+| `Settings → Hooks` | Вся страница (хуки не исполнялись, `Test` — фиктивный результат) | — | См. `KNOWN-EXCLUSIONS.md` п.12 |
+| `Settings → Network` | — | `Run diagnostics` выполняет реальные проверки (Goose ACP, `GET <baseUrl>/models` для каждого провайдера, DuckDuckGo) вместо пустого списка | Прокси-настройки |
+| Settings import | `DataImportSettingsPanel`, `Import ~/.ssh/config`, IPC/типы импорта, недостижимые панели SSH/Mobile/RemoteDevices/Cloud/AgentTeam | — | См. `KNOWN-EXCLUSIONS.md` п.10 |
+| QBot | `QBotView.tsx`, `qbotStore.ts`, `shared/qbot.ts`, IPC/типы/i18n, поля `qbotId`/`qbotName` | — | — |
+
+Проверка: `rg -nI "scheduled for S16-2|Scheduled for S16-2|coming soon|not implemented|ready in S" ui/desktop/src` → **0 совпадений** (флаг `-I`: бинарник `src/bin/goose.exe` содержит эти слова в собственных строках Goose и не является UI).

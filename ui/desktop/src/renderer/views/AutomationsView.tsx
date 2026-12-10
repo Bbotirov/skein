@@ -31,6 +31,7 @@ export const AutomationsView: React.FC = () => {
     automations: [],
     history: [],
     keepAwake: false,
+    keepAwakeActive: false,
   });
   const [tab, setTab] = useState<'automations' | 'templates' | 'history'>('automations');
   const [sortBy, setSortBy] = useState<'newest' | 'name'>('newest');
@@ -152,6 +153,11 @@ export const AutomationsView: React.FC = () => {
             <span>
               <strong>{t('views.keepDeviceAwake')}</strong>{' '}
               <span style={{ opacity: 0.9 }}>{t('views.keepDeviceAwakeDesc')}</span>
+              {snapshot.keepAwakeActive && (
+                <span data-testid="automations-keep-awake-active" style={{ marginLeft: 6, fontWeight: 600 }}>
+                  · active
+                </span>
+              )}
             </span>
           </div>
           <Toggle
@@ -261,6 +267,8 @@ export const AutomationsView: React.FC = () => {
               {snapshot.history.map((item, idx) => (
                 <div
                   key={item.id}
+                  data-testid="automation-history-item"
+                  data-status={item.status}
                   style={{
                     padding: '12px 16px',
                     borderBottom: idx === snapshot.history.length - 1 ? 'none' : '1px solid var(--border-subtle)',
@@ -284,7 +292,8 @@ export const AutomationsView: React.FC = () => {
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                       {new Date(item.startedAt).toLocaleString()}
-                      {item.durationMs ? ` · ${item.durationMs}ms` : ''}
+                      {` · ${item.status}`}
+                      {item.durationMs !== null ? ` · ${(item.durationMs / 1000).toFixed(1)}s` : ''}
                       {item.error ? ` · ${item.error}` : item.summary ? ` · ${item.summary}` : ''}
                     </div>
                   </div>
@@ -380,6 +389,11 @@ export const AutomationsView: React.FC = () => {
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                    {auto.lastError && (
+                      <span style={{ fontSize: 11.5, color: '#f87171', maxWidth: 220 }} title={auto.lastError}>
+                        {auto.lastError.slice(0, 60)}
+                      </span>
+                    )}
                     {auto.mergedSessionId && (
                       <button
                         type="button"
@@ -397,13 +411,16 @@ export const AutomationsView: React.FC = () => {
                       type="button"
                       className="qv-btn"
                       style={{ height: 28 }}
-                      disabled={runningId === auto.id}
+                      data-testid={`automation-run-now-${auto.id}`}
+                      disabled={runningId === auto.id || auto.lastStatus === 'running'}
                       onClick={() => void handleRunNow(auto.id)}
                     >
                       <Play size={13} /> {runningId === auto.id ? 'Running…' : 'Run now'}
                     </button>
                     <Toggle
                       checked={auto.enabled}
+                      testId={`automation-enabled-${auto.id}`}
+                      ariaLabel={`Enable ${auto.name}`}
                       onChange={(enabled) => {
                         void window.qoder?.automations?.update(auto.id, { enabled });
                       }}
@@ -411,7 +428,13 @@ export const AutomationsView: React.FC = () => {
                     <button
                       type="button"
                       className="titlebar-icon-btn"
-                      onClick={() => void window.qoder?.automations?.delete(auto.id)}
+                      aria-label={`Delete ${auto.name}`}
+                      data-testid={`automation-delete-${auto.id}`}
+                      onClick={() => {
+                        if (window.confirm(`Delete automation "${auto.name}"? Run history is kept.`)) {
+                          void window.qoder?.automations?.delete(auto.id);
+                        }
+                      }}
                     >
                       <Trash2 size={14} />
                     </button>

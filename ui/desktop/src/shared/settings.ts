@@ -177,14 +177,12 @@ export const SettingsSchema = z
             turnCompletion: z.enum(['always', 'onlyWhenUnfocused', 'never']).default('onlyWhenUnfocused'),
             permissionRequest: z.boolean().default(true),
             waitingForAnswer: z.boolean().default(true),
-            qbotMessage: z.boolean().default(true),
           })
           .passthrough()
           .default({
             turnCompletion: 'onlyWhenUnfocused',
             permissionRequest: true,
             waitingForAnswer: true,
-            qbotMessage: true,
           }),
         privacy: z
           .object({
@@ -213,7 +211,6 @@ export const SettingsSchema = z
           turnCompletion: 'onlyWhenUnfocused',
           permissionRequest: true,
           waitingForAnswer: true,
-          qbotMessage: true,
         },
         privacy: { dataSharing: 'off' },
         localData: { dataLocation: '' },

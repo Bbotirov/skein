@@ -16,7 +16,6 @@ import {
   Wifi,
   LayoutGrid,
   Bot,
-  Anchor,
   GitBranch,
   FolderGit2,
   Database,
@@ -64,7 +63,6 @@ const GROUPS: SettingsGroup[] = [
     items: [
       { id: 'extensionManagement', Icon: LayoutGrid },
       { id: 'agent', Icon: Bot, beta: true },
-      { id: 'hooks', Icon: Anchor },
     ],
   },
   {

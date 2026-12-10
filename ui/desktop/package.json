@@ -33,6 +33,7 @@
     "test-e2e:single": "playwright test -g",
     "test:s16-e2e": "node ../../scripts/e2e-s16.mjs",
     "test:s16-2-e2e": "node ../../scripts/e2e-s16-2.mjs",
+    "test:s16-3-e2e": "node ../../scripts/e2e-s16-3.mjs",
     "lint": "eslint \"src/**/*.{ts,tsx}\" --fix --no-warn-ignored",
     "lint:check": "pnpm run typecheck && eslint \"src/**/*.{ts,tsx}\" --max-warnings 0 --no-warn-ignored && pnpm run i18n:check",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\"",

@@ -111,8 +111,6 @@ export interface SessionStateFile {
   archived: boolean;
   isSideTask?: boolean;
   parentSessionId?: string | null;
-  qbotId?: string | null;
-  qbotName?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   draft?: string;

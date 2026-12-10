@@ -46,8 +46,6 @@ export interface TaskItem {
   archived: boolean;
   isSideTask?: boolean;
   parentSessionId?: string | null;
-  qbotId?: string | null;
-  qbotName?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   modelId: string;
@@ -127,8 +125,6 @@ interface SessionState {
       attachments?: MessageAttachment[];
       modelId?: string;
       effort?: ThinkingEffort;
-      qbotId?: string | null;
-      qbotName?: string;
       systemPrompt?: string;
       allowedTools?: string[];
     },
@@ -177,8 +173,6 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     archived: s.archived,
     isSideTask: s.isSideTask,
     parentSessionId: s.parentSessionId ?? null,
-    qbotId: s.qbotId,
-    qbotName: s.qbotName,
     systemPrompt: s.systemPrompt,
     allowedTools: s.allowedTools,
     modelId: s.modelId,
@@ -558,11 +552,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const effectiveModelId = opts?.modelId || state.selectedModelId;
     const effectiveEffort = opts?.effort || state.selectedEffort;
     const hasAttachments = Boolean(opts?.attachments && opts.attachments.length > 0);
-    const fallbackTitle = opts?.qbotName
-      ? `${opts.qbotName} session`
-      : hasAttachments
-        ? opts!.attachments![0].name
-        : 'New task';
+    const fallbackTitle = hasAttachments ? opts!.attachments![0].name : 'New task';
     const title = prompt.trim().slice(0, 48) || fallbackTitle;
 
     let task: TaskItem;
@@ -575,8 +565,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         reasoningEffort: effectiveEffort,
         contextWindow: 200000,
         isSideTask: opts?.isSideTask,
-        qbotId: opts?.qbotId ?? null,
-        qbotName: opts?.qbotName,
         systemPrompt: opts?.systemPrompt,
         allowedTools: opts?.allowedTools,
       });
@@ -592,8 +580,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         unread: false,
         archived: false,
         isSideTask: opts?.isSideTask,
-        qbotId: opts?.qbotId ?? null,
-        qbotName: opts?.qbotName,
         systemPrompt: opts?.systemPrompt,
         allowedTools: opts?.allowedTools,
         modelId: effectiveModelId,
@@ -689,8 +675,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       planMode: state.planMode,
       goalMode: state.goalMode,
       ...(task.systemPrompt ? { systemPrompt: task.systemPrompt } : {}),
-      ...(task.qbotId ? { qbotId: task.qbotId } : {}),
-      ...(task.allowedTools?.length ? { allowedTools: task.allowedTools } : {}),
+            ...(task.allowedTools?.length ? { allowedTools: task.allowedTools } : {}),
       attachments,
       history,
     };

@@ -100,7 +100,8 @@ export const CoreModals: React.FC = () => {
   const [autoWeekday, setAutoWeekday] = useState(1);
   const [autoCronExpr, setAutoCronExpr] = useState('0 9 * * 1-5');
   const [autoRunAt, setAutoRunAt] = useState('');
-  const [autoTimezone, setAutoTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  const [autoInterval, setAutoInterval] = useState(5);
+  const autoTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
   const [autoWorkspaceId, setAutoWorkspaceId] = useState('');
   const [autoModelId, setAutoModelId] = useState('');
   const [autoModels, setAutoModels] = useState<ModelDescriptor[]>([]);
@@ -526,6 +527,7 @@ export const CoreModals: React.FC = () => {
             >
               <input
                 className="qv-input"
+                data-testid="automation-name-input"
                 placeholder={t('dialogs.automationNamePlaceholder')}
                 value={autoName}
                 onChange={(e) => setAutoName(e.target.value)}
@@ -533,6 +535,7 @@ export const CoreModals: React.FC = () => {
               <textarea
                 className="qv-textarea"
                 rows={10}
+                data-testid="automation-prompt-input"
                 style={{ padding: 12, resize: 'none', flex: 1 }}
                 value={autoPrompt}
                 onChange={(e) => setAutoPrompt(e.target.value)}
@@ -587,8 +590,10 @@ export const CoreModals: React.FC = () => {
                     className="qv-select"
                     style={{ flex: 1 }}
                     value={autoScheduleType}
+                    data-testid="automation-schedule-select"
                     onChange={(e) => setAutoScheduleType(e.target.value as AutomationScheduleType)}
                   >
+                    <option value="interval">Every N minutes</option>
                     <option value="daily">{t('dialogs.scheduleDaily')}</option>
                     <option value="weekly">{t('dialogs.scheduleWeekly')}</option>
                     <option value="hourly">{t('dialogs.scheduleHourly')}</option>
@@ -620,6 +625,18 @@ export const CoreModals: React.FC = () => {
                     <option value={0}>Sunday</option>
                   </select>
                 )}
+                {autoScheduleType === 'interval' && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={59}
+                    className="qv-input"
+                    data-testid="automation-interval-input"
+                    style={{ width: '100%', marginBottom: 8 }}
+                    value={autoInterval}
+                    onChange={(e) => setAutoInterval(Math.max(1, Math.min(59, Number(e.target.value) || 1)))}
+                  />
+                )}
                 {autoScheduleType === 'cron' && (
                   <input
                     className="qv-input"
@@ -639,12 +656,7 @@ export const CoreModals: React.FC = () => {
                     onChange={(e) => setAutoRunAt(e.target.value)}
                   />
                 )}
-                <input
-                  className="qv-input"
-                  style={{ width: '100%' }}
-                  value={autoTimezone}
-                  onChange={(e) => setAutoTimezone(e.target.value)}
-                />
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Local time · {autoTimezone}</div>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -699,8 +711,10 @@ export const CoreModals: React.FC = () => {
             <button
               type="button"
               className="qv-btn qv-btn-accent"
+              data-testid="automation-create-submit"
               onClick={async () => {
-                if (window.qoder?.automations) {
+                if (!window.qoder?.automations) return;
+                try {
                   await window.qoder.automations.create({
                     name: autoName.trim() || 'Daily local check',
                     prompt: autoPrompt,
@@ -708,8 +722,8 @@ export const CoreModals: React.FC = () => {
                     timeOfDay: autoTime,
                     weekday: autoWeekday,
                     cronExpr: autoCronExpr,
+                    intervalMinutes: autoInterval,
                     runAt: autoRunAt ? new Date(autoRunAt).toISOString() : null,
-                    timezone: autoTimezone,
                     workspaceId: chosenWs?.id ?? null,
                     cwd: chosenWs?.path ?? '',
                     modelId: autoModelId || defaultModelId,
@@ -718,9 +732,11 @@ export const CoreModals: React.FC = () => {
                     executionAuthorized: autoAuth,
                     enabled: true,
                   });
+                  pushToast('Automation created', 'success');
+                  setOpenModal('none');
+                } catch (err) {
+                  pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
                 }
-                pushToast('Automation created', 'success');
-                setOpenModal('none');
               }}
             >
               {t('common.create')}

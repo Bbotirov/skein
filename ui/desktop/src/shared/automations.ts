@@ -1,4 +1,4 @@
-export type AutomationScheduleType = 'daily' | 'weekly' | 'hourly' | 'cron' | 'once';
+export type AutomationScheduleType = 'interval' | 'daily' | 'weekly' | 'hourly' | 'cron' | 'once';
 export type AutomationTaskOutput = 'independent' | 'merged';
 
 export interface AutomationRecord {
@@ -8,6 +8,7 @@ export interface AutomationRecord {
   scheduleType: AutomationScheduleType;
   scheduleLabel: string;
   cronExpr: string;
+  intervalMinutes: number;
   runAt: string | null;
   timeOfDay: string;
   weekday: number;
@@ -18,7 +19,6 @@ export interface AutomationRecord {
   taskOutput: AutomationTaskOutput;
   executionAuthorized: boolean;
   expiresAt: string | null;
-  location: 'local' | 'remote';
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -37,6 +37,7 @@ export interface AutomationCreateInput {
   timeOfDay?: string;
   weekday?: number;
   cronExpr?: string;
+  intervalMinutes?: number;
   runAt?: string | null;
   timezone?: string;
   workspaceId?: string | null;
@@ -55,6 +56,7 @@ export interface AutomationUpdateInput {
   timeOfDay?: string;
   weekday?: number;
   cronExpr?: string;
+  intervalMinutes?: number;
   runAt?: string | null;
   timezone?: string;
   workspaceId?: string | null;
@@ -84,6 +86,7 @@ export interface AutomationsSnapshot {
   automations: AutomationRecord[];
   history: AutomationRunLog[];
   keepAwake: boolean;
+  keepAwakeActive: boolean;
 }
 
 export interface AutomationTemplate {
@@ -137,7 +140,12 @@ export function buildCronExpression(input: {
   timeOfDay?: string;
   weekday?: number;
   cronExpr?: string;
+  intervalMinutes?: number;
 }): string {
+  if (input.scheduleType === 'interval') {
+    const n = Math.max(1, Math.min(59, Math.round(input.intervalMinutes ?? 1)));
+    return n === 1 ? '* * * * *' : `*/${n} * * * *`;
+  }
   if (input.scheduleType === 'cron') {
     return (input.cronExpr || '0 9 * * *').trim() || '0 9 * * *';
   }

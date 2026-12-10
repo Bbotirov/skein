@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2, Save, Search, Brain, BookText, Bot, Cpu, Pencil } from 'lucide-react';
+import { Plus, Trash2, Save, Search, Brain, BookText, Cpu, Pencil } from 'lucide-react';
 import type { EngineStatusDto } from '../../shared/ipc';
-import type { AgentProfile, MemoryEntry, MemoryScope, RuleDoc } from '../../shared/knowledge';
-import type { AgentEngineType, AppSettings } from '../../shared/settings';
+import type { MemoryEntry, MemoryScope, RuleDoc } from '../../shared/knowledge';
+import type { AppSettings } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
-import { useSettingsStore } from '../store/settingsStore';
 import { cardStyle, lastRowStyle, rowStyle, SettingRow } from './SettingsPrimitives';
 
 export const MemoryAndRulesPanel: React.FC<{
@@ -409,67 +408,19 @@ export const MemoryAndRulesPanel: React.FC<{
   );
 };
 
-export const AgentsSettingsPanel: React.FC<{
-  settings?: AppSettings;
-  update?: (patch: Record<string, unknown>) => Promise<unknown>;
-}> = ({ settings: propSettings, update: propUpdate }) => {
+export const AgentsSettingsPanel: React.FC = () => {
   const { t } = useTranslation();
-  const pushToast = useAppStore((s) => s.pushToast);
-  const storeSettings = useSettingsStore((s) => s.settings);
-  const storeUpdate = useSettingsStore((s) => s.update);
-  const settings = propSettings ?? storeSettings;
-  const update = propUpdate ?? storeUpdate;
-
   const [engineStatus, setEngineStatus] = useState<EngineStatusDto | null>(null);
-  const [agents, setAgents] = useState<AgentProfile[]>([]);
-  const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [skillsText, setSkillsText] = useState('');
-  const [systemPrompt, setSystemPrompt] = useState('');
-
-  const loadEngineStatus = useCallback(async () => {
-    if (!window.qoder?.engine?.getStatus) return;
-    try {
-      setEngineStatus(await window.qoder.engine.getStatus());
-    } catch {
-      // Ignore outside Electron IPC
-    }
-  }, []);
-
-  const loadAgents = useCallback(async () => {
-    if (!window.qoder?.knowledge) return;
-    setAgents(await window.qoder.knowledge.listAgents());
-  }, []);
 
   useEffect(() => {
-    void loadAgents();
-    void loadEngineStatus();
-  }, [loadAgents, loadEngineStatus]);
+    if (!window.qoder?.engine?.getStatus) return;
+    void window.qoder.engine
+      .getStatus()
+      .then(setEngineStatus)
+      .catch(() => undefined);
+  }, []);
 
-  const selectedEngine: AgentEngineType = settings.agent?.engine ?? 'goose';
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !systemPrompt.trim() || !window.qoder?.knowledge) return;
-    await window.qoder.knowledge.saveAgent({
-      name: name.trim(),
-      description: description.trim() || 'Custom subagent profile',
-      skills: skillsText
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      mcpServers: [],
-      systemPrompt: systemPrompt.trim(),
-    });
-    setName('');
-    setDescription('');
-    setSkillsText('');
-    setSystemPrompt('');
-    setShowCreate(false);
-    pushToast('Agent profile saved locally', 'success');
-    await loadAgents();
-  };
+  const running = Boolean(engineStatus?.running && engineStatus.runningEngine === 'goose');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-agent">
@@ -481,30 +432,11 @@ export const AgentsSettingsPanel: React.FC<{
           title={t('settings.agent.engineTitle')}
           desc={t('settings.agent.engineDesc')}
         >
-          <select
-            className="qv-select"
-            data-testid="agent-engine-select"
-            value={selectedEngine}
-            onChange={async (e) => {
-              const nextEngine = e.target.value as AgentEngineType;
-              await update({ agent: { engine: nextEngine } });
-              await loadEngineStatus();
-            }}
-          >
-            <option value="goose">{t('settings.agent.engineGoose')}</option>
-            <option value="builtin">{t('settings.agent.engineBuiltin')}</option>
-            <option value="opencode">{t('settings.agent.engineOpencode')}</option>
-          </select>
+          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{t('settings.agent.engineGoose')}</span>
         </SettingRow>
         <SettingRow
           title={t('settings.agent.runtimeTitle')}
-          desc={
-            selectedEngine === 'builtin'
-              ? t('settings.agent.runtimeBuiltinDesc')
-              : t('settings.agent.runtimeIsolatedDesc', {
-                  path: engineStatus?.dataRoot ? `${engineStatus.dataRoot}\\${selectedEngine}` : `~/.qoder-vibe/engines/${selectedEngine}`,
-                })
-          }
+          desc={engineStatus?.dataRoot ?? ''}
           last
         >
           <span
@@ -515,154 +447,12 @@ export const AgentsSettingsPanel: React.FC<{
               borderRadius: 6,
               background: 'var(--bg-app)',
               border: '1px solid var(--border-subtle)',
-              color:
-                selectedEngine === 'goose' && engineStatus && !engineStatus.gooseAvailable
-                  ? 'var(--danger-soft)'
-                  : selectedEngine === 'opencode' && engineStatus && !engineStatus.opencodeAvailable
-                    ? 'var(--danger-soft)'
-                    : 'var(--text-secondary)',
+              color: engineStatus && !engineStatus.gooseAvailable ? 'var(--danger-soft)' : 'var(--text-secondary)',
             }}
           >
-            {selectedEngine === 'builtin'
-              ? 'Built-in active'
-              : selectedEngine === 'goose'
-                ? engineStatus?.running && engineStatus.runningEngine === 'goose'
-                  ? 'Goose ACP running'
-                  : engineStatus?.gooseAvailable === false
-                    ? 'goose.exe missing'
-                    : 'Goose ACP ready'
-                : engineStatus?.running && engineStatus.runningEngine === 'opencode'
-                  ? 'opencode ACP running'
-                  : engineStatus?.opencodeAvailable === false
-                    ? 'opencode missing'
-                    : 'opencode ACP ready'}
+            {running ? 'Goose ACP running' : engineStatus?.gooseAvailable === false ? 'goose.exe missing' : 'Goose ACP ready'}
           </span>
         </SettingRow>
-      </div>
-
-      <div style={cardStyle}>
-        <div style={rowStyle}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Bot size={16} style={{ color: 'var(--accent)' }} />
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Local Agent Profiles ({agents.length})</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                Markdown definitions stored in ~/.qoder-vibe/agents/*.md for RunSubagent
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="qv-btn qv-btn-primary"
-            style={{ height: 30 }}
-            onClick={() => setShowCreate((v) => !v)}
-          >
-            <Plus size={13} />
-            <span>New agent</span>
-          </button>
-        </div>
-
-        {showCreate && (
-          <form
-            onSubmit={(e) => void handleSave(e)}
-            style={{
-              padding: '14px 18px',
-              borderBottom: '1px solid var(--border-subtle)',
-              background: 'var(--bg-app)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="qv-input"
-                style={{ flex: 1 }}
-                placeholder="Agent name (e.g. Code Reviewer)"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <input
-                className="qv-input"
-                style={{ flex: 1 }}
-                placeholder="Skills (comma-separated slugs, optional)"
-                value={skillsText}
-                onChange={(e) => setSkillsText(e.target.value)}
-              />
-            </div>
-            <input
-              className="qv-input"
-              placeholder="When should the orchestrator delegate to this agent?"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            <textarea
-              className="qv-textarea"
-              rows={4}
-              placeholder="Subagent system prompt..."
-              value={systemPrompt}
-              onChange={(e) => setSystemPrompt(e.target.value)}
-            />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="qv-btn" onClick={() => setShowCreate(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="qv-btn qv-btn-primary">
-                <Save size={13} />
-                <span>Save agent</span>
-              </button>
-            </div>
-          </form>
-        )}
-
-        {agents.length === 0 ? (
-          <div style={{ padding: '16px 18px', fontSize: 12.5, color: 'var(--text-faint)' }}>
-            No custom agent markdown profiles yet. Click &ldquo;New agent&rdquo; or drop a .md file into ~/.qoder-vibe/agents/.
-          </div>
-        ) : (
-          <div>
-            {agents.map((ag, idx) => (
-              <div
-                key={ag.slug}
-                style={{
-                  padding: '13px 18px',
-                  borderBottom: idx === agents.length - 1 ? 'none' : '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 500 }}>{ag.name}</span>
-                    <span style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--text-faint)' }}>
-                      {ag.slug}.md
-                    </span>
-                    {ag.skills.map((sk) => (
-                      <span key={sk} className="qv-badge-beta">
-                        {sk}
-                      </span>
-                    ))}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{ag.description}</div>
-                </div>
-                <button
-                  type="button"
-                  className="qv-btn"
-                  style={{ height: 28, color: 'var(--danger-soft)' }}
-                  aria-label={`Delete agent ${ag.slug}`}
-                  onClick={async () => {
-                    await window.qoder.knowledge.deleteAgent(ag.slug);
-                    await loadAgents();
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   );

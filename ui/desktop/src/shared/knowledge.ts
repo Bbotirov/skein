@@ -47,21 +47,3 @@ export interface CreateSkillInput {
   allowedTools?: string[];
 }
 
-export interface AgentProfile {
-  name: string;
-  slug: string;
-  description: string;
-  skills: string[];
-  mcpServers: string[];
-  systemPrompt: string;
-  filePath: string;
-}
-
-export interface SaveAgentInput {
-  slug?: string;
-  name: string;
-  description: string;
-  skills?: string[];
-  mcpServers?: string[];
-  systemPrompt: string;
-}

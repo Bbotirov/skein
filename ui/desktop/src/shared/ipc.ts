@@ -1,4 +1,4 @@
-import type { AgentEngineType, AppSettings, HookEventName, HookShell, ModelOverride, ThinkingEffort } from './settings';
+import type { AgentEngineType, AppSettings, ModelOverride, ThinkingEffort } from './settings';
 import type {
   AutomationCreateInput,
   AutomationRecord,
@@ -23,12 +23,10 @@ import type {
   TodoItem,
 } from './tools';
 import type {
-  AgentProfile,
   CreateSkillInput,
   MemoryEntry,
   MemoryScope,
   RuleDoc,
-  SaveAgentInput,
   SaveMemoryInput,
   SkillDescriptor,
 } from './knowledge';
@@ -40,7 +38,6 @@ import type {
   ComputerUseBannerState,
   ComputerUseRuntimeStatus,
 } from './computerUse';
-import type { QBotCreateInput, QBotRecord, QBotUpdateInput } from './qbot';
 import type { PathInspectionResult, WorkspacePathValidationResult } from './dnd';
 
 export const IPC_CHANNELS = {
@@ -59,9 +56,6 @@ export const IPC_CHANNELS = {
   SETTINGS_UPDATE: 'settings:update',
   SETTINGS_RESET: 'settings:reset',
   SETTINGS_CHANGED: 'settings:changed',
-  SETTINGS_SCAN_IMPORT: 'settings:scanImport',
-  SETTINGS_RUN_IMPORT: 'settings:runImport',
-  SETTINGS_PICK_IMPORT_FILE: 'settings:pickImportFile',
   SETTINGS_NETWORK_DIAGNOSTICS: 'settings:networkDiagnostics',
   SETTINGS_WORKSPACE_SCAN: 'settings:workspaceScan',
 
@@ -126,9 +120,6 @@ export const IPC_CHANNELS = {
   SKILLS_SET_ENABLED: 'knowledge:skills-set-enabled',
   SKILLS_IMPORT_FOLDER: 'knowledge:skills-import-folder',
   SKILLS_OPEN_DIR: 'knowledge:skills-open-dir',
-  AGENTS_LIST: 'knowledge:agents-list',
-  AGENTS_SAVE: 'knowledge:agents-save',
-  AGENTS_DELETE: 'knowledge:agents-delete',
 
   MCP_LIST: 'mcp:list',
   MCP_ADD_SERVER: 'mcp:add-server',
@@ -170,16 +161,9 @@ export const IPC_CHANNELS = {
   AUTOMATIONS_SET_KEEP_AWAKE: 'automations:setKeepAwake',
   AUTOMATIONS_CHANGED: 'automations:changed',
 
-  HOOKS_TEST: 'hooks:test',
-  HOOKS_HISTORY: 'hooks:history',
 
   ENGINE_STATUS: 'engine:status',
 
-  QBOTS_LIST: 'qbots:list',
-  QBOTS_CREATE: 'qbots:create',
-  QBOTS_UPDATE: 'qbots:update',
-  QBOTS_DUPLICATE: 'qbots:duplicate',
-  QBOTS_DELETE: 'qbots:delete',
 
   APP_GET_INFO: 'app:get-info',
   APP_OPEN_DATA_DIR: 'app:open-data-dir',
@@ -219,28 +203,6 @@ export interface WindowControlApi {
   onStateChanged: (cb: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => () => void;
 }
 
-export type ImportSourceId = 'qoder' | 'codex' | 'ssh' | 'file';
-
-export interface ImportSourceSummary {
-  id: Exclude<ImportSourceId, 'file'>;
-  name: string;
-  path: string;
-  exists: boolean;
-  details: string;
-  itemCount: number;
-}
-
-export interface ImportRunResult {
-  ok: boolean;
-  source: ImportSourceId;
-  sourcePath: string;
-  importedKeys: string[];
-  skippedSecretKeys: string[];
-  sshHostsImported: number;
-  summary: string;
-  error?: string;
-}
-
 export interface NetworkCheckItem {
   id: string;
   label: string;
@@ -273,9 +235,6 @@ export interface SettingsApi {
   update: (patch: Record<string, unknown>) => Promise<AppSettings>;
   reset: () => Promise<AppSettings>;
   onChanged: (cb: (settings: AppSettings) => void) => () => void;
-  scanImportSources: () => Promise<ImportSourceSummary[]>;
-  runImport: (source: ImportSourceId, customPath?: string) => Promise<ImportRunResult>;
-  pickImportFile: () => Promise<string | null>;
   runNetworkDiagnostics: () => Promise<NetworkCheckItem[]>;
   scanWorkspace: (workspacePath: string) => Promise<WorkspaceScanResult>;
 }
@@ -314,8 +273,6 @@ export interface SessionsApi {
     contextWindow: number;
     isSideTask?: boolean;
     parentSessionId?: string | null;
-    qbotId?: string | null;
-    qbotName?: string;
     systemPrompt?: string;
     allowedTools?: string[];
   }) => Promise<SessionSummary>;
@@ -389,9 +346,6 @@ export interface KnowledgeApi {
     cwd?: string,
   ) => Promise<{ imported: number; skills: SkillDescriptor[] }>;
   openSkillsDir: () => Promise<void>;
-  listAgents: () => Promise<AgentProfile[]>;
-  saveAgent: (input: SaveAgentInput) => Promise<AgentProfile>;
-  deleteAgent: (slug: string) => Promise<boolean>;
 }
 
 export interface McpApi {
@@ -440,39 +394,6 @@ export interface DeepLinkPayload {
   rawUrl: string;
 }
 
-export interface HookSingleResultDto {
-  event: HookEventName;
-  command: string;
-  shell: HookShell;
-  ok: boolean;
-  decision: 'allow' | 'block' | 'approve';
-  reason?: string;
-  additionalContext?: string;
-  exitCode: number | null;
-  timedOut: boolean;
-  durationMs: number;
-  stdout: string;
-  stderr: string;
-}
-
-export interface HookHistoryEntryDto extends HookSingleResultDto {
-  id: string;
-  timestamp: string;
-  sessionId?: string;
-  toolName?: string;
-}
-
-export interface HooksApi {
-  test: (input: {
-    event: HookEventName;
-    command: string;
-    shell: HookShell;
-    timeout?: number;
-    cwd?: string;
-  }) => Promise<HookSingleResultDto>;
-  history: () => Promise<HookHistoryEntryDto[]>;
-}
-
 export interface AutomationsApi {
   list: () => Promise<AutomationsSnapshot>;
   create: (input: AutomationCreateInput) => Promise<AutomationRecord>;
@@ -496,14 +417,6 @@ export interface EngineStatusDto {
 
 export interface EngineApi {
   getStatus: () => Promise<EngineStatusDto>;
-}
-
-export interface QBotsApi {
-  list: () => Promise<QBotRecord[]>;
-  create: (input: QBotCreateInput) => Promise<QBotRecord>;
-  update: (id: string, patch: QBotUpdateInput) => Promise<QBotRecord | null>;
-  duplicate: (id: string) => Promise<QBotRecord | null>;
-  delete: (id: string) => Promise<boolean>;
 }
 
 export interface AppApi {
@@ -532,9 +445,7 @@ export interface QoderApi {
   pet: PetApi;
   computerUse: ComputerUseApi;
   automations: AutomationsApi;
-  hooks: HooksApi;
   engine: EngineApi;
-  qbots: QBotsApi;
   dnd: DndApi;
   app: AppApi;
 }

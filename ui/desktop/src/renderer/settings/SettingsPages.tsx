@@ -1,15 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Anchor,
   Bell,
   ChevronDown,
   FolderOpen,
   HelpCircle,
   Moon,
-  Play,
-  Plus,
-  RefreshCw,
   Shield,
   ShieldCheck,
   Sun,
@@ -19,8 +15,7 @@ import qoduck1 from '../../../resources/branding/Qoduck01-Dwn546pz.webp';
 import qoduck2 from '../../../resources/branding/Qoduck02-D2T2IjPH.webp';
 import qoduck3 from '../../../resources/branding/Qoduck03-CaD-CBFW.webp';
 import qoduck4 from '../../../resources/branding/Qoduck04-C0t6fpyv.webp';
-import type { HookHistoryEntryDto, HookSingleResultDto } from '../../shared/ipc';
-import type { AppLanguage, HookEventName, ThemeMode, ThemeName } from '../../shared/settings';
+import type { AppLanguage, ThemeMode, ThemeName } from '../../shared/settings';
 import type { SafeProviderView } from '../../shared/models';
 import type { SettingsPageId } from '../store/appStore';
 import { useAppStore } from '../store/appStore';
@@ -40,7 +35,7 @@ import {
 import {
   ExtensionManagementPanel,
   NetworkSettingsPanel,
-} from './DataImportAndNetworkPanels';
+} from './NetworkAndExtensionsPanels';
 import {
   CodeSecuritySettingsPanel,
   GitSettingsPanel,
@@ -110,354 +105,6 @@ const ThemePreviewCard: React.FC<{
         {label}
       </span>
     </button>
-  );
-};
-
-const HOOK_EVENT_DOCS: Array<{ event: HookEventName; desc: string }> = [
-  { event: 'SessionStart', desc: 'When a new task starts' },
-  { event: 'SessionEnd', desc: 'When a task ends' },
-  { event: 'UserPromptSubmit', desc: 'When the user submits a prompt' },
-  { event: 'PreToolUse', desc: 'Before a tool runs' },
-  { event: 'PostToolUse', desc: 'After a tool succeeds' },
-  { event: 'PostToolUseFailure', desc: 'After a tool fails' },
-  { event: 'PermissionRequest', desc: 'When permission is requested' },
-  { event: 'Stop', desc: 'Before the Agent ends its response' },
-  { event: 'StopFailure', desc: 'When the life cycle stops due to failure' },
-];
-
-const HooksSettingsPanel: React.FC<{
-  settings: ReturnType<typeof useSettingsStore.getState>['settings'];
-  update: ReturnType<typeof useSettingsStore.getState>['update'];
-}> = ({ settings, update }) => {
-  const { t } = useTranslation();
-  const pushToast = useAppStore((s) => s.pushToast);
-  const workspaces = useSessionStore((s) => s.workspaces);
-  const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
-  const activeCwd = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
-
-  const [hookEvent, setHookEvent] = useState<HookEventName>('PreToolUse');
-  const [newHookCmd, setNewHookCmd] = useState('');
-  const [hookShell, setHookShell] = useState<'powershell' | 'cmd' | 'bash' | 'pwsh'>('powershell');
-  const [hookTimeout, setHookTimeout] = useState(10);
-  const [history, setHistory] = useState<HookHistoryEntryDto[]>([]);
-  const [lastTest, setLastTest] = useState<HookSingleResultDto | null>(null);
-  const [testingKey, setTestingKey] = useState<string | null>(null);
-
-  const loadHistory = async (): Promise<void> => {
-    if (!window.qoder?.hooks) return;
-    try {
-      setHistory(await window.qoder.hooks.history());
-    } catch {
-      // Ignore outside Electron IPC
-    }
-  };
-
-  useEffect(() => {
-    void loadHistory();
-  }, []);
-
-  const totalCount = HOOK_EVENT_DOCS.reduce(
-    (acc, item) => acc + (settings.hooks[item.event]?.reduce((sum, g) => sum + (g.hooks?.length ?? 0), 0) ?? 0),
-    0,
-  );
-
-  const handleTest = async (
-    key: string,
-    ev: HookEventName,
-    cmd: string,
-    shell: 'powershell' | 'cmd' | 'bash' | 'pwsh',
-    timeout: number,
-  ): Promise<void> => {
-    if (!window.qoder?.hooks) return;
-    setTestingKey(key);
-    try {
-      const res = await window.qoder.hooks.test({
-        event: ev,
-        command: cmd,
-        shell,
-        timeout,
-        cwd: activeCwd,
-      });
-      setLastTest(res);
-      pushToast(
-        `Hook ${ev}: ${res.decision.toUpperCase()} (${res.durationMs}ms)${res.reason ? ` — ${res.reason}` : ''}`,
-        res.decision === 'block' ? 'info' : res.ok ? 'success' : 'error',
-      );
-      await loadHistory();
-    } finally {
-      setTestingKey(null);
-    }
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-hooks">
-      <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.hooks')}</h1>
-        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
-          Review hook configuration and issues, and check that automated actions, file access, and network connections are safe before use.
-        </p>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 600 }}>Configured hooks</span>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 500,
-              padding: '1px 6px',
-              borderRadius: 5,
-              background: 'var(--bg-elevated)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            {totalCount}
-          </span>
-        </div>
-        <button type="button" className="titlebar-icon-btn" title="Refresh hook log" onClick={() => void loadHistory()}>
-          <RefreshCw size={14} />
-        </button>
-      </div>
-
-      <div
-        style={{
-          ...cardStyle,
-          padding: 14,
-          display: 'grid',
-          gridTemplateColumns: '170px 1fr 120px 80px auto',
-          gap: 8,
-          alignItems: 'center',
-        }}
-      >
-        <select
-          className="qv-select"
-          value={hookEvent}
-          onChange={(e) => setHookEvent(e.target.value as HookEventName)}
-        >
-          {HOOK_EVENT_DOCS.map((item) => (
-            <option key={item.event} value={item.event}>
-              {item.event}
-            </option>
-          ))}
-        </select>
-        <input
-          className="qv-input"
-          placeholder={`Shell command for ${hookEvent}…`}
-          value={newHookCmd}
-          onChange={(e) => setNewHookCmd(e.target.value)}
-        />
-        <select
-          className="qv-select"
-          value={hookShell}
-          onChange={(e) => setHookShell(e.target.value as 'powershell' | 'cmd' | 'bash' | 'pwsh')}
-        >
-          <option value="powershell">PowerShell</option>
-          <option value="pwsh">pwsh</option>
-          <option value="cmd">cmd</option>
-          <option value="bash">bash</option>
-        </select>
-        <input
-          type="number"
-          min={1}
-          max={120}
-          className="qv-input"
-          title="Timeout (sec)"
-          value={hookTimeout}
-          onChange={(e) => setHookTimeout(Math.max(1, Number(e.target.value) || 10))}
-        />
-        <button
-          type="button"
-          className="qv-btn qv-btn-accent"
-          style={{ whiteSpace: 'nowrap' }}
-          onClick={() => {
-            if (!newHookCmd.trim()) return;
-            const existing = settings.hooks[hookEvent] ?? [];
-            void update({
-              hooks: {
-                [hookEvent]: [
-                  ...existing,
-                  {
-                    hooks: [
-                      {
-                        type: 'command',
-                        command: newHookCmd.trim(),
-                        shell: hookShell,
-                        timeout: hookTimeout,
-                        enabled: true,
-                      },
-                    ],
-                  },
-                ],
-              },
-            });
-            setNewHookCmd('');
-          }}
-        >
-          <Plus size={14} /> Add Hook
-        </button>
-      </div>
-
-      {lastTest && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderRadius: 10,
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-raised)',
-            fontSize: 12,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
-        >
-          <div style={{ fontWeight: 600 }}>
-            Last test ({lastTest.event}): decision = <code>{lastTest.decision}</code> · exit {String(lastTest.exitCode)} · {lastTest.durationMs}ms
-          </div>
-          {lastTest.stdout && (
-            <code style={{ color: 'var(--text-muted)', whiteSpace: 'pre-wrap' }}>{lastTest.stdout}</code>
-          )}
-          {lastTest.stderr && (
-            <code style={{ color: '#fca5a5', whiteSpace: 'pre-wrap' }}>{lastTest.stderr}</code>
-          )}
-        </div>
-      )}
-
-      <div style={cardStyle}>
-        {HOOK_EVENT_DOCS.map((item, idx) => {
-          const ev = item.event;
-          const entries = settings.hooks[ev] ?? [];
-          const count = entries.reduce((sum, g) => sum + (g.hooks?.length ?? 0), 0);
-          return (
-            <SettingRow
-              key={ev}
-              icon={<Anchor size={14} />}
-              title={
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <span>{ev}</span>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 500,
-                      padding: '1px 6px',
-                      borderRadius: 5,
-                      background: 'var(--bg-elevated)',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    {count}
-                  </span>
-                </span>
-              }
-              desc={
-                <div>
-                  <div>{item.desc}</div>
-                  {entries.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                      {entries.map((matcherGroup, gIdx) =>
-                        matcherGroup.hooks.map((h, hIdx) => {
-                          const testId = `${ev}-${gIdx}-${hIdx}`;
-                          return (
-                            <div
-                              key={testId}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 8,
-                                padding: '6px 10px',
-                                borderRadius: 8,
-                                background: 'var(--bg-app)',
-                                border: '1px solid var(--border-subtle)',
-                              }}
-                            >
-                              <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                <code style={{ fontSize: 11.5 }}>{h.command}</code>
-                                <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: 8 }}>
-                                  ({h.shell}, {h.timeout}s)
-                                </span>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                                <button
-                                  type="button"
-                                  className="qv-btn"
-                                  style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
-                                  disabled={testingKey === testId}
-                                  onClick={() => void handleTest(testId, ev, h.command, h.shell, h.timeout)}
-                                >
-                                  <Play size={11} /> {testingKey === testId ? 'Testing…' : 'Test'}
-                                </button>
-                                <Toggle
-                                  checked={h.enabled}
-                                  onChange={(enabledNext) => {
-                                    const nextGroups = entries.map((grp, gi) =>
-                                      gi !== gIdx
-                                        ? grp
-                                        : {
-                                            ...grp,
-                                            hooks: grp.hooks.map((hk, hi) =>
-                                              hi === hIdx ? { ...hk, enabled: enabledNext } : hk,
-                                            ),
-                                          },
-                                    );
-                                    void update({ hooks: { [ev]: nextGroups } });
-                                  }}
-                                />
-                                <button
-                                  type="button"
-                                  className="qv-btn"
-                                  style={{ height: 24, padding: '0 6px' }}
-                                  onClick={() => {
-                                    const nextGroups = entries
-                                      .map((grp, gi) =>
-                                        gi !== gIdx
-                                          ? grp
-                                          : { ...grp, hooks: grp.hooks.filter((_hk, hi) => hi !== hIdx) },
-                                      )
-                                      .filter((grp) => grp.hooks.length > 0);
-                                    void update({ hooks: { [ev]: nextGroups } });
-                                  }}
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        }),
-                      )}
-                    </div>
-                  )}
-                </div>
-              }
-              last={idx === HOOK_EVENT_DOCS.length - 1}
-            >
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {count === 0 ? 'Idle' : `${count} active`}
-              </span>
-            </SettingRow>
-          );
-        })}
-      </div>
-
-      {history.length > 0 && (
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Recent hook executions</div>
-          <div style={cardStyle}>
-            {history.slice(0, 5).map((entry, idx, arr) => (
-              <SettingRow
-                key={entry.id}
-                title={`${entry.event} → ${entry.decision}`}
-                desc={`${entry.shell} (${entry.durationMs}ms)${entry.reason ? ` · ${entry.reason}` : ''}`}
-                last={idx === arr.length - 1}
-              >
-                <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>
-                  {new Date(entry.timestamp).toLocaleTimeString()}
-                </span>
-              </SettingRow>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
   );
 };
 
@@ -919,7 +566,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
   }
 
   if (page === 'agent') {
-    return <AgentsSettingsPanel settings={settings} update={update} />;
+    return <AgentsSettingsPanel />;
   }
 
   if (page === 'extensionManagement') {
@@ -931,10 +578,6 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
 
   if (page === 'computerUse') {
     return <ComputerUseSettingsPanel settings={settings} update={update} />;
-  }
-
-  if (page === 'hooks') {
-    return <HooksSettingsPanel settings={settings} update={update} />;
   }
 
   if (page === 'archived') {

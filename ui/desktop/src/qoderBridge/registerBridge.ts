@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron';
 import type { ContentBlock, CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
@@ -10,6 +10,7 @@ import {
   type AppInfo,
   type EngineStatusDto,
   type LaunchContext,
+  type NetworkCheckItem,
 } from '../shared/ipc';
 import type { SendChatRequest, StreamEvent } from '../shared/chat';
 import type { ComputerUseBannerState } from '../shared/computerUse';
@@ -27,6 +28,8 @@ import { slugifyPath } from '../shared/session';
 import type { ApprovalDecision, AskUserOption, AskUserRequest, AskUserResponse } from '../shared/tools';
 import { AcpHostClient } from './acpHost';
 import { AskUserBridgeServer } from './askUserServer';
+import { AutomationsHost, type AutomationRunResult } from './automationsHost';
+import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
 import { extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
 import {
   createTurnStreamState,
@@ -129,6 +132,9 @@ class QoderBridgeRuntime {
   private mcpErrors = new Map<string, string>();
   private askUserServer: AskUserBridgeServer;
   private sessionsWithRules = new Set<string>();
+  private automations: AutomationsHost;
+  private keepAwakeBlockerId: number | null = null;
+  private textCollectors = new Map<string, string[]>();
   private elicitationAdapters = new Map<
     string,
     { fieldKey?: string; isBoolean?: boolean; multiSelect?: boolean; valueByLabel: Map<string, string> }
@@ -158,6 +164,80 @@ class QoderBridgeRuntime {
       resolveShotPath: (filename) => this.resolveShotPath(filename),
     });
     this.overlayHooks = this.overlayManager;
+    this.automations = new AutomationsHost({
+      dataDir: this.getDataDir(),
+      runner: (auto, trigger, onSession) => this.runAutomation(auto, trigger, onSession),
+      onChanged: (snapshot) => this.emitToRenderer(IPC_CHANNELS.AUTOMATIONS_CHANGED, snapshot),
+      keepAwake: {
+        start: () => {
+          if (this.keepAwakeBlockerId === null) {
+            this.keepAwakeBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+          }
+        },
+        stop: () => {
+          if (this.keepAwakeBlockerId !== null) {
+            powerSaveBlocker.stop(this.keepAwakeBlockerId);
+            this.keepAwakeBlockerId = null;
+          }
+        },
+        isActive: () =>
+          this.keepAwakeBlockerId !== null && powerSaveBlocker.isStarted(this.keepAwakeBlockerId),
+      },
+    });
+  }
+
+  private async runAutomation(
+    auto: AutomationRecord,
+    trigger: AutomationRunLog['trigger'],
+    onSession: (sessionId: string) => void,
+  ): Promise<AutomationRunResult> {
+    const host = await this.ensureAcp();
+    const cwd = this.resolveEffectiveCwd(auto.cwd);
+    const mcpServers = await this.getSessionMcpServers(cwd);
+    let sessionId: string | null = null;
+    if (auto.taskOutput === 'merged' && auto.mergedSessionId) {
+      try {
+        await host.loadSession(auto.mergedSessionId, cwd, mcpServers);
+        sessionId = auto.mergedSessionId;
+      } catch {
+        sessionId = null;
+      }
+    }
+    const settings = this.uiStore.getSettings();
+    const modelId = auto.modelId || settings.model.defaultModelId;
+    if (!sessionId) {
+      const created = await host.newSession(cwd, mcpServers);
+      sessionId = String(created.sessionId);
+      const title = `Automation: ${auto.name}`;
+      await host.renameSession(sessionId, title).catch(() => undefined);
+      this.uiStore.upsertSessionMeta(sessionId, {
+        title,
+        cwd,
+        workspaceId: auto.workspaceId,
+        modelId,
+        reasoningEffort: settings.model.defaultReasoningEffort,
+        contextWindow: 200000,
+      });
+    }
+    onSession(sessionId);
+    await host.setSessionMode(sessionId, auto.executionAuthorized ? 'auto' : 'approve');
+    const target = resolveProviderAndModel(modelId, settings);
+    if (target) {
+      await host.setSessionProviderModel(sessionId, target.providerId, target.modelName);
+    }
+    await this.injectRulesIntoSession(host, sessionId, cwd);
+    const chunks: string[] = [];
+    this.textCollectors.set(sessionId, chunks);
+    try {
+      const response = await host.promptSession(sessionId, [{ type: 'text', text: auto.prompt }]);
+      if (response.stopReason === 'cancelled') {
+        throw new Error(`Automation run was cancelled (${trigger})`);
+      }
+      const summary = chunks.join('').trim();
+      return { sessionId, summary: summary || `stopReason=${response.stopReason}` };
+    } finally {
+      this.textCollectors.delete(sessionId);
+    }
   }
 
   private getDataDir(): string {
@@ -251,6 +331,7 @@ class QoderBridgeRuntime {
   }
 
   public async shutdown(): Promise<void> {
+    this.automations.stop();
     for (const sessionId of [...this.activeRuns.keys()]) {
       await this.abortSession(sessionId).catch(() => undefined);
     }
@@ -272,6 +353,11 @@ class QoderBridgeRuntime {
   }
 
   private handleLiveSessionUpdate(sessionId: string, update: Record<string, unknown>): void {
+    const collector = this.textCollectors.get(sessionId);
+    if (collector && update.sessionUpdate === 'agent_message_chunk') {
+      const content = update.content as { type?: string; text?: string } | undefined;
+      if (content?.type === 'text' && typeof content.text === 'string') collector.push(content.text);
+    }
     const run = this.activeRuns.get(sessionId);
     if (!run) return;
     const outcome = translateSessionUpdateToStreamEvents(
@@ -420,7 +506,7 @@ class QoderBridgeRuntime {
     } satisfies AskUserRequest);
   }
 
-  private async getSessionMcpServers(): Promise<McpServer[]> {
+  private async getSessionMcpServers(_cwd: string): Promise<McpServer[]> {
     await this.askUserServer.ensureStarted();
     const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
     return [
@@ -642,8 +728,6 @@ class QoderBridgeRuntime {
         archived: uiMeta?.archived ?? Boolean(meta.archivedAt),
         isSideTask: uiMeta?.isSideTask,
         parentSessionId: uiMeta?.parentSessionId ?? null,
-        qbotId: uiMeta?.qbotId,
-        qbotName: uiMeta?.qbotName,
         systemPrompt: uiMeta?.systemPrompt,
         allowedTools: uiMeta?.allowedTools,
         draft: uiMeta?.draft,
@@ -807,6 +891,60 @@ class QoderBridgeRuntime {
     return { runId, messageId };
   }
 
+  private async runNetworkDiagnostics(): Promise<NetworkCheckItem[]> {
+    const probe = async (id: string, label: string, target: string): Promise<NetworkCheckItem> => {
+      const started = Date.now();
+      try {
+        const resp = await fetch(target, { method: 'GET', signal: AbortSignal.timeout(6000) });
+        return {
+          id,
+          label,
+          target,
+          ok: resp.status < 500,
+          statusCode: resp.status,
+          latencyMs: Date.now() - started,
+          message: `HTTP ${resp.status}`,
+        };
+      } catch (err) {
+        return {
+          id,
+          label,
+          target,
+          ok: false,
+          latencyMs: Date.now() - started,
+          message: err instanceof Error ? err.message : String(err),
+        };
+      }
+    };
+    const checks: Array<Promise<NetworkCheckItem>> = [];
+    const aStarted = Date.now();
+    checks.push(
+      this.ensureAcp()
+        .then(() => ({
+          id: 'goose-acp',
+          label: 'Goose ACP',
+          target: this.lease?.acpUrl ?? 'goose serve',
+          ok: true,
+          latencyMs: Date.now() - aStarted,
+          message: 'Connected',
+        }))
+        .catch((err: unknown) => ({
+          id: 'goose-acp',
+          label: 'Goose ACP',
+          target: this.lease?.acpUrl ?? 'goose serve',
+          ok: false,
+          latencyMs: Date.now() - aStarted,
+          message: err instanceof Error ? err.message : String(err),
+        })),
+    );
+    for (const p of this.uiStore.getSettings().model.providers) {
+      const base = p.baseUrl.trim().replace(/\/+$/, '');
+      if (base) checks.push(probe(`provider-${p.id}`, `Provider ${p.label ?? p.id}`, `${base}/models`));
+    }
+    checks.push(probe('web-search', 'Web search (DuckDuckGo)', 'https://html.duckduckgo.com/html/'));
+    return Promise.all(checks);
+  }
+
   private getShotsDirectory(): string {
     const fromEnv = process.env.QODER_SHOTS_DIR?.trim();
     if (fromEnv) {
@@ -885,18 +1023,7 @@ class QoderBridgeRuntime {
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, fresh);
       return fresh;
     });
-    ipcMain.handle(IPC_CHANNELS.SETTINGS_SCAN_IMPORT, () => []);
-    ipcMain.handle(IPC_CHANNELS.SETTINGS_RUN_IMPORT, () => ({
-      ok: false,
-      source: 'file',
-      sourcePath: '',
-      importedKeys: [],
-      skippedSecretKeys: [],
-      sshHostsImported: 0,
-      summary: 'Settings import is scheduled for S16-2',
-    }));
-    ipcMain.handle(IPC_CHANNELS.SETTINGS_PICK_IMPORT_FILE, () => null);
-    ipcMain.handle(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS, () => []);
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS, () => this.runNetworkDiagnostics());
     ipcMain.handle(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, (_ev, workspacePath: string) => ({
       workspacePath,
       indexedFiles: 0,
@@ -951,15 +1078,13 @@ class QoderBridgeRuntime {
           reasoningEffort: string;
           contextWindow: number;
           isSideTask?: boolean;
-          qbotId?: string | null;
-          qbotName?: string;
           systemPrompt?: string;
           allowedTools?: string[];
         },
       ): Promise<SessionSummary> => {
         const host = await this.ensureAcp();
         const cwd = this.resolveEffectiveCwd(input.cwd);
-        const created = await host.newSession(cwd, await this.getSessionMcpServers());
+        const created = await host.newSession(cwd, await this.getSessionMcpServers(cwd));
         const sessionId = String(created.sessionId);
         this.lastActiveSessionId = sessionId;
         const title = input.title?.trim() || 'New task';
@@ -991,8 +1116,6 @@ class QoderBridgeRuntime {
           reasoningEffort: input.reasoningEffort as SessionUiMetaEffort,
           contextWindow: input.contextWindow,
           isSideTask: input.isSideTask,
-          qbotId: input.qbotId,
-          qbotName: input.qbotName,
           systemPrompt: input.systemPrompt,
           allowedTools: input.allowedTools,
         });
@@ -1010,8 +1133,6 @@ class QoderBridgeRuntime {
           unread: false,
           archived: false,
           isSideTask: meta.isSideTask,
-          qbotId: meta.qbotId,
-          qbotName: meta.qbotName,
           systemPrompt: meta.systemPrompt,
           allowedTools: meta.allowedTools,
           modelId: meta.modelId,
@@ -1048,7 +1169,7 @@ class QoderBridgeRuntime {
         const { replayUpdates } = await host.loadSession(
           sessionId,
           effectiveCwd,
-          await this.getSessionMcpServers(),
+          await this.getSessionMcpServers(effectiveCwd),
         );
         this.lastActiveSessionId = sessionId;
         await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
@@ -1079,8 +1200,6 @@ class QoderBridgeRuntime {
           archived: uiMeta?.archived ?? false,
           isSideTask: uiMeta?.isSideTask,
           parentSessionId: uiMeta?.parentSessionId ?? null,
-          qbotId: uiMeta?.qbotId,
-          qbotName: uiMeta?.qbotName,
           systemPrompt: uiMeta?.systemPrompt,
           allowedTools: uiMeta?.allowedTools,
           draft: uiMeta?.draft,
@@ -1115,7 +1234,7 @@ class QoderBridgeRuntime {
         }
 
         const effectiveCwd = this.resolveEffectiveCwd(cwd);
-        const mcpServers = await this.getSessionMcpServers();
+        const mcpServers = await this.getSessionMcpServers(effectiveCwd);
         const forked = await host.forkSession(sessionId, effectiveCwd, mcpServers);
         const forkedId = String(forked.sessionId);
         this.lastActiveSessionId = forkedId;
@@ -1149,8 +1268,6 @@ class QoderBridgeRuntime {
           contextPercent: uiMeta?.contextPercent ?? 1,
           isSideTask: true,
           parentSessionId: sessionId,
-          qbotId: uiMeta?.qbotId,
-          qbotName: uiMeta?.qbotName,
           systemPrompt: uiMeta?.systemPrompt,
           allowedTools: uiMeta?.allowedTools,
         });
@@ -1173,8 +1290,6 @@ class QoderBridgeRuntime {
           archived: false,
           isSideTask: meta.isSideTask,
           parentSessionId: meta.parentSessionId ?? sessionId,
-          qbotId: meta.qbotId,
-          qbotName: meta.qbotName,
           systemPrompt: meta.systemPrompt,
           allowedTools: meta.allowedTools,
           modelId: meta.modelId,
@@ -2302,48 +2417,17 @@ class QoderBridgeRuntime {
       fs.mkdirSync(dir, { recursive: true });
       await shell.openPath(dir);
     });
-    ipcMain.handle(IPC_CHANNELS.AGENTS_LIST, () => []);
-    ipcMain.handle(IPC_CHANNELS.AGENTS_SAVE, () => {
-      throw new Error('Agents UI adapter is scheduled for S16-2');
-    });
-    ipcMain.handle(IPC_CHANNELS.AGENTS_DELETE, () => false);
-    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_LIST, () => ({
-      automations: [],
-      keepAwake: false,
-    }));
-    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_CREATE, () => {
-      throw new Error('Automations UI adapter is scheduled for S16-2');
-    });
-    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_UPDATE, () => null);
-    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_DELETE, () => false);
-    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_RUN_NOW, () => ({
-      ok: false,
-      error: 'Scheduled for S16-2',
-    }));
-    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, () => ({
-      automations: [],
-      keepAwake: false,
-    }));
-    ipcMain.handle(IPC_CHANNELS.HOOKS_TEST, () => ({
-      event: 'PreToolUse',
-      command: '',
-      shell: 'powershell',
-      ok: false,
-      decision: 'allow',
-      exitCode: 0,
-      timedOut: false,
-      durationMs: 0,
-      stdout: '',
-      stderr: '',
-    }));
-    ipcMain.handle(IPC_CHANNELS.HOOKS_HISTORY, () => []);
-    ipcMain.handle(IPC_CHANNELS.QBOTS_LIST, () => []);
-    ipcMain.handle(IPC_CHANNELS.QBOTS_CREATE, () => {
-      throw new Error('QBot recipes UI adapter is scheduled for S16-2');
-    });
-    ipcMain.handle(IPC_CHANNELS.QBOTS_UPDATE, () => null);
-    ipcMain.handle(IPC_CHANNELS.QBOTS_DUPLICATE, () => null);
-    ipcMain.handle(IPC_CHANNELS.QBOTS_DELETE, () => false);
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_LIST, () => this.automations.snapshot());
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_CREATE, (_ev, input) => this.automations.create(input));
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_UPDATE, (_ev, id: string, patch) =>
+      this.automations.update(id, patch),
+    );
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_DELETE, (_ev, id: string) => this.automations.delete(id));
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_RUN_NOW, (_ev, id: string) => this.automations.runNow(id));
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, (_ev, enabled: boolean) =>
+      this.automations.setKeepAwake(enabled),
+    );
+    this.automations.start();
   }
 
   private metaToStateFile(
@@ -2365,8 +2449,6 @@ class QoderBridgeRuntime {
       archived: meta.archived,
       isSideTask: meta.isSideTask,
       parentSessionId: meta.parentSessionId ?? null,
-      qbotId: meta.qbotId,
-      qbotName: meta.qbotName,
       systemPrompt: meta.systemPrompt,
       allowedTools: meta.allowedTools,
       draft: meta.draft,

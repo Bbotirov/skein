@@ -1,0 +1,628 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
+
+const require = createRequire(import.meta.url);
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const DESKTOP_DIR = path.join(REPO_ROOT, 'ui', 'desktop');
+const SHOTS_DIR = path.join(REPO_ROOT, 'docs', 'shots');
+const TMP_ROOT = path.join(REPO_ROOT, '.tmp-e2e-s16-3', `run-${Date.now()}`);
+const GOOSE_ROOT = path.join(TMP_ROOT, 'goose-root');
+const USER_DATA_DIR = path.join(TMP_ROOT, 'user-data');
+const GOOSE_BINARY =
+  process.env.GOOSE_BINARY?.trim() || path.join(os.homedir(), '.local', 'bin', 'goose.exe');
+const QODER_VIBE_APP_DIR = path.join(path.dirname(REPO_ROOT), 'qoder-vibe-app');
+
+let electronExecutable = '';
+try {
+  electronExecutable = require(path.join(REPO_ROOT, 'ui', 'node_modules', 'electron'));
+} catch {
+  electronExecutable = path.join(
+    REPO_ROOT,
+    'ui',
+    'node_modules',
+    'electron',
+    'dist',
+    'electron.exe',
+  );
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function poll(fn, { timeoutMs = 30000, intervalMs = 150, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr = null;
+  while (Date.now() < deadline) {
+    try {
+      const val = await fn();
+      if (val) return val;
+    } catch (err) {
+      lastErr = err;
+    }
+    await sleep(intervalMs);
+  }
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for ${label}${lastErr ? `: ${lastErr.message}` : ''}`,
+  );
+}
+
+function snapshotDir(dir) {
+  if (!fs.existsSync(dir)) return { dir, exists: false, files: [] };
+  const files = [];
+  const walk = (cur) => {
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else {
+        const st = fs.statSync(full);
+        files.push({
+          rel: path.relative(dir, full).replace(/\\/g, '/'),
+          size: st.size,
+          mtimeMs: Math.round(st.mtimeMs),
+        });
+      }
+    }
+  };
+  walk(dir);
+  files.sort((a, b) => a.rel.localeCompare(b.rel));
+  return { dir, exists: true, files };
+}
+
+function snapshotUserGooseDirs() {
+  return [
+    snapshotDir(path.join(process.env.APPDATA ?? '', 'Block', 'goose')),
+    snapshotDir(path.join(os.homedir(), '.config', 'goose')),
+  ];
+}
+
+function getGoosePids() {
+  if (process.platform !== 'win32') return new Set();
+  try {
+    const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq goose.exe', '/FO', 'CSV', '/NH'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    const pids = new Set();
+    for (const line of out.split(/\r?\n/)) {
+      const m = /^"goose\.exe","(\d+)"/i.exec(line.trim());
+      if (m) pids.add(Number(m[1]));
+    }
+    return pids;
+  } catch {
+    return new Set();
+  }
+}
+
+function getNewGoosePids(baseline) {
+  return [...getGoosePids()].filter((pid) => !baseline.has(pid));
+}
+
+function walkFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...walkFiles(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+function hasUtf8Bom(filePath) {
+  const buf = fs.readFileSync(filePath);
+  return buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+}
+
+function pickToolSpec(tools, candidates) {
+  if (!Array.isArray(tools)) return null;
+  const normalized = tools
+    .map((t) => {
+      if (!t || typeof t !== 'object') return null;
+      const fn = t.type === 'function' && t.function && typeof t.function === 'object' ? t.function : t;
+      const name = typeof fn.name === 'string' ? fn.name : '';
+      const props =
+        fn.parameters && typeof fn.parameters === 'object' && fn.parameters.properties
+          ? Object.keys(fn.parameters.properties)
+          : [];
+      return name ? { name, props } : null;
+    })
+    .filter(Boolean);
+
+  for (const cand of candidates) {
+    const exact = normalized.find((t) => t.name.toLowerCase() === cand.toLowerCase());
+    if (exact) return exact;
+  }
+  for (const cand of candidates) {
+    const suffix = normalized.find((t) => t.name.toLowerCase().endsWith(`__${cand.toLowerCase()}`));
+    if (suffix) return suffix;
+  }
+  return null;
+}
+
+
+function contentToText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((p) => (p && typeof p === 'object' && typeof p.text === 'string' ? p.text : JSON.stringify(p)))
+      .join('\n');
+  }
+  return JSON.stringify(content ?? '');
+}
+
+/**
+ * OpenAI-compatible mock. Each turn is routed by a marker in the latest user message.
+ * `handlers` maps marker -> ({ body, userText, toolText, toolTurns, stats, reply }) => void
+ */
+function startMockOpenAiServer(handlers) {
+  const stats = {
+    chatHits: 0,
+    toolNamesSeen: [],
+    lastUserContent: null,
+    lastMessages: [],
+    faults: new Map(),
+    faultHits: new Map(),
+    usageCalls: 0,
+  };
+  let callCounter = 0;
+
+  const server = http.createServer((req, res) => {
+    const urlPath = (req.url || '').split('?')[0];
+    if (req.method === 'GET' && urlPath === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'e2e-mock-model' }] }));
+      return;
+    }
+    if (req.method !== 'POST' || urlPath !== '/v1/chat/completions') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    stats.chatHits += 1;
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk.toString('utf8');
+    });
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch {
+        body = {};
+      }
+      if (body.stream === false) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-nonstream',
+            object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'S16-3 Task' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+          }),
+        );
+        return;
+      }
+      const messages = Array.isArray(body.messages) ? body.messages : [];
+      stats.lastMessages = messages;
+      const lastUserIdx = messages.map((m) => m.role).lastIndexOf('user');
+      const toolTurns = lastUserIdx >= 0 ? messages.slice(lastUserIdx + 1).filter((m) => m.role === 'tool') : [];
+      const userMessages = messages.filter((m) => m.role === 'user');
+      const lastUser = userMessages[userMessages.length - 1];
+      stats.lastUserContent = lastUser?.content ?? null;
+      const userText = contentToText(lastUser?.content);
+      const toolText = toolTurns.map((m) => contentToText(m.content)).join('\n');
+      if (Array.isArray(body.tools)) {
+        for (const t of body.tools) {
+          const name = t?.function?.name ?? t?.name;
+          if (typeof name === 'string' && !stats.toolNamesSeen.includes(name)) stats.toolNamesSeen.push(name);
+        }
+      }
+
+      for (const [marker, fault] of stats.faults.entries()) {
+        if (!userText.includes(marker) || toolTurns.length > 0) continue;
+        const hits = stats.faultHits.get(marker) ?? 0;
+        if (hits < fault.times) {
+          stats.faultHits.set(marker, hits + 1);
+          res.writeHead(fault.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: `mock fault ${fault.status}`, type: 'rate_limit_error' } }));
+          return;
+        }
+      }
+
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+      const reply = {
+        tool(name, args, prefix = 'call') {
+          callCounter += 1;
+          res.write(
+            `data: ${JSON.stringify({
+              id: `cmpl-${callCounter}`,
+              object: 'chat.completion.chunk',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: `${prefix}_${callCounter}`,
+                        type: 'function',
+                        function: { name, arguments: JSON.stringify(args) },
+                      },
+                    ],
+                  },
+                  finish_reason: 'tool_calls',
+                },
+              ],
+            })}\n\n`,
+          );
+          res.write('data: [DONE]\n\n');
+          res.end();
+        },
+        text(text, usage = { prompt_tokens: 45, completion_tokens: 20, total_tokens: 65 }) {
+          stats.usageCalls += 1;
+          res.write(
+            `data: ${JSON.stringify({
+              id: `cmpl-done-${++callCounter}`,
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+              usage,
+            })}\n\n`,
+          );
+          res.write('data: [DONE]\n\n');
+          res.end();
+        },
+      };
+
+      for (const [marker, handler] of Object.entries(handlers)) {
+        if (userText.includes(marker)) {
+          handler({ body, userText, toolText, toolTurns, stats, reply, messages });
+          return;
+        }
+      }
+      reply.text('S16_3_MOCK_OK');
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}/v1`, stats });
+    });
+  });
+}
+async function launchQoderApp(extraEnv = {}) {
+  const errors = [];
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.QODER_E2E_MOCK_URL;
+  delete env.QODER_E2E_MCP_SERVERS;
+  delete env.QODER_E2E_FAULTS;
+  Object.assign(env, {
+    GOOSE_PATH_ROOT: GOOSE_ROOT,
+    GOOSE_DISABLE_KEYRING: '1',
+    QODER_USER_DATA_DIR: USER_DATA_DIR,
+    GOOSE_BINARY,
+    QODER_E2E: '1',
+    QODER_SHOTS_DIR: SHOTS_DIR,
+    ...extraEnv,
+  });
+
+  const electronApp = await electron.launch({
+    executablePath: electronExecutable,
+    args: [DESKTOP_DIR, `--user-data-dir=${USER_DATA_DIR}`],
+    env,
+    timeout: 45000,
+  });
+
+  const attachErrorWatchers = (page) => {
+    page.on('pageerror', (err) => {
+      errors.push(`pageerror(${page.url()}): ${err.message}`);
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        errors.push(`console.error(${page.url()}): ${text}`);
+      }
+    });
+  };
+
+  for (const w of electronApp.windows()) {
+    attachErrorWatchers(w);
+  }
+  electronApp.on('window', (w) => {
+    attachErrorWatchers(w);
+  });
+
+  const mainPage = await poll(
+    async () => {
+      const wins = electronApp.windows();
+      for (const w of wins) {
+        const u = w.url();
+        if (u && !u.startsWith('devtools://') && !u.includes('surface=')) {
+          return w;
+        }
+      }
+      return null;
+    },
+    { timeoutMs: 30000, label: 'main Electron window' },
+  );
+
+  await mainPage.waitForLoadState('domcontentloaded');
+  await mainPage.locator('[data-testid="composer-drop-zone"] textarea').waitFor({
+    state: 'visible',
+    timeout: 30000,
+  });
+  await poll(
+    async () => {
+      const st = await mainPage.evaluate(() => window.qoder.engine.getStatus());
+      return st.running === true && st.runningEngine === 'goose';
+    },
+    { timeoutMs: 30000, label: 'Goose ACP running status' },
+  );
+
+  return { electronApp, mainPage, errors };
+}
+
+async function startNewMockTask(page) {
+  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="composer-model-btn"]').click();
+  const mockOpt = page
+    .locator('.menu-popup button.menu-item')
+    .filter({ hasText: 'e2e-mock-model' })
+    .first();
+  await mockOpt.waitFor({ state: 'visible', timeout: 5000 });
+  await mockOpt.click();
+}
+
+async function sendPromptFromComposer(page, text) {
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.waitFor({ state: 'visible', timeout: 10000 });
+  await ta.fill(text);
+  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await sendBtn.click();
+}
+
+async function waitTurnIdle(page, timeoutMs = 45000) {
+  await poll(
+    async () => {
+      const stopCount = await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').count();
+      const approvalCount = await page.locator('[data-testid="approval-allow-once"]').count();
+      const askUserCount = await page.locator('[data-testid="ask-user-modal"]').count();
+      return stopCount === 0 && approvalCount === 0 && askUserCount === 0;
+    },
+    { timeoutMs, intervalMs: 150, label: 'turn idle (no Stop/Approval/AskUser)' },
+  );
+}
+
+async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
+  await electronApp.close();
+  await poll(
+    () => getNewGoosePids(baselinePids).length === 0,
+    { timeoutMs: 10000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
+  );
+}
+
+
+const ONLY = (process.env.S16_3_ONLY || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const want = (id) => ONLY.length === 0 || ONLY.includes(id);
+
+function log(...args) {
+  console.log('[S16-3-E2E]', ...args);
+}
+
+async function shot(page, name) {
+  await sleep(250);
+  const file = await page.evaluate((n) => window.qoder.app.capturePage(n), name);
+  assert.ok(fs.existsSync(file), `${name} screenshot should exist`);
+  return file;
+}
+
+async function openSettingsPage(page, label) {
+  await page.locator('button[aria-label="Profile & Settings"]').click();
+  await page.locator('.menu-popup button', { hasText: 'Settings' }).click();
+  await page.locator('aside button', { hasText: label }).first().click();
+}
+
+async function backToApp(page) {
+  await page.locator('aside button', { hasText: 'Back to app' }).click();
+}
+
+const MOCK_HANDLERS = {
+  S16_3_AUTOMATION_PING: ({ reply }) => reply.text('AUTOMATION_RUN_OK'),
+};
+
+// ---------------------------------------------------------------------------
+// A. Automations
+// ---------------------------------------------------------------------------
+async function scenarioAutomations(ctx) {
+  const { mainPage } = ctx;
+  log('Scenario A: automations (create every-minute, run-now, scheduled run, keep-awake)');
+  await mainPage.locator('button[aria-label="Automations"]').click();
+  await mainPage.locator('[data-testid="automations-view"]').waitFor({ state: 'visible', timeout: 10000 });
+  await mainPage.locator('button', { hasText: 'New automation' }).first().click();
+  await mainPage.locator('[data-testid="automation-name-input"]').fill('E2E Minute Job');
+  await mainPage.locator('[data-testid="automation-prompt-input"]').fill('S16_3_AUTOMATION_PING');
+  await mainPage.locator('[data-testid="automation-schedule-select"]').selectOption('interval');
+  await mainPage.locator('[data-testid="automation-interval-input"]').fill('1');
+  const modelSelect = mainPage.locator('.modal-card select.qv-select').nth(1);
+  const mockValue = await modelSelect.evaluate((el) =>
+    Array.from(el.options).find((o) => o.textContent.includes('e2e-mock-model'))?.value ?? '',
+  );
+  if (mockValue) await modelSelect.selectOption(mockValue);
+  await mainPage.locator('[data-testid="automation-create-submit"]').click();
+
+  const created = await poll(
+    async () => {
+      const snap = await mainPage.evaluate(() => window.qoder.automations.list());
+      return snap.automations.find((a) => a.name === 'E2E Minute Job') ?? null;
+    },
+    { timeoutMs: 10000, label: 'automation created' },
+  );
+  assert.equal(created.cronExpr, '* * * * *');
+  assert.equal(created.scheduleLabel, 'Every minute');
+  assert.ok(created.nextRunAt, 'nextRunAt must be computed');
+  ctx.automationId = created.id;
+
+  await mainPage.locator(`[data-testid="automation-run-now-${created.id}"]`).click();
+  const manual = await poll(
+    async () => {
+      const snap = await mainPage.evaluate(() => window.qoder.automations.list());
+      return snap.history.find((h) => h.automationId === created.id && h.trigger === 'manual' && h.status !== 'running') ?? null;
+    },
+    { timeoutMs: 45000, label: 'manual automation run finished' },
+  );
+  assert.equal(manual.status, 'success', `manual run failed: ${manual.error}`);
+  assert.match(manual.summary ?? '', /AUTOMATION_RUN_OK/);
+  assert.ok(manual.sessionId, 'run must create a real Goose session');
+  assert.ok(typeof manual.durationMs === 'number' && manual.durationMs > 0);
+  const sessions = await mainPage.evaluate(() => window.qoder.sessions.list());
+  assert.ok(
+    sessions.some((s) => s.sessionId === manual.sessionId && s.title.includes('Automation: E2E Minute Job')),
+    'automation session must be listed in Goose sessions',
+  );
+
+  await mainPage.locator('[data-testid="automations-keep-awake-toggle"]').click();
+  await poll(
+    async () => (await mainPage.evaluate(() => window.qoder.automations.list())).keepAwakeActive === true,
+    { timeoutMs: 5000, label: 'powerSaveBlocker active' },
+  );
+
+  log('Waiting for scheduled (cron) run...');
+  const scheduled = await poll(
+    async () => {
+      const snap = await mainPage.evaluate(() => window.qoder.automations.list());
+      return (
+        snap.history.find((h) => h.automationId === created.id && h.trigger === 'schedule' && h.status !== 'running') ??
+        null
+      );
+    },
+    { timeoutMs: 100000, intervalMs: 1000, label: 'scheduled automation run' },
+  );
+  assert.equal(scheduled.status, 'success', `scheduled run failed: ${scheduled.error}`);
+
+  await mainPage.locator('[data-testid="automations-tab-history"]').click();
+  await mainPage.locator('[data-testid="automation-history-item"]').first().waitFor({ state: 'visible', timeout: 5000 });
+  ctx.shots.push(await shot(mainPage, 'S16-3-01-automations-history.png'));
+  await mainPage.locator('[data-testid="automations-tab-automations"]').click();
+  ctx.shots.push(await shot(mainPage, 'S16-3-02-automations-list.png'));
+
+  // Disable so it does not keep firing during other scenarios; keep it for Phase B persistence.
+  await mainPage.locator(`[data-testid="automation-enabled-${created.id}"]`).click();
+  await poll(
+    async () => {
+      const snap = await mainPage.evaluate(() => window.qoder.automations.list());
+      return snap.automations.find((a) => a.id === created.id)?.enabled === false;
+    },
+    { timeoutMs: 5000, label: 'automation disabled' },
+  );
+  ctx.automationRuns = (await mainPage.evaluate(() => window.qoder.automations.list())).history.length;
+  log('Scenario A PASS');
+}
+
+async function verifyAutomationsPersisted(ctx, mainPage) {
+  const snap = await mainPage.evaluate(() => window.qoder.automations.list());
+  const auto = snap.automations.find((a) => a.id === ctx.automationId);
+  assert.ok(auto, 'automation must persist after restart');
+  assert.equal(auto.enabled, false);
+  assert.ok(snap.history.length >= ctx.automationRuns, 'history must persist after restart');
+  assert.ok(snap.history.some((h) => h.trigger === 'schedule' && h.status === 'success'));
+  assert.equal(snap.keepAwake, true, 'keep-awake preference must persist');
+  log('Phase B: automations persisted');
+}
+
+const SCENARIOS = [
+  { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
+];
+
+async function main() {
+  assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
+  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  fs.mkdirSync(GOOSE_ROOT, { recursive: true });
+  fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+
+  const baselinePids = getGoosePids();
+  const userGooseBefore = snapshotUserGooseDirs();
+  const qoderVibeBefore = fs.existsSync(QODER_VIBE_APP_DIR)
+    ? execFileSync('git', ['-C', QODER_VIBE_APP_DIR, 'status', '--porcelain'], { encoding: 'utf8' })
+    : '';
+  const allErrors = [];
+  const defaultCwd = path.join(GOOSE_ROOT, 'default-cwd');
+  const mock = await startMockOpenAiServer(MOCK_HANDLERS);
+  const ctx = { mock, defaultCwd, shots: [], tmpRoot: TMP_ROOT, gooseRoot: GOOSE_ROOT, baselinePids };
+  const selected = SCENARIOS.filter((s) => want(s.id));
+  assert.ok(selected.length > 0, `No scenarios match S16_3_ONLY=${ONLY.join(',')}`);
+
+  try {
+    log(`=== Phase A: ${selected.map((s) => s.id).join(', ')} ===`);
+    for (const s of selected) await s.prepare?.(ctx);
+    const instA = await launchQoderApp({ QODER_E2E_MOCK_URL: mock.baseUrl, ...(ctx.extraEnv ?? {}) });
+    try {
+      ctx.mainPage = instA.mainPage;
+      ctx.electronApp = instA.electronApp;
+      await instA.mainPage.evaluate(() =>
+        window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+      );
+      await sleep(150);
+      for (const s of selected) {
+        await s.run(ctx);
+      }
+      allErrors.push(...instA.errors);
+    } finally {
+      await closeAndVerifyCleanExit(instA.electronApp, baselinePids, 'Instance A');
+    }
+    for (const s of selected) await s.afterClose?.(ctx);
+
+    log('=== Phase B: restart persistence ===');
+    const instB = await launchQoderApp({ QODER_E2E_MOCK_URL: mock.baseUrl, ...(ctx.extraEnv ?? {}) });
+    try {
+      for (const s of selected) {
+        if (s.verifyAfterRestart) await s.verifyAfterRestart(ctx, instB.mainPage);
+      }
+      allErrors.push(...instB.errors);
+    } finally {
+      await closeAndVerifyCleanExit(instB.electronApp, baselinePids, 'Instance B');
+    }
+  } finally {
+    mock.server.closeAllConnections?.();
+    await new Promise((resolve) => mock.server.close(() => resolve()));
+  }
+
+  assert.equal(allErrors.length, 0, `Unexpected console/page errors:\n${allErrors.join('\n')}`);
+  assert.equal(getNewGoosePids(baselinePids).length, 0, 'No lingering goose.exe processes allowed');
+  for (const s of selected) await s.finalCheck?.(ctx);
+
+  const configYaml = path.join(GOOSE_ROOT, 'config', 'config.yaml');
+  assert.equal(hasUtf8Bom(configYaml), false, 'config.yaml must NOT have UTF-8 BOM');
+  for (const file of walkFiles(path.join(GOOSE_ROOT, 'data')).filter((f) => /\.(json|md|txt|yaml)$/i.test(f))) {
+    assert.equal(hasUtf8Bom(file), false, `${file} must NOT have UTF-8 BOM`);
+  }
+  assert.deepEqual(snapshotUserGooseDirs(), userGooseBefore, 'User AppData/config Goose directories must remain untouched');
+  if (fs.existsSync(QODER_VIBE_APP_DIR)) {
+    const after = execFileSync('git', ['-C', QODER_VIBE_APP_DIR, 'status', '--porcelain'], { encoding: 'utf8' });
+    assert.equal(after, qoderVibeBefore, 'qoder-vibe-app must remain untouched');
+  }
+
+  fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s16-3'), { recursive: true, force: true });
+  log(`ALL ${selected.length} SCENARIOS + PHASE B + HYGIENE PASSED (0 errors, clean exit).`);
+  for (const f of ctx.shots) log('shot:', path.relative(REPO_ROOT, f));
+}
+
+main().catch((err) => {
+  console.error('[S16-3-E2E] FAILED:', err);
+  process.exitCode = 1;
+});
