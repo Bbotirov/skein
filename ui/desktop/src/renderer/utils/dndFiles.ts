@@ -122,6 +122,7 @@ export async function ingestDroppedOrPickedFiles(
         previewUrl = URL.createObjectURL(file);
       }
     } else if (
+      !item.path &&
       isTextContextFile(item.name, item.mimeType) &&
       size > 0 &&
       size <= MAX_INLINE_TEXT_CONTEXT_BYTES

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
+import { buildPdf, buildPng, writeFixture } from '../ui/desktop/src/qoderBridge/__tests__/docFixtures.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -476,6 +477,19 @@ const MOCK_HANDLERS = {
     reply.text('STRESS_DONE');
   },
   S16_3_RETRY_PING: ({ reply }) => reply.text('RETRY_PING_OK'),
+  S16_3_DND: ({ body, toolTurns, toolText, stats, reply }) => {
+    if (toolTurns.length === 0) {
+      stats.dndConversation = JSON.stringify((body.messages ?? []).filter((m) => m.role !== 'system'));
+      const spec = pickToolSpec(body.tools, ['docs-reader__read_document']);
+      stats.dndTool = spec?.name ?? null;
+      const pdfPath = /([A-Za-z]:[\\/][^"\n]*?dnd-spec\.pdf)/.exec(contentToText(body.messages?.findLast?.((m) => m.role === 'user')?.content) ?? '')?.[1];
+      stats.dndPdfPath = pdfPath ?? null;
+      if (!spec || !pdfPath) return reply.text('DND_MISSING_TOOL_OR_PATH');
+      return reply.tool(spec.name, { path: pdfPath.replace(/\\\\/g, '\\') });
+    }
+    stats.dndToolText = toolText;
+    reply.text(toolText.includes(DND_PDF_MARKER) ? `DND_PDF_READ ${DND_PDF_MARKER}` : 'DND_PDF_NOT_READ');
+  },
   S16_3_SLEEP: ({ body, toolTurns, stats, reply }) => {
     if (toolTurns.length === 0) {
       const spec = pickToolSpec(body.tools, ['shell', 'developer__shell']);
@@ -505,6 +519,8 @@ const MOCK_HANDLERS = {
 
 const CODE_MARKER = 'SKEIN_CODE_MARKER_77';
 const SLEEP_MARKER = 'S16_3_SLEEP_MARKER';
+const DND_PDF_MARKER = 'SKEIN_DND_PDF_MARKER_42';
+const DND_TXT_MARKER = 'SKEIN_DND_TXT_MARKER_17';
 const SLEEP_COMMAND = `node -e "setTimeout(() => {}, 30000)" ${SLEEP_MARKER}`;
 
 function findSleepPids() {
@@ -975,6 +991,101 @@ function finalCheckProcesses() {
   assert.equal(findSleepPids().length, 0, 'no orphan sleep node.exe after the run');
 }
 
+// ---------------------------------------------------------------------------
+// G. Drag & drop into the Composer (PNG + TXT + PDF)
+// ---------------------------------------------------------------------------
+async function prepareDnd(ctx) {
+  const dir = path.join(ctx.tmpRoot, 'dnd-files');
+  ctx.dndFiles = {
+    png: writeFixture(dir, 'dnd-shot.png', buildPng(16, 16)),
+    txt: writeFixture(dir, 'dnd-notes.txt', `notes ${DND_TXT_MARKER}\n`),
+    pdf: writeFixture(dir, 'dnd-spec.pdf', buildPdf(`Spec ${DND_PDF_MARKER}`)),
+    extra: writeFixture(dir, 'dnd-extra.md', '# extra'),
+  };
+  const big = path.join(dir, 'dnd-big.bin');
+  fs.writeFileSync(big, '');
+  fs.truncateSync(big, 21 * 1024 * 1024);
+  ctx.dndFiles.big = big;
+}
+
+async function dropFilesOnComposer(page, files) {
+  await page.evaluate(() => {
+    document.getElementById('e2e-dnd-input')?.remove();
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.id = 'e2e-dnd-input';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+  });
+  // Files picked through a real <input type=file> carry their OS path (webUtils.getPathForFile),
+  // exactly like files dragged from Explorer.
+  await page.locator('#e2e-dnd-input').setInputFiles(files);
+  await page.evaluate(() => {
+    const input = document.getElementById('e2e-dnd-input');
+    const zone = document.querySelector('[data-testid="composer-drop-zone"]');
+    const dt = new DataTransfer();
+    for (const f of input.files) dt.items.add(f);
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }
+    input.remove();
+  });
+}
+
+async function scenarioDnd(ctx) {
+  const { mainPage, mock } = ctx;
+  const f = ctx.dndFiles;
+  log('Scenario G: DnD PNG+TXT+PDF → image block, resource links, docs-reader reads the PDF');
+  await startNewMockTask(mainPage);
+  const chips = mainPage.locator('[data-testid="composer-attachment-chip"]');
+
+  await dropFilesOnComposer(mainPage, [f.png, f.txt, f.pdf, f.extra]);
+  await poll(async () => (await chips.count()) === 4, { timeoutMs: 10000, label: '4 attachment chips' });
+  assert.equal(await mainPage.locator('[data-testid="composer-attachment-chip"][data-attachment-kind="image"]').count(), 1);
+
+  await mainPage.locator('[data-testid="composer-attachment-chip"][data-attachment-name="dnd-extra.md"] [data-testid="composer-attachment-remove"]').click();
+  await poll(async () => (await chips.count()) === 3, { timeoutMs: 5000, label: 'chip removed' });
+
+  await dropFilesOnComposer(mainPage, [f.big]);
+  await poll(async () => (await mainPage.locator('body').innerText()).includes('Skipped oversize'), {
+    timeoutMs: 5000,
+    label: 'oversize toast',
+  });
+  assert.equal(await chips.count(), 3, 'oversize file must not be attached');
+  const ta = mainPage.locator('[data-testid="composer-drop-zone"] textarea');
+  assert.equal(await ta.isEditable(), true, 'errors must not block typing');
+  ctx.shots.push(await shot(mainPage, 'S16-3-12-dnd-chips.png'));
+
+  await sendPromptFromComposer(mainPage, 'S16_3_DND what is in these files');
+  await clickApprovalsUntilIdle(mainPage, 60000);
+  const answer = await poll(
+    async () => {
+      const t = await mainPage.locator('main').innerText();
+      return /DND_PDF_(READ|NOT_READ)|DND_MISSING/.test(t) ? t : null;
+    },
+    { timeoutMs: 45000, label: 'DnD turn answered' },
+  );
+  const convo = mock.stats.dndConversation ?? '';
+  log('dnd tool', mock.stats.dndTool, 'pdf path', mock.stats.dndPdfPath);
+  assert.match(convo, /data:image\/png;base64,|"type":"image/, 'PNG must reach the model as an image block');
+  const txtJson = JSON.stringify(f.txt).slice(1, -1);
+  assert.ok(convo.includes(txtJson) || convo.includes(f.txt.replace(/\\/g, '/')), 'TXT absolute path must reach the model');
+  // Goose expands a file:// resource_link into a "# <absolute path>" header followed by the file text
+  // in a code fence; `convo` is JSON, so newlines appear as a literal backslash-n.
+  const fence = '`'.repeat(3);
+  assert.ok(
+    convo.includes(`# ${txtJson}\\n${fence}\\nnotes ${DND_TXT_MARKER}`),
+    'TXT must arrive as a resource link (expanded by Goose)',
+  );
+  assert.ok(!convo.includes('%PDF-'), 'PDF bytes must never be inlined');
+  assert.match(mock.stats.dndTool ?? '', /docs-reader__read_document$/);
+  assert.ok(answer.includes(`DND_PDF_READ ${DND_PDF_MARKER}`), 'docs-reader must return the PDF text');
+  assert.match(mock.stats.dndToolText ?? '', /Type: PDF, 1 page/);
+  ctx.shots.push(await shot(mainPage, 'S16-3-13-dnd-answer.png'));
+  log('Scenario G PASS');
+}
+
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
   { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
@@ -982,6 +1093,7 @@ const SCENARIOS = [
   { id: 'compaction-retry', prepare: prepareCompaction, run: scenarioCompactionRetry },
   { id: 'usage', run: scenarioUsage, verifyAfterRestart: verifyUsagePersisted },
   { id: 'processes', run: scenarioProcesses, finalCheck: finalCheckProcesses },
+  { id: 'dnd', prepare: prepareDnd, run: scenarioDnd },
 ];
 
 async function main() {

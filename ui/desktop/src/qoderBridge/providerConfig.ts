@@ -291,7 +291,7 @@ export function ensureIsolatedGooseProviders(gooseRoot?: string): {
       api_key_env: '',
       base_url: endpoint.baseUrl,
       ...(endpoint.basePath ? { base_path: endpoint.basePath } : {}),
-      models: [{ name: E2E_MOCK_MODEL, context_limit: 128000, reasoning: true }],
+      models: [{ name: E2E_MOCK_MODEL, context_limit: 128000, reasoning: true, supports_vision: true }],
       supports_streaming: true,
       requires_auth: false,
       dynamic_models: false,
@@ -327,6 +327,7 @@ export function writeCustomProviderFileInRoot(
       name,
       context_limit: cm?.contextWindow ?? 128000,
       reasoning: cm ? cm.capabilities.includes('thinking') : true,
+      supports_vision: cm ? cm.capabilities.includes('vision') : false,
     };
   });
 

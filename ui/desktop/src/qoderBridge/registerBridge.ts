@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron';
-import type { ContentBlock, CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
+import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
 import {
@@ -14,7 +14,7 @@ import {
   type NetworkCheckItem,
   type WorkspaceScanResult,
 } from '../shared/ipc';
-import type { SendChatRequest, StreamEvent } from '../shared/chat';
+import type { NoticeKind, SendChatRequest, StreamEvent } from '../shared/chat';
 import type { ComputerUseBannerState } from '../shared/computerUse';
 import type { AddMcpServerInput, McpServerStatus } from '../shared/mcp';
 import type {
@@ -38,6 +38,7 @@ import { AcpHostClient } from './acpHost';
 import { CheckpointsHost } from './checkpointsHost';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
+import { buildAttachmentPromptBlocks } from './attachmentBlocks';
 import type { UsageFilter, UsagePrice } from '../shared/usage';
 import {
   GooseLogTail,
@@ -597,7 +598,7 @@ class QoderBridgeRuntime {
     return {
       name,
       command: process.execPath,
-      args: [resolveResourcePath('mcp-servers', def.script)],
+      args: [resolveResourcePath('mcp-servers', ...def.script.split('/'))],
       env: [
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
         { name: 'SKEIN_WORKSPACE', value: cwd },
@@ -959,34 +960,9 @@ class QoderBridgeRuntime {
           }
         }
 
-        const promptBlocks: ContentBlock[] = [];
-        const parts: string[] = [];
-        if (req.prompt.trim()) parts.push(req.prompt.trim());
-        if (req.attachments?.length) {
-          for (const att of req.attachments) {
-            if (att.kind === 'image' && att.previewUrl?.startsWith('data:')) {
-              const match = /^data:([^;]+);base64,(.+)$/.exec(att.previewUrl);
-              if (match) {
-                promptBlocks.push({
-                  type: 'image',
-                  mimeType: match[1],
-                  data: match[2],
-                });
-              }
-            } else if (att.path || att.contextText) {
-              parts.push(
-                att.contextText
-                  ? `[Attachment ${att.name}]\n${att.contextText}`
-                  : `[Attached file: ${att.path}]`,
-              );
-            }
-          }
-        }
-        if (parts.length > 0 || promptBlocks.length === 0) {
-          promptBlocks.unshift({
-            type: 'text',
-            text: parts.join('\n\n') || req.prompt,
-          });
+        const { blocks: promptBlocks, skipped } = buildAttachmentPromptBlocks(req.prompt, req.attachments ?? []);
+        if (skipped.length > 0) {
+          this.emitNotice(req.sessionId, run, 'attachment', `Attachments skipped: ${skipped.join('; ')}`);
         }
 
         await this.injectRulesIntoSession(
@@ -1116,7 +1092,7 @@ class QoderBridgeRuntime {
     }
   }
 
-  private emitNotice(sessionId: string, run: ActiveRun, kind: 'compaction' | 'retry', text: string): void {
+  private emitNotice(sessionId: string, run: ActiveRun, kind: NoticeKind, text: string): void {
     this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
       type: 'notice',
       sessionId,
@@ -2874,7 +2850,7 @@ class QoderBridgeRuntime {
 
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
-type SessionMcpName = 'code-index';
+type SessionMcpName = 'code-index' | 'docs-reader';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -2894,6 +2870,12 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     description:
       'Local code search (SQLite FTS5 / BM25) over the session workspace; database in <dataDir>/code-index',
     readOnlyTools: ['search_code', 'index_status', 'reindex'],
+  },
+  {
+    name: 'docs-reader',
+    script: 'docs-reader/docs-reader-mcp.mjs',
+    description: 'Text extraction from PDF / DOCX files (pdf-parse + mammoth), offline; used for attached documents',
+    readOnlyTools: ['read_document'],
   },
 ];
 

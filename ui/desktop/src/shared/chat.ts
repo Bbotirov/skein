@@ -54,7 +54,7 @@ export type ContentBlock =
       text: string;
     };
 
-export type NoticeKind = 'compaction' | 'retry';
+export type NoticeKind = 'compaction' | 'retry' | 'attachment';
 
 export interface MessageAttachment {
   id: string;

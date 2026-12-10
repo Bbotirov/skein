@@ -97,3 +97,16 @@
 | Строка `PID {{pid}}` (i18n) | всегда 0 | удалена: ACP не сообщает PID |
 
 Трекер `qoderBridge/processTracker.ts` (тест `processTracker.test.ts`, 2 теста). Проверено E2E `S16_3_ONLY=processes`: агент запускает `node -e "setTimeout(...,30000)" S16_3_SLEEP_MARKER` → строка running в панели → Stop с подтверждением → статус `cancelled`, `Get-CimInstance Win32_Process` не находит node.exe с маркером; скриншоты S16-3-10/11.
+
+## S16-3 — блок G (DnD в Composer, docs-reader)
+
+| Экран / контрол | Было | Стало |
+|---|---|---|
+| Drop файлов на Composer | чипы были, но текст инлайнился до 32 КБ, PDF/DOCX уходили строкой `[Attached file: …]`, изображения > 5 МБ терялись (blob-URL) | PNG/JPG… → ACP `image` (base64, большие читаются с диска); текст/код → ACP `resource_link` с абсолютным `file://` путём (Goose 1.62 сам разворачивает его в `# <путь>` + текст); PDF/DOCX → абсолютный путь + указание вызвать `docs-reader__read_document` |
+| Чипы вложений, крестик удаления | работали | без изменений (проверено E2E) |
+| Лимит 20 МБ / ошибки | тост, ввод не блокировался | то же; файлы, пропавшие или выросшие к моменту отправки, пропускаются с заметкой `notice-attachment` в ленте, ход не блокируется |
+| Connectors → `docs-reader` (новый builtin) | — | stdio MCP `resources/mcp-servers/docs-reader` (pdf-parse 1.1.1 + mammoth 1.8.0, свой `package.json`/lock), инструмент `read_document`, read-only (без подтверждения), тумблер как у code-index |
+| Vision-флаг модели | Goose отбрасывал картинки у custom-моделей («image omitted: model does not support vision») | возможность модели `vision` → `supports_vision` в custom provider |
+
+Найдено по ходу: pdf-parse 1.1.1 (pdf.js 1.10) ломается на маленьких PDF, если ему дать Buffer из общего пула Node (`byteOffset ≠ 0`, «bad XRef entry») — передаётся копия `Uint8Array`. Зависимости docs-reader ставятся при `pnpm run build` (`npm ci` с собственным кэшем в `node_modules/.cache`, т. к. глобальный npm-кэш на машине повреждён); в рантайме сети нет.
+Проверено: `docsReader.test.ts` (2), `attachmentBlocks.test.ts` (2), E2E `S16_3_ONLY=dnd` (drop PNG+TXT+PDF+MD через реальные File с путями, удаление чипа, 21 МБ → тост, image block у модели, TXT через resource link, PDF прочитан docs-reader), скриншоты S16-3-12/13.
