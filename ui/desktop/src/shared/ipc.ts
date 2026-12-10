@@ -87,7 +87,6 @@ export const IPC_CHANNELS = {
   SESSIONS_CLEAR_ARCHIVED: 'sessions:clear-archived',
   SESSIONS_SAVE_DRAFT: 'sessions:save-draft',
   SESSIONS_UPDATE_RUNTIME: 'sessions:update-runtime',
-  SESSIONS_COMPACT: 'sessions:compact',
   SESSIONS_EXPORT: 'sessions:export',
   SESSIONS_SEARCH: 'sessions:search',
   SESSIONS_DAILY_COUNTS: 'sessions:daily-counts',
@@ -295,7 +294,6 @@ export interface SessionsApi {
     sessionId: string,
     patch: { modelId?: string; reasoningEffort?: ThinkingEffort; contextWindow?: number },
   ) => Promise<SessionStateFile | null>;
-  compact: (sessionId: string) => Promise<SessionDetail | null>;
   exportHistory: (sessionId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
   search: (query: string) => Promise<SearchHit[]>;
   dailyCounts: () => Promise<Record<string, number>>;

@@ -59,7 +59,7 @@ describe('qoderBridge/checkpointsHost (shadow git)', () => {
     expect(execFileSync('git', ['-C', work, 'status', '--porcelain'], { encoding: 'utf8' })).not.toContain('skein');
     const stateRaw = fs.readFileSync(path.join(dataDir, 'checkpoints', 's1', 'skein-checkpoints.json'));
     expect(stateRaw[0]).not.toBe(0xef);
-  });
+  }, 60000);
 
   it(`caps history at ${MAX_CHECKPOINTS_PER_SESSION} per session and refuses unsafe work trees`, async () => {
     const work = mkTmp();

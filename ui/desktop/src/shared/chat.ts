@@ -47,7 +47,14 @@ export type ContentBlock =
   | {
       type: 'text';
       text: string;
+    }
+  | {
+      type: 'notice';
+      kind: NoticeKind;
+      text: string;
     };
+
+export type NoticeKind = 'compaction' | 'retry';
 
 export interface MessageAttachment {
   id: string;
@@ -122,6 +129,7 @@ export type StreamEvent =
       currentEffort?: ThinkingEffort;
     }
   | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage }
+  | { type: 'notice'; sessionId: string; runId: string; messageId: string; kind: NoticeKind; text: string }
   | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
   | { type: 'aborted'; sessionId: string; runId: string; messageId: string }
   | { type: 'error'; sessionId: string; runId: string; messageId: string; error: string };

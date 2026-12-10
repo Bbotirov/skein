@@ -162,6 +162,11 @@ function contentToText(content) {
  * OpenAI-compatible mock. Each turn is routed by a marker in the latest user message.
  * `handlers` maps marker -> ({ body, userText, toolText, toolTurns, stats, reply }) => void
  */
+function estimateUsage(messages) {
+  const prompt = Math.max(45, Math.round(JSON.stringify(messages ?? []).length / 4));
+  return { prompt_tokens: prompt, completion_tokens: 20, total_tokens: prompt + 20 };
+}
+
 function startMockOpenAiServer(handlers) {
   const stats = {
     chatHits: 0,
@@ -264,10 +269,13 @@ function startMockOpenAiServer(handlers) {
               ],
             })}\n\n`,
           );
+          res.write(
+            `data: ${JSON.stringify({ id: `cmpl-u-${callCounter}`, object: 'chat.completion.chunk', choices: [], usage: estimateUsage(messages) })}\n\n`,
+          );
           res.write('data: [DONE]\n\n');
           res.end();
         },
-        text(text, usage = { prompt_tokens: 45, completion_tokens: 20, total_tokens: 65 }) {
+        text(text, usage = estimateUsage(messages)) {
           stats.usageCalls += 1;
           res.write(
             `data: ${JSON.stringify({
@@ -282,6 +290,12 @@ function startMockOpenAiServer(handlers) {
         },
       };
 
+      if (userText.includes('is being compacted')) {
+        stats.compactionRequests = (stats.compactionRequests ?? 0) + 1;
+        const markers = [...new Set(JSON.stringify(messages).match(/S16_3_[A-Z_]+/g) ?? [])];
+        reply.text(`Summary: the user asked ${markers.join(' ')}; work is in progress.`);
+        return;
+      }
       for (const [marker, handler] of Object.entries(handlers)) {
         if (userText.includes(marker)) {
           handler({ body, userText, toolText, toolTurns, stats, reply, messages });
@@ -449,6 +463,15 @@ const MOCK_HANDLERS = {
     if (toolTurns.length === 1) return writeToolCall(body, reply, 'later.txt', 'LATER_FILE');
     reply.text('CHECKPOINT_TURN_DONE');
   },
+  S16_3_STRESS: ({ body, reply, stats }) => {
+    stats.stressCalls = (stats.stressCalls ?? 0) + 1;
+    if (stats.stressCalls <= 210) {
+      const spec = pickToolSpec(body.tools, ['code-index__index_status']);
+      return reply.tool(spec?.name ?? 'code-index__index_status', {});
+    }
+    reply.text('STRESS_DONE');
+  },
+  S16_3_RETRY_PING: ({ reply }) => reply.text('RETRY_PING_OK'),
   S16_3_CODE_SEARCH: ({ body, toolTurns, toolText, stats, reply }) => {
     if (toolTurns.length === 0) {
       const spec = pickToolSpec(body.tools, ['code-index__search_code', 'search_code']);
@@ -708,10 +731,95 @@ async function verifyAutomationsPersisted(ctx, mainPage) {
   log('Phase B: automations persisted');
 }
 
+// ---------------------------------------------------------------------------
+// D. Compaction (goose auto + manual /compact) and provider retries
+// ---------------------------------------------------------------------------
+function countSessionMessages(dbPath, sessionId) {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db
+      .prepare(
+        `SELECT COUNT(*) AS messages,
+                SUM(metadata_json LIKE '%"compaction":{"request":true,"manual":false%') AS auto,
+                SUM(metadata_json LIKE '%"compaction":{"request":true,"manual":true%') AS manual
+         FROM messages WHERE session_id = ?`,
+      )
+      .get(sessionId);
+  } finally {
+    db.close();
+  }
+}
+
+function prepareCompaction(ctx) {
+  ctx.extraEnv = { ...(ctx.extraEnv ?? {}), GOOSE_CONTEXT_LIMIT: '12000' };
+}
+
+async function scenarioCompactionRetry(ctx) {
+  const { mainPage, mock } = ctx;
+  log('Scenario D: auto-compaction under 200+ messages, manual /compact, retry 429x2 -> 200');
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, 'S16_3_STRESS loop index_status');
+  await poll(async () => (await mainPage.locator('main').innerText()).includes('STRESS_DONE'), {
+    timeoutMs: 300000,
+    intervalMs: 1000,
+    label: 'stress turn finished',
+  });
+  await waitTurnIdle(mainPage, 30000);
+  const sessions = await mainPage.evaluate(() => window.qoder.sessions.list());
+  const sess = sessions.find((s) => s.title.includes('S16_3_STRESS'));
+  assert.ok(sess, 'stress session listed');
+  const dbPath = path.join(ctx.gooseRoot, 'data', 'sessions', 'sessions.db');
+  const counts = countSessionMessages(dbPath, sess.sessionId);
+  log('stress session', JSON.stringify(counts), 'compactionRequests', mock.stats.compactionRequests);
+  assert.ok(Number(counts.messages) >= 200, `expected 200+ messages, got ${counts.messages}`);
+  assert.ok(Number(counts.auto) >= 1, 'goose must auto-compact under the context limit');
+  const autoNotice = mainPage.locator('[data-testid="notice-compaction"]').first();
+  await autoNotice.waitFor({ state: 'visible', timeout: 10000 });
+  assert.match(await autoNotice.innerText(), /Context compacted.*automatic/);
+  await autoNotice.scrollIntoViewIfNeeded();
+  ctx.shots.push(await shot(mainPage, 'S16-3-07-compaction-auto.png'));
+
+  const before = mock.stats.compactionRequests;
+  await mainPage.locator('button[aria-label="Task actions"]').click();
+  await mainPage.locator('.menu-popup button.menu-item', { hasText: /^More$/ }).hover();
+  await mainPage.locator('[data-testid="task-context-compact"]').click();
+  await poll(
+    async () =>
+      (await mainPage.locator('[data-testid="notice-compaction"]').allInnerTexts()).some((t) => t.includes('manual /compact')),
+    { timeoutMs: 60000, label: 'manual compaction notice' },
+  );
+  await waitTurnIdle(mainPage, 30000);
+  assert.ok(mock.stats.compactionRequests > before, 'manual /compact must reach the provider');
+  assert.ok(Number(countSessionMessages(dbPath, sess.sessionId).manual) >= 1);
+
+  mock.stats.faults.set('S16_3_RETRY_PING', { status: 429, times: 2 });
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, 'S16_3_RETRY_PING hello');
+  const seen = new Set();
+  await poll(
+    async () => {
+      for (const t of await mainPage.locator('[data-testid="notice-retry"]').allInnerTexts()) {
+        const m = /Retrying (\d)\/3/.exec(t);
+        if (m) seen.add(m[1]);
+      }
+      return (await mainPage.locator('main').innerText()).includes('RETRY_PING_OK');
+    },
+    { timeoutMs: 60000, intervalMs: 100, label: 'retry then success' },
+  );
+  await waitTurnIdle(mainPage, 15000);
+  assert.ok(seen.has('2'), `"Retrying 2/3" status expected, seen: ${[...seen].join(',')}`);
+  assert.equal(mock.stats.faultHits.get('S16_3_RETRY_PING'), 2);
+  assert.match(await mainPage.locator('[data-testid="notice-retry"]').first().innerText(), /Recovered after 2\/3/);
+  ctx.shots.push(await shot(mainPage, 'S16-3-08-retry-recovered.png'));
+  log('Scenario D PASS');
+}
+
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
   { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
   { id: 'checkpoints', prepare: prepareCheckpoints, run: scenarioCheckpoints },
+  { id: 'compaction-retry', prepare: prepareCompaction, run: scenarioCompactionRetry },
 ];
 
 async function main() {
@@ -782,7 +890,7 @@ async function main() {
     assert.equal(after, qoderVibeBefore, 'qoder-vibe-app must remain untouched');
   }
 
-  fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s16-3'), { recursive: true, force: true });
+  if (!process.env.S16_3_KEEP_TMP) fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s16-3'), { recursive: true, force: true });
   log(`ALL ${selected.length} SCENARIOS + PHASE B + HYGIENE PASSED (0 errors, clean exit).`);
   for (const f of ctx.shots) log('shot:', path.relative(REPO_ROOT, f));
 }

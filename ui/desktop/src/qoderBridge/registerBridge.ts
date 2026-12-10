@@ -36,6 +36,12 @@ import {
 } from '../../resources/mcp-servers/code-index-core.mjs';
 import { AcpHostClient } from './acpHost';
 import { CheckpointsHost } from './checkpointsHost';
+import {
+  GooseLogTail,
+  countGooseCompactions,
+  parseGooseBackoffLine,
+  parseGooseRetryLine,
+} from './gooseSignals';
 import { AskUserBridgeServer } from './askUserServer';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
 import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
@@ -121,6 +127,8 @@ interface ActiveRun {
   title: string;
   aborted: boolean;
   streamState: AcpTurnStreamState;
+  compactions: { total: number; manual: number };
+  retry?: { attempt: number; max: number; reason: string };
 }
 
 class QoderBridgeRuntime {
@@ -365,6 +373,9 @@ class QoderBridgeRuntime {
   }
 
   private handleLiveSessionUpdate(sessionId: string, update: Record<string, unknown>): void {
+    const dumpFile = process.env.QODER_E2E_DUMP_UPDATES;
+    if (dumpFile) fs.appendFileSync(dumpFile, `${JSON.stringify({ t: Date.now(), sessionId, update })}
+`);
     const collector = this.textCollectors.get(sessionId);
     if (collector && update.sessionUpdate === 'agent_message_chunk') {
       const content = update.content as { type?: string; text?: string } | undefined;
@@ -853,8 +864,10 @@ class QoderBridgeRuntime {
       title,
       aborted: false,
       streamState: createTurnStreamState(`grp-${runId}`),
+      compactions: this.readCompactions(req.sessionId) ?? { total: 0, manual: 0 },
     };
     this.activeRuns.set(req.sessionId, run);
+    this.startGooseSignalWatch();
     this.overlayHooks?.onRunStart(req.sessionId, title);
 
     this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
@@ -950,6 +963,16 @@ class QoderBridgeRuntime {
               outputTokens: response.usage.outputTokens ?? 0,
             }
           : undefined;
+        this.pollGooseSignals();
+        this.checkCompaction(req.sessionId, run);
+        if (run.retry) {
+          this.emitNotice(
+            req.sessionId,
+            run,
+            'retry',
+            `Recovered after ${run.retry.attempt}/${run.retry.max} retries — ${run.retry.reason}`,
+          );
+        }
         this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
         this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
           type: 'done',
@@ -968,6 +991,16 @@ class QoderBridgeRuntime {
             messageId,
           } satisfies StreamEvent);
         } else {
+          this.pollGooseSignals();
+          this.checkCompaction(req.sessionId, run);
+          if (run.retry) {
+            this.emitNotice(
+              req.sessionId,
+              run,
+              'retry',
+              `Failed after ${run.retry.attempt}/${run.retry.max} retries — ${run.retry.reason}`,
+            );
+          }
           this.overlayHooks?.onRunEnd(req.sessionId, 'failed');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'error',
@@ -985,6 +1018,89 @@ class QoderBridgeRuntime {
     })();
 
     return { runId, messageId };
+  }
+
+  private signalTimer: NodeJS.Timeout | null = null;
+  private gooseLogTail: GooseLogTail | null = null;
+  private lastCompactionPoll = 0;
+
+  private readCompactions(sessionId: string): { total: number; manual: number } | null {
+    if (!this.gooseRoot) return null;
+    try {
+      return countGooseCompactions(path.join(this.getDataDir(), 'sessions', 'sessions.db'), sessionId);
+    } catch {
+      return null;
+    }
+  }
+
+  private emitNotice(sessionId: string, run: ActiveRun, kind: 'compaction' | 'retry', text: string): void {
+    this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+      type: 'notice',
+      sessionId,
+      runId: run.runId,
+      messageId: run.messageId,
+      kind,
+      text,
+    } satisfies StreamEvent);
+  }
+
+  private checkCompaction(sessionId: string, run: ActiveRun): void {
+    const now = this.readCompactions(sessionId);
+    if (!now || now.total <= run.compactions.total) return;
+    const added = now.total - run.compactions.total;
+    const manual = now.manual > run.compactions.manual;
+    run.compactions = now;
+    const how = manual ? 'manual /compact' : 'automatic, context limit reached';
+    this.emitNotice(
+      sessionId,
+      run,
+      'compaction',
+      `Context compacted${added > 1 ? ` ×${added}` : ''} — earlier messages were summarized (${how})`,
+    );
+  }
+
+  private startGooseSignalWatch(): void {
+    if (!this.gooseRoot || this.signalTimer) return;
+    if (!this.gooseLogTail) this.gooseLogTail = new GooseLogTail(path.join(this.gooseRoot, 'state', 'logs'));
+    this.gooseLogTail.prime();
+    this.signalTimer = setInterval(() => this.pollGooseSignals(), 400);
+  }
+
+  private pollGooseSignals(): void {
+    if (this.activeRuns.size === 0) {
+      if (this.signalTimer) clearInterval(this.signalTimer);
+      this.signalTimer = null;
+      return;
+    }
+    try {
+      for (const line of this.gooseLogTail?.readNewLines() ?? []) {
+        const retry = parseGooseRetryLine(line);
+        if (retry) {
+          const run = this.activeRuns.get(retry.sessionId);
+          if (!run) continue;
+          run.retry = { attempt: retry.attempt, max: retry.max, reason: retry.reason };
+          this.emitNotice(retry.sessionId, run, 'retry', `Retrying ${retry.attempt}/${retry.max} — ${retry.reason}`);
+          continue;
+        }
+        const backoff = parseGooseBackoffLine(line);
+        const run = backoff ? this.activeRuns.get(backoff.sessionId) : undefined;
+        if (backoff && run?.retry) {
+          const secs = (backoff.delayMs / 1000).toFixed(1);
+          this.emitNotice(
+            backoff.sessionId,
+            run,
+            'retry',
+            `Retrying ${run.retry.attempt}/${run.retry.max} — ${run.retry.reason}, next attempt in ${secs}s`,
+          );
+        }
+      }
+    } catch (err) {
+      console.warn('[goose-signals] log tail failed:', err);
+    }
+    if (Date.now() - this.lastCompactionPoll > 1500) {
+      this.lastCompactionPoll = Date.now();
+      for (const [sid, run] of this.activeRuns) this.checkCompaction(sid, run);
+    }
   }
 
   private scanWorkspace(workspacePath: string): WorkspaceScanResult {
@@ -1559,7 +1675,6 @@ class QoderBridgeRuntime {
         return this.metaToStateFile(sessionId, meta);
       },
     );
-    ipcMain.handle(IPC_CHANNELS.SESSIONS_COMPACT, () => null);
     ipcMain.handle(
       IPC_CHANNELS.SESSIONS_EXPORT,
       async (_ev, sessionId: string, format: 'json' | 'markdown' = 'markdown') => {

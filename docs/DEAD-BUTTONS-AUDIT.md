@@ -66,3 +66,13 @@
 | Restore | `git checkout <commit> -- .` в теневом репо: изменённые/удалённые файлы возвращаются, созданные позже — остаются; перед restore — страховочный чекпоинт; при активном ходе restore запрещён |
 
 Проверено: `checkpointsHost.test.ts` (roundtrip, лимит 50, .env, проектный .git не меняется), E2E `S16_3_ONLY=checkpoints`, скриншоты S16-3-05/06.
+
+## S16-3 — блок D (компакция и ретраи)
+
+| Экран / контрол | Было | Стало |
+|---|---|---|
+| Меню задачи → More → Compact context | `SESSIONS_COMPACT` возвращал `null`, тост «compacted to compression-v2» был ложью | отправляет встроенную команду Goose `/compact`; в ленте заметка «Context compacted … (manual /compact)»; канал `SESSIONS_COMPACT` удалён |
+| Авто-компакция | не отображалась | Goose 1.62 компактит сам (`GOOSE_AUTO_COMPACT_THRESHOLD`, по умолчанию 0.8 от `GOOSE_CONTEXT_LIMIT`); мост читает `data/sessions/sessions.db` (read-only) и ставит заметку «Context compacted» |
+| Ретраи провайдера | невидимы | политику исполняет Goose (проверено: 429/5xx → паузы ≈1/2/4 с, максимум 3, после первого токена без ретрая); мост читает хвост JSON-лога Goose (`retrying (n/3)`, `Backing off`) и показывает «Retrying n/3 — причина, next attempt in Xs», в конце — «Recovered after / Failed after n/3» |
+
+Свой summarizer не нужен: стресс 210 tool-вызовов (647 сообщений в сессии) при `GOOSE_CONTEXT_LIMIT=12000` дал 3 авто-компакции. Проверено: `gooseSignals.test.ts` (политика, парсер лога, счётчик компакций), E2E `S16_3_ONLY=compaction-retry`, скриншоты S16-3-07/08.

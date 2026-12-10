@@ -460,7 +460,6 @@ const qoderAPI: QoderApi = {
     clearArchived: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_CLEAR_ARCHIVED),
     saveDraft: (sessionId, draft) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SAVE_DRAFT, sessionId, draft),
     updateRuntime: (sessionId, patch) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_UPDATE_RUNTIME, sessionId, patch),
-    compact: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_COMPACT, sessionId),
     exportHistory: (sessionId, format) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_EXPORT, sessionId, format),
     search: (query) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SEARCH, query),
     dailyCounts: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_DAILY_COUNTS),

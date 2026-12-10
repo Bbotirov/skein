@@ -127,6 +127,26 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                           />
                         );
                       }
+                      if (block.type === 'notice') {
+                        return (
+                          <div
+                            key={`${msg.id}-nt-${bIdx}`}
+                            data-testid={`notice-${block.kind}`}
+                            role="status"
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              fontSize: 12,
+                              color: 'var(--text-muted)',
+                              padding: '4px 10px',
+                              borderLeft: `2px solid ${block.kind === 'retry' ? 'var(--warning, #c9a227)' : 'var(--border-strong, #555)'}`,
+                            }}
+                          >
+                            {block.text}
+                          </div>
+                        );
+                      }
                       return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} />;
                     })}
 

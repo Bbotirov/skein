@@ -285,6 +285,15 @@ export function reduceStreamEventOnMessages(
     case 'usage':
       msg.usage = ev.usage;
       break;
+    case 'notice': {
+      const retryIdx =
+        ev.kind === 'retry'
+          ? msg.blocks.findIndex((b) => b.type === 'notice' && b.kind === 'retry')
+          : -1;
+      if (retryIdx !== -1) msg.blocks[retryIdx] = { type: 'notice', kind: ev.kind, text: ev.text };
+      else msg.blocks.push({ type: 'notice', kind: ev.kind, text: ev.text });
+      break;
+    }
     case 'done':
       msg.blocks = msg.blocks.map((b) =>
         b.type === 'thinking'
@@ -700,15 +709,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   compactTask: async (taskId) => {
     if (typeof window === 'undefined' || !window.qoder?.sessions) return;
-    const detail = await window.qoder.sessions.compact(taskId);
-    if (!detail) return;
-    set((s) => ({
-      tasks: s.tasks.map((t) =>
-        t.id === taskId
-          ? { ...summaryToTaskItem(detail), messages: detail.messages, loaded: true }
-          : t,
-      ),
-    }));
+    await get().sendMessageToTask(taskId, '/compact');
   },
 
   exportTask: async (taskId, format = 'markdown') => {

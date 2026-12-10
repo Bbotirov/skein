@@ -212,10 +212,12 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
             <button
               type="button"
               className="menu-item"
+              data-testid="task-context-compact"
               onClick={() => {
-                void compactTask(task.id).then(() => {
-                  pushToast('Session compacted to compression-v2', 'success');
-                });
+                pushToast('Compacting context…');
+                void compactTask(task.id).catch((err: unknown) =>
+                  pushToast(err instanceof Error ? err.message : String(err), 'error'),
+                );
                 onClose();
               }}
             >
