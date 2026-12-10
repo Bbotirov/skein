@@ -3,6 +3,9 @@ import {
   buildScreenFrameHtml,
   ScreenFramesManager,
   SCREEN_FRAME_COLOR,
+  SCREEN_FRAME_FADE_PX,
+  SCREEN_FRAME_PEAK_OPACITY,
+  screenFrameAlphaStops,
   type FrameBounds,
   type FrameDisplay,
   type FrameWindowLike,
@@ -90,11 +93,28 @@ describe('green screen frames', () => {
     expect(mgr.isVisible()).toBe(false);
   });
 
-  it('renders a mint 5px line with a soft inward glow and no pointer events', () => {
+  it('renders a diffuse mint glow (no solid line), fading inward, with no pointer events', () => {
     const html = buildScreenFrameHtml();
     expect(SCREEN_FRAME_COLOR).toBe('#73CD94');
-    expect(html).toContain('border:5px solid #73CD94');
-    expect(html).toMatch(/box-shadow:inset 0 0 26px \dpx rgba\(115, 205, 148, 0\.25\)/);
+    expect(html).not.toMatch(/border:\d+px solid/);
     expect(html).toContain('pointer-events:none');
+    expect(html).toContain('data-frame-style="diffuse"');
+    for (const dir of ['to bottom', 'to top', 'to right', 'to left']) expect(html).toContain(`linear-gradient(${dir}`);
+    const hair = /inset 0 0 0 1px rgba\(115, 205, 148, ([\d.]+)\)/.exec(html);
+    expect(Number(hair?.[1])).toBeLessThanOrEqual(0.5);
+    expect(SCREEN_FRAME_FADE_PX).toBeGreaterThanOrEqual(40);
+    expect(SCREEN_FRAME_FADE_PX).toBeLessThanOrEqual(70);
+  });
+
+  it('alpha profile decreases smoothly from a peak below the old frame to zero', () => {
+    const stops = screenFrameAlphaStops();
+    expect(stops[0].alpha).toBe(SCREEN_FRAME_PEAK_OPACITY);
+    expect(SCREEN_FRAME_PEAK_OPACITY).toBeLessThanOrEqual(0.35);
+    expect(stops[stops.length - 1].alpha).toBe(0);
+    for (let i = 1; i < stops.length; i += 1) {
+      expect(stops[i].alpha).toBeLessThan(stops[i - 1].alpha);
+      // no hard step: each segment drops less than half of the peak
+      expect(stops[i - 1].alpha - stops[i].alpha).toBeLessThan(SCREEN_FRAME_PEAK_OPACITY / 2);
+    }
   });
 });

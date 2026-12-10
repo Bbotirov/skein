@@ -819,7 +819,7 @@ function captureFrameShot(file) {
       '(New-Object System.Drawing.Rectangle(($b.X + [int]($b.Width / 2) - 320), $b.Y, 640, 110))); ' +
       'foreach ($r in $rs) { $o.DrawImage($shot, $r, $r, [System.Drawing.GraphicsUnit]::Pixel) } }; $o.Dispose(); ' +
       `$out.Save('${file.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png); ` +
-      "$c = $shot.GetPixel(2, [int]($v.Height / 2)); $shot.Dispose(); $out.Dispose(); '{0},{1},{2}|{3}' -f $c.R, $c.G, $c.B, [System.Windows.Forms.Screen]::AllScreens.Count",
+      "$c = $shot.GetPixel(2, [int]($v.Height / 2)); $i = $shot.GetPixel(120, [int]($v.Height / 2)); $shot.Dispose(); $out.Dispose(); '{0},{1},{2}|{3}|{4},{5},{6}' -f $c.R, $c.G, $c.B, [System.Windows.Forms.Screen]::AllScreens.Count, $i.R, $i.G, $i.B",
   );
   assert.ok(fs.existsSync(file), `${file} must exist`);
   return info;
@@ -860,8 +860,11 @@ async function scenarioFrames(ctx) {
   const px = captureFrameShot(path.join(SHOTS_DIR, 'S16-31-04-green-frame.png'));
   ctx.shots.push(path.join(SHOTS_DIR, 'S16-31-04-green-frame.png'));
   log('edge pixel / screens', px);
+  // S16-3.2 J: the frame is a diffuse glow now, so the edge is mint-shifted relative to the inside, not solid mint.
   const [r, g, b] = px.split('|')[0].split(',').map(Number);
-  assert.ok(g > 150 && r > 80 && r < 160 && b > 110 && b < 190, `edge pixel is mint (#73CD94-ish), got ${r},${g},${b}`);
+  const [ir, ig, ib] = px.split('|')[2].split(',').map(Number);
+  const tint = (R, G, B) => G - (R + B) / 2;
+  assert.ok(tint(r, g, b) > tint(ir, ig, ib) + 8, `edge pixel is mint-tinted vs the inside, got edge ${r},${g},${b} inside ${ir},${ig},${ib}`);
 
   powershell("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ESC}')");
   await poll(async () => (await frameState(electronApp)).frames.every((f) => !f.visible), {

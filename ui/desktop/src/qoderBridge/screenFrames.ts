@@ -28,21 +28,48 @@ export interface ScreenFramesDeps {
 
 export const SCREEN_FRAME_TITLE = 'Skein screen frame';
 export const SCREEN_FRAME_COLOR = '#73CD94';
-export const SCREEN_FRAME_LINE_PX = 5;
-export const SCREEN_FRAME_GLOW_PX = 26;
-export const SCREEN_FRAME_GLOW_OPACITY = 0.25;
+/** Diffuse edge glow: no solid border, a soft mint haze fading inward over this many px. */
+export const SCREEN_FRAME_FADE_PX = 56;
+/** Peak opacity right at the screen edge (the old frame was a solid 5 px line + 0.25 glow). */
+export const SCREEN_FRAME_PEAK_OPACITY = 0.34;
+/** Hairline on the very edge so the frame still reads on light backgrounds (opacity ≤ 0.5). */
+export const SCREEN_FRAME_HAIRLINE_OPACITY = 0.4;
 
-/** Mint line on the screen edge plus a soft inward glow; the page itself never takes input. */
+/**
+ * Alpha profile from the edge (offset 0) to the end of the fade (offset 1). Ease-out curve, strictly
+ * decreasing, ending at 0, so the edge reads as a glow instead of a line.
+ */
+export function screenFrameAlphaStops(): Array<{ offset: number; alpha: number }> {
+  const offsets = [0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1];
+  return offsets.map((offset) => ({
+    offset,
+    alpha: Number((SCREEN_FRAME_PEAK_OPACITY * (1 - offset) ** 2).toFixed(4)),
+  }));
+}
+
+function edgeGradient(direction: string): string {
+  const stops = screenFrameAlphaStops()
+    .map(({ offset, alpha }) => `rgba(115, 205, 148, ${alpha}) ${Math.round(offset * SCREEN_FRAME_FADE_PX)}px`)
+    .join(', ');
+  return `linear-gradient(${direction}, ${stops})`;
+}
+
+/** Four edge gradients toward the centre plus a faint hairline; the page itself never takes input. */
 export function buildScreenFrameHtml(): string {
-  const glow = `rgba(115, 205, 148, ${SCREEN_FRAME_GLOW_OPACITY})`;
+  const f = SCREEN_FRAME_FADE_PX;
+  const hairline = `rgba(115, 205, 148, ${SCREEN_FRAME_HAIRLINE_OPACITY})`;
   return [
     '<!DOCTYPE html><html><head><meta charset="utf-8">',
     `<title>${SCREEN_FRAME_TITLE}</title>`,
     '<style>',
     'html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none;}',
-    `.frame{position:fixed;inset:0;box-sizing:border-box;border:${SCREEN_FRAME_LINE_PX}px solid ${SCREEN_FRAME_COLOR};`,
-    `box-shadow:inset 0 0 ${SCREEN_FRAME_GLOW_PX}px ${Math.round(SCREEN_FRAME_GLOW_PX / 4)}px ${glow};pointer-events:none;}`,
-    '</style></head><body><div class="frame" data-testid="screen-frame"></div></body></html>',
+    '.frame{position:fixed;inset:0;box-sizing:border-box;pointer-events:none;',
+    `box-shadow:inset 0 0 0 1px ${hairline};`,
+    `background-image:${edgeGradient('to bottom')},${edgeGradient('to top')},${edgeGradient('to right')},${edgeGradient('to left')};`,
+    `background-size:100% ${f}px,100% ${f}px,${f}px 100%,${f}px 100%;`,
+    'background-position:top left,bottom left,top left,top right;',
+    'background-repeat:no-repeat;}',
+    '</style></head><body><div class="frame" data-testid="screen-frame" data-frame-style="diffuse"></div></body></html>',
   ].join('');
 }
 
