@@ -206,10 +206,12 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt }: Subag
           >
             {view.status === 'running' && <Loader2 size={11} className="qv-spin" style={{ color: '#7a2950' }} />}
           </span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)', minWidth: 0 }}>
             {name}
             {title ? ` · ${title}` : ''}
-            {' · '}
+          </span>
+          <span style={{ flexShrink: 0, whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
+            {'· '}
             <span data-testid="subagent-status-text" style={{ color: view.status === 'failed' ? 'var(--danger-soft)' : 'var(--text-primary)' }}>
               {statusText}
             </span>

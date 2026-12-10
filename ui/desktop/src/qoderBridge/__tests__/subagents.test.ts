@@ -155,9 +155,13 @@ describe('subagent status transitions', () => {
     expect(done.status).toBe('completed');
     expect(done.endedAt! - done.startedAt!).toBe(3000);
 
+    host.markParentStopped('parent');
+    const afterStop = await host.getActivity('parent', 'sub1');
+    expect(afterStop.status).toBe('completed');
+    expect(afterStop.endedAt).toBe(done.endedAt);
+
     exports.sub1 = fixture('subagent-cancelled.json');
     runActive = true;
-    host.markParentStopped('parent');
     parentActive = false;
     const stopped = await host.getActivity('parent', 'sub1');
     expect(stopped.status).toBe('interrupted');

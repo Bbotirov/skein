@@ -267,7 +267,12 @@ export class SubagentsHost {
       instructions: parsed.instructions,
       model: parsed.model,
       startedAt: parsed.startedAt,
-      endedAt: status === 'running' ? undefined : (stoppedByUser && stoppedAt) || parsed.lastMessageAt,
+      endedAt:
+        status === 'running'
+          ? undefined
+          : source === 'stopped' && stoppedByUser && stoppedAt
+            ? stoppedAt
+            : parsed.lastMessageAt,
       toolCallCount: parsed.toolCallCount,
       items,
       finalOutput: parsed.finalOutput ?? (verdict?.outcome === 'completed' ? verdict.text : undefined),

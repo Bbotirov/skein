@@ -537,6 +537,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
             <button
               type="button"
+              data-testid="composer-permission-btn"
               onClick={() => setOpenMenu(openMenu === 'permissions' ? null : 'permissions')}
               style={{
                 height: 26,

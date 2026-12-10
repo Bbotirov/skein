@@ -31,6 +31,7 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
 
   return (
     <div
+      data-testid="approval-banner"
       role="alertdialog"
       aria-label={isDangerous ? 'Dangerous action confirmation' : 'Tool permission confirmation'}
       style={{
