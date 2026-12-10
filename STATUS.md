@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-10  
-Текущий этап: **S16-2 завершён (агентский паритет на оболочке Goose Desktop v1.62.0 принят к сдаче)**  
+Текущий этап: **S16-3 завершён (блоки A–H, все проверки зелёные); следующий — S16-4**  
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -31,6 +31,27 @@
 - `pnpm run test:s16-2-e2e` (`ui/desktop`): **Exit `0`**, **8/8** сценариев + Phase B restart persistence + UTF-8 без BOM + нетронутые `%APPDATA%\Block\goose`, `~/.config/goose` и `qoder-vibe-app`, `0` `console.error`/`pageerror`, `0` остаточных `goose.exe`.
 - Подробности и таблица скриншотов `docs/shots/S16-2-01..08*.png` — в [docs/S16-REPORT.md](./docs/S16-REPORT.md).
 
+## Завершено в S16-3
+
+- **A. Остатки заглушек**: реальные Automations (свой планировщик в main, cron и «Every N minutes», run-now и запуск по расписанию — реальные сессии Goose через ACP, история, keep-awake через `powerSaveBlocker`, персист после рестарта); удалены Settings import, Hooks, профили Agents и остатки QBot; `Run diagnostics` в Network — реальные проверки.
+- **B. Code-index**: session-scoped stdio MCP `code-index` (`node:sqlite` FTS5/BM25, `search_code` / `index_status` / `reindex`), тумблер в Connectors.
+- **C. Checkpoints**: теневой git на сессию, снапшоты перед prompt и write/exec, Restore с подтверждением.
+- **D. Компакция и ретраи**: штатная авто-компакция Goose и ручной `/compact` с заметкой в ленте; статус ретраев провайдера «Retrying n/3».
+- **E. Usage**: per-turn usage в `<dataDir>/usage/usage.json`, `Settings → Usage`, стоимость только по заданной цене.
+- **F. Processes**: tool-call из ACP в RightDock, Stop → `session/cancel`.
+- **G. Вложения**: DnD в Composer, изображения → ACP image, текст → resource link, PDF/DOCX → MCP `docs-reader`.
+- **H. Рабочий стол и HUD**: `computercontroller` по умолчанию в изолированном конфиге, свой Windows MCP `computer-use` (UIA), глобальный Esc у HUD, живой сценарий Notepad.
+- Детали, инциденты и скриншоты `docs/shots/S16-3-01..15*.png` — [docs/S16-REPORT.md](./docs/S16-REPORT.md) §7–9.
+
+## Итоговые проверки S16-3 (финальный код)
+
+- `pnpm run typecheck`: **Exit `0`**.
+- `pnpm run test:run`: **Exit `0`**, `37 passed | 2 skipped (39)` файлов, **`209 passed | 19 skipped (228)`** тестов.
+- `pnpm run build`: **Exit `0`**.
+- `pnpm run test:s16-e2e`: **5/5**, 0 ошибок консоли.
+- `pnpm run test:s16-2-e2e`: **8/8** + Phase B, 0 ошибок консоли/страницы.
+- `pnpm run test:s16-3-e2e`: **8/8 (A–H) + Phase B + hygiene**, 0 ошибок консоли/страницы, 0 остаточных `goose.exe`/`notepad.exe`/node; пользовательские каталоги Goose и `qoder-vibe-app` не изменены; состояние Notepad до/после совпадает побайтно.
+
 ## Локальные коммиты (ветка `main`)
 
 ### S16-1
@@ -55,8 +76,19 @@
 - `bd77fd8` — `fix(s16-2): stabilize TodoPlanPanel selector, keyless MCP env_keys, and SKILL frontmatter`
 - Финальный коммит E2E S16-2 + скриншоты + обновление отчётов (`S16-REPORT.md` / `STATUS.md`).
 
-## Следующий этап (S16-3)
+### S16-3
+- `af18f48` — `feat(automations): real cron scheduler over Goose ACP; remove settings import, agents, hooks and QBot stubs`
+- `b38a4e9` — `feat(code-index): session-scoped stdio MCP with SQLite FTS5/BM25 search`
+- `976d808` — `feat(checkpoints): shadow-git snapshots before prompts and mutating tools with restore UI`
+- `b2f15f2` — `feat(context): surface goose auto/manual compaction and provider retries`
+- `b6ebd00` — `feat(usage): persist per-turn token usage and add Settings > Usage dashboard`
+- `d4a0dfc` — `S16-3 F: Processes panel tracks ACP tool calls with Stop via session/cancel`
+- `d35e11d` — `S16-3 G: Composer DnD sends images, resource links and PDF/DOCX via docs-reader MCP`
+- `f8bdd03`, `f181964` — `S16-3 H: computer-use UIA MCP, global Esc for HUD, computercontroller on by default, Notepad E2E; settle and restore Notepad session state`
+- `9c857db` — `fix(sessions): make delete safe against in-flight snapshot and load`
+- Коммит отчётов S16-3 и handoff S16-4.
 
-- Подключить экран **Automations** и триггеры к `goose schedule` / recipes (создание, cron, ручной прогон и история запусков).
-- Довести паритет по subagents/recipes (`delegate` + `AgentsSettingsPanel` профили) и Worktrees / Git UI.
-- Полировка Settings diagnostics/import (без облачных сервисов), AppShot / Windows UIA pass и сборка установщика (`electron-forge make`).
+## Следующий этап (S16-4)
+
+- Plan mode, multi-file diff review, уведомления/tray, hotkeys/палитра, параллельные задачи, `web-image-search` и `image-gen`.
+- Открытые вопросы и порядок работы — [docs/S16-4-HANDOFF.md](./docs/S16-4-HANDOFF.md).

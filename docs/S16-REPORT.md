@@ -1,4 +1,4 @@
-# Отчёт S16-1 / S16-2: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
+# Отчёт S16-1 / S16-2 / S16-3: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
 
 Дата: 2026-12-10  
 Автор: `Bbotirov`  
@@ -115,3 +115,81 @@
 1. Интегрировать экран **Automations** (`AutomationsView.tsx`) с `goose schedule` / recipes (создание, cron-триггеры, ручной запуск и история).
 2. Расширить **Agents / Worktrees / Git UI** поверх встроенных возможностей Goose (`delegate` / subagents, git worktrees).
 3. Финализировать сборку дистрибутива под Windows (`electron-forge make`) и прогон реального AppShot / Windows UIA сценария вне mock-режима.
+
+---
+
+## 7. S16-3: что сделано (блоки A–H)
+
+Дата: 2026-12-10. Все блоки встроены в тонкий мост `ui/desktop/src/qoderBridge/` и портированный UI; старый движок `qoder-vibe-app` не переносился (из него взят только DnD-каркас, репозиторий не менялся).
+
+| Блок | Коммит(ы) | Итог |
+| --- | --- | --- |
+| A. Остатки заглушек | `af18f48` | **Automations**: свой планировщик в main (`AutomationsHost`: cron-парсер + таймер, тип «Every N minutes»), `Run now` и запуски по расписанию создают реальную сессию Goose через ACP (`session/new` → `session/prompt`); история со статусом, длительностью и итогом; `Keep device awake` через `powerSaveBlocker`; данные в `<dataDir>/automations/automations.json` сохраняются после рестарта. **Settings import**, **Hooks**, **профили Agents** и остатки **QBot** удалены вместе с IPC/типами/i18n (решения — `KNOWN-EXCLUSIONS.md` п. 10–12). `Settings → Network → Run diagnostics` теперь делает реальные проверки. Греп `scheduled for S16-2\|Scheduled for S16-2\|coming soon\|not implemented\|ready in S` по `ui/desktop/src` (с `-I`) — **0**. |
+| B. Code-index | `b38a4e9` | stdio MCP `code-index` на `node:sqlite` (FTS5, BM25, сниппеты `path:line`), инструменты `search_code` / `index_status` / `reindex`; workspace сессии передаётся через `SKEIN_WORKSPACE`; игнор `.git`/`node_modules`/`dist`/`out`/бинарников >1 МБ, инкрементально по mtime; БД `<dataDir>/code-index/<hash>.sqlite`. Виден в `Extensions → Connectors`, выключается тумблером. `Workspace index` и `Code security` в настройках работают по реальному индексу. |
+| C. Checkpoints | `976d808` | Теневой git `<dataDir>/checkpoints/<sessionId>/git` (GIT_DIR/GIT_WORK_TREE, проектный `.git` не трогается): снапшот перед prompt и перед write/edit/shell, debounce 3 с, ≤50 на сессию, `.env*` исключены. Меню задачи → Checkpoints: список (время, причина, файлы), Restore с подтверждением; файлы, созданные после чекпоинта, остаются. |
+| D. Компакция и ретраи | `b2f15f2` | Авто-компакция — штатная у Goose 1.62 (`GOOSE_AUTO_COMPACT_THRESHOLD`, 0.8); свой summarizer не понадобился. Мост показывает «Context compacted» (авто и ручной `/compact` из меню задачи). Ретраи провайдера исполняет Goose (429/5xx, паузы ≈1/2/4 с, максимум 3, после первого токена — без ретрая); UI показывает «Retrying n/3» и итог. |
+| E. Usage | `b6ebd00` | `<dataDir>/usage/usage.json` (атомарная запись, UTF-8 без BOM): токены, модель, провайдер, длительность, сессия на каждый ход чата и automations. `Settings → Usage`: итоги, фильтры по периоду и модели, разрезы по дню/модели/задаче; стоимость — только при заданной цене модели. |
+| F. Processes | `d4a0dfc` | Трекер tool-call из ACP (`processTracker.ts`): секция «Processes» в RightDock — команда, статус, тикающая длительность, вывод (если ACP его прислал). Stop → подтверждение → `session/cancel`; Goose завершает дочерний shell. Мёртвый PID из UI удалён (ACP его не сообщает). |
+| G. Вложения | `d35e11d` | Drop в Composer: изображения → ACP `image` (base64), текст/код → `resource_link` с абсолютным путём, PDF/DOCX → путь + MCP `docs-reader` (pdf-parse 1.1.1 + mammoth 1.8.0, свой `package.json`/lock, ставится при сборке, в рантайме сети нет). Лимит 20 МБ, ошибки не блокируют ввод. |
+| H. Рабочий стол и HUD | `f8bdd03`, `f181964` | `computercontroller` включён по умолчанию в изолированном конфиге (разовая миграция). Свой Windows MCP `computer-use` на UI Automation (окна, запуск, чтение, ввод, клавиши, закрытие документа без сохранения, ожидание окна). HUD: на время управления регистрируется глобальный Esc → `session/cancel`. MCP-хелпер обрабатывает `notifications/cancelled` и завершает PowerShell вызова. |
+| Финальные исправления | `9c857db` | Найдено регрессией S16-2 на финальной проверке (см. §9). |
+
+Подробные таблицы «было → стало» по каждому экрану — в [DEAD-BUTTONS-AUDIT.md](./DEAD-BUTTONS-AUDIT.md), исключения — в [KNOWN-EXCLUSIONS.md](./KNOWN-EXCLUSIONS.md) (п. 10–13).
+
+## 8. S16-3: результаты проверок (финальный код, коммит `9c857db`)
+
+| Проверка | Команда (из `ui/desktop`) | Результат |
+| --- | --- | --- |
+| TypeScript | `pnpm run typecheck` | Exit `0`, **0 ошибок** |
+| Unit-тесты | `pnpm run test:run` | Exit `0`: **37 passed \| 2 skipped (39)** файлов, **209 passed \| 19 skipped (228)** тестов. Новые файлы S16-3: `automationsHost`, `codeIndex`, `checkpointsHost`, `gooseSignals`, `usageStore`, `processTracker`, `docsReader`, `attachmentBlocks` |
+| Production build | `pnpm run build` | Exit `0` (включая `npm ci` зависимостей `docs-reader`) |
+| Регрессия S16-1 | `pnpm run test:s16-e2e` | Exit `0`: **5/5**, баннер computer-use + Esc за `3901 мс`, 0 ошибок консоли |
+| Регрессия S16-2 | `pnpm run test:s16-2-e2e` | Exit `0`: **8/8** + Phase B, 0 ошибок консоли/страницы |
+| E2E S16-3 | `pnpm run test:s16-3-e2e` (`scripts/e2e-s16-3.mjs`) | Exit `0`: **8/8 сценариев (A–H) + Phase B + hygiene**, 0 ошибок консоли/страницы, 0 остаточных `goose.exe`/`notepad.exe`/node-таймеров и MCP-процессов; `%APPDATA%\Block\goose`, `~/.config/goose` и `qoder-vibe-app` не изменены; папка состояния Notepad до и после прогона совпадает побайтно (сверка md5 всех файлов) |
+
+Phase B (рестарт Electron) в S16-3 проверяет: расписания и история automations, keep-awake, usage и цены моделей сохраняются.
+
+### Скриншоты S16-3 (`docs/shots/`)
+
+| Файл | Что подтверждает |
+| --- | --- |
+| [S16-3-01-automations-history.png](./shots/S16-3-01-automations-history.png) | История запусков automation (run-now и по расписанию) со статусом и длительностью |
+| [S16-3-02-automations-list.png](./shots/S16-3-02-automations-list.png) | Список automations, keep-awake |
+| [S16-3-03-code-index-answer.png](./shots/S16-3-03-code-index-answer.png) | Ответ агента через `code-index__search_code` с `src/marker.ts:2` |
+| [S16-3-04-code-index-connectors.png](./shots/S16-3-04-code-index-connectors.png) | `code-index` в Connectors с тумблером |
+| [S16-3-05-checkpoints-list.png](./shots/S16-3-05-checkpoints-list.png) | Список чекпоинтов сессии |
+| [S16-3-06-checkpoints-restored.png](./shots/S16-3-06-checkpoints-restored.png) | Результат Restore |
+| [S16-3-07-compaction-auto.png](./shots/S16-3-07-compaction-auto.png) | Заметка «Context compacted (automatic)» после стресс-хода |
+| [S16-3-08-retry-recovered.png](./shots/S16-3-08-retry-recovered.png) | «Retrying n/3» и восстановление после 429×2 |
+| [S16-3-09-usage-dashboard.png](./shots/S16-3-09-usage-dashboard.png) | `Settings → Usage` с токенами и стоимостью по заданной цене |
+| [S16-3-10-processes-running.png](./shots/S16-3-10-processes-running.png) | Running-процесс в RightDock |
+| [S16-3-11-processes-stopped.png](./shots/S16-3-11-processes-stopped.png) | Процесс после Stop |
+| [S16-3-12-dnd-chips.png](./shots/S16-3-12-dnd-chips.png) | Чипы вложений в Composer |
+| [S16-3-13-dnd-answer.png](./shots/S16-3-13-dnd-answer.png) | Ответ агента по PNG/TXT/PDF |
+| [S16-3-14-hud-notepad.png](./shots/S16-3-14-hud-notepad.png) | HUD поверх Notepad (оставлены только HUD и область документа, остальное закрашено) |
+| [S16-3-15-hud-esc-cancelled.png](./shots/S16-3-15-hud-esc-cancelled.png) | Ход отменён по Esc |
+
+## 9. S16-3: найденное по ходу и инциденты
+
+- **Особенности Goose 1.62 по ACP.**
+  - `resource_link` с `file://` Goose разворачивает в текст файла. PDF превращался в сырые байты, поэтому PDF/DOCX передаются путём и читаются через `docs-reader`.
+  - Изображения Goose отбрасывает, если у custom-модели нет `supports_vision: true`. Теперь флаг берётся из возможности модели `vision`.
+  - Builtin `computercontroller` не умеет управлять рабочим столом: у него только docx/pdf/xlsx. Отсюда свой MCP `computer-use`.
+- **Инцидент с Notepad (исправлен, данные пользователя не потеряны).**
+  - Что случилось: первая версия сценария H закрывала окно Notepad с несохранённой вкладкой. Win11 Notepad сохранил эту тестовую вкладку в своей сессии (`%LOCALAPPDATA%\Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\LocalState`).
+  - Как исправлено: перед ручной правкой сделана полная резервная копия (`Agent-Workspace\_tmp\notepad-state-backup-2026-12-10`). Затем удалён только файл тестовой вкладки, а `WindowState` возвращён к последней сессии пользователя. Вкладки и черновики пользователя на месте.
+  - Как теперь работает сценарий: перед тестом проверяет, что Notepad закрыт, и снимает копию состояния. Вкладку закрывает через «Не сохранять» и только после подтверждения закрывает окно. Затем дожидается поздних файлов, которые Notepad пишет после выхода, и возвращает состояние побайтно.
+  - Первые два полноэкранных HUD-снимка показали имена вкладок Notepad пользователя. Они удалены и в git не попадали. Новые снимки закрашивают всё, кроме HUD и документа.
+- **Регрессия S16-2 на финальной проверке (`9c857db`).** Удаление сессии (`sessions:delete`) сразу после переключения на неё давало две ошибки:
+  - `EPERM`: теневой git чекпоинта ещё держал файлы. Теперь `forget` ждёт цепочку снапшотов и удаляет каталог с повторами, без исключения.
+  - `Session not found` от Goose: загрузка сессии ещё шла. Теперь delete ждёт незавершённый `sessions:load`, а `loadTask` молча пропускает ошибку уже удалённой задачи.
+- **Нестабильность E2E S16-3 (под наблюдением).** Сбои за 4 полных прогона финального этапа:
+  - Сценарий D: пункт меню `Compact context` иногда отсоединяется от DOM после хода на 600+ сообщений. Добавлен повтор открытия меню (до 3 попыток); в последнем зелёном прогоне он сработал со второй попытки.
+  - Один раз Goose перестал писать лог посреди стресс-хода D (таймаут 300 с).
+  - Один раз F не увидел running-процесс за 45 с после D.
+
+  Отдельно и в связке D→E→F оба сценария проходят. Для F добавлен дамп диагностики (список процессов в main, число строк в dock, approvals) и скриншот при таймауте. Причина не установлена.
+
+## 10. Передача смене S16-4
+
+Подробный handoff: [S16-4-HANDOFF.md](./S16-4-HANDOFF.md). Кратко — скоуп S16-4 по заданию: plan mode, multi-file diff, уведомления/tray, hotkeys, параллельные задачи, image-search/image-gen. S16-4 в этой смене не начиналась.
