@@ -1,0 +1,312 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown, ChevronRight, FileText, Globe, Paperclip, Sparkles, Wrench } from 'lucide-react';
+import type { TranscriptMessage } from '../../../shared/chat';
+import type { McpServerStatus } from '../../../shared/mcp';
+import type { TaskRecap } from '../../../shared/recap';
+import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
+import {
+  collectArtifacts,
+  collectFileSources,
+  collectToolUsage,
+  collectWebPages,
+  groupPagesByDomain,
+  type TaskFile,
+} from './taskInsights';
+
+const rowStyle = {
+  minHeight: 26,
+  padding: '3px 8px',
+  borderRadius: 7,
+  background: 'var(--bg-raised)',
+  border: '1px solid var(--border-subtle)',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 7,
+  fontSize: 11.5,
+  color: 'var(--text-secondary)',
+  minWidth: 0,
+} as const;
+
+const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } as const;
+
+export function formatClock(iso: string | number): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+type HeaderProps = {
+  title: string;
+  count?: number;
+  collapsed: boolean;
+  onToggle: () => void;
+  testId?: string;
+};
+
+export function DockSectionHeader({ title, count, collapsed, onToggle, testId }: HeaderProps) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      data-testid={testId}
+      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 4, textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
+    >
+      {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+      <span>{title}</span>
+      {count !== undefined && <span style={{ color: 'var(--text-faint)' }}>({count})</span>}
+    </button>
+  );
+}
+
+type SectionProps = {
+  collapsed: boolean;
+  onToggle: () => void;
+};
+
+// ---------------------------------------------------------------- Recap (A)
+
+export function useTaskRecap(taskId: string | null): TaskRecap | null {
+  const [recap, setRecap] = useState<TaskRecap | null>(null);
+  useEffect(() => {
+    setRecap(null);
+    if (!taskId || !window.qoder?.recap) return undefined;
+    let alive = true;
+    void window.qoder.recap.get(taskId).then((r) => alive && setRecap(r)).catch(() => undefined);
+    const off = window.qoder.recap.onUpdated((r) => {
+      if (r.sessionId === taskId) setRecap(r);
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [taskId]);
+  return recap;
+}
+
+export function RecapSection({ recap, collapsed, onToggle }: SectionProps & { recap: TaskRecap }) {
+  const { t } = useTranslation();
+  return (
+    <section data-testid="right-dock-recap" data-recap-source={recap.source}>
+      <DockSectionHeader title={t('dock.recap')} collapsed={collapsed} onToggle={onToggle} />
+      {!collapsed && (
+        <div style={{ ...rowStyle, flexDirection: 'column', alignItems: 'stretch', gap: 4, padding: '8px 10px', fontSize: 12 }}>
+          <span data-testid="right-dock-recap-time" style={{ fontSize: 11, color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Sparkles size={11} />
+            {t('dock.recapUpdated', { time: formatClock(recap.updatedAt) })}
+          </span>
+          {recap.lines.map((line, i) => (
+            <span key={i} data-testid="right-dock-recap-line" style={{ lineHeight: 1.45, color: 'var(--text-secondary)' }}>
+              {line}
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Skills & MCP (B)
+
+export function SkillsMcpSection({
+  messages,
+  skillNames,
+  mcpServers,
+  collapsed,
+  onToggle,
+}: SectionProps & { messages: TranscriptMessage[]; skillNames: string[]; mcpServers: McpServerStatus[] }) {
+  const { t } = useTranslation();
+  const used = useMemo(() => collectToolUsage(messages), [messages]);
+  const connected = mcpServers.filter((s) => s.enabled && s.state === 'connected');
+  const usedNames = new Set(used.map((u) => `${u.kind}:${u.name.toLowerCase()}`));
+  const availableSkills = skillNames.filter((s) => !usedNames.has(`skill:${s.toLowerCase()}`));
+  const availableMcp = connected.filter((s) => !usedNames.has(`mcp:${s.name.toLowerCase()}`));
+  return (
+    <section data-testid="right-dock-skills-mcp">
+      <DockSectionHeader title={t('dock.skillsAndMcp')} collapsed={collapsed} onToggle={onToggle} />
+      {!collapsed && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {used.length > 0 && (
+            <>
+              <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('dock.usedInTask')}</div>
+              {used.map((u) => (
+                <div
+                  key={`${u.kind}:${u.name}`}
+                  data-testid="right-dock-used-item"
+                  data-kind={u.kind}
+                  data-name={u.name}
+                  data-count={u.count}
+                  title={t('dock.lastUsed', { time: formatClock(u.lastUsedAt) })}
+                  style={{ ...rowStyle, justifyContent: 'space-between' }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                    {u.kind === 'skill' ? <Sparkles size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} /> : <Wrench size={11} style={{ color: 'var(--ok)', flexShrink: 0 }} />}
+                    <span style={ellipsis}>
+                      {u.kind}:{u.name}
+                    </span>
+                  </span>
+                  <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>
+                    ×{u.count} · {formatClock(u.lastUsedAt)}
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
+          {(availableSkills.length > 0 || availableMcp.length > 0) && (
+            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: used.length ? 4 : 0 }}>{t('dock.available')}</div>
+          )}
+          {availableSkills.map((sk) => (
+            <div key={sk} data-testid="right-dock-available-skill" style={rowStyle}>
+              <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--accent)', flexShrink: 0 }} />
+              <span style={ellipsis}>skill:{sk}</span>
+            </div>
+          ))}
+          {availableMcp.map((srv) => (
+            <div key={srv.name} data-testid="right-dock-available-mcp" style={{ ...rowStyle, justifyContent: 'space-between' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--ok)', flexShrink: 0 }} />
+                <span style={ellipsis}>mcp:{srv.name}</span>
+              </span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{srv.tools.length}</span>
+            </div>
+          ))}
+          {used.length === 0 && availableSkills.length === 0 && availableMcp.length === 0 && (
+            <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noSkillsOrMcp')}</div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Web reading (C)
+
+export function WebReadingSection({ messages, collapsed, onToggle }: SectionProps & { messages: TranscriptMessage[] }) {
+  const { t } = useTranslation();
+  const pages = useMemo(() => collectWebPages(messages), [messages]);
+  const groups = useMemo(() => groupPagesByDomain(pages), [pages]);
+  const [closedDomains, setClosedDomains] = useState<Record<string, boolean>>({});
+  if (pages.length === 0) return null;
+  return (
+    <section data-testid="right-dock-web-reading">
+      <DockSectionHeader title={t('dock.webReading')} count={pages.length} collapsed={collapsed} onToggle={onToggle} />
+      {!collapsed && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {groups.map((g) => (
+            <div key={g.domain} data-testid="right-dock-web-domain" data-domain={g.domain} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <button
+                type="button"
+                onClick={() => setClosedDomains((s) => ({ ...s, [g.domain]: !s[g.domain] }))}
+                aria-expanded={!closedDomains[g.domain]}
+                style={{ ...rowStyle, cursor: 'pointer', textAlign: 'left' }}
+              >
+                {closedDomains[g.domain] ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                <Globe size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                <span style={{ ...ellipsis, flex: 1 }}>{g.domain}</span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{g.pages.length}</span>
+              </button>
+              {!closedDomains[g.domain] &&
+                g.pages.map((p) => (
+                  <button
+                    key={p.url}
+                    type="button"
+                    data-testid="right-dock-web-page"
+                    data-url={p.url}
+                    title={p.url}
+                    onClick={() => void window.qoder.app.openExternal(p.url)}
+                    style={{ marginLeft: 14, fontSize: 11.5, color: 'var(--text-secondary)', textAlign: 'left', ...ellipsis }}
+                  >
+                    {p.title}
+                  </button>
+                ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- Source (C) and Artifact (D)
+
+function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; testId: string; draggableArtifact?: boolean; icon: ReactNode }) {
+  const { t } = useTranslation();
+  const [missing, setMissing] = useState(false);
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      data-artifact-path={draggableArtifact ? file.path : undefined}
+      data-path={file.path}
+      data-missing={missing ? 'true' : undefined}
+      draggable={draggableArtifact}
+      title={missing ? t('dock.fileMissing', { path: file.path }) : `${file.path}\n${t('dock.showInFolder')}`}
+      onClick={() => {
+        void window.qoder.app.showInFolder(file.path).then((ok) => setMissing(!ok));
+      }}
+      onDragStart={
+        draggableArtifact
+          ? (e) => {
+              if (e.isTrusted) {
+                e.preventDefault();
+                window.qoder.dnd?.startFileDrag(file.path);
+                return;
+              }
+              try {
+                e.dataTransfer?.setData('text/plain', file.path);
+                e.dataTransfer?.setData(DND_MIME_ARTIFACT_PATH, file.path);
+              } catch {
+                // Synthetic events carry a read-only dataTransfer
+              }
+            }
+          : undefined
+      }
+      style={{ ...rowStyle, height: 28, fontSize: 12, cursor: draggableArtifact ? 'grab' : 'pointer', textAlign: 'left', opacity: missing ? 0.55 : 1 }}
+    >
+      {icon}
+      <span style={{ ...ellipsis, flex: 1 }}>{file.name}</span>
+      <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{formatClock(file.at)}</span>
+    </button>
+  );
+}
+
+export function SourcesSection({ messages, cwd, collapsed, onToggle }: SectionProps & { messages: TranscriptMessage[]; cwd?: string }) {
+  const { t } = useTranslation();
+  const files = useMemo(() => collectFileSources(messages, cwd), [messages, cwd]);
+  if (files.length === 0) return null;
+  return (
+    <section data-testid="right-dock-sources">
+      <DockSectionHeader title={t('dock.source')} count={files.length} collapsed={collapsed} onToggle={onToggle} />
+      {!collapsed && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {files.map((f) => (
+            <FileRow
+              key={f.path}
+              file={f}
+              testId="right-dock-source-item"
+              icon={f.origin === 'attached' ? <Paperclip size={12} style={{ color: 'var(--text-muted)' }} /> : <FileText size={12} style={{ color: 'var(--text-muted)' }} />}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ArtifactsSection({ messages, cwd, collapsed, onToggle }: SectionProps & { messages: TranscriptMessage[]; cwd?: string }) {
+  const { t } = useTranslation();
+  const files = useMemo(() => collectArtifacts(messages, cwd), [messages, cwd]);
+  return (
+    <section data-testid="right-dock-artifacts">
+      <DockSectionHeader title={t('dock.artifact')} count={files.length || undefined} collapsed={collapsed} onToggle={onToggle} />
+      {!collapsed && files.length === 0 && <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }}>{t('dock.noArtifacts')}</div>}
+      {!collapsed && files.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {files.map((f) => (
+            <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileText size={12} style={{ color: 'var(--accent)' }} />} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

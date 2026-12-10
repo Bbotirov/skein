@@ -184,6 +184,17 @@ export function extractToolMeta(payload: Record<string, unknown>): {
   };
 }
 
+/** Extension + raw name + start time kept on the tool item (Skills & MCP usage, Web reading). */
+export function toolOrigin(
+  rawToolName: string,
+  extensionName?: string,
+  now: number = Date.now(),
+): Pick<ToolCallItem, 'extension' | 'rawName' | 'startedAt'> {
+  const sep = rawToolName.indexOf('__');
+  const extension = extensionName?.trim() || (sep > 0 ? rawToolName.slice(0, sep) : undefined);
+  return { rawName: rawToolName, startedAt: now, ...(extension ? { extension } : {}) };
+}
+
 export function summarizeToolInput(
   toolName: string,
   input: Record<string, unknown>,
@@ -292,6 +303,7 @@ export function translateSessionUpdateToStreamEvents(
         summary: summarizeToolInput(toolName, input, title),
         input,
         status: 'running',
+        ...toolOrigin(rawToolName, extensionName),
         ...(isSubagentTool(toolName) ? { subagent: buildSubagentRef(input) } : {}),
       };
       events.push({
@@ -336,6 +348,7 @@ export function translateSessionUpdateToStreamEvents(
             summary: summarizeToolInput(toolName, input, title),
             input,
             status: 'running',
+            ...toolOrigin(rawToolName, extensionName),
             ...(isSubagentTool(toolName) ? { subagent: buildSubagentRef(input) } : {}),
           },
         });
@@ -596,6 +609,7 @@ function applyEventsToMessage(msg: TranscriptMessage, events: StreamEvent[]): vo
             target.durationMs = ev.durationMs;
             target.diff = ev.diff;
             target.images = ev.images;
+            if (ev.artifactPath) target.artifactPath = ev.artifactPath;
             if (ev.subagentSessionId) {
               target.subagent = { ...target.subagent, subagentSessionId: ev.subagentSessionId };
             }

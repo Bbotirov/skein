@@ -97,6 +97,8 @@ import {
   extractTodoUpdateFromSessionUpdate,
 } from './todoParser';
 import { QoderUiStore } from './uiStore';
+import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
+import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 
 export interface OverlayBridgeHooks {
   onRunStart(sessionId: string, title: string): void;
@@ -134,7 +136,10 @@ interface ActiveRun {
   streamState: AcpTurnStreamState;
   compactions: { total: number; manual: number };
   retry?: { attempt: number; max: number; reason: string };
+  recap: { prompt: string; text: string; tools: string[]; toolById: Map<string, string>; files: Set<string>; provider?: string; model?: string };
 }
+
+const FILE_WRITE_TOOLS = new Set(['Write', 'Edit']);
 
 /** Goose 1.62 platform extensions whose tools reach the model without an `<ext>__` prefix. */
 const UNPREFIXED_PLATFORM_TOOLS: Record<string, string[]> = {
@@ -181,6 +186,7 @@ class QoderBridgeRuntime {
     isParentTurnActive: (sessionId) => this.activeRuns.has(sessionId),
   });
   private textCollectors = new Map<string, string[]>();
+  private recaps!: RecapStore;
   private readOnlyToolsTrusted = false;
   private elicitationAdapters = new Map<
     string,
@@ -193,6 +199,7 @@ class QoderBridgeRuntime {
       ? path.join(this.gooseRoot, 'qoder-ui')
       : path.join(app.getPath('userData'), 'qoder-ui');
     this.uiStore = new QoderUiStore(uiDir);
+    this.recaps = new RecapStore(uiDir);
     this.defaultWorkingDir = this.gooseRoot
       ? path.join(this.gooseRoot, 'default-cwd')
       : os.homedir();
@@ -526,6 +533,16 @@ class QoderBridgeRuntime {
       this.overlayHooks?.onToolEnd(sessionId, ended.toolId, ended.isComputerControl);
     }
     for (const ev of outcome.events) {
+      if (ev.type === 'tool_start') {
+        run.recap.tools.push(ev.tool.name);
+        run.recap.toolById.set(ev.tool.id, ev.tool.name);
+        const target = ev.tool.input?.path ?? ev.tool.input?.file_path;
+        if (FILE_WRITE_TOOLS.has(ev.tool.name) && typeof target === 'string' && target.trim()) run.recap.files.add(target.trim());
+      } else if (ev.type === 'text_delta' && run.recap.text.length < 4000) {
+        run.recap.text += ev.delta;
+      } else if (ev.type === 'tool_end' && ev.artifactPath) {
+        if (FILE_WRITE_TOOLS.has(run.recap.toolById.get(ev.toolId) ?? '')) run.recap.files.add(ev.artifactPath);
+      }
       if (ev.type === 'tool_start') {
         this.processes.start(sessionId, this.resolveEffectiveCwd(this.uiStore.getSessionMeta(sessionId)?.cwd), {
           toolId: ev.tool.id,
@@ -998,6 +1015,7 @@ class QoderBridgeRuntime {
       aborted: false,
       streamState: createTurnStreamState(`grp-${runId}`),
       compactions: this.readCompactions(req.sessionId) ?? { total: 0, manual: 0 },
+      recap: { prompt: req.prompt, text: '', tools: [], toolById: new Map(), files: new Set() },
     };
     this.activeRuns.set(req.sessionId, run);
     this.startGooseSignalWatch();
@@ -1030,6 +1048,8 @@ class QoderBridgeRuntime {
         if (target) {
           usageTurn.provider = target.providerId;
           usageTurn.model = target.modelName;
+          run.recap.provider = target.providerId;
+          run.recap.model = target.modelName;
         }
         if (target) {
           const validEffort = mapUiEffortToGooseValue(req.effort) ?? undefined;
@@ -1154,10 +1174,47 @@ class QoderBridgeRuntime {
           status: usageTurn.status,
           source: 'chat',
         });
+        if (req.prompt.trim() !== '/compact') {
+          void this.updateRecap(req.sessionId, run, usageTurn.status);
+        }
       }
     })();
 
     return { runId, messageId };
+  }
+
+  /** After every turn (Goose `Stop`): ask the active model for a 2–4 line recap, fall back to a local heuristic. */
+  private async updateRecap(sessionId: string, run: ActiveRun, status: 'done' | 'error' | 'aborted'): Promise<void> {
+    const input: RecapTurnInput = {
+      userGoal: run.recap.prompt,
+      assistantText: run.recap.text,
+      changedFiles: [...run.recap.files],
+      tools: run.recap.tools,
+      status,
+    };
+    let lines: string[] = [];
+    let source: TaskRecap['source'] = 'heuristic';
+    const target =
+      status === 'done' && run.recap.provider && run.recap.model
+        ? resolveRecapTarget(this.gooseRoot, run.recap.provider, run.recap.model)
+        : null;
+    if (target) {
+      try {
+        lines = await requestModelRecap(target, input);
+        source = 'model';
+      } catch (err) {
+        console.warn('[recap] model recap failed, using heuristic:', err instanceof Error ? err.message : err);
+      }
+    }
+    if (lines.length === 0) lines = buildHeuristicRecap(input);
+    if (lines.length === 0) return;
+    const recap: TaskRecap = { sessionId, updatedAt: new Date().toISOString(), lines, source };
+    try {
+      this.recaps.set(recap);
+    } catch (err) {
+      console.warn('[recap] failed to persist:', err);
+    }
+    this.emitToRenderer(IPC_CHANNELS.RECAP_UPDATED, recap);
   }
 
   private recordUsage(input: Parameters<UsageStore['record']>[0]): void {
@@ -1707,6 +1764,7 @@ class QoderBridgeRuntime {
       await this.checkpoints.forget(sessionId);
       this.sessionsWithRules.delete(sessionId);
       this.uiStore.deleteSessionMeta(sessionId);
+      this.recaps.delete(sessionId);
       if (this.lastActiveSessionId === sessionId) {
         this.lastActiveSessionId = null;
       }
@@ -2660,6 +2718,11 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.APP_OPEN_DATA_DIR, async () => {
       await shell.openPath(this.gooseRoot ?? this.uiStore.getUiDir());
     });
+    ipcMain.handle(IPC_CHANNELS.APP_SHOW_IN_FOLDER, (_ev, filePath: string) => {
+      if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || !fs.existsSync(filePath)) return false;
+      shell.showItemInFolder(path.normalize(filePath));
+      return true;
+    });
     ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string) => {
       if (/^https?:\/\//i.test(url)) {
         await shell.openExternal(url);
@@ -2695,6 +2758,7 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_STOP, (_ev, parentSessionId: string) =>
       this.abortSession(parentSessionId),
     );
+    ipcMain.handle(IPC_CHANNELS.RECAP_GET, (_ev, sessionId: string) => this.recaps.get(sessionId));
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, (_ev, cwd?: string) =>
       listLocalSubagentProfiles(this.resolveEffectiveCwd(cwd)),
     );

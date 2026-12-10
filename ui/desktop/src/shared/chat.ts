@@ -35,6 +35,14 @@ export interface ToolCallItem {
   diff?: ToolDiff;
   images?: ToolImageAttachment[];
   subagent?: SubagentRef;
+  /** Goose extension that owns the tool (`_meta.goose.toolCall.extensionName` or the `<ext>__` prefix). */
+  extension?: string;
+  /** Tool name as Goose reported it, before UI normalization (`load_skill`, `web-search__search`). */
+  rawName?: string;
+  /** Wall-clock start (ms). */
+  startedAt?: number;
+  /** First `locations[].path` of the result (file the tool touched). */
+  artifactPath?: string;
 }
 
 export type ContentBlock =

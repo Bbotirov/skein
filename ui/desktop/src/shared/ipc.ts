@@ -9,6 +9,7 @@ import type { CheckpointRecord, CheckpointRestoreResult } from './checkpoints';
 import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
+import type { TaskRecap } from './recap';
 import type {
   AddProviderInput,
   ModelDescriptor,
@@ -111,6 +112,8 @@ export const IPC_CHANNELS = {
   SUBAGENTS_ACTIVITY: 'subagents:activity',
   SUBAGENTS_STOP: 'subagents:stop',
   SUBAGENTS_LIST_LOCAL: 'subagents:list-local',
+  RECAP_GET: 'recap:get',
+  RECAP_UPDATED: 'recap:updated',
 
   MEMORY_LIST: 'knowledge:memory-list',
   MEMORY_GET: 'knowledge:memory-get',
@@ -179,6 +182,7 @@ export const IPC_CHANNELS = {
   APP_GET_INFO: 'app:get-info',
   APP_OPEN_DATA_DIR: 'app:open-data-dir',
   APP_OPEN_EXTERNAL: 'app:open-external',
+  APP_SHOW_IN_FOLDER: 'app:show-in-folder',
   APP_GET_LAUNCH_CONTEXT: 'app:get-launch-context',
   APP_CAPTURE_PAGE: 'app:capture-page',
   APP_CAPTURE_DONE: 'app:capture-done',
@@ -335,6 +339,11 @@ export interface ProcessesApi {
   onUpdate: (cb: (processes: BackgroundProcessInfo[]) => void) => () => void;
 }
 
+export interface RecapApi {
+  get: (sessionId: string) => Promise<TaskRecap | null>;
+  onUpdated: (cb: (recap: TaskRecap) => void) => () => void;
+}
+
 export interface SubagentsApi {
   getActivity: (parentSessionId: string, subagentSessionId: string) => Promise<SubagentActivity>;
   /** Goose has no per-delegate cancel: this sends session/cancel for the parent turn. */
@@ -452,6 +461,8 @@ export interface AppApi {
   getInfo: () => Promise<AppInfo>;
   openDataDir: () => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  /** Reveals an existing local file in Explorer; false when the path is not an existing absolute file. */
+  showInFolder: (filePath: string) => Promise<boolean>;
   getLaunchContext: () => Promise<LaunchContext>;
   capturePage: (filename: string) => Promise<string>;
   signalCaptureDone: (ok: boolean, error?: string) => Promise<void>;
@@ -470,6 +481,7 @@ export interface QoderApi {
   processes: ProcessesApi;
   todos: TodosApi;
   subagents: SubagentsApi;
+  recap: RecapApi;
   knowledge: KnowledgeApi;
   mcp: McpApi;
   pet: PetApi;

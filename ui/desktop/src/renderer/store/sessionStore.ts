@@ -89,8 +89,6 @@ interface SessionState {
   pendingApprovals: Record<string, ApprovalRequest>;
   pendingAskUser: AskUserRequest | null;
   todosByTask: Record<string, TodoItem[]>;
-  artifacts: Array<{ id: string; title: string; path: string }>;
-  sources: Array<{ id: string; title: string; path: string }>;
   quickNotesText: string;
   automations: AutomationItem[];
   pendingComposerAttachments: MessageAttachment[];
@@ -253,6 +251,7 @@ export function reduceStreamEventOnMessages(
                 durationMs: ev.durationMs,
                 diff: ev.diff,
                 images: ev.images,
+                ...(ev.artifactPath ? { artifactPath: ev.artifactPath } : {}),
                 ...(ev.subagentSessionId
                   ? { subagent: { ...tool.subagent, subagentSessionId: ev.subagentSessionId } }
                   : {}),
@@ -354,8 +353,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   pendingApprovals: {},
   pendingAskUser: null,
   todosByTask: {},
-  artifacts: [],
-  sources: [],
   quickNotesText: loadInitialQuickNotes(),
   automations: [],
   pendingComposerAttachments: [],
@@ -742,14 +739,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
     let nextQueuedToRun: { prompt: string; attachments?: MessageAttachment[] } | null = null;
     const isFocused = get().activeTaskId === ev.sessionId;
-    const artifactToAdd =
-      ev.type === 'tool_end' && ev.artifactPath
-        ? {
-            id: `art-${ev.toolId}`,
-            title: ev.artifactPath.split(/[\\/]/).pop() || ev.artifactPath,
-            path: ev.artifactPath,
-          }
-        : null;
     const clearPending = ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error';
 
     set((s) => {
@@ -757,14 +746,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (clearPending) {
         delete nextApprovals[ev.sessionId];
       }
-      const nextArtifacts =
-        artifactToAdd && !s.artifacts.some((a) => a.path === artifactToAdd.path)
-          ? [artifactToAdd, ...s.artifacts]
-          : s.artifacts;
-
       return {
         pendingApprovals: nextApprovals,
-        artifacts: nextArtifacts,
         tasks: s.tasks.map((t) => {
           if (t.id !== ev.sessionId) return t;
           const nextMessages = reduceStreamEventOnMessages(t.messages, ev);

@@ -4,13 +4,11 @@ import {
   Terminal,
   ArrowUpRight,
   CircleX,
-  Wrench,
-  FileText,
   X,
 } from 'lucide-react';
 import type { McpServerStatus } from '../../shared/mcp';
 import type { FeedSectionKey } from '../../shared/settings';
-import { DND_MIME_ARTIFACT_PATH } from '../../shared/dnd';
+import type { TranscriptMessage } from '../../shared/chat';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -18,6 +16,16 @@ import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../s
 import { collectSubagentTools } from './transcript/subagentGrouping';
 import { pickSubagentColor, subagentColorsForMessages, type SubagentColor } from './transcript/subagentColors';
 import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCard';
+import {
+  ArtifactsSection,
+  RecapSection,
+  SkillsMcpSection,
+  SourcesSection,
+  useTaskRecap,
+  WebReadingSection,
+} from './dock/DockSections';
+
+const EMPTY_MESSAGES: TranscriptMessage[] = [];
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
@@ -47,8 +55,6 @@ export const RightDock: React.FC = () => {
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const backgroundProcesses = useSessionStore((s) => s.backgroundProcesses);
   const killBackgroundProcess = useSessionStore((s) => s.killBackgroundProcess);
-  const artifacts = useSessionStore((s) => s.artifacts);
-  const sources = useSessionStore((s) => s.sources);
   const todosByTask = useSessionStore((s) => s.todosByTask);
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
@@ -57,6 +63,9 @@ export const RightDock: React.FC = () => {
   const activeMessages = useSessionStore(
     (s) => s.tasks.find((task) => task.id === activeTaskId)?.messages,
   );
+  const activeTaskCwd = useSessionStore((s) => s.tasks.find((task) => task.id === activeTaskId)?.cwd) || activeCwd;
+  const taskMessages = activeMessages ?? EMPTY_MESSAGES;
+  const recap = useTaskRecap(activeTaskId);
   const subagentEntries = useSubagentStore((s) => s.entries);
   const subagentTools = activeMessages ? collectSubagentTools(activeMessages) : [];
   const subagentColors = activeMessages ? subagentColorsForMessages(activeMessages) : new Map<string, SubagentColor>();
@@ -228,6 +237,11 @@ export const RightDock: React.FC = () => {
         flexShrink: 0,
       }}
     >
+      {/* Recap */}
+      {isSectionVisible('recap') && recap && taskMessages.length > 0 && (
+        <RecapSection recap={recap} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />
+      )}
+
       {/* Background processes */}
       {isSectionVisible('backgroundProcesses') && (
       <section>
@@ -445,170 +459,28 @@ export const RightDock: React.FC = () => {
 
       {/* Skills & MCP */}
       {isSectionVisible('skillsAndMcp') && (
-      <section>
-        <button
-          type="button"
-          onClick={() => toggleSection('skills')}
-          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
-        >
-          <span>{t('dock.skillsAndMcp')}</span>
-        </button>
-        {!collapsed.skills && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div
-              style={{
-                height: 28,
-                padding: '0 8px',
-                borderRadius: 7,
-                background: 'var(--bg-raised)',
-                border: '1px solid var(--border-subtle)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 7,
-                fontSize: 12,
-                color: 'var(--text-muted)',
-              }}
-            >
-              <Wrench size={12} />
-              <span>local-workspace:fs</span>
-            </div>
-            {skillNames.map((sk) => (
-              <div
-                key={sk}
-                style={{
-                  height: 26,
-                  padding: '0 8px',
-                  borderRadius: 7,
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 7,
-                  fontSize: 11.5,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--accent)', flexShrink: 0 }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>skill:{sk}</span>
-              </div>
-            ))}
-            {mcpServers
-              .filter((s) => s.enabled && s.state === 'connected')
-              .map((srv) => (
-                <div
-                  key={srv.name}
-                  style={{
-                    height: 26,
-                    padding: '0 8px',
-                    borderRadius: 7,
-                    background: 'var(--bg-raised)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    fontSize: 11.5,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--ok)', flexShrink: 0 }} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      mcp:{srv.name}
-                    </span>
-                  </span>
-                  <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{srv.tools.length}</span>
-                </div>
-              ))}
-          </div>
-        )}
-      </section>
+        <SkillsMcpSection
+          messages={taskMessages}
+          skillNames={skillNames}
+          mcpServers={mcpServers}
+          collapsed={Boolean(collapsed.skills)}
+          onToggle={() => toggleSection('skills')}
+        />
       )}
 
       {/* Artifact */}
       {isSectionVisible('artifacts') && (
-      <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <button
-            type="button"
-            onClick={() => toggleSection('artifact')}
-            style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}
-          >
-            {t('dock.artifact')}
-          </button>
-        </div>
-        {!collapsed.artifact && artifacts.length === 0 && (
-          <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }}>
-            {t('dock.noArtifacts')}
-          </div>
-        )}
-        {!collapsed.artifact && artifacts.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {artifacts.map((art) => (
-              <div
-                key={art.id}
-                data-testid="right-dock-artifact-item"
-                data-artifact-path={art.path}
-                draggable
-                title={`${art.path} (drag to Explorer)`}
-                onDragStart={(e) => {
-                  if (e.isTrusted) {
-                    e.preventDefault();
-                    window.qoder.dnd?.startFileDrag(art.path);
-                    return;
-                  }
-                  if (e.dataTransfer) {
-                    try {
-                      e.dataTransfer.setData('text/plain', art.path);
-                      e.dataTransfer.setData(DND_MIME_ARTIFACT_PATH, art.path);
-                    } catch {
-                      // Ignore synthetic read-only dataTransfer errors
-                    }
-                  }
-                }}
-                style={{
-                  height: 28,
-                  padding: '0 8px',
-                  borderRadius: 7,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 7,
-                  fontSize: 12,
-                  color: 'var(--text-secondary)',
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border-subtle)',
-                  cursor: 'grab',
-                }}
-              >
-                <FileText size={12} style={{ color: 'var(--accent)' }} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {art.title}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+        <ArtifactsSection messages={taskMessages} cwd={activeTaskCwd} collapsed={Boolean(collapsed.artifact)} onToggle={() => toggleSection('artifact')} />
       )}
 
-      {/* Source */}
+      {/* Web reading */}
+      {isSectionVisible('browsedPages') && (
+        <WebReadingSection messages={taskMessages} collapsed={Boolean(collapsed.web)} onToggle={() => toggleSection('web')} />
+      )}
+
+      {/* Source: local files read or attached (web pages are in Web reading) */}
       {isSectionVisible('sources') && (
-      <section>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <button
-            type="button"
-            onClick={() => toggleSection('source')}
-            style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}
-          >
-            {t('dock.source')}
-          </button>
-        </div>
-        {!collapsed.source && (
-          <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }}>
-            {sources.length === 0 ? t('dock.noSourceData') : `${sources.length} sources`}
-          </div>
-        )}
-      </section>
+        <SourcesSection messages={taskMessages} cwd={activeTaskCwd} collapsed={Boolean(collapsed.source)} onToggle={() => toggleSection('source')} />
       )}
 
       {/* Quick Notes */}

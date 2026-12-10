@@ -13,6 +13,7 @@ import { defaultSettings } from './utils/settings';
 import type { OpenExternalUrlResult } from './utils/urlSecurity';
 import { IPC_CHANNELS, type DeepLinkPayload, type QoderApi } from './shared/ipc';
 import type { AutomationsSnapshot } from './shared/automations';
+import type { TaskRecap } from './shared/recap';
 import type { StreamEvent } from './shared/chat';
 import type { AppShotPayload, ComputerUseBannerState } from './shared/computerUse';
 import type { McpServerStatus } from './shared/mcp';
@@ -483,6 +484,10 @@ const qoderAPI: QoderApi = {
     stop: (parentSessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_STOP, parentSessionId),
     listLocal: (cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, cwd),
   },
+  recap: {
+    get: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.RECAP_GET, sessionId),
+    onUpdated: (cb) => subscribeQoder<TaskRecap>(IPC_CHANNELS.RECAP_UPDATED, cb),
+  },
   todos: {
     onUpdate: (cb) =>
       subscribeQoder<{ sessionId: string; todos: TodoItem[] }>(IPC_CHANNELS.TODOS_UPDATE, cb),
@@ -585,6 +590,7 @@ const qoderAPI: QoderApi = {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
     openDataDir: () => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_DATA_DIR),
     openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url),
+    showInFolder: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.APP_SHOW_IN_FOLDER, filePath),
     getLaunchContext: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_LAUNCH_CONTEXT),
     capturePage: (filename) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_PAGE, filename),
     signalCaptureDone: (ok, error) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_DONE, ok, error),
