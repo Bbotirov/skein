@@ -477,6 +477,12 @@ const qoderAPI: QoderApi = {
     kill: (processId: string) => ipcRenderer.invoke(IPC_CHANNELS.PROCESSES_KILL, processId),
     onUpdate: (cb) => subscribeQoder<BackgroundProcessInfo[]>(IPC_CHANNELS.PROCESSES_UPDATE, cb),
   },
+  subagents: {
+    getActivity: (parentSessionId: string, subagentSessionId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_ACTIVITY, parentSessionId, subagentSessionId),
+    stop: (parentSessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_STOP, parentSessionId),
+    listLocal: (cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, cwd),
+  },
   todos: {
     onUpdate: (cb) =>
       subscribeQoder<{ sessionId: string; todos: TodoItem[] }>(IPC_CHANNELS.TODOS_UPDATE, cb),

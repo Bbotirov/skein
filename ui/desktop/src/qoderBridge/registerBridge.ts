@@ -69,6 +69,7 @@ import {
   writeCustomProviderFileInRoot,
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
+import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
 import {
   deleteMemory,
   getMemory,
@@ -135,6 +136,11 @@ interface ActiveRun {
   retry?: { attempt: number; max: number; reason: string };
 }
 
+/** Goose 1.62 platform extensions whose tools reach the model without an `<ext>__` prefix. */
+const UNPREFIXED_PLATFORM_TOOLS: Record<string, string[]> = {
+  summon: ['delegate', 'load'],
+};
+
 class QoderBridgeRuntime {
   private mainWindow: BrowserWindow | null = null;
   private lease: GooseServeLease | null = null;
@@ -161,6 +167,19 @@ class QoderBridgeRuntime {
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
   );
   private keepAwakeBlockerId: number | null = null;
+  private subagents = new SubagentsHost({
+    exportSession: async (sessionId) => {
+      const host = await this.ensureAcp();
+      return (await host.exportSession(sessionId, 'json')).data;
+    },
+    getSessionActiveRunId: async (sessionId) => {
+      const host = await this.ensureAcp();
+      const info = await host.getSessionInfo(sessionId);
+      const meta = info.session._meta as { goose?: { activeRunId?: string | null } } | undefined;
+      return meta?.goose?.activeRunId ?? null;
+    },
+    isParentTurnActive: (sessionId) => this.activeRuns.has(sessionId),
+  });
   private textCollectors = new Map<string, string[]>();
   private readOnlyToolsTrusted = false;
   private elicitationAdapters = new Map<
@@ -440,6 +459,7 @@ class QoderBridgeRuntime {
     const run = this.activeRuns.get(sessionId);
     if (run) {
       run.aborted = true;
+      this.subagents.markParentStopped(sessionId);
     }
     this.overlayHooks?.onRunEnd(sessionId, 'idle');
     if (!this.acpHost) return false;
@@ -821,8 +841,9 @@ class QoderBridgeRuntime {
         ]),
       );
 
-      const matchedTools = liveTools.filter((t) =>
-        prefixes.some((prefix) => t.name.startsWith(prefix)),
+      const unprefixed = UNPREFIXED_PLATFORM_TOOLS[configKey] ?? UNPREFIXED_PLATFORM_TOOLS[base.name] ?? [];
+      const matchedTools = liveTools.filter(
+        (t) => prefixes.some((prefix) => t.name.startsWith(prefix)) || unprefixed.includes(t.name),
       );
       if (matchedTools.length > 0) {
         base.tools = matchedTools.map((t) => {
@@ -2666,6 +2687,17 @@ class QoderBridgeRuntime {
 
     // Safe S16-2+ placeholders (no custom agent logic)
     ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => this.processes.list());
+    ipcMain.handle(
+      IPC_CHANNELS.SUBAGENTS_ACTIVITY,
+      (_ev, parentSessionId: string, subagentSessionId: string) =>
+        this.subagents.getActivity(parentSessionId, subagentSessionId),
+    );
+    ipcMain.handle(IPC_CHANNELS.SUBAGENTS_STOP, (_ev, parentSessionId: string) =>
+      this.abortSession(parentSessionId),
+    );
+    ipcMain.handle(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, (_ev, cwd?: string) =>
+      listLocalSubagentProfiles(this.resolveEffectiveCwd(cwd)),
+    );
     ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, async (_ev, processId: string) => {
       const info = this.processes.get(processId);
       if (!info || info.status !== 'running') return false;

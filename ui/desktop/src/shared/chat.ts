@@ -15,6 +15,14 @@ export interface ToolDiff {
   after: string;
 }
 
+export interface SubagentRef {
+  /** Goose session id of the delegate (from `_meta.goose.subagentSessionId`). */
+  subagentSessionId?: string;
+  source?: string;
+  instructions?: string;
+  model?: string;
+}
+
 export interface ToolCallItem {
   id: string;
   name: string;
@@ -26,6 +34,7 @@ export interface ToolCallItem {
   durationMs?: number;
   diff?: ToolDiff;
   images?: ToolImageAttachment[];
+  subagent?: SubagentRef;
 }
 
 export type ContentBlock =
@@ -119,6 +128,7 @@ export type StreamEvent =
       diff?: ToolDiff;
       artifactPath?: string;
       images?: ToolImageAttachment[];
+      subagentSessionId?: string;
     }
   | { type: 'text_delta'; sessionId: string; runId: string; messageId: string; delta: string }
   | { type: 'session_title'; sessionId: string; title: string }

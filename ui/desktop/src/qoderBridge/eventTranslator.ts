@@ -1,6 +1,7 @@
 import type {
   ContentBlock,
   StreamEvent,
+  SubagentRef,
   TokenUsage,
   ToolCallItem,
   TranscriptMessage,
@@ -46,10 +47,17 @@ export function mapPermissionModeToGooseMode(
   }
 }
 
-export function normalizeGooseToolName(rawName: string): string {
+export function normalizeGooseToolName(rawName: string, extensionName?: string): string {
   const cleaned = rawName.trim();
   if (!cleaned) return 'Tool';
-  const base = cleaned.startsWith('developer__') ? cleaned.slice('developer__'.length) : cleaned;
+  const ext = extensionName?.trim().toLowerCase();
+  const summonPrefixed = cleaned.toLowerCase().startsWith('summon__');
+  const base = cleaned.startsWith('developer__')
+    ? cleaned.slice('developer__'.length)
+    : summonPrefixed
+      ? cleaned.slice('summon__'.length)
+      : cleaned;
+  const fromSummon = summonPrefixed || ext === 'summon';
   switch (base.toLowerCase()) {
     case 'write':
       return 'Write';
@@ -58,7 +66,9 @@ export function normalizeGooseToolName(rawName: string): string {
     case 'read':
       return 'Read';
     case 'load':
-      return 'Load';
+      // Goose 1.62: the unprefixed `load` belongs to summon (loads recipes/agents into context),
+      // not a file read. Only an explicit developer origin means a file load.
+      return ext === 'developer' && !fromSummon ? 'Load' : 'LoadSource';
     case 'shell':
       return 'Bash';
     case 'tree':
@@ -72,6 +82,34 @@ export function normalizeGooseToolName(rawName: string): string {
     default:
       return base;
   }
+}
+
+export function isSubagentTool(toolName: string): boolean {
+  return toolName === 'RunSubagent';
+}
+
+const SUBAGENT_ID_TEXT = /\b(?:Delegated to|Resumed) subagent\s+([A-Za-z0-9_.:-]+)/;
+
+export function extractSubagentSessionId(
+  update: Record<string, unknown>,
+  text?: string,
+): string | undefined {
+  const meta = update._meta as Record<string, unknown> | undefined;
+  const goose = meta?.goose as Record<string, unknown> | undefined;
+  const fromMeta = goose?.subagentSessionId;
+  if (typeof fromMeta === 'string' && fromMeta.trim()) return fromMeta.trim();
+  const m = text ? SUBAGENT_ID_TEXT.exec(text) : null;
+  return m?.[1];
+}
+
+export function buildSubagentRef(input: Record<string, unknown>): SubagentRef {
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  return {
+    source: str(input.source),
+    instructions: str(input.instructions),
+    model: str(input.model),
+    ...(str(input.resume) ? { subagentSessionId: str(input.resume) } : {}),
+  };
 }
 
 export function isComputerControlTool(
@@ -135,7 +173,7 @@ export function extractToolMeta(payload: Record<string, unknown>): {
 
   const fallbackName = title.split(/[·:(\s]/)[0]?.trim() || 'Tool';
   const rawToolName = metaName || fallbackName;
-  const toolName = normalizeGooseToolName(rawToolName);
+  const toolName = normalizeGooseToolName(rawToolName, extensionName);
 
   return {
     rawToolName,
@@ -254,6 +292,7 @@ export function translateSessionUpdateToStreamEvents(
         summary: summarizeToolInput(toolName, input, title),
         input,
         status: 'running',
+        ...(isSubagentTool(toolName) ? { subagent: buildSubagentRef(input) } : {}),
       };
       events.push({
         type: 'tool_start',
@@ -297,6 +336,7 @@ export function translateSessionUpdateToStreamEvents(
             summary: summarizeToolInput(toolName, input, title),
             input,
             status: 'running',
+            ...(isSubagentTool(toolName) ? { subagent: buildSubagentRef(input) } : {}),
           },
         });
         startedTools.push({
@@ -323,6 +363,7 @@ export function translateSessionUpdateToStreamEvents(
       const startedAt = state.toolStartedAt.get(toolId);
       const durationMs = startedAt ? Math.max(1, Date.now() - startedAt) : undefined;
       const text = extractAcpTextContent(update.content);
+      const subagentSessionId = extractSubagentSessionId(update, text);
       const locations = Array.isArray(update.locations) ? update.locations : [];
       const firstLoc = locations.find(
         (loc): loc is { path?: unknown } => Boolean(loc && typeof loc === 'object'),
@@ -352,6 +393,7 @@ export function translateSessionUpdateToStreamEvents(
           : { error: text || (status === 'aborted' ? 'Cancelled' : 'Tool execution failed') }),
         durationMs,
         ...(artifactPath ? { artifactPath } : {}),
+        ...(subagentSessionId ? { subagentSessionId } : {}),
       });
 
       const meta = state.toolMetaById.get(toolId);
@@ -554,6 +596,9 @@ function applyEventsToMessage(msg: TranscriptMessage, events: StreamEvent[]): vo
             target.durationMs = ev.durationMs;
             target.diff = ev.diff;
             target.images = ev.images;
+            if (ev.subagentSessionId) {
+              target.subagent = { ...target.subagent, subagentSessionId: ev.subagentSessionId };
+            }
           }
           if (tg.tools.every((t) => t.status !== 'running')) {
             tg.status = 'done';

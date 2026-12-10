@@ -110,6 +110,35 @@ export function enableComputerControllerOnce(configDir: string, configPath: stri
   return next !== yaml;
 }
 
+const SUMMON_MIGRATION_FLAG = '.skein-summon-default';
+
+const SUMMON_CONFIG_LINES = [
+  '  summon:',
+  '    enabled: true',
+  '    type: platform',
+  '    name: summon',
+  '    display_name: Summon',
+  '    description: Load knowledge and delegate tasks to subagents.',
+];
+
+/**
+ * Goose 1.62 loads the platform `summon` extension (unprefixed `delegate` / `load`) even when the
+ * config does not list it. S16-3.1 writes it explicitly so Connectors can show and toggle it; older
+ * isolated configs get the entry exactly once, and a later manual "off" is respected.
+ */
+export function addSummonExtensionOnce(configDir: string, configPath: string): boolean {
+  const flag = path.join(configDir, SUMMON_MIGRATION_FLAG);
+  if (fs.existsSync(flag)) return false;
+  const yaml = fs.readFileSync(configPath, 'utf8');
+  let next = yaml;
+  if (!/\r?\n {2}summon:\r?\n/.test(yaml) && /(^|\n)extensions:\r?\n/.test(yaml)) {
+    next = yaml.replace(/(^|\n)(extensions:\r?\n)/, `$1$2${SUMMON_CONFIG_LINES.join('\n')}\n`);
+    writeUtf8NoBom(configPath, next);
+  }
+  writeUtf8NoBom(flag, `${new Date().toISOString()}\n`);
+  return next !== yaml;
+}
+
 export function buildDefaultConfigYaml(): string {
   const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs');
   const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs');
@@ -142,6 +171,7 @@ export function buildDefaultConfigYaml(): string {
     '    name: todo',
     '    display_name: Todo',
     '    description: Enable a todo list for goose so it can keep track of what it is doing.',
+    ...SUMMON_CONFIG_LINES,
     '  computercontroller:',
     '    enabled: true',
     '    type: builtin',
@@ -265,8 +295,10 @@ export function ensureIsolatedGooseProviders(gooseRoot?: string): {
   const configPath = path.join(configDir, 'config.yaml');
   if (!fs.existsSync(configPath)) {
     writeUtf8NoBom(configPath, buildDefaultConfigYaml());
+    writeUtf8NoBom(path.join(configDir, SUMMON_MIGRATION_FLAG), `${new Date().toISOString()}\n`);
   } else {
     enableComputerControllerOnce(configDir, configPath);
+    addSummonExtensionOnce(configDir, configPath);
   }
 
   let defaultProvider: string | undefined;

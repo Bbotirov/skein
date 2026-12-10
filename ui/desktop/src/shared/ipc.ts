@@ -8,6 +8,7 @@ import type {
 import type { CheckpointRecord, CheckpointRestoreResult } from './checkpoints';
 import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
+import type { LocalSubagentProfile, SubagentActivity } from './subagents';
 import type {
   AddProviderInput,
   ModelDescriptor,
@@ -107,6 +108,9 @@ export const IPC_CHANNELS = {
   PROCESSES_KILL: 'processes:kill',
   PROCESSES_UPDATE: 'processes:update',
   TODOS_UPDATE: 'todos:update',
+  SUBAGENTS_ACTIVITY: 'subagents:activity',
+  SUBAGENTS_STOP: 'subagents:stop',
+  SUBAGENTS_LIST_LOCAL: 'subagents:list-local',
 
   MEMORY_LIST: 'knowledge:memory-list',
   MEMORY_GET: 'knowledge:memory-get',
@@ -331,6 +335,13 @@ export interface ProcessesApi {
   onUpdate: (cb: (processes: BackgroundProcessInfo[]) => void) => () => void;
 }
 
+export interface SubagentsApi {
+  getActivity: (parentSessionId: string, subagentSessionId: string) => Promise<SubagentActivity>;
+  /** Goose has no per-delegate cancel: this sends session/cancel for the parent turn. */
+  stop: (parentSessionId: string) => Promise<boolean>;
+  listLocal: (cwd?: string) => Promise<LocalSubagentProfile[]>;
+}
+
 export interface TodosApi {
   onUpdate: (cb: (payload: { sessionId: string; todos: TodoItem[] }) => void) => () => void;
 }
@@ -458,6 +469,7 @@ export interface QoderApi {
   tools: ToolsApi;
   processes: ProcessesApi;
   todos: TodosApi;
+  subagents: SubagentsApi;
   knowledge: KnowledgeApi;
   mcp: McpApi;
   pet: PetApi;

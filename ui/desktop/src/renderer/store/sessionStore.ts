@@ -253,6 +253,9 @@ export function reduceStreamEventOnMessages(
                 durationMs: ev.durationMs,
                 diff: ev.diff,
                 images: ev.images,
+                ...(ev.subagentSessionId
+                  ? { subagent: { ...tool.subagent, subagentSessionId: ev.subagentSessionId } }
+                  : {}),
               }
             : tool,
         );
