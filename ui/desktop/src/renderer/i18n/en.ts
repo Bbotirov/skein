@@ -302,6 +302,7 @@ export const en = {
       workspaceIndex: 'Workspace index',
       codeSecurity: 'Code security',
       archived: 'Archived',
+      usage: 'Usage',
       experiments: 'Experiments',
     },
     appearance: {

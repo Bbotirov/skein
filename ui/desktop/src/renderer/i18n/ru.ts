@@ -304,6 +304,7 @@ export const ru = {
       workspaceIndex: 'Индекс проекта',
       codeSecurity: 'Безопасность кода',
       archived: 'Архив',
+      usage: 'Использование',
       experiments: 'Эксперименты',
     },
     appearance: {

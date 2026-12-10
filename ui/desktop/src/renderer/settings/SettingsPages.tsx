@@ -28,6 +28,7 @@ import { ComputerUseSettingsPanel } from './ComputerUseSettingsPanel';
 import { AgentsSettingsPanel, MemoryAndRulesPanel } from './KnowledgeSettingsPanels';
 import { cardStyle, SettingRow } from './SettingsPrimitives';
 import { TaskRuntimeSettingsPanel } from './TaskRuntimeSettingsPanel';
+import { UsageSettingsPanel } from './UsageSettingsPanel';
 import {
   KeyboardShortcutsPanel,
   MyAttentionSettingsPanel,
@@ -615,6 +616,10 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
 
   if (page === 'myAttention') {
     return <MyAttentionSettingsPanel settings={settings} update={update} />;
+  }
+
+  if (page === 'usage') {
+    return <UsageSettingsPanel />;
   }
 
   if (page === 'network') {

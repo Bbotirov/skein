@@ -20,6 +20,7 @@ export type SettingsPageId =
   | 'memory'
   | 'computerUse'
   | 'network'
+  | 'usage'
   | 'extensionManagement'
   | 'agent'
   | 'git'

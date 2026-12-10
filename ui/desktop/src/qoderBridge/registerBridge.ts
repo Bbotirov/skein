@@ -36,6 +36,8 @@ import {
 } from '../../resources/mcp-servers/code-index-core.mjs';
 import { AcpHostClient } from './acpHost';
 import { CheckpointsHost } from './checkpointsHost';
+import { UsageStore } from './usageStore';
+import type { UsageFilter, UsagePrice } from '../shared/usage';
 import {
   GooseLogTail,
   countGooseCompactions,
@@ -151,6 +153,7 @@ class QoderBridgeRuntime {
   private sessionsWithRules = new Set<string>();
   private automations: AutomationsHost;
   private checkpoints: CheckpointsHost;
+  private usage: UsageStore;
   private keepAwakeBlockerId: number | null = null;
   private textCollectors = new Map<string, string[]>();
   private readOnlyToolsTrusted = false;
@@ -184,6 +187,7 @@ class QoderBridgeRuntime {
     });
     this.overlayHooks = this.overlayManager;
     this.checkpoints = new CheckpointsHost({ dataDir: this.getDataDir() });
+    this.usage = new UsageStore(this.getDataDir());
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
       runner: (auto, trigger, onSession) => this.runAutomation(auto, trigger, onSession),
@@ -248,15 +252,34 @@ class QoderBridgeRuntime {
     await this.injectRulesIntoSession(host, sessionId, cwd);
     const chunks: string[] = [];
     this.textCollectors.set(sessionId, chunks);
+    const startedAt = Date.now();
+    let usageStatus: 'done' | 'error' | 'aborted' = 'error';
+    let tokens = { inputTokens: 0, outputTokens: 0 };
     try {
       const response = await host.promptSession(sessionId, [{ type: 'text', text: auto.prompt }]);
+      tokens = {
+        inputTokens: response.usage?.inputTokens ?? 0,
+        outputTokens: response.usage?.outputTokens ?? 0,
+      };
       if (response.stopReason === 'cancelled') {
+        usageStatus = 'aborted';
         throw new Error(`Automation run was cancelled (${trigger})`);
       }
+      usageStatus = 'done';
       const summary = chunks.join('').trim();
       return { sessionId, summary: summary || `stopReason=${response.stopReason}` };
     } finally {
       this.textCollectors.delete(sessionId);
+      this.recordUsage({
+        sessionId,
+        sessionTitle: `Automation: ${auto.name}`,
+        provider: target?.providerId ?? 'default',
+        model: target?.modelName ?? modelId ?? 'default',
+        ...tokens,
+        durationMs: Date.now() - startedAt,
+        status: usageStatus,
+        source: 'automation',
+      });
     }
   }
 
@@ -877,6 +900,14 @@ class QoderBridgeRuntime {
       messageId,
     } satisfies StreamEvent);
 
+    const usageTurn = {
+      startedAt: Date.now(),
+      provider: 'default',
+      model: req.modelId || 'default',
+      status: 'error' as 'done' | 'error' | 'aborted',
+      inputTokens: 0,
+      outputTokens: 0,
+    };
     void (async () => {
       try {
         await host.setSessionMode(
@@ -886,6 +917,10 @@ class QoderBridgeRuntime {
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
+        if (target) {
+          usageTurn.provider = target.providerId;
+          usageTurn.model = target.modelName;
+        }
         if (target) {
           const validEffort = mapUiEffortToGooseValue(req.effort) ?? undefined;
           const updatedOpts = await host.setSessionProviderModel(
@@ -946,7 +981,11 @@ class QoderBridgeRuntime {
           .snapshot(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd), 'Before prompt')
           .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
         const response = await host.promptSession(req.sessionId, promptBlocks);
+        usageTurn.inputTokens = response.usage?.inputTokens ?? 0;
+        usageTurn.outputTokens = response.usage?.outputTokens ?? 0;
+        usageTurn.status = 'done';
         if (run.aborted || response.stopReason === 'cancelled') {
+          usageTurn.status = 'aborted';
           this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
@@ -983,6 +1022,7 @@ class QoderBridgeRuntime {
         } satisfies StreamEvent);
       } catch (err) {
         if (run.aborted) {
+          usageTurn.status = 'aborted';
           this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
@@ -1014,10 +1054,30 @@ class QoderBridgeRuntime {
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.activeRuns.delete(req.sessionId);
         }
+        this.recordUsage({
+          sessionId: req.sessionId,
+          sessionTitle: this.uiStore.getSessionMeta(req.sessionId)?.title || title,
+          provider: usageTurn.provider,
+          model: usageTurn.model,
+          inputTokens: usageTurn.inputTokens,
+          outputTokens: usageTurn.outputTokens,
+          durationMs: Date.now() - usageTurn.startedAt,
+          status: usageTurn.status,
+          source: 'chat',
+        });
       }
     })();
 
     return { runId, messageId };
+  }
+
+  private recordUsage(input: Parameters<UsageStore['record']>[0]): void {
+    try {
+      this.usage.record(input);
+      this.emitToRenderer(IPC_CHANNELS.USAGE_CHANGED, null);
+    } catch (err) {
+      console.warn('[usage] failed to persist turn usage:', err);
+    }
   }
 
   private signalTimer: NodeJS.Timeout | null = null;
@@ -2719,6 +2779,12 @@ class QoderBridgeRuntime {
       const dir = getSkillsRootDir(this.getDataDir());
       fs.mkdirSync(dir, { recursive: true });
       await shell.openPath(dir);
+    });
+    ipcMain.handle(IPC_CHANNELS.USAGE_REPORT, (_ev, filter: UsageFilter) => this.usage.report(filter ?? {}));
+    ipcMain.handle(IPC_CHANNELS.USAGE_SET_PRICE, (_ev, modelKey: string, price: UsagePrice | null) => {
+      this.usage.setPrice(modelKey, price);
+      this.emitToRenderer(IPC_CHANNELS.USAGE_CHANGED, null);
+      return this.usage.report({});
     });
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_LIST, (_ev, sessionId: string) => this.checkpoints.list(sessionId));
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_CREATE, (_ev, sessionId: string) =>

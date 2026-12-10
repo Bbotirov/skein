@@ -21,6 +21,7 @@ import {
   Database,
   ShieldCheck,
   Archive,
+  BarChart3,
 } from 'lucide-react';
 import { useAppStore, type SettingsPageId } from '../store/appStore';
 import { SettingsPageContent } from './SettingsPages';
@@ -56,6 +57,7 @@ const GROUPS: SettingsGroup[] = [
       { id: 'memory', Icon: Brain },
       { id: 'computerUse', Icon: MousePointerClick },
       { id: 'network', Icon: Wifi },
+      { id: 'usage', Icon: BarChart3 },
     ],
   },
   {

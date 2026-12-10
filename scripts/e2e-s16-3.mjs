@@ -163,7 +163,8 @@ function contentToText(content) {
  * `handlers` maps marker -> ({ body, userText, toolText, toolTurns, stats, reply }) => void
  */
 function estimateUsage(messages) {
-  const prompt = Math.max(45, Math.round(JSON.stringify(messages ?? []).length / 4));
+  const convo = (messages ?? []).filter((m) => m.role !== 'system');
+  const prompt = Math.max(45, Math.round(JSON.stringify(convo).length / 4));
   return { prompt_tokens: prompt, completion_tokens: 20, total_tokens: prompt + 20 };
 }
 
@@ -217,6 +218,7 @@ function startMockOpenAiServer(handlers) {
       }
       const messages = Array.isArray(body.messages) ? body.messages : [];
       stats.lastMessages = messages;
+      stats.lastStreamOptions = body.stream_options ?? null;
       const lastUserIdx = messages.map((m) => m.role).lastIndexOf('user');
       const toolTurns = lastUserIdx >= 0 ? messages.slice(lastUserIdx + 1).filter((m) => m.role === 'tool') : [];
       const userMessages = messages.filter((m) => m.role === 'user');
@@ -249,7 +251,7 @@ function startMockOpenAiServer(handlers) {
           res.write(
             `data: ${JSON.stringify({
               id: `cmpl-${callCounter}`,
-              object: 'chat.completion.chunk',
+              object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000,
               choices: [
                 {
                   index: 0,
@@ -270,7 +272,7 @@ function startMockOpenAiServer(handlers) {
             })}\n\n`,
           );
           res.write(
-            `data: ${JSON.stringify({ id: `cmpl-u-${callCounter}`, object: 'chat.completion.chunk', choices: [], usage: estimateUsage(messages) })}\n\n`,
+            `data: ${JSON.stringify({ id: `cmpl-u-${callCounter}`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage: estimateUsage(messages) })}\n\n`,
           );
           res.write('data: [DONE]\n\n');
           res.end();
@@ -280,10 +282,12 @@ function startMockOpenAiServer(handlers) {
           res.write(
             `data: ${JSON.stringify({
               id: `cmpl-done-${++callCounter}`,
-              object: 'chat.completion.chunk',
+              object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000,
               choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: 'stop' }],
-              usage,
             })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ id: `cmpl-usage-${callCounter}`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage })}\n\n`,
           );
           res.write('data: [DONE]\n\n');
           res.end();
@@ -472,6 +476,8 @@ const MOCK_HANDLERS = {
     reply.text('STRESS_DONE');
   },
   S16_3_RETRY_PING: ({ reply }) => reply.text('RETRY_PING_OK'),
+  S16_3_USAGE_PING: ({ reply }) =>
+    reply.text('USAGE_PING_OK', { prompt_tokens: 1234, completion_tokens: 56, total_tokens: 1290 }),
   S16_3_CODE_SEARCH: ({ body, toolTurns, toolText, stats, reply }) => {
     if (toolTurns.length === 0) {
       const spec = pickToolSpec(body.tools, ['code-index__search_code', 'search_code']);
@@ -815,11 +821,81 @@ async function scenarioCompactionRetry(ctx) {
   log('Scenario D PASS');
 }
 
+// ---------------------------------------------------------------------------
+// E. Usage dashboard
+// ---------------------------------------------------------------------------
+async function scenarioUsage(ctx) {
+  const { mainPage } = ctx;
+  log('Scenario E: usage persisted per turn, dashboard totals, price -> cost');
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, 'S16_3_USAGE_PING count tokens');
+  await poll(async () => (await mainPage.locator('main').innerText()).includes('USAGE_PING_OK'), {
+    timeoutMs: 45000,
+    label: 'usage turn answered',
+  });
+  await waitTurnIdle(mainPage, 15000);
+  const report = await poll(
+    async () => {
+      const r = await mainPage.evaluate(() => window.qoder.usage.report({ range: 'all' }));
+      return r.bySession.some((row) => row.label.includes('S16_3_USAGE_PING')) ? r : null;
+    },
+    { timeoutMs: 10000, label: 'usage record written' },
+  );
+  const row = report.bySession.find((x) => x.label.includes('S16_3_USAGE_PING'));
+  log('usage row', JSON.stringify(row), 'stream_options', JSON.stringify(ctx.mock.stats.lastStreamOptions));
+  assert.ok(row.inputTokens > 0 && row.outputTokens > 0, 'turn usage must have input/output tokens > 0');
+  assert.ok(row.durationMs > 0);
+  assert.equal(report.totals.costUsd, null, 'no cost without a price');
+  const modelKey = report.byModel.find((m) => m.key.endsWith('/e2e-mock-model'))?.key;
+  assert.ok(modelKey, 'mock model listed');
+  ctx.usageModelKey = modelKey;
+  ctx.usageSessionInput = row.inputTokens;
+  const file = path.join(ctx.gooseRoot, 'data', 'usage', 'usage.json');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const rec = saved.records.find((r) => r.sessionTitle.includes('S16_3_USAGE_PING'));
+  assert.ok(rec && rec.provider && rec.model === 'e2e-mock-model' && rec.sessionId && rec.status === 'done');
+
+  await openSettingsPage(mainPage, 'Usage');
+  await mainPage.locator('[data-testid="settings-page-usage"]').waitFor({ state: 'visible', timeout: 10000 });
+  await mainPage.locator('[data-testid="usage-range"]').selectOption('all');
+  await poll(async () => (await mainPage.locator('[data-testid="usage-total-input"]').innerText()).match(/[1-9]/), {
+    timeoutMs: 5000,
+    label: 'input total > 0 in UI',
+  });
+  assert.equal(await mainPage.locator('[data-testid="usage-total-cost"]').count(), 0, 'cost hidden without price');
+  await mainPage.locator(`[data-testid="usage-price-in-${modelKey}"]`).fill('3');
+  await mainPage.locator(`[data-testid="usage-price-out-${modelKey}"]`).fill('15');
+  await mainPage.locator(`[data-testid="usage-price-save-${modelKey}"]`).click();
+  const costTile = mainPage.locator('[data-testid="usage-total-cost"]');
+  await costTile.waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await costTile.innerText(), /\$\d/);
+  await mainPage.locator('[data-testid="usage-model"]').selectOption(modelKey);
+  await poll(async () => (await mainPage.locator('[data-testid="usage-by-model-row"]').count()) === 1, {
+    timeoutMs: 5000,
+    label: 'model filter applied',
+  });
+  await mainPage.locator('[data-testid="usage-model"]').selectOption('');
+  ctx.shots.push(await shot(mainPage, 'S16-3-09-usage-dashboard.png'));
+  await backToApp(mainPage);
+  log('Scenario E PASS');
+}
+
+async function verifyUsagePersisted(ctx, mainPage) {
+  const report = await mainPage.evaluate(() => window.qoder.usage.report({ range: 'all' }));
+  const row = report.bySession.find((x) => x.label.includes('S16_3_USAGE_PING'));
+  assert.ok(row, 'usage must survive restart');
+  assert.equal(row.inputTokens, ctx.usageSessionInput);
+  assert.deepEqual(report.prices[ctx.usageModelKey], { inputPerMTok: 3, outputPerMTok: 15 });
+  assert.ok(report.totals.costUsd > 0, 'cost computed after restart');
+  log('Phase B: usage persisted');
+}
+
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
   { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
   { id: 'checkpoints', prepare: prepareCheckpoints, run: scenarioCheckpoints },
   { id: 'compaction-retry', prepare: prepareCompaction, run: scenarioCompactionRetry },
+  { id: 'usage', run: scenarioUsage, verifyAfterRestart: verifyUsagePersisted },
 ];
 
 async function main() {

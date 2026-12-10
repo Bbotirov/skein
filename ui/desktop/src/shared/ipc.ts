@@ -6,6 +6,7 @@ import type {
   AutomationUpdateInput,
 } from './automations';
 import type { CheckpointRecord, CheckpointRestoreResult } from './checkpoints';
+import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type {
   AddProviderInput,
@@ -161,6 +162,9 @@ export const IPC_CHANNELS = {
   AUTOMATIONS_SET_KEEP_AWAKE: 'automations:setKeepAwake',
   AUTOMATIONS_CHANGED: 'automations:changed',
   CHECKPOINTS_LIST: 'checkpoints:list',
+  USAGE_REPORT: 'usage:report',
+  USAGE_SET_PRICE: 'usage:setPrice',
+  USAGE_CHANGED: 'usage:changed',
   CHECKPOINTS_CREATE: 'checkpoints:create',
   CHECKPOINTS_RESTORE: 'checkpoints:restore',
 
@@ -406,6 +410,12 @@ export interface AutomationsApi {
   onChanged: (cb: (snapshot: AutomationsSnapshot) => void) => () => void;
 }
 
+export interface UsageApi {
+  report: (filter?: UsageFilter) => Promise<UsageReport>;
+  setPrice: (modelKey: string, price: UsagePrice | null) => Promise<UsageReport>;
+  onChanged: (cb: () => void) => () => void;
+}
+
 export interface CheckpointsApi {
   list: (sessionId: string) => Promise<CheckpointRecord[]>;
   create: (sessionId: string) => Promise<CheckpointRecord | null>;
@@ -454,6 +464,7 @@ export interface QoderApi {
   computerUse: ComputerUseApi;
   automations: AutomationsApi;
   checkpoints: CheckpointsApi;
+  usage: UsageApi;
   engine: EngineApi;
   dnd: DndApi;
   app: AppApi;
