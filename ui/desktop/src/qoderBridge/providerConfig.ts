@@ -94,6 +94,22 @@ function formatYamlQuoted(value: string): string {
   return JSON.stringify(value);
 }
 
+const COMPUTER_CONTROLLER_MIGRATION_FLAG = '.skein-computercontroller-default';
+
+/**
+ * S16-3 turned the builtin computercontroller on by default. Isolated configs created earlier get it
+ * enabled exactly once; a later manual "off" in Connectors is respected because the flag stays.
+ */
+export function enableComputerControllerOnce(configDir: string, configPath: string): boolean {
+  const flag = path.join(configDir, COMPUTER_CONTROLLER_MIGRATION_FLAG);
+  if (fs.existsSync(flag)) return false;
+  const yaml = fs.readFileSync(configPath, 'utf8');
+  const next = yaml.replace(/(\r?\n {2}computercontroller:\r?\n {4}enabled: )false\b/, '$1true');
+  if (next !== yaml) writeUtf8NoBom(configPath, next);
+  writeUtf8NoBom(flag, `${new Date().toISOString()}\n`);
+  return next !== yaml;
+}
+
 export function buildDefaultConfigYaml(): string {
   const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs');
   const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs');
@@ -127,7 +143,7 @@ export function buildDefaultConfigYaml(): string {
     '    display_name: Todo',
     '    description: Enable a todo list for goose so it can keep track of what it is doing.',
     '  computercontroller:',
-    '    enabled: false',
+    '    enabled: true',
     '    type: builtin',
     '    name: computercontroller',
     '    display_name: Computer Controller',
@@ -249,6 +265,8 @@ export function ensureIsolatedGooseProviders(gooseRoot?: string): {
   const configPath = path.join(configDir, 'config.yaml');
   if (!fs.existsSync(configPath)) {
     writeUtf8NoBom(configPath, buildDefaultConfigYaml());
+  } else {
+    enableComputerControllerOnce(configDir, configPath);
   }
 
   let defaultProvider: string | undefined;

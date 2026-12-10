@@ -477,6 +477,52 @@ const MOCK_HANDLERS = {
     reply.text('STRESS_DONE');
   },
   S16_3_RETRY_PING: ({ reply }) => reply.text('RETRY_PING_OK'),
+  S16_3_NOTEPAD_OPEN: ({ body, toolTurns, toolText, stats, reply }) => {
+    const tool = (name) => pickToolSpec(body.tools, [`computer-use__${name}`])?.name;
+    if (toolTurns.length === 0) {
+      stats.notepadTools = (body.tools ?? []).map((t) => t?.function?.name).filter((n) => /^computer-use__/.test(n ?? ''));
+      if (!tool('launch_app')) return reply.text('NOTEPAD_TOOLS_MISSING');
+      return reply.tool(tool('launch_app'), {
+        command: 'notepad.exe',
+        args: [stats.notepadFile],
+        wait_title: path.basename(stats.notepadFile, '.txt'),
+      });
+    }
+    if (toolTurns.length === 1) {
+      const hwnd = Number(/"hwnd":(\d+)/.exec(toolText)?.[1] ?? 0);
+      stats.notepadHwnd = hwnd;
+      if (!hwnd) return reply.text(`NOTEPAD_LAUNCH_FAILED ${toolText.slice(0, 300)}`);
+      return reply.tool(tool('type_text'), { hwnd, text: NOTEPAD_MARKER });
+    }
+    if (toolTurns.length === 2) return reply.tool(tool('read_text'), { hwnd: stats.notepadHwnd });
+    stats.notepadReadText = toolText;
+    reply.text(toolText.includes(NOTEPAD_MARKER) ? `NOTEPAD_READ_OK ${NOTEPAD_MARKER}` : 'NOTEPAD_READ_MISSING');
+  },
+  S16_3_NOTEPAD_HOLD: ({ body, toolTurns, reply }) => {
+    if (toolTurns.length === 0) {
+      return reply.tool(pickToolSpec(body.tools, ['computer-use__wait_for_window']).name, {
+        title_contains: 'SKEIN_H_NEVER_APPEARS',
+        timeout_s: 120,
+      });
+    }
+    reply.text('NOTEPAD_HOLD_FINISHED');
+  },
+  S16_3_NOTEPAD_CLOSE: ({ body, toolTurns, toolText, stats, reply }) => {
+    const tool = (name) => pickToolSpec(body.tools, [`computer-use__${name}`]).name;
+    if (toolTurns.length === 0) {
+      return reply.tool(tool('close_document'), { hwnd: stats.notepadHwnd, title_contains: 'skein-h-notepad' });
+    }
+    if (toolTurns.length === 1) {
+      stats.notepadCloseDoc = toolText;
+      // Only close the window once our tab is gone: closing it with the unsaved tab would make
+      // Notepad's session restore keep the test text.
+      if (/"discardedChanges":true/.test(toolText) && /"windowOpen":true/.test(toolText)) {
+        return reply.tool(tool('close_window'), { hwnd: stats.notepadHwnd });
+      }
+    }
+    stats.notepadCloseText = toolText;
+    reply.text('NOTEPAD_CLOSED');
+  },
   S16_3_DND: ({ body, toolTurns, toolText, stats, reply }) => {
     if (toolTurns.length === 0) {
       stats.dndConversation = JSON.stringify((body.messages ?? []).filter((m) => m.role !== 'system'));
@@ -519,6 +565,55 @@ const MOCK_HANDLERS = {
 
 const CODE_MARKER = 'SKEIN_CODE_MARKER_77';
 const SLEEP_MARKER = 'S16_3_SLEEP_MARKER';
+const NOTEPAD_MARKER = 'SKEIN_H_NOTEPAD_MARKER_93';
+const NOTEPAD_STATE_DIR = path.join(
+  process.env.LOCALAPPDATA ?? '',
+  'Packages',
+  'Microsoft.WindowsNotepad_8wekyb3d8bbwe',
+  'LocalState',
+);
+
+function powershell(command) {
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `${command}; exit 0`], {
+    encoding: 'utf8',
+  }).trim();
+}
+
+function notepadPids() {
+  return powershell('Get-Process notepad -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }')
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => n > 0);
+}
+
+function mcpServerPids(scriptName) {
+  return powershell(
+    `Get-CimInstance Win32_Process | Where-Object { $_.Name -notin @('powershell.exe', 'pwsh.exe', 'bash.exe', 'cmd.exe') -and $_.CommandLine -like '*mcp-servers*${scriptName}*' } | ForEach-Object { $_.ProcessId }`,
+  )
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => n > 0);
+}
+
+function computerUseShellPids() {
+  return powershell(
+    "$mcp = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -notin @('powershell.exe', 'bash.exe') -and $_.CommandLine -like '*computer-use-mcp.mjs*' } | ForEach-Object { $_.ProcessId }); " +
+      "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $mcp -contains $_.ParentProcessId } | ForEach-Object { $_.ProcessId }",
+  )
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => n > 0);
+}
+
+function snapshotTree(dir) {
+  const out = new Map();
+  for (const file of walkFiles(dir)) out.set(path.relative(dir, file), fs.readFileSync(file));
+  return out;
+}
+
+function fileHasMarker(buf, marker) {
+  return buf.includes(Buffer.from(marker, 'utf8')) || buf.includes(Buffer.from(marker, 'utf16le'));
+}
 const DND_PDF_MARKER = 'SKEIN_DND_PDF_MARKER_42';
 const DND_TXT_MARKER = 'SKEIN_DND_TXT_MARKER_17';
 const SLEEP_COMMAND = `node -e "setTimeout(() => {}, 30000)" ${SLEEP_MARKER}`;
@@ -1086,6 +1181,199 @@ async function scenarioDnd(ctx) {
   log('Scenario G PASS');
 }
 
+// ---------------------------------------------------------------------------
+// H. Desktop control (computer-use UIA MCP) on Notepad, HUD + Esc
+// ---------------------------------------------------------------------------
+function prepareNotepad(ctx) {
+  assert.equal(process.platform, 'win32', 'scenario H needs Windows');
+  assert.deepEqual(notepadPids(), [], 'Close Notepad before running scenario H (it must start with 0 notepad.exe)');
+  ctx.notepadStateBefore = fs.existsSync(NOTEPAD_STATE_DIR) ? snapshotTree(NOTEPAD_STATE_DIR) : null;
+  const dir = path.join(ctx.tmpRoot, 'notepad');
+  fs.mkdirSync(dir, { recursive: true });
+  ctx.notepadFile = path.join(dir, 'skein-h-notepad.txt');
+  fs.writeFileSync(ctx.notepadFile, '');
+  ctx.mock.stats.notepadFile = ctx.notepadFile;
+}
+
+async function bannerWindowVisible(electronApp) {
+  return electronApp.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().some(
+      (w) => !w.isDestroyed() && w.webContents.getURL().includes('surface=computer-use-banner') && w.isVisible(),
+    ),
+  );
+}
+
+/**
+ * Screenshot of the real desktop that keeps only the HUD banner and Notepad's document area:
+ * everything else (other windows, the user's own Notepad tabs) is painted over before saving.
+ */
+function captureHudShot(file, hwnd, banner) {
+  const keep = powershell(
+    // Physical pixels for both the screen grab and UI Automation rectangles.
+    "Add-Type -Name Dpi -Namespace Skein -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'; " +
+      '[Skein.Dpi]::SetProcessDPIAware() | Out-Null; ' +
+      'Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes; ' +
+      '$A = [System.Windows.Automation.AutomationElement]; ' +
+      `$win = $A::FromHandle([IntPtr]${Number(hwnd)}); ` +
+      '$cond = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document); ' +
+      '$doc = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond); ' +
+      '$r = $doc.Current.BoundingRectangle; ' +
+      `$rects = @((New-Object System.Drawing.Rectangle([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height)), (New-Object System.Drawing.Rectangle(${banner.x}, ${banner.y}, ${banner.width}, ${banner.height}))); ` +
+      '$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; ' +
+      '$shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height; ' +
+      '$g = [System.Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $g.Dispose(); ' +
+      '$out = New-Object System.Drawing.Bitmap $b.Width, $b.Height; ' +
+      '$o = [System.Drawing.Graphics]::FromImage($out); $o.Clear([System.Drawing.Color]::FromArgb(28, 29, 31)); ' +
+      'foreach ($rr in $rects) { $o.DrawImage($shot, $rr, $rr, [System.Drawing.GraphicsUnit]::Pixel) }; $o.Dispose(); ' +
+      `$out.Save('${file.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png); $shot.Dispose(); $out.Dispose(); ` +
+      "'{0},{1},{2},{3}' -f [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height",
+  );
+  log('HUD shot keeps document rect', keep, 'banner', JSON.stringify(banner));
+  assert.ok(fs.existsSync(file), `${file} must exist`);
+  assert.match(keep, /^\d+,\d+,[1-9]\d*,[1-9]\d*$/, 'Notepad document area must be found for the HUD shot');
+  return file;
+}
+
+async function scenarioNotepad(ctx) {
+  try {
+    await runNotepadScenario(ctx);
+  } finally {
+    const left = notepadPids();
+    if (left.length > 0) {
+      log(`Scenario H cleanup: stopping leftover notepad.exe ${left.join(',')}`);
+      powershell(`Stop-Process -Id ${left.join(',')} -Force -ErrorAction SilentlyContinue`);
+      await poll(() => notepadPids().length === 0, { timeoutMs: 10000, label: 'leftover notepad stopped' });
+    }
+    await restoreNotepadState(ctx);
+  }
+}
+
+function sameTree(a, b) {
+  return a.size === b.size && [...a].every(([rel, buf]) => b.get(rel)?.equals(buf));
+}
+
+// Notepad keeps writing its session files for a moment after notepad.exe is gone.
+async function settledNotepadState() {
+  let prev = snapshotTree(NOTEPAD_STATE_DIR);
+  for (let i = 0; i < 12; i += 1) {
+    await sleep(1500);
+    const next = snapshotTree(NOTEPAD_STATE_DIR);
+    if (sameTree(prev, next)) return next;
+    prev = next;
+  }
+  return prev;
+}
+
+async function restoreNotepadState(ctx) {
+  if (!ctx.notepadStateBefore) return;
+  const after = await settledNotepadState();
+  ctx.notepadMarkerFound = [...after].filter(([, buf]) => fileHasMarker(buf, NOTEPAD_MARKER)).map(([rel]) => rel);
+  const changed = [...new Set([...after.keys(), ...ctx.notepadStateBefore.keys()])].filter(
+    (rel) => !after.get(rel)?.equals(ctx.notepadStateBefore.get(rel) ?? Buffer.alloc(0)),
+  );
+  // Notepad rewrites its own session files on exit; put the user's state back byte for byte.
+  for (const rel of changed) {
+    const target = path.join(NOTEPAD_STATE_DIR, rel);
+    const original = ctx.notepadStateBefore.get(rel);
+    if (original) {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, original);
+    } else {
+      fs.rmSync(target, { force: true });
+    }
+  }
+  ctx.notepadStateRestored = changed;
+  if (changed.length > 0) log(`Notepad session state restored: ${changed.join(', ')}`);
+}
+
+async function runNotepadScenario(ctx) {
+  const { mainPage, electronApp, mock } = ctx;
+  log('Scenario H: computer-use MCP drives Notepad, HUD visible, Esc cancels, closed without saving');
+  const list = await mainPage.evaluate(() => window.qoder.mcp.list());
+  assert.ok(list.some((s) => s.name === 'computer-use' && s.enabled), 'computer-use MCP enabled by default');
+  const cfg = fs.readFileSync(path.join(ctx.gooseRoot, 'config', 'config.yaml'), 'utf8');
+  assert.match(cfg, /\n {2}computercontroller:\n {4}enabled: true/, 'builtin computercontroller enabled in the isolated config');
+
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, 'S16_3_NOTEPAD_OPEN type a marker into Notepad');
+  await clickApprovalsUntilIdle(mainPage, 90000);
+  const opened = await poll(
+    async () => {
+      const t = await mainPage.locator('main').innerText();
+      return /NOTEPAD_(READ_OK|READ_MISSING|TOOLS_MISSING|LAUNCH_FAILED)/.test(t) ? t : null;
+    },
+    { timeoutMs: 30000, label: 'Notepad turn answered' },
+  );
+  log('notepad tools', (mock.stats.notepadTools ?? []).join(','), 'hwnd', mock.stats.notepadHwnd);
+  assert.ok(opened.includes(`NOTEPAD_READ_OK ${NOTEPAD_MARKER}`), `UIA read back the marker: ${(mock.stats.notepadReadText ?? '').slice(0, 300)}`);
+  assert.ok(notepadPids().length > 0, 'notepad.exe is running');
+
+  await sendPromptFromComposer(mainPage, 'S16_3_NOTEPAD_HOLD wait for a window');
+  await poll(() => bannerWindowVisible(electronApp), { timeoutMs: 20000, label: 'HUD banner visible during computer-use call' });
+  const banner = await mainPage.evaluate(() => window.qoder.computerUse.getBannerState());
+  assert.equal(banner.active, true);
+  assert.match(banner.toolName ?? '', /wait_for_window|computer-use/i);
+  assert.ok(computerUseShellPids().length > 0, 'UIA PowerShell worker is running');
+  await sleep(800);
+  // Only the green pill itself: the banner window is transparent around it.
+  const bannerBounds = await electronApp.evaluate(async ({ BrowserWindow, screen }) => {
+    const win = BrowserWindow.getAllWindows().find(
+      (w) => !w.isDestroyed() && w.webContents.getURL().includes('surface=computer-use-banner'),
+    );
+    const b = win.getBounds();
+    const pill = await win.webContents.executeJavaScript(
+      `JSON.parse(JSON.stringify(document.querySelector('[data-testid="computer-use-banner"]').getBoundingClientRect()))`,
+    );
+    const scale = screen.getDisplayMatching(b).scaleFactor;
+    return {
+      x: Math.round((b.x + pill.x) * scale),
+      y: Math.round((b.y + pill.y) * scale),
+      width: Math.round(pill.width * scale),
+      height: Math.round(pill.height * scale),
+    };
+  });
+  ctx.shots.push(captureHudShot(path.join(SHOTS_DIR, 'S16-3-14-hud-notepad.png'), mock.stats.notepadHwnd, bannerBounds));
+
+  powershell("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ESC}')");
+  await poll(async () => !(await bannerWindowVisible(electronApp)), { timeoutMs: 10000, label: 'HUD hidden after Esc' });
+  await poll(async () => (await mainPage.locator('main').innerText()).includes('Generation stopped by user'), {
+    timeoutMs: 15000,
+    label: 'turn cancelled by Esc',
+  });
+  assert.ok(!(await mainPage.locator('main').innerText()).includes('NOTEPAD_HOLD_FINISHED'));
+  await poll(() => computerUseShellPids().length === 0, { timeoutMs: 15000, label: 'UIA PowerShell worker stopped after Esc' });
+  await waitTurnIdle(mainPage, 15000);
+  ctx.shots.push(await shot(mainPage, 'S16-3-15-hud-esc-cancelled.png'));
+
+  await sendPromptFromComposer(mainPage, 'S16_3_NOTEPAD_CLOSE close without saving');
+  await clickApprovalsUntilIdle(mainPage, 60000);
+  await poll(async () => (await mainPage.locator('main').innerText()).includes('NOTEPAD_CLOSED'), {
+    timeoutMs: 30000,
+    label: 'close turn answered',
+  });
+  log('close_document', (mock.stats.notepadCloseDoc ?? '').slice(0, 2000));
+  assert.match(mock.stats.notepadCloseDoc ?? '', /"discardedChanges":true/, 'save prompt answered with "Don\'t save"');
+  await poll(() => notepadPids().length === 0, { timeoutMs: 15000, label: '0 notepad.exe after close' });
+  assert.equal(fs.readFileSync(ctx.notepadFile, 'utf8'), '', 'Notepad closed without saving');
+  log('Scenario H PASS');
+}
+
+function finalCheckNotepad(ctx) {
+  assert.deepEqual(notepadPids(), [], 'no orphan notepad.exe');
+  if (ctx.notepadStateBefore) {
+    assert.deepEqual(ctx.notepadMarkerFound, [], 'Notepad session must not have kept the test text');
+    const restored = snapshotTree(NOTEPAD_STATE_DIR);
+    if (!sameTree(restored, ctx.notepadStateBefore)) {
+      const late = [...new Set([...restored.keys(), ...ctx.notepadStateBefore.keys()])].filter(
+        (rel) => !restored.get(rel)?.equals(ctx.notepadStateBefore.get(rel) ?? Buffer.alloc(0)),
+      );
+      log(`Notepad wrote late session files: ${late.join(', ')}`);
+    }
+    assert.equal(restored.size, ctx.notepadStateBefore.size);
+    for (const [rel, buf] of ctx.notepadStateBefore) assert.ok(restored.get(rel)?.equals(buf), `${rel} restored`);
+  }
+}
+
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
   { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
@@ -1094,6 +1382,7 @@ const SCENARIOS = [
   { id: 'usage', run: scenarioUsage, verifyAfterRestart: verifyUsagePersisted },
   { id: 'processes', run: scenarioProcesses, finalCheck: finalCheckProcesses },
   { id: 'dnd', prepare: prepareDnd, run: scenarioDnd },
+  { id: 'notepad', prepare: prepareNotepad, run: scenarioNotepad, finalCheck: finalCheckNotepad },
 ];
 
 async function main() {
@@ -1151,6 +1440,9 @@ async function main() {
 
   assert.equal(allErrors.length, 0, `Unexpected console/page errors:\n${allErrors.join('\n')}`);
   assert.equal(getNewGoosePids(baselinePids).length, 0, 'No lingering goose.exe processes allowed');
+  if (process.platform === 'win32') {
+    await poll(() => mcpServerPids('.mjs').length === 0, { timeoutMs: 10000, label: '0 bundled MCP server processes left' });
+  }
   for (const s of selected) await s.finalCheck?.(ctx);
 
   const configYaml = path.join(GOOSE_ROOT, 'config', 'config.yaml');

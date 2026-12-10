@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, globalShortcut, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
 import type { ComputerUseBannerState } from '../shared/computerUse';
 import type { DesktopPetState, PetPhase } from '../shared/pet';
@@ -22,6 +22,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   private activeComputerTools = new Map<string, { sessionId: string; toolName: string }>();
   private activeSessionId: string | null = null;
   private demoMode = false;
+  private escRegistered = false;
 
   private bannerState: ComputerUseBannerState = {
     active: false,
@@ -170,6 +171,23 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     }
   }
 
+  /**
+   * While the agent drives the desktop, the focused window is the app being controlled (Notepad…),
+   * so Esc must be global to reach the HUD.
+   */
+  private setEscapeShortcut(on: boolean): void {
+    if (on) {
+      if (this.escRegistered && globalShortcut.isRegistered('Escape')) return;
+      this.escRegistered = globalShortcut.register('Escape', () => {
+        void this.cancelActive();
+      });
+      if (!this.escRegistered) console.warn('[computer-use] Esc shortcut is taken by another app');
+    } else if (this.escRegistered) {
+      globalShortcut.unregister('Escape');
+      this.escRegistered = false;
+    }
+  }
+
   private syncBannerWindow(): void {
     const entries = [...this.activeComputerTools.values()];
     if (entries.length > 0) {
@@ -186,7 +204,9 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
           win.showInactive();
         }
       }
+      this.setEscapeShortcut(true);
     } else {
+      this.setEscapeShortcut(false);
       this.bannerState = {
         active: false,
         sessionId: null,
@@ -391,6 +411,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
 
   public closeAll(): void {
     this.activeComputerTools.clear();
+    this.setEscapeShortcut(false);
     if (this.bannerWin && !this.bannerWin.isDestroyed()) {
       this.bannerWin.destroy();
     }

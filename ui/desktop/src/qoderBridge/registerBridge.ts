@@ -2850,7 +2850,7 @@ class QoderBridgeRuntime {
 
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
-type SessionMcpName = 'code-index' | 'docs-reader';
+type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -2877,6 +2877,17 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     description: 'Text extraction from PDF / DOCX files (pdf-parse + mammoth), offline; used for attached documents',
     readOnlyTools: ['read_document'],
   },
+  ...(process.platform === 'win32'
+    ? [
+        {
+          name: 'computer-use' as const,
+          script: 'computer-use-mcp.mjs',
+          description:
+            'Windows desktop control via UI Automation (launch, read, type, close); Goose computercontroller has no desktop tools. HUD banner + Esc cancel on every call',
+          readOnlyTools: ['list_windows', 'read_text', 'wait_for_window'],
+        },
+      ]
+    : []),
 ];
 
 let runtimeInstance: QoderBridgeRuntime | null = null;
