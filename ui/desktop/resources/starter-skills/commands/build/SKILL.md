@@ -1,5 +1,5 @@
 ---
-name: build
+name: skein-build
 description: "Implement the agreed change end to end: edit code in small steps, run the build and tests after each step, report what was verified. Use for /build."
 metadata:
   trigger: /build

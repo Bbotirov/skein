@@ -97,8 +97,9 @@ export function computeContextBreakdown(input: ContextInputs): ContextBreakdown 
     ...r,
     percent: Math.round((r.tokens / windowTokens) * 1000) / 10,
   }));
-  const percent = reported ? Math.round(input.percent) : Math.round((usedTokens / windowTokens) * 100);
-  return { windowTokens, usedTokens: Math.max(usedTokens, knownSum), percent, rows, reported };
+  const shownTokens = Math.max(usedTokens, knownSum);
+  const percent = Math.min(100, Math.round((shownTokens / windowTokens) * 100));
+  return { windowTokens, usedTokens: shownTokens, percent, rows, reported };
 }
 
 export function formatTokens(n: number): string {

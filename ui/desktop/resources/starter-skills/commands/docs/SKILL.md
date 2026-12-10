@@ -1,5 +1,5 @@
 ---
-name: docs
+name: skein-docs
 description: "Update project documentation to match the code: README, usage, configuration and changelog. Use for /docs."
 metadata:
   trigger: /docs

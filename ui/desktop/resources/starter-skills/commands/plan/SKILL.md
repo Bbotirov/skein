@@ -1,5 +1,5 @@
 ---
-name: plan
+name: skein-plan
 description: "Plan a change before writing code: read the relevant code, then write an ordered, file-level implementation plan with risks and a verification checklist. Use for /plan or when the user asks for a plan."
 metadata:
   trigger: /plan

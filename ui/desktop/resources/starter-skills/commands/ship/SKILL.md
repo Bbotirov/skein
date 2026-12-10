@@ -1,5 +1,5 @@
 ---
-name: ship
+name: skein-ship
 description: "Ship a finished change: verify, commit, and run the project's release or deploy steps with confirmation. Use for /ship."
 metadata:
   trigger: /ship

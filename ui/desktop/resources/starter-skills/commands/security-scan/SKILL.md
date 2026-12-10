@@ -1,5 +1,5 @@
 ---
-name: security-scan
+name: skein-security-scan
 description: "Scan the code for security problems: secrets, injection, unsafe deserialization, auth gaps and vulnerable dependencies. Use for /security-scan."
 metadata:
   trigger: /security-scan

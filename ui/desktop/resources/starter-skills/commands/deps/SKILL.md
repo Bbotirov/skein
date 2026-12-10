@@ -1,5 +1,5 @@
 ---
-name: deps
+name: skein-deps
 description: "Review and update dependencies safely: list outdated and vulnerable packages, upgrade in small steps, re-test. Use for /deps."
 metadata:
   trigger: /deps

@@ -55,8 +55,10 @@ describe('slash palette', () => {
     const text = composeSlashPrompt([chipFromItem(plan), chipFromItem(researcher)], 'add login');
     expect(text).toContain('load the `plan` skill with load_skill');
     expect(text).toContain('delegate tool');
-    expect(text.endsWith('add login')).toBe(true);
+    expect(text.startsWith('add login\n\n')).toBe(true);
+    expect(text.startsWith('/')).toBe(false);
     expect(composeSlashPrompt([], '  hi  ')).toBe('hi');
+    expect(composeSlashPrompt([chipFromItem(plan)], '').startsWith('Run /plan on the current workspace.')).toBe(true);
   });
 
   it('ships a SKILL.md for every command of the Command Pack', () => {
@@ -64,7 +66,7 @@ describe('slash palette', () => {
     for (const name of COMMAND_NAMES) {
       const md = fs.readFileSync(path.join(dir, name, 'SKILL.md'), 'utf8');
       expect(md.charCodeAt(0)).not.toBe(0xfeff);
-      expect(md).toContain(`name: ${name}\n`);
+      expect(md).toContain(`name: skein-${name}\n`);
       expect(md).toContain(`trigger: /${name}`);
     }
   });

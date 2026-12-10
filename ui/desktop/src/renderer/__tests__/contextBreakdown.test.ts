@@ -28,6 +28,12 @@ describe('context window breakdown', () => {
     expect(b.reported).toBe(true);
   });
 
+  it('never shows a header percent below the sum of its own rows', () => {
+    const b = computeContextBreakdown({ windowTokens: 100_000, percent: 1, systemPromptChars: 0, toolChars: 40_000, skills: { count: 1, chars: 0 }, messageChars: 0 });
+    expect(b.usedTokens).toBe(10_000);
+    expect(b.percent).toBe(10);
+  });
+
   it('falls back to the sum of estimates when the engine reported nothing', () => {
     const b = computeContextBreakdown({ windowTokens: 10_000, percent: 0, systemPromptChars: 4000, toolChars: 0, skills: { count: 0, chars: 0 }, messageChars: 0 });
     expect(b.usedTokens).toBe(1000);

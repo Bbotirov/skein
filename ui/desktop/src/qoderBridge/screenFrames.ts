@@ -32,8 +32,11 @@ export const SCREEN_FRAME_COLOR = '#73CD94';
 export const SCREEN_FRAME_FADE_PX = 56;
 /** Peak opacity right at the screen edge (the old frame was a solid 5 px line + 0.25 glow). */
 export const SCREEN_FRAME_PEAK_OPACITY = 0.34;
-/** Hairline on the very edge so the frame still reads on light backgrounds (opacity ≤ 0.5). */
-export const SCREEN_FRAME_HAIRLINE_OPACITY = 0.4;
+/**
+ * Hairline on the very edge so the frame still reads on light backgrounds. It sits on top of the
+ * glow's peak, so the visible edge pixel is 1 - (1 - 0.24) * (1 - 0.34) ≈ 0.5, the spec's ceiling.
+ */
+export const SCREEN_FRAME_HAIRLINE_OPACITY = 0.24;
 
 /**
  * Alpha profile from the edge (offset 0) to the end of the fade (offset 1). Ease-out curve, strictly

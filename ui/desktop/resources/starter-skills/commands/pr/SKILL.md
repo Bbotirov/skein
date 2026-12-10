@@ -1,5 +1,5 @@
 ---
-name: pr
+name: skein-pr
 description: "Prepare a pull request: branch, commit, push and open the PR with a clear description. Use for /pr."
 metadata:
   trigger: /pr

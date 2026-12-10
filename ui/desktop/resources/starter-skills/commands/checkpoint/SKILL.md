@@ -1,5 +1,5 @@
 ---
-name: checkpoint
+name: skein-checkpoint
 description: "Record a checkpoint of the work: summarize state, commit or stash progress, and note next steps. Use for /checkpoint."
 metadata:
   trigger: /checkpoint

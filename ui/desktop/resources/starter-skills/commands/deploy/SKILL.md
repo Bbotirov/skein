@@ -1,5 +1,5 @@
 ---
-name: deploy
+name: skein-deploy
 description: "Deploy the project to its configured target and confirm the live URL with a real request. Use for /deploy."
 metadata:
   trigger: /deploy

@@ -1,5 +1,5 @@
 ---
-name: review
+name: skein-review
 description: "Review the current diff (or a named branch/commit range) for bugs, security issues and maintainability, ranked by severity. Use for /review."
 metadata:
   trigger: /review

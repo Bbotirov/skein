@@ -141,7 +141,9 @@ export function chipFromItem(item: SlashItem): SlashChip {
 }
 
 /**
- * Turns chips into the text Goose receives. Commands and skills run through Goose's `load_skill`;
+ * Turns chips into the text Goose receives. The text never starts with "/": Goose 1.62 treats a
+ * leading "/name" as its own slash command and resolves it against every skill source, including
+ * the user's home directories. Commands and skills run through Goose's `load_skill`;
  * agents through the summon `delegate` tool (project profiles by source name, built-ins by persona).
  */
 export function composeSlashPrompt(chips: SlashChip[], text: string): string {
@@ -149,20 +151,21 @@ export function composeSlashPrompt(chips: SlashChip[], text: string): string {
   if (chips.length === 0) return body;
   const lines: string[] = [];
   for (const chip of chips) {
+    const label = chip.category === 'commands' ? 'Command' : 'Skill';
     if (chip.category === 'agents') {
       if (chip.agentFile) {
         lines.push(
-          `/${chip.name} — delegate this task to the \`${chip.name}\` subagent: call the delegate tool with source \`${chip.name}\` (profile ${chip.agentFile}) and pass the task below as its instructions.`,
+          `Agent /${chip.name}: delegate this task to the \`${chip.name}\` subagent: call the delegate tool with source \`${chip.name}\` (profile ${chip.agentFile}) and pass the task above as its instructions.`,
         );
       } else {
         lines.push(
-          `/${chip.name} — delegate this task to a \`${chip.name}\` subagent: call the delegate tool with these instructions: ${chip.agentInstructions ?? ''} Task: see below.`,
+          `Agent /${chip.name}: delegate this task to a \`${chip.name}\` subagent: call the delegate tool with these instructions: ${chip.agentInstructions ?? ''} Task: see above.`,
         );
       }
     } else {
-      lines.push(`/${chip.name} — load the \`${chip.skill ?? chip.name}\` skill with load_skill and follow its instructions.`);
+      lines.push(`${label} /${chip.name}: load the \`${chip.skill ?? chip.name}\` skill with load_skill and follow its instructions.`);
     }
   }
-  const task = body || (chips.some((c) => c.category === 'agents') ? 'Use the current conversation as the task.' : 'Apply it to the current workspace.');
-  return `${lines.join('\n')}\n\n${task}`;
+  const task = body || `Run ${chips.map((c) => `/${c.name}`).join(' ')} on the current ${chips.some((c) => c.category === 'agents') ? 'conversation' : 'workspace'}.`;
+  return `${task}\n\n${lines.join('\n')}`;
 }

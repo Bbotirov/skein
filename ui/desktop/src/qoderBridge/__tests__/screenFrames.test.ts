@@ -5,6 +5,7 @@ import {
   SCREEN_FRAME_COLOR,
   SCREEN_FRAME_FADE_PX,
   SCREEN_FRAME_PEAK_OPACITY,
+  SCREEN_FRAME_HAIRLINE_OPACITY,
   screenFrameAlphaStops,
   type FrameBounds,
   type FrameDisplay,
@@ -110,6 +111,8 @@ describe('green screen frames', () => {
     const stops = screenFrameAlphaStops();
     expect(stops[0].alpha).toBe(SCREEN_FRAME_PEAK_OPACITY);
     expect(SCREEN_FRAME_PEAK_OPACITY).toBeLessThanOrEqual(0.35);
+    // Hairline composited over the glow peak: the visible edge pixel stays within the 0.5 ceiling.
+    expect(1 - (1 - SCREEN_FRAME_HAIRLINE_OPACITY) * (1 - SCREEN_FRAME_PEAK_OPACITY)).toBeLessThanOrEqual(0.5);
     expect(stops[stops.length - 1].alpha).toBe(0);
     for (let i = 1; i < stops.length; i += 1) {
       expect(stops[i].alpha).toBeLessThan(stops[i - 1].alpha);

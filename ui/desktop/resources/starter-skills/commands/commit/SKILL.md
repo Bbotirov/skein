@@ -1,5 +1,5 @@
 ---
-name: commit
+name: skein-commit
 description: "Stage and commit the current changes with a Conventional Commits message that matches the repository's history. Use for /commit."
 metadata:
   trigger: /commit

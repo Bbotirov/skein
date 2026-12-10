@@ -561,7 +561,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const effectiveEffort = opts?.effort || state.selectedEffort;
     const hasAttachments = Boolean(opts?.attachments && opts.attachments.length > 0);
     const fallbackTitle = hasAttachments ? opts!.attachments![0].name : 'New task';
-    const title = prompt.trim().slice(0, 48) || fallbackTitle;
+    const title = (prompt.trim().split(/\r?\n/)[0] ?? '').trim().slice(0, 48) || fallbackTitle;
 
     let task: TaskItem;
     if (typeof window !== 'undefined' && window.qoder?.sessions) {

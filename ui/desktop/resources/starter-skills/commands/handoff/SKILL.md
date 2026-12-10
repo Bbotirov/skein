@@ -1,5 +1,5 @@
 ---
-name: handoff
+name: skein-handoff
 description: "Write a handoff note so another person or session can continue the work without this conversation. Use for /handoff."
 metadata:
   trigger: /handoff

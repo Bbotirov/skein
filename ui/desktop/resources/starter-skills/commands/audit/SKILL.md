@@ -1,5 +1,5 @@
 ---
-name: audit
+name: skein-audit
 description: "Audit the project for correctness, security and dead code, and return a prioritized findings list. Use for /audit."
 metadata:
   trigger: /audit

@@ -1,5 +1,5 @@
 ---
-name: test
+name: skein-test
 description: "Run the project's tests, diagnose failures and fix them; add missing tests for changed code. Use for /test."
 metadata:
   trigger: /test
