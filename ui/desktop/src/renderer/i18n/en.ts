@@ -85,6 +85,18 @@ export const en = {
     toggleDock: 'Toggle right panel',
     toggleLayout: 'Switch layout',
   },
+  slash: {
+    title: 'Commands, skills and agents',
+    hint: '↑↓ to move · Enter to pick · Esc to close',
+    empty: 'Nothing matches',
+    removeChip: 'Remove /{{name}}',
+    stopFirst: 'Stop the current turn first',
+    tab: { all: 'All', commands: 'Commands', skills: 'Skills', agents: 'Agents' },
+    action: {
+      compact: 'Compact context — summarize earlier messages to free the context window',
+      clear: 'Clear conversation — start a fresh session here, the current one stays in history',
+    },
+  },
   composer: {
     placeholderAsk: 'Ask anything or describe a task…',
     placeholderContinue: 'Continue this task…',

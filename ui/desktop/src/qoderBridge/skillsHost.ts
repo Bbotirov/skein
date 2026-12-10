@@ -5,6 +5,8 @@ import { resolveResourcePath, writeUtf8NoBom } from './providerConfig';
 
 const STATE_FILE = 'skills-state.json';
 const SEEDED_MARKER = '.starter-seeded';
+/** Packs added after the first release: seeded once into data dirs that were already seeded. */
+const LATE_STARTER_PACKS = ['commands'];
 
 export function getSkillsRootDir(dataDir: string): string {
   return path.join(path.resolve(dataDir), 'skills');
@@ -153,7 +155,9 @@ export function ensureStarterSkills(dataDir: string, starterSourceDir?: string):
   const root = getSkillsRootDir(dataDir);
   fs.mkdirSync(root, { recursive: true });
   const markerPath = path.join(root, SEEDED_MARKER);
-  if (fs.existsSync(markerPath)) {
+  const initialSeed = !fs.existsSync(markerPath);
+  const latePacks = LATE_STARTER_PACKS.filter((p) => !fs.existsSync(path.join(root, `${SEEDED_MARKER}-${p}`)));
+  if (!initialSeed && latePacks.length === 0) {
     return 0;
   }
 
@@ -165,6 +169,7 @@ export function ensureStarterSkills(dataDir: string, starterSourceDir?: string):
   let copied = 0;
   for (const packEntry of fs.readdirSync(source, { withFileTypes: true })) {
     if (!packEntry.isDirectory()) continue;
+    if (!initialSeed && !latePacks.includes(packEntry.name)) continue;
     const packDir = path.join(source, packEntry.name);
     for (const skillEntry of fs.readdirSync(packDir, { withFileTypes: true })) {
       if (!skillEntry.isDirectory()) continue;
@@ -179,7 +184,9 @@ export function ensureStarterSkills(dataDir: string, starterSourceDir?: string):
     }
   }
 
-  writeUtf8NoBom(markerPath, `${new Date().toISOString()}\n`);
+  const stamp = `${new Date().toISOString()}\n`;
+  if (initialSeed) writeUtf8NoBom(markerPath, stamp);
+  for (const p of initialSeed ? LATE_STARTER_PACKS : latePacks) writeUtf8NoBom(path.join(root, `${SEEDED_MARKER}-${p}`), stamp);
   return copied;
 }
 

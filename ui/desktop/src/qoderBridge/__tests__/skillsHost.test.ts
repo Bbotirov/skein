@@ -58,6 +58,23 @@ describe('qoderBridge/skillsHost', () => {
     expect(fs.existsSync(gooseSkillMd)).toBe(true);
   });
 
+  it('seeds the command pack once into a data dir seeded before it existed', () => {
+    const root = mkTmp();
+    const dataDir = path.join(root, 'data');
+    const starterDir = path.resolve(__dirname, '..', '..', '..', 'resources', 'starter-skills');
+    ensureStarterSkills(dataDir, starterDir);
+    const skillsRoot = path.join(dataDir, 'skills');
+    fs.rmSync(path.join(skillsRoot, 'commands'), { recursive: true, force: true });
+    fs.rmSync(path.join(skillsRoot, '.starter-seeded-commands'), { force: true });
+    fs.rmSync(path.join(skillsRoot, 'frontend', 'shadcn'), { recursive: true, force: true });
+
+    expect(ensureStarterSkills(dataDir, starterDir)).toBe(15);
+    const commands = listSkills(dataDir).filter((s) => s.pack === 'commands').map((s) => s.slug);
+    expect(commands).toEqual(expect.arrayContaining(['plan', 'build', 'test', 'review', 'commit', 'pr', 'ship', 'deploy', 'debug', 'audit', 'checkpoint', 'handoff', 'docs', 'security-scan', 'deps']));
+    expect(fs.existsSync(path.join(skillsRoot, 'frontend', 'shadcn'))).toBe(false);
+    expect(ensureStarterSkills(dataDir, starterDir)).toBe(0);
+  });
+
   it('toggles skills on/off and removes disabled skills from Goose config/skills', () => {
     const root = mkTmp();
     const dataDir = path.join(root, 'data');

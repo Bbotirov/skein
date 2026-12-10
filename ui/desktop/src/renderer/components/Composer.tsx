@@ -26,6 +26,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type { MessageAttachment } from '../../shared/chat';
+import type { SkillDescriptor } from '../../shared/knowledge';
+import type { LocalSubagentProfile } from '../../shared/subagents';
 import {
   DND_MIME_ATTACHMENT_ID,
   formatFileSize,
@@ -38,6 +40,18 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore, type PermissionMode } from '../store/sessionStore';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { ContextMeter } from './ContextMeter';
+import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
+import {
+  SLASH_ACTIONS,
+  buildSlashItems,
+  chipFromItem,
+  composeSlashPrompt,
+  filterSlashItems,
+  slashQuery,
+  type SlashCategory,
+  type SlashChip,
+  type SlashItem,
+} from './composer/slashItems';
 import { ModelBrandIcon } from './ModelBrandIcon';
 
 export type ComposerAttachment = MessageAttachment;
@@ -49,6 +63,10 @@ export interface ComposerProps {
   onSend: (text: string, attachments: ComposerAttachment[]) => void;
   onStop?: () => void;
   onScrollToBottom?: () => void;
+  /** Manual compaction of the current task (`/compact`); omitted on the new-task screen. */
+  onCompact?: () => void;
+  /** New Goose session in the same workspace, old one kept in history (`/clear`). */
+  onClear?: () => void;
 }
 
 export const Composer: React.FC<ComposerProps> = ({
@@ -58,6 +76,8 @@ export const Composer: React.FC<ComposerProps> = ({
   onSend,
   onStop,
   onScrollToBottom,
+  onCompact,
+  onClear,
 }) => {
   const { t } = useTranslation();
   const [text, setText] = useState('');
@@ -67,6 +87,11 @@ export const Composer: React.FC<ComposerProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [draggingAttId, setDraggingAttId] = useState<string | null>(null);
   const [dragOverAttId, setDragOverAttId] = useState<string | null>(null);
+  const [chips, setChips] = useState<SlashChip[]>([]);
+  const [slashSources, setSlashSources] = useState<{ skills: SkillDescriptor[]; agents: LocalSubagentProfile[] }>({ skills: [], agents: [] });
+  const [slashCategory, setSlashCategory] = useState<SlashCategory | 'all'>('all');
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissed, setSlashDismissed] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +174,47 @@ export const Composer: React.FC<ComposerProps> = ({
       : allowedEfforts[0] ?? 'medium';
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+  const slashCwd = activeTask?.cwd || activeWorkspace?.path;
+
+  const query = slashDismissed ? null : slashQuery(text);
+  const slashOpen = query !== null;
+
+  useEffect(() => {
+    if (!slashOpen || typeof window === 'undefined' || !window.qoder) return;
+    let cancelled = false;
+    void Promise.all([
+      window.qoder.knowledge?.listSkills(slashCwd).catch(() => [] as SkillDescriptor[]) ?? Promise.resolve([] as SkillDescriptor[]),
+      window.qoder.subagents?.listLocal(slashCwd).catch(() => [] as LocalSubagentProfile[]) ?? Promise.resolve([] as LocalSubagentProfile[]),
+    ]).then(([skills, agents]) => {
+      if (!cancelled) setSlashSources({ skills, agents });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slashOpen, slashCwd]);
+
+  const slashItems = useMemo(() => {
+    const actions = SLASH_ACTIONS.filter((a) => (a.action === 'compact' ? Boolean(onCompact) : Boolean(onClear)));
+    return buildSlashItems(slashSources.skills, slashSources.agents, actions);
+  }, [slashSources, onCompact, onClear]);
+  const visibleSlashItems = useMemo(
+    () => (query === null ? [] : filterSlashItems(slashItems, query, slashCategory)),
+    [slashItems, query, slashCategory],
+  );
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [query, slashCategory]);
+
+  const pickSlashItem = (item: SlashItem) => {
+    if (isSlashItemDisabled(item, isStreaming)) return;
+    setText('');
+    setSlashCategory('all');
+    if (item.action === 'compact') onCompact?.();
+    else if (item.action === 'clear') onClear?.();
+    else setChips((cs) => (cs.some((c) => c.id === item.id) ? cs : [...cs, chipFromItem(item)]));
+    textareaRef.current?.focus();
+  };
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -200,11 +266,12 @@ export const Composer: React.FC<ComposerProps> = ({
       onStop?.();
       return;
     }
-    const trimmed = text.trim();
+    const trimmed = composeSlashPrompt(chips, text);
     const combined = [...pendingAttachments];
     if (!trimmed && combined.length === 0) return;
     onSend(trimmed, combined);
     setText('');
+    setChips([]);
     clearPendingAttachments();
   };
 
@@ -310,8 +377,48 @@ export const Composer: React.FC<ComposerProps> = ({
             opacity: 0.6,
           }}
         />
-        {(goalMode || planMode || allAttachments.length > 0) && (
+        {slashOpen && (
+          <SlashMenu
+            items={visibleSlashItems}
+            activeIndex={slashIndex}
+            category={slashCategory}
+            isStreaming={isStreaming}
+            onCategory={setSlashCategory}
+            onHover={setSlashIndex}
+            onPick={pickSlashItem}
+          />
+        )}
+        {(goalMode || planMode || allAttachments.length > 0 || chips.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {chips.map((chip) => (
+              <span
+                key={chip.id}
+                data-testid="composer-slash-chip"
+                data-category={chip.category}
+                data-name={chip.name}
+                style={{
+                  fontSize: 11.5,
+                  padding: '2px 8px',
+                  borderRadius: 6,
+                  background: chip.category === 'agents' ? 'var(--info-dim)' : 'var(--accent-dim)',
+                  color: chip.category === 'agents' ? 'var(--info)' : 'var(--accent)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
+                /{chip.name}
+                <button
+                  type="button"
+                  data-testid="composer-slash-chip-remove"
+                  aria-label={t('slash.removeChip', { name: chip.name })}
+                  onClick={() => setChips((cs) => cs.filter((c) => c.id !== chip.id))}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
             {goalMode && (
               <span
                 style={{
@@ -457,12 +564,41 @@ export const Composer: React.FC<ComposerProps> = ({
         <textarea
           ref={textareaRef}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSlashDismissed(false);
+          }}
           onPaste={(e) => {
             const files = e.clipboardData?.files;
             if (files && files.length > 0) addFiles(files);
           }}
           onKeyDown={(e) => {
+            if (slashOpen) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const n = visibleSlashItems.length;
+                if (n > 0) setSlashIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
+                return;
+              }
+              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                const item = visibleSlashItems[slashIndex];
+                if (item) {
+                  e.preventDefault();
+                  pickSlashItem(item);
+                  return;
+                }
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setSlashDismissed(true);
+                return;
+              }
+            }
+            if (e.key === 'Backspace' && text === '' && chips.length > 0) {
+              setChips((cs) => cs.slice(0, -1));
+              return;
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               handleSubmit();
@@ -635,7 +771,7 @@ export const Composer: React.FC<ComposerProps> = ({
             <button
               type="button"
               aria-label={isStreaming ? t('transcript.stop') : 'Send'}
-              disabled={!isStreaming && text.trim().length === 0 && allAttachments.length === 0}
+              disabled={!isStreaming && text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0}
               onClick={handleSubmit}
               style={{
                 width: 30,
