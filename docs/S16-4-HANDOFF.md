@@ -1,4 +1,4 @@
-# Handoff: S16-3 / S16-3.1 → S16-4 (Skein на Goose Desktop v1.62.0)
+# Handoff: S16-3 / S16-3.1 / S16-3.2 → S16-4 (Skein на Goose Desktop v1.62.0)
 
 Дата: 2026-12-10
 Автор: Bbotirov
@@ -27,6 +27,17 @@
   - Рамка и HUD (`qoderBridge/computerUseBanner.ts`, `screenFrames.ts`) реагируют только на computer-use вызовы самой задачи.
 - Отдельное окно «Open subagent» не делалось (необязательно, в Qoder 0.6.8 нет).
 
+## 1.2 Состояние после S16-3.2 (паритет UI)
+
+- Сделано: Recap, Skills & MCP «used in this task», Web reading и Source, Artifact, реальные плагин-хуки Goose, палитра «/» с Command Pack и агентами, ручные `/compact` и `/clear`, поповер Context window, уникальные цвета субагентов, диффузная рамка. Подробности: `docs/S16-REPORT.md` §12.
+- Новые проверки: `pnpm run test:s16-3-2-e2e` (сценарии `recap`, `hooks`, `slash-menu`, `compact`, `context-popover`, `clear`, `subagent-colors`, `diffuse-frame`; фильтр `S16_32_ONLY`, `S16_32_KEEP_TMP=1`). Unit: `recap.test.ts`, `taskInsights.test.ts`, `hooksHost.test.ts`, `slashItems.test.ts`, `contextBreakdown.test.ts`, `subagentColors.test.ts`, `screenFrames.test.ts`, `clearTask` в `stores.test.ts`, досев пака в `skillsHost.test.ts`.
+- Что учесть в S16-4:
+  - Сообщение, которое начинается с `/имя`, Goose 1.62 перехватывает как свою slash-команду и ищет навык в том числе в домашних каталогах пользователя. Палитра поэтому ставит текст пользователя первым, а навыки команд называются `skein-*`. Пункт 4 скоупа («палитра команд») частично закрыт палитрой «/» в композере; глобальной палитры по хоткею по-прежнему нет.
+  - Правая панель рендерится только при ширине окна ≥ 1400 px. E2E S16-3.2 разворачивает окно; новые E2E панели должны делать так же.
+  - Хуки: `SubagentStart/Stop` Goose не эмитит; для параллельных задач (п. 5) журнал хуков общий, разделение по `session_id` уже есть.
+  - `contextPercent` в store только растёт (максимум из `usage_update`). После компакции индикатор не уменьшается — кандидат на исправление вместе с plan mode.
+  - Пустые сессии Goose не попадают в `sessions.list()` до первого сообщения.
+
 ## 2. Скоуп S16-4 (из `Qoder-vibe/prompts/S16-AGENT-PARITY.md` §4, §7.4)
 
 1. **Plan mode** (аналог ExitPlanMode). У Goose 1.62 нет; сначала проверить, что даёт ACP: режимы сессии и `session/set_mode`. Если подходящего нет — режим в мосте: инструменты записи запрещены, пока пользователь не утвердит план.
@@ -47,7 +58,7 @@
   В последнем полном прогоне всё зелёное. При таймауте F скрипт печатает строку `F diagnostics` и снимает `docs/shots/S16-3-F-failure-debug.png`. Если сбой повторится, начать с этих данных; возможный шаг — запускать D последним.
 - **Меню More → Compact context** в TaskHeader теряет hover-подменю при тяжёлом ре-рендере. В тесте стоит повтор. Для пользователя стоит открывать подменю по клику, а не только по hover.
 - **Builtin `memory` и `computercontroller`** пишут в лог Goose `server error … connection closed: initialize request` при старте сессий. Функционально не мешает (E2E зелёные), но причина не разобрана.
-- **Hooks** (KNOWN-EXCLUSIONS п. 12) — кандидат на возврат с реальным HookRunner на событиях ACP.
+- **Hooks** — возвращены в S16-3.2 как реальные плагин-хуки Goose (KNOWN-EXCLUSIONS п. 12).
 - **`computer-use` MCP** — только Windows и UIA: нет скриншотов для модели и кликов по координатам (KNOWN-EXCLUSIONS п. 13).
 
 ## 4. Как работать (проверено в S16-3)

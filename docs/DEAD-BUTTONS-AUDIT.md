@@ -1,4 +1,4 @@
-# Аудит мёртвых кнопок и заглушек (S16-2 / S16-3)
+# Аудит мёртвых кнопок и заглушек (S16-2 / S16-3 / S16-3.2)
 
 Дата: 2026-12-10
 Автор: Bbotirov
@@ -146,3 +146,25 @@
 | Зелёная рамка мониторов | Без кнопок | Click-through окна на каждом дисплее, скрываются вместе с HUD по Esc | E2E `frames` |
 
 Новых кнопок без действия нет. Окна «Open subagent» нет (его нет и в Qoder 0.6.8), поэтому такой кнопки тоже нет.
+
+## S16-3.2 — паритет UI
+
+| Экран / Компонент | Добавлено | Что делает | Проверка |
+|---|---|---|---|
+| `RightDock.tsx` → Recap | Заголовок секции (свернуть/развернуть) | Recap задачи: время и 2–4 строки | E2E `recap` |
+| `RightDock.tsx` → Skills & MCP | Строки «Used in this task» (без клика) | Счётчик и время последнего вызова | E2E `recap` |
+| `RightDock.tsx` → Web reading | Домен (свернуть/развернуть), строка страницы | Страница открывается во внешнем браузере (только http/https) | E2E: `openExternal` вызван с URL задачи |
+| `RightDock.tsx` → Source | Строка файла | «Показать в папке» | unit `collectFileSources` |
+| `RightDock.tsx` → Artifact | Строка файла | «Показать в папке»; перетаскивание в другие приложения | E2E: `showItemInFolder(notes.md)` |
+| Пустые секции Source / Web reading / Recap | — | Скрыты, мёртвых зон нет | E2E `recap` |
+| Чат → «Hooks · N» | Переключатель списка | Раскрывает запуски хуков этого ответа | E2E `hooks` |
+| `Extensions → Hooks` | Тумблер плагина `skein-hooks`, кнопка «Hooks settings» | Вкл/выкл логгера и правил; переход в `Settings → Hooks` | E2E `hooks` |
+| `Settings → Hooks` | `Test`, `Add rule`, `Save rules`, удаление правила | Реальный запуск команды хука через `sh -c`; сохранение правил `PreToolUse` (regex проверяется) | E2E: Test ok, правило заблокировало `shell` |
+| Composer → палитра «/» | Вкладки, пункты, чипы с ×, `/compact`, `/clear` | Команда, навык или агент → чип; действия выполняются сразу, во время хода неактивны с подсказкой | E2E `slash-menu`: каждый пункт Commands/Skills — включённый навык; `/plan` реально грузит SKILL.md |
+| Composer → «+» → Compact context | Пункт меню | `/compact`; во время хода неактивен | unit + E2E `compact` (через палитру) |
+| Меню задачи «…» → More | `Compact context`, `Clear conversation` | `/compact`; новая сессия Goose, старая в истории | unit `clearTask` + E2E `clear` |
+| `ContextMeter.tsx` | Индикатор стал кнопкой | Открывает поповер Context window | E2E `context-popover` |
+| Поповер Context window | `Compress context` | `/compact`, закрывает поповер после успеха; во время хода неактивна | E2E `context-popover` |
+
+Новых кнопок без действия нет. На экране New Task `/compact` и `/clear` в палитре не показываются: там нечего сжимать и очищать.
+
