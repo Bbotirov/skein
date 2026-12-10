@@ -129,3 +129,20 @@
 | Sidebar / меню задачи → Delete сразу после переключения на задачу | в консоли `sessions:delete` → `EPERM` (теневой git чекпоинта держал файлы), затем `sessions:load` → `Session not found` / `Internal error` от Goose (загрузка ещё шла) | `CheckpointsHost.forget` ждёт текущий снапшот и удаляет каталог с повторами, не бросая исключение; `sessions:delete` ждёт незавершённый `sessions:load` той же сессии; `loadTask` пропускает ошибку загрузки уже удалённой задачи |
 
 Проверено: `checkpointsHost.test.ts` (forget во время снапшота), E2E `test:s16-2-e2e` сценарий 1 (fork → переключение → удаление) — 8/8, 0 ошибок консоли.
+
+## S16-3.1 — Subagents
+
+| Экран / Компонент | Добавлено | Что делает | Проверка |
+|---|---|---|---|
+| `SubagentCard.tsx` (чат) | Заголовок карточки (раскрыть/свернуть) | Показывает или прячет транскрипт «Processed» | E2E `subagents` |
+| `SubagentCard.tsx` | `Stop` (только пока субагент работает) | Подтверждение, затем `session/cancel` хода задачи; карточка становится Interrupted | E2E: процесс субагента убит, статус Interrupted |
+| `SubagentCard.tsx` | Строка шага (Thought / Run <tool>) | Раскрывает аргументы и результат шага | unit + визуально |
+| `SubagentCard.tsx` | `Load earlier activity` / `Load later activity` | Листает длинный транскрипт по 8 шагов | unit `computeActivityWindow` |
+| `SubagentCard.tsx` | `Refresh` (только в состоянии «Live updates are off») | Один повторный запрос активности и новое окно опроса | unit `nextPhaseAfterFetch` |
+| `RightDock.tsx` | Секция `Subagents` | Список субагентов задачи со статусом и длительностью; строки не кликабельны | E2E при ширине окна ≥ 1400 |
+| `KnowledgeSettingsPanels.tsx` (`Settings → Agent`) | Карточка `Local Subagents` | Read-only список профилей из `.agents/agents`, `.goose/agents`, `.claude/agents`; кнопок нет | unit `listLocalSubagentProfiles` |
+| `Extensions → Connectors` | Строка `Summon` с тумблером | `enabled` в `config.yaml`; выключение убирает `delegate`/`load` у модели | живой прогон p6/p7 |
+| `Settings → Task runtime` | Существующий тумблер `Subagents` теперь подключён | Скрыт — делегирование показывается обычной группой инструментов | E2E: карточки исчезают и возвращаются |
+| Зелёная рамка мониторов | Без кнопок | Click-through окна на каждом дисплее, скрываются вместе с HUD по Esc | E2E `frames` |
+
+Новых кнопок без действия нет. Окна «Open subagent» нет (его нет и в Qoder 0.6.8), поэтому такой кнопки тоже нет.

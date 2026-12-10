@@ -651,6 +651,8 @@ async function main() {
     );
     await stopBtn.click();
     await waitTurnIdle(mainPage, 15000);
+    // The UI goes idle on Stop at once; goose drops the provider stream a moment later.
+    await poll(async () => mockOpenAi.stats.abortObserved, { timeoutMs: 5000, label: 'mock observes stream abort' }).catch(() => {});
     assert.ok(mockOpenAi.stats.abortObserved, 'Mock server must observe stream abort');
     await sleep(250);
     const shot4 = await mainPage.evaluate(() => window.qoder.app.capturePage('S16-04-tools-done.png'));

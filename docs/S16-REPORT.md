@@ -1,4 +1,4 @@
-# Отчёт S16-1 / S16-2 / S16-3: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
+# Отчёт S16-1 / S16-2 / S16-3 / S16-3.1: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
 
 Дата: 2026-12-10  
 Автор: `Bbotirov`  
@@ -193,3 +193,85 @@ Phase B (рестарт Electron) в S16-3 проверяет: расписан�
 ## 10. Передача смене S16-4
 
 Подробный handoff: [S16-4-HANDOFF.md](./S16-4-HANDOFF.md). Кратко — скоуп S16-4 по заданию: plan mode, multi-file diff, уведомления/tray, hotkeys, параллельные задачи, image-search/image-gen. S16-4 в этой смене не начиналась.
+
+## 11. S16-3.1: субагенты и рамка мониторов
+
+Коммиты: `67360d2` (блок 1), `bc9f735` (блоки 2–3), `464991c` (блок 3.1), `ec1f79d` (тесты), затем коммит документации.
+
+### 11.1 Движок и конфиг (блок 1)
+
+- **Живая проверка.** Скрипт `scripts/probe-summon-acp.mjs` — 8 прогонов `goose acp` с NVIDIA NIM из env, изолированный `GOOSE_PATH_ROOT`. Таблица прогонов и сырые сообщения: [S16-31-ACP-SUBAGENTS.md](./S16-31-ACP-SUBAGENTS.md).
+- **Имена инструментов.** В Goose 1.62 summon грузится и без записи в конфиге. Инструменты называются `delegate` и `load` без префикса `summon__`; расширение видно в `_meta.goose.toolCall.extensionName`.
+- **Конфиг.** В шаблон изолированного `config.yaml` добавлено `summon: { enabled: true, type: platform, name: summon }`. Старые конфиги получают его один раз (флаг `.skein-summon-default`), выключение пользователя сохраняется. Summon с тумблером появился в `Extensions → Connectors`; `enabled: false` убирает оба инструмента (прогоны p6/p7).
+- **Параллельный delegate.** Два задания (hello.html, goodbye.html) создали оба файла (p1, p2).
+- **Как Goose отдаёт субагента в ACP.**
+  - `delegate` асинхронный. `tool_call_update` приходит сразу с текстом `Delegated to subagent <id>` и `_meta.goose.subagentSessionId`.
+  - Шаги субагента в родительскую сессию не стримятся, префиксов `[subagent:N]` нет. Субагент — отдельная сессия (`session_type: sub_agent`).
+  - Итог Goose вставляет user-сообщением `Subagent <id> completed: …` / `failed: …`.
+- **Режимы одобрения.** Субагенты работают в `auto`, `approve` и `smart_approve`: `delegate` и инструменты субагента приходят обычными `session/request_permission` (p4, p5). Молчаливого отказа нет, поэтому отдельный статус не понадобился. При отказе карточка показывает Failed.
+
+### 11.2 UI (блоки 2–3)
+
+- **Маппинг инструментов.** `delegate` / `summon__delegate` → `RunSubagent`. `load` от summon → `LoadSource`; `load` от `developer` остаётся `Load`.
+- **Карточка субагента в чате** (`SubagentCard.tsx`):
+  - заголовок: имя или «Ad-hoc subagent» и задача;
+  - статус: «Subagent running for Ns» → «completed in Ns» / «failed after Ns» / «interrupted after Ns»;
+  - мета: источник, модель, «N tool calls», бейдж статуса;
+  - Stop с подтверждением.
+- **Транскрипт «Processed».** Thought, `Run <Tool>` (раскрываются аргументы и результат), Answer. Есть «Load earlier/later activity», «Subagent is working…», «Reconnecting to activity…», «Live updates are off» + Refresh, «Subagent content is unavailable».
+- **Откуда данные.** Транскрипт идёт из `_goose/unstable/session/export` субагента, опрос раз в 1,5 с. Признак «ещё работает» — `activeRunId` из `session/info`. Итог — сообщение-вердикт в разговоре родителя.
+- **Stop.** `session/cancel` хода родителя: per-subagent cancel в ACP нет. Работающие субагенты становятся Interrupted, процесс команды субагента завершается (проверено в E2E).
+- **Task feed.** Тумблер `Subagents` в `Settings → Task runtime` теперь работает: при выключении делегирование показывается обычной группой инструментов. В правой панели есть секция `Subagents (N)`.
+- **Settings → Agent → Local Subagents.** Read-only список `*.md` из `<workspace>/.agents/agents`, `.goose/agents`, `.claude/agents` (frontmatter name/description/model). В `~/.agents/agents` ничего не пишется.
+- **Отдельное окно «Open subagent»** не делалось: оно необязательное, в Qoder 0.6.8 его нет.
+
+### 11.3 Рамка мониторов (блок 3.1)
+
+- **Как сделана.** На каждый дисплей своё окно: прозрачное, без рамки, `focusable: false`, `skipTaskbar`, `setIgnoreMouseEvents(true)`, always-on-top уровня `screen-saver`, границы равны `display.bounds`.
+- **Цвет по эталону.** Линия 5 px `#73CD94` по краям, свечение внутрь 26 px с непрозрачностью 0,25 (`inset 0 0 26px 6px rgba(115,205,148,0.25)`). Сверено с `skein-runs/s16-3.1/qoder-green-frame-reference.png`: светлый mint, а не тёмно-зелёный.
+- **Когда видна.** Показывается вместе с HUD, пока активен computer-use вызов. Скрывается по концу, ошибке и Esc. Окна пересобираются на `display-added` / `display-removed` / `display-metrics-changed`.
+
+### 11.4 Проверки (финальный код)
+
+| Проверка | Результат |
+|---|---|
+| `pnpm run typecheck` | 0 ошибок |
+| `pnpm run build` | ok |
+| `vitest run` | 40 файлов passed, 2 skipped; 243 passed / 19 skipped (262) |
+| Новые unit | `subagents.test.ts` 18 (маппинг, id, replay, разбор export, вердикт, таблица статусов, host running→completed→Stop→interrupted, миграция конфига, Local Subagents read-only); `subagentsUi.test.ts` (фазы опроса, вид карточки, длительность, окно транскрипта, группировка, тумблер видимости); `screenFrames.test.ts` (окно на каждый дисплей, пересборка, скрытие, HTML mint) |
+| `test:s16-31-e2e` | `subagents` PASS, `frames` PASS, Phase B (статусы после перезапуска) PASS, hygiene PASS |
+| `test:s16-e2e` | 5/5 + hygiene PASS (после правки теста — см. ниже) |
+| `test:s16-2-e2e` | 8/8 + Phase B + hygiene PASS |
+| `test:s16-3-e2e` | 8/8 (A–H) + Phase B + hygiene PASS |
+
+- **E2E `subagents`** (mock OpenAI-совместимого сервера, настоящий `goose serve`):
+  - summon в конфиге и в Connectors;
+  - две карточки Running с id субагентов, затем Completed;
+  - файлы созданы, транскрипт показывает «Run Write», «1 tool call», модель;
+  - вердикт родителя дошёл до ответа;
+  - тумблер Subagents скрывает и возвращает карточки;
+  - Stop на долгом субагенте: диалог, Interrupted, процесс `node … SLEEP_MARKER` убит;
+  - режим «Ask every time»: баннер одобрения с `RunSubagent`, Deny → карточка Failed;
+  - после перезапуска статусы восстанавливаются.
+- **E2E `frames`:**
+  - окон столько же, сколько дисплеев (на машине 1 дисплей 1536×864 при масштабе 1,25), границы совпадают с дисплеем;
+  - окна не фокусируются; ex-styles `WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`; `WindowFromPoint` проходит сквозь рамку;
+  - пиксель края на снимке — (115, 205, 148);
+  - Esc скрывает рамку и отменяет ход; обычный ход после этого рамку не показывает.
+
+### 11.5 Скриншоты
+
+| Файл | Что на нём |
+|---|---|
+| [S16-31-01-delegate-running.png](./shots/S16-31-01-delegate-running.png) | Два субагента Running, у одного уже есть шаг в транскрипте |
+| [S16-31-02-delegate-completed.png](./shots/S16-31-02-delegate-completed.png) | Оба Completed за 7 с, транскрипт Run Write → Answer, итог родителя |
+| [S16-31-03-transcript-stop.png](./shots/S16-31-03-transcript-stop.png) | Долгий субагент после Stop: Interrupted, оборванный Bash, «Generation stopped by user» |
+| [S16-31-04-green-frame.png](./shots/S16-31-04-green-frame.png) | Mint-рамка по краю монитора и HUD. Оставлены только полоса 40 px по краю и область HUD, остальное закрашено |
+
+### 11.6 Найдено по ходу
+
+- **Ошибка длительности (исправлена).** После Stop у уже завершённых субагентов длительность росла: 7 с → 15 с, концом бралось время Stop. Теперь время Stop берётся только для субагента, прерванного этим Stop; добавлен unit-тест.
+- **Запросы разрешений субагента.** Приходят с `sessionId` родителя и `toolCallId`, которого нет среди вызовов родителя. Показываются в баннере задачи без пометки «от субагента».
+- **HUD и рамка не видят computer-use вызовы внутри субагента.** До родителя такие вызовы не доходят.
+- **Повторный delegate с тем же id.** Если `delegate` возобновляет уже завершённого субагента с тем же id, карточка не переподписывается на опрос: запись уже в состоянии idle. Нужно запускать опрос заново по новому `tool_call` delegate.
+- **Гонка в E2E S16, сценарий 3 (исправлен тест).** В полной регрессии проверка `abortObserved` один раз упала. Причина: UI становится idle сразу после Stop, а Goose закрывает поток провайдера чуть позже; в логе Goose `prompt cancelled` есть. Тест теперь ждёт закрытия соединения mock'ом до 5 с. После правки S16 — 5/5 в двух прогонах подряд.

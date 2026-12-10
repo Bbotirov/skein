@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-10  
-Текущий этап: **S16-3 завершён (блоки A–H, все проверки зелёные); следующий — S16-4**  
+Текущий этап: **S16-3.1 завершён (субагенты + рамка мониторов, все проверки зелёные); следующий — S16-3.2 / S16-4**  
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -51,6 +51,18 @@
 - `pnpm run test:s16-e2e`: **5/5**, 0 ошибок консоли.
 - `pnpm run test:s16-2-e2e`: **8/8** + Phase B, 0 ошибок консоли/страницы.
 - `pnpm run test:s16-3-e2e`: **8/8 (A–H) + Phase B + hygiene**, 0 ошибок консоли/страницы, 0 остаточных `goose.exe`/`notepad.exe`/node; пользовательские каталоги Goose и `qoder-vibe-app` не изменены; состояние Notepad до/после совпадает побайтно.
+
+## Завершено в S16-3.1
+
+- Summon (`delegate`/`load`) в изолированном конфиге и в `Extensions → Connectors`. Карточки субагентов в чате: статус, длительность, модель, число tool-call'ов, транскрипт «Processed», Stop. Секция Subagents в Task feed, read-only `Local Subagents` в `Settings → Agent`.
+- Mint-рамка (`#73CD94`, 5 px + свечение 26 px) на каждом дисплее во время computer-use, click-through.
+- Проверки:
+  - typecheck 0;
+  - build ok;
+  - unit 243 passed / 19 skipped;
+  - `test:s16-31-e2e` 2/2 + Phase B + hygiene;
+  - S16 5/5, S16-2 8/8, S16-3 8/8.
+- Подробности: [docs/S16-REPORT.md](./docs/S16-REPORT.md) §11, [docs/S16-31-ACP-SUBAGENTS.md](./docs/S16-31-ACP-SUBAGENTS.md).
 
 ## Локальные коммиты (ветка `main`)
 
