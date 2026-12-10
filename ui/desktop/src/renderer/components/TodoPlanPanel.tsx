@@ -9,6 +9,9 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { useSessionStore } from '../store/sessionStore';
+import type { TodoItem } from '../../shared/tools';
+
+const EMPTY_TODOS: TodoItem[] = [];
 
 export interface TodoPlanPanelProps {
   taskId: string;
@@ -16,7 +19,7 @@ export interface TodoPlanPanelProps {
 
 export const TodoPlanPanel: React.FC<TodoPlanPanelProps> = ({ taskId }) => {
   const { t } = useTranslation();
-  const todos = useSessionStore((s) => s.todosByTask[taskId] ?? []);
+  const todos = useSessionStore((s) => s.todosByTask[taskId] ?? EMPTY_TODOS);
   const [expanded, setExpanded] = useState(true);
 
   if (todos.length === 0) return null;
