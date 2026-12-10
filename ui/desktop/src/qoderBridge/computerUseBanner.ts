@@ -5,6 +5,54 @@ import { IPC_CHANNELS } from '../shared/ipc';
 import type { ComputerUseBannerState } from '../shared/computerUse';
 import type { DesktopPetState, PetPhase } from '../shared/pet';
 import type { OverlayBridgeHooks } from './registerBridge';
+import {
+  buildScreenFrameUrl,
+  SCREEN_FRAME_TITLE,
+  ScreenFramesManager,
+  type FrameDisplay,
+} from './screenFrames';
+
+function createScreenFrameWindow(display: FrameDisplay): BrowserWindow {
+  const win = new BrowserWindow({
+    ...display.bounds,
+    title: SCREEN_FRAME_TITLE,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    focusable: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  win.setIgnoreMouseEvents(true);
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Windows may clamp the initial size to the work area; pin the full display bounds.
+  win.setBounds(display.bounds);
+  void win.loadURL(buildScreenFrameUrl());
+  return win;
+}
+
+export function createScreenFramesManager(): ScreenFramesManager {
+  return new ScreenFramesManager({
+    getAllDisplays: () => screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds })),
+    createWindow: createScreenFrameWindow,
+    onDisplaysChanged: (cb) => {
+      const events = ['display-added', 'display-removed', 'display-metrics-changed'] as const;
+      for (const ev of events) screen.on(ev as 'display-added', cb);
+      return () => {
+        for (const ev of events) screen.removeListener(ev as 'display-added', cb);
+      };
+    },
+  });
+}
 
 const BANNER_WIDTH = 500;
 const BANNER_HEIGHT = 60;
@@ -23,6 +71,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   private activeSessionId: string | null = null;
   private demoMode = false;
   private escRegistered = false;
+  private screenFrames: ScreenFramesManager | null = null;
 
   private bannerState: ComputerUseBannerState = {
     active: false,
@@ -205,8 +254,10 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         }
       }
       this.setEscapeShortcut(true);
+      this.getScreenFrames().show();
     } else {
       this.setEscapeShortcut(false);
+      this.screenFrames?.hide();
       this.bannerState = {
         active: false,
         sessionId: null,
@@ -325,6 +376,18 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     }
   }
 
+  private getScreenFrames(): ScreenFramesManager {
+    if (!this.screenFrames) this.screenFrames = createScreenFramesManager();
+    return this.screenFrames;
+  }
+
+  public getScreenFramesState(): { visible: boolean; windows: number } {
+    return {
+      visible: this.screenFrames?.isVisible() ?? false,
+      windows: this.screenFrames?.getWindowCount() ?? 0,
+    };
+  }
+
   public getBannerState(): ComputerUseBannerState {
     return { ...this.bannerState };
   }
@@ -412,6 +475,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   public closeAll(): void {
     this.activeComputerTools.clear();
     this.setEscapeShortcut(false);
+    this.screenFrames?.destroyAll();
     if (this.bannerWin && !this.bannerWin.isDestroyed()) {
       this.bannerWin.destroy();
     }
