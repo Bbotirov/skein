@@ -1264,13 +1264,23 @@ async function settledNotepadState() {
   return prev;
 }
 
+function changedFiles(now, before) {
+  return [...new Set([...now.keys(), ...before.keys()])].filter((rel) => {
+    const a = now.get(rel);
+    const b = before.get(rel);
+    return !a || !b || !a.equals(b);
+  });
+}
+
 async function restoreNotepadState(ctx) {
   if (!ctx.notepadStateBefore) return;
   const after = await settledNotepadState();
   ctx.notepadMarkerFound = [...after].filter(([, buf]) => fileHasMarker(buf, NOTEPAD_MARKER)).map(([rel]) => rel);
-  const changed = [...new Set([...after.keys(), ...ctx.notepadStateBefore.keys()])].filter(
-    (rel) => !after.get(rel)?.equals(ctx.notepadStateBefore.get(rel) ?? Buffer.alloc(0)),
-  );
+  writeBackNotepadState(ctx, after);
+}
+
+function writeBackNotepadState(ctx, after) {
+  const changed = changedFiles(after, ctx.notepadStateBefore);
   // Notepad rewrites its own session files on exit; put the user's state back byte for byte.
   for (const rel of changed) {
     const target = path.join(NOTEPAD_STATE_DIR, rel);
@@ -1362,12 +1372,13 @@ function finalCheckNotepad(ctx) {
   assert.deepEqual(notepadPids(), [], 'no orphan notepad.exe');
   if (ctx.notepadStateBefore) {
     assert.deepEqual(ctx.notepadMarkerFound, [], 'Notepad session must not have kept the test text');
-    const restored = snapshotTree(NOTEPAD_STATE_DIR);
+    let restored = snapshotTree(NOTEPAD_STATE_DIR);
     if (!sameTree(restored, ctx.notepadStateBefore)) {
-      const late = [...new Set([...restored.keys(), ...ctx.notepadStateBefore.keys()])].filter(
-        (rel) => !restored.get(rel)?.equals(ctx.notepadStateBefore.get(rel) ?? Buffer.alloc(0)),
-      );
-      log(`Notepad wrote late session files: ${late.join(', ')}`);
+      // Notepad can still drop an empty companion file well after it exited.
+      log(`Notepad wrote late session files: ${changedFiles(restored, ctx.notepadStateBefore).join(', ')}`);
+      for (const [rel, buf] of restored) assert.ok(!fileHasMarker(buf, NOTEPAD_MARKER), `${rel} has no test text`);
+      writeBackNotepadState(ctx, restored);
+      restored = snapshotTree(NOTEPAD_STATE_DIR);
     }
     assert.equal(restored.size, ctx.notepadStateBefore.size);
     for (const [rel, buf] of ctx.notepadStateBefore) assert.ok(restored.get(rel)?.equals(buf), `${rel} restored`);

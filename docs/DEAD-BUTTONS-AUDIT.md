@@ -110,3 +110,14 @@
 
 Найдено по ходу: pdf-parse 1.1.1 (pdf.js 1.10) ломается на маленьких PDF, если ему дать Buffer из общего пула Node (`byteOffset ≠ 0`, «bad XRef entry») — передаётся копия `Uint8Array`. Зависимости docs-reader ставятся при `pnpm run build` (`npm ci` с собственным кэшем в `node_modules/.cache`, т. к. глобальный npm-кэш на машине повреждён); в рантайме сети нет.
 Проверено: `docsReader.test.ts` (2), `attachmentBlocks.test.ts` (2), E2E `S16_3_ONLY=dnd` (drop PNG+TXT+PDF+MD через реальные File с путями, удаление чипа, 21 МБ → тост, image block у модели, TXT через resource link, PDF прочитан docs-reader), скриншоты S16-3-12/13.
+
+## S16-3 — блок H (управление рабочим столом, HUD)
+
+| Экран / контрол | Было | Стало |
+|---|---|---|
+| Connectors → `computercontroller` | выключен в изолированном конфиге | включён по умолчанию; для существующих конфигов разовая миграция (флаг `.skein-computercontroller-default`), ручное выключение потом сохраняется |
+| Connectors → `computer-use` (новый builtin, Windows) | — | stdio MCP на UI Automation: `list_windows`, `launch_app`, `read_text`, `type_text`, `press_keys`, `close_document`, `close_window`, `wait_for_window`; read-only инструменты без подтверждения, остальные — с подтверждением |
+| HUD-баннер «… is using your computer · Esc to cancel» | Esc работал только при фокусе в окне баннера, которое открыто без фокуса, — фактически не работал | на время computer-control регистрируется глобальный Esc → `session/cancel`; снимается, когда баннер скрывается |
+| Отмена долгого вызова | MCP-хелпер игнорировал `notifications/cancelled` | `mcp-stdio.mjs` передаёт обработчику `AbortSignal`, PowerShell-процесс вызова завершается |
+
+Проверено E2E `S16_3_ONLY=notepad`: агент открывает Notepad с временным файлом, печатает маркер и читает его через UIA; во время `wait_for_window` HUD виден; реальный Esc (SendInput) скрывает HUD, ход отменён, PowerShell-процесс завершён; `close_document` отвечает «Не сохранять», файл остался пустым, `notepad.exe` — 0, маркера в сессии Notepad нет. Скриншоты S16-3-14 (на снимке оставлены только HUD и область документа, остальное закрашено) и S16-3-15.
