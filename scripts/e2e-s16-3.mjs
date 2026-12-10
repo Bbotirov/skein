@@ -444,6 +444,11 @@ async function backToApp(page) {
 
 const MOCK_HANDLERS = {
   S16_3_AUTOMATION_PING: ({ reply }) => reply.text('AUTOMATION_RUN_OK'),
+  S16_3_CHECKPOINT: ({ body, toolTurns, reply }) => {
+    if (toolTurns.length === 0) return writeToolCall(body, reply, 'notes.txt', 'CHECKPOINT_V2');
+    if (toolTurns.length === 1) return writeToolCall(body, reply, 'later.txt', 'LATER_FILE');
+    reply.text('CHECKPOINT_TURN_DONE');
+  },
   S16_3_CODE_SEARCH: ({ body, toolTurns, toolText, stats, reply }) => {
     if (toolTurns.length === 0) {
       const spec = pickToolSpec(body.tools, ['code-index__search_code', 'search_code']);
@@ -462,6 +467,72 @@ const MOCK_HANDLERS = {
 };
 
 const CODE_MARKER = 'SKEIN_CODE_MARKER_77';
+
+function writeToolCall(body, reply, file, content) {
+  const spec = pickToolSpec(body.tools, ['write', 'developer__write']);
+  const pathKey = spec?.props.includes('file_path') ? 'file_path' : 'path';
+  const contentKey = spec?.props.includes('file_text') ? 'file_text' : 'content';
+  reply.tool(spec?.name ?? 'developer__write', { [pathKey]: file, [contentKey]: content });
+}
+
+// ---------------------------------------------------------------------------
+// C. Checkpoints / Restore
+// ---------------------------------------------------------------------------
+function prepareCheckpoints(ctx) {
+  fs.mkdirSync(ctx.defaultCwd, { recursive: true });
+  execFileSync('git', ['init', '--quiet', ctx.defaultCwd]);
+  fs.writeFileSync(path.join(ctx.defaultCwd, 'notes.txt'), 'CHECKPOINT_V1');
+  fs.writeFileSync(path.join(ctx.defaultCwd, '.env'), 'E2E_FAKE_SECRET=not-a-real-value');
+  ctx.projectGitBefore = snapshotDir(path.join(ctx.defaultCwd, '.git'));
+}
+
+async function scenarioCheckpoints(ctx) {
+  const { mainPage } = ctx;
+  log('Scenario C: checkpoints (auto snapshot before prompt, restore keeps newer files)');
+  await startNewMockTask(mainPage);
+  await sendPromptFromComposer(mainPage, 'S16_3_CHECKPOINT rewrite notes');
+  await clickApprovalsUntilIdle(mainPage, 60000);
+  const notes = path.join(ctx.defaultCwd, 'notes.txt');
+  const later = path.join(ctx.defaultCwd, 'later.txt');
+  await poll(() => fs.existsSync(later) && fs.readFileSync(notes, 'utf8') === 'CHECKPOINT_V2', {
+    timeoutMs: 20000,
+    label: 'agent rewrote notes.txt and created later.txt',
+  });
+
+  const sessions = await mainPage.evaluate(() => window.qoder.sessions.list());
+  const sess = sessions.find((s) => s.title.includes('S16_3_CHECKPOINT'));
+  assert.ok(sess, 'checkpoint session listed');
+  const cps = await mainPage.evaluate((sid) => window.qoder.checkpoints.list(sid), sess.sessionId);
+  const beforePrompt = cps.find((c) => c.reason === 'Before prompt');
+  assert.ok(beforePrompt, `"Before prompt" checkpoint expected, got: ${cps.map((c) => c.reason).join(', ')}`);
+  assert.ok(beforePrompt.files.includes('notes.txt'));
+  assert.ok(!beforePrompt.files.some((f) => f.startsWith('.env')), '.env must be excluded');
+  const shadowGit = path.join(ctx.gooseRoot, 'data', 'checkpoints', sess.sessionId, 'git');
+  assert.ok(fs.existsSync(path.join(shadowGit, 'HEAD')), 'shadow repo lives in <dataDir>/checkpoints/<sessionId>');
+
+  await mainPage.locator('button[aria-label="Task actions"]').click();
+  await mainPage.locator('[data-testid="task-context-checkpoints"]').click();
+  await mainPage.locator('[data-testid="checkpoints-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+  await mainPage.locator(`[data-checkpoint-id="${beforePrompt.id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  ctx.shots.push(await shot(mainPage, 'S16-3-05-checkpoints-list.png'));
+  mainPage.once('dialog', (d) => void d.accept());
+  await mainPage.locator(`[data-testid="checkpoint-restore-${beforePrompt.id}"]`).click();
+  await poll(() => fs.readFileSync(notes, 'utf8') === 'CHECKPOINT_V1', {
+    timeoutMs: 15000,
+    label: 'notes.txt restored to V1',
+  });
+  assert.equal(fs.readFileSync(later, 'utf8'), 'LATER_FILE', 'files created after the checkpoint must be kept');
+  await poll(
+    async () => (await mainPage.evaluate((sid) => window.qoder.checkpoints.list(sid), sess.sessionId)).some((c) =>
+      c.reason.startsWith('Before restore'),
+    ),
+    { timeoutMs: 5000, label: 'safety checkpoint before restore' },
+  );
+  ctx.shots.push(await shot(mainPage, 'S16-3-06-checkpoints-restored.png'));
+  await mainPage.locator('[data-testid="checkpoints-modal"] button[aria-label="Close"]').click();
+  assert.deepEqual(snapshotDir(path.join(ctx.defaultCwd, '.git')), ctx.projectGitBefore, 'project .git untouched');
+  log('Scenario C PASS');
+}
 
 // ---------------------------------------------------------------------------
 // B. code-index MCP
@@ -640,6 +711,7 @@ async function verifyAutomationsPersisted(ctx, mainPage) {
 const SCENARIOS = [
   { id: 'automations', run: scenarioAutomations, verifyAfterRestart: verifyAutomationsPersisted },
   { id: 'code-index', prepare: prepareCodeIndex, run: scenarioCodeIndex },
+  { id: 'checkpoints', prepare: prepareCheckpoints, run: scenarioCheckpoints },
 ];
 
 async function main() {

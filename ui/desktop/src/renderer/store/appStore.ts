@@ -62,6 +62,7 @@ interface AppState {
   rightDockExpandedProcessId: string | null;
   layoutWideSplit: boolean;
   openModal: ModalId;
+  checkpointsTaskId: string | null;
   windowWidth: number;
   toasts: ToastItem[];
 
@@ -84,6 +85,7 @@ interface AppState {
   setRightDockExpandedProcessId: (id: string | null) => void;
   toggleLayoutWideSplit: () => void;
   setOpenModal: (modal: ModalId) => void;
+  setCheckpointsTaskId: (taskId: string | null) => void;
   setWindowWidth: (width: number) => void;
   pushToast: (message: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
@@ -101,6 +103,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightDockExpandedProcessId: null,
   layoutWideSplit: false,
   openModal: 'none',
+  checkpointsTaskId: null,
   windowWidth: 1445,
   toasts: [],
 
@@ -180,6 +183,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleLayoutWideSplit: () => set((s) => ({ layoutWideSplit: !s.layoutWideSplit })),
 
   setOpenModal: (modal) => set({ openModal: modal }),
+  setCheckpointsTaskId: (taskId) => set({ checkpointsTaskId: taskId }),
 
   setWindowWidth: (width) => set({ windowWidth: width }),
 

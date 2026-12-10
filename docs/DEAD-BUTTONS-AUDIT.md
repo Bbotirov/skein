@@ -56,3 +56,13 @@
 | Extensions → Connectors → code-index | — | новый session-scoped stdio MCP; тумблер = `settings.workspaceIndex.enabled` + add/remove extension в активной сессии; Restart перерегистрирует сервер |
 
 Проверено: `codeIndex.test.ts` (2 теста), E2E `S16_3_ONLY=code-index` (поиск через Goose → `src/marker.ts:2`, node_modules проигнорирован, выключение/включение тумблером), скриншоты S16-3-03/04.
+
+## S16-3 — блок C (Checkpoints)
+
+| Экран / контрол | Стало |
+|---|---|
+| Меню задачи → Checkpoints | модалка со списком (время, причина, файлы), Restore с подтверждением, «Checkpoint now» |
+| Автоснапшоты | перед каждым prompt и перед write/edit/shell tool-call (debounce 3 с, ≤50 на сессию), теневой git `<dataDir>/checkpoints/<sessionId>/git` через GIT_DIR/GIT_WORK_TREE; `.env*`, node_modules, .git исключены; домашний каталог и корень диска не снапшотятся |
+| Restore | `git checkout <commit> -- .` в теневом репо: изменённые/удалённые файлы возвращаются, созданные позже — остаются; перед restore — страховочный чекпоинт; при активном ходе restore запрещён |
+
+Проверено: `checkpointsHost.test.ts` (roundtrip, лимит 50, .env, проектный .git не меняется), E2E `S16_3_ONLY=checkpoints`, скриншоты S16-3-05/06.

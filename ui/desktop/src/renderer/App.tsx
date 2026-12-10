@@ -7,6 +7,7 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { HelpButton } from './components/HelpButton';
 import { CoreModals } from './components/modals/CoreModals';
+import { CheckpointsModal } from './components/modals/CheckpointsModal';
 import { AskUserModal } from './components/modals/AskUserModal';
 import { NewTaskView } from './views/NewTaskView';
 import { ChatView } from './views/ChatView';
@@ -1104,6 +1105,7 @@ export const App: React.FC = () => {
       </div>
 
       <CoreModals />
+      <CheckpointsModal />
       <AskUserModal />
       <HelpButton />
 

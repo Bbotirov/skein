@@ -35,6 +35,7 @@ import {
   scanSecrets,
 } from '../../resources/mcp-servers/code-index-core.mjs';
 import { AcpHostClient } from './acpHost';
+import { CheckpointsHost } from './checkpointsHost';
 import { AskUserBridgeServer } from './askUserServer';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
 import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
@@ -141,6 +142,7 @@ class QoderBridgeRuntime {
   private askUserServer: AskUserBridgeServer;
   private sessionsWithRules = new Set<string>();
   private automations: AutomationsHost;
+  private checkpoints: CheckpointsHost;
   private keepAwakeBlockerId: number | null = null;
   private textCollectors = new Map<string, string[]>();
   private readOnlyToolsTrusted = false;
@@ -173,6 +175,7 @@ class QoderBridgeRuntime {
       resolveShotPath: (filename) => this.resolveShotPath(filename),
     });
     this.overlayHooks = this.overlayManager;
+    this.checkpoints = new CheckpointsHost({ dataDir: this.getDataDir() });
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
       runner: (auto, trigger, onSession) => this.runAutomation(auto, trigger, onSession),
@@ -377,6 +380,12 @@ class QoderBridgeRuntime {
       run.streamState,
     );
     for (const started of outcome.startedTools) {
+      if (isMutatingTool(started.rawToolName)) {
+        const cwd = this.resolveEffectiveCwd(this.uiStore.getSessionMeta(sessionId)?.cwd);
+        void this.checkpoints
+          .snapshot(sessionId, cwd, `Before ${started.rawToolName}`)
+          .catch((err) => console.warn('[checkpoints] tool snapshot failed:', err));
+      }
       this.overlayHooks?.onToolStart(
         sessionId,
         run.title,
@@ -920,6 +929,9 @@ class QoderBridgeRuntime {
           req.systemPrompt || uiMeta?.systemPrompt,
         );
 
+        await this.checkpoints
+          .snapshot(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd), 'Before prompt')
+          .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
         const response = await host.promptSession(req.sessionId, promptBlocks);
         if (run.aborted || response.stopReason === 'cancelled') {
           this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
@@ -1484,6 +1496,7 @@ class QoderBridgeRuntime {
       }
       const host = await this.ensureAcp();
       await host.deleteSession(sessionId);
+      this.checkpoints.forget(sessionId);
       this.sessionsWithRules.delete(sessionId);
       this.uiStore.deleteSessionMeta(sessionId);
       if (this.lastActiveSessionId === sessionId) {
@@ -2592,6 +2605,19 @@ class QoderBridgeRuntime {
       fs.mkdirSync(dir, { recursive: true });
       await shell.openPath(dir);
     });
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_LIST, (_ev, sessionId: string) => this.checkpoints.list(sessionId));
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_CREATE, (_ev, sessionId: string) =>
+      this.checkpoints.snapshot(
+        sessionId,
+        this.resolveEffectiveCwd(this.uiStore.getSessionMeta(sessionId)?.cwd),
+        'Manual checkpoint',
+        { force: true },
+      ),
+    );
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_RESTORE, (_ev, sessionId: string, checkpointId: string) => {
+      if (this.activeRuns.has(sessionId)) throw new Error('Stop the running turn before restoring a checkpoint');
+      return this.checkpoints.restore(sessionId, checkpointId);
+    });
     ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_LIST, () => this.automations.snapshot());
     ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_CREATE, (_ev, input) => this.automations.create(input));
     ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_UPDATE, (_ev, id: string, patch) =>
@@ -2639,6 +2665,12 @@ class QoderBridgeRuntime {
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
 type SessionMcpName = 'code-index';
+
+const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
+
+function isMutatingTool(rawToolName: string): boolean {
+  return MUTATING_TOOL_RE.test(rawToolName.trim());
+}
 
 const SESSION_MCP_SERVERS: ReadonlyArray<{
   name: SessionMcpName;

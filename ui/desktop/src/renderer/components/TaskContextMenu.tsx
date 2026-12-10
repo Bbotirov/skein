@@ -12,6 +12,7 @@ import {
   Download,
   Archive,
   Trash2,
+  History,
 } from 'lucide-react';
 import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
@@ -43,6 +44,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const deleteTask = useSessionStore((s) => s.deleteTask);
   const pushToast = useAppStore((s) => s.pushToast);
   const navigate = useAppStore((s) => s.navigate);
+  const setCheckpointsTaskId = useAppStore((s) => s.setCheckpointsTaskId);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -137,6 +139,21 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
         <span className="menu-item-left">
           <GitBranch size={14} />
           <span>{t('taskMenu.forkSession')}</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="menu-item"
+        data-testid="task-context-checkpoints"
+        onClick={() => {
+          setCheckpointsTaskId(task.id);
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <History size={14} />
+          <span>Checkpoints</span>
         </span>
       </button>
 

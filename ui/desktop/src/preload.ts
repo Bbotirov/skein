@@ -544,6 +544,12 @@ const qoderAPI: QoderApi = {
     setKeepAwake: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, enabled),
     onChanged: (cb) => subscribeQoder<AutomationsSnapshot>(IPC_CHANNELS.AUTOMATIONS_CHANGED, cb),
   },
+  checkpoints: {
+    list: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_LIST, sessionId),
+    create: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_CREATE, sessionId),
+    restore: (sessionId, checkpointId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_RESTORE, sessionId, checkpointId),
+  },
   engine: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),
   },

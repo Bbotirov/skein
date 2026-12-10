@@ -5,6 +5,7 @@ import type {
   AutomationsSnapshot,
   AutomationUpdateInput,
 } from './automations';
+import type { CheckpointRecord, CheckpointRestoreResult } from './checkpoints';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type {
   AddProviderInput,
@@ -160,6 +161,9 @@ export const IPC_CHANNELS = {
   AUTOMATIONS_RUN_NOW: 'automations:runNow',
   AUTOMATIONS_SET_KEEP_AWAKE: 'automations:setKeepAwake',
   AUTOMATIONS_CHANGED: 'automations:changed',
+  CHECKPOINTS_LIST: 'checkpoints:list',
+  CHECKPOINTS_CREATE: 'checkpoints:create',
+  CHECKPOINTS_RESTORE: 'checkpoints:restore',
 
 
   ENGINE_STATUS: 'engine:status',
@@ -404,6 +408,12 @@ export interface AutomationsApi {
   onChanged: (cb: (snapshot: AutomationsSnapshot) => void) => () => void;
 }
 
+export interface CheckpointsApi {
+  list: (sessionId: string) => Promise<CheckpointRecord[]>;
+  create: (sessionId: string) => Promise<CheckpointRecord | null>;
+  restore: (sessionId: string, checkpointId: string) => Promise<CheckpointRestoreResult>;
+}
+
 export interface EngineStatusDto {
   configuredEngine: AgentEngineType;
   runningEngine: AgentEngineType | null;
@@ -445,6 +455,7 @@ export interface QoderApi {
   pet: PetApi;
   computerUse: ComputerUseApi;
   automations: AutomationsApi;
+  checkpoints: CheckpointsApi;
   engine: EngineApi;
   dnd: DndApi;
   app: AppApi;
