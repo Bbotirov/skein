@@ -488,6 +488,14 @@ const qoderAPI: QoderApi = {
     get: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.RECAP_GET, sessionId),
     onUpdated: (cb) => subscribeQoder<TaskRecap>(IPC_CHANNELS.RECAP_UPDATED, cb),
   },
+  hooks: {
+    snapshot: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_SNAPSHOT, cwd),
+    turns: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_TURNS, sessionId),
+    setEnabled: (name, enabled) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_SET_ENABLED, name, enabled),
+    saveRules: (rules) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_SAVE_RULES, rules),
+    test: () => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_TEST),
+    onChanged: (cb) => subscribeQoder<{ sessionId?: string }>(IPC_CHANNELS.HOOKS_CHANGED, cb),
+  },
   todos: {
     onUpdate: (cb) =>
       subscribeQoder<{ sessionId: string; todos: TodoItem[] }>(IPC_CHANNELS.TODOS_UPDATE, cb),

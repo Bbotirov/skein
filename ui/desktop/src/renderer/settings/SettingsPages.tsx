@@ -1,3 +1,4 @@
+import { HooksSettingsPanel } from '../components/HooksPanels';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -564,6 +565,12 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
     const activeWsCwd = sessState.workspaces.find((w) => w.id === sessState.activeWorkspaceId)?.path;
     const activeTaskCwd = sessState.tasks.find((x) => x.id === sessState.activeTaskId)?.cwd;
     return <MemoryAndRulesPanel settings={settings} update={update} activeCwd={activeWsCwd ?? activeTaskCwd} />;
+  }
+
+  if (page === 'hooks') {
+    const sessState = useSessionStore.getState();
+    const activeWsCwd = sessState.workspaces.find((w) => w.id === sessState.activeWorkspaceId)?.path;
+    return <HooksSettingsPanel activeCwd={activeWsCwd} />;
   }
 
   if (page === 'agent') {

@@ -99,6 +99,8 @@ import {
 import { QoderUiStore } from './uiStore';
 import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
+import { HooksHost } from './hooksHost';
+import type { HookBlockRule } from '../shared/hooks';
 
 export interface OverlayBridgeHooks {
   onRunStart(sessionId: string, title: string): void;
@@ -187,6 +189,7 @@ class QoderBridgeRuntime {
   });
   private textCollectors = new Map<string, string[]>();
   private recaps!: RecapStore;
+  private hooks!: HooksHost;
   private readOnlyToolsTrusted = false;
   private elicitationAdapters = new Map<
     string,
@@ -206,6 +209,13 @@ class QoderBridgeRuntime {
     fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
     ensureStarterSkills(this.getDataDir());
     syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+    this.hooks = new HooksHost({ gooseRoot: this.gooseRoot, dataDir: this.getDataDir(), electronPath: process.execPath });
+    try {
+      const res = this.hooks.install();
+      if (!res.installed) console.warn('[hooks] skein-hooks plugin not active:', res.reason);
+    } catch (err) {
+      console.warn('[hooks] failed to install skein-hooks plugin:', err);
+    }
     this.askUserServer = new AskUserBridgeServer({
       getSessionId: () => this.lastActiveSessionId,
       onRequest: (req) => {
@@ -1174,6 +1184,7 @@ class QoderBridgeRuntime {
           status: usageTurn.status,
           source: 'chat',
         });
+        this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, { sessionId: req.sessionId });
         if (req.prompt.trim() !== '/compact') {
           void this.updateRecap(req.sessionId, run, usageTurn.status);
         }
@@ -2758,6 +2769,23 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_STOP, (_ev, parentSessionId: string) =>
       this.abortSession(parentSessionId),
     );
+    ipcMain.handle(IPC_CHANNELS.HOOKS_SNAPSHOT, (_ev, cwd?: string) => this.hooks.snapshot(cwd ? this.resolveEffectiveCwd(cwd) : undefined));
+    ipcMain.handle(IPC_CHANNELS.HOOKS_TURNS, (_ev, sessionId: string) => this.hooks.turnsForSession(sessionId));
+    ipcMain.handle(IPC_CHANNELS.HOOKS_SET_ENABLED, (_ev, name: string, enabled: boolean) => {
+      const ok = this.hooks.setEnabled(name, enabled);
+      if (ok) this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, {});
+      return ok;
+    });
+    ipcMain.handle(IPC_CHANNELS.HOOKS_SAVE_RULES, (_ev, rules: HookBlockRule[]) => this.hooks.saveRules(rules));
+    ipcMain.handle(IPC_CHANNELS.HOOKS_TEST, async () => {
+      try {
+        const record = await this.hooks.test();
+        this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, {});
+        return { ok: true as const, record };
+      } catch (err) {
+        return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
     ipcMain.handle(IPC_CHANNELS.RECAP_GET, (_ev, sessionId: string) => this.recaps.get(sessionId));
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, (_ev, cwd?: string) =>
       listLocalSubagentProfiles(this.resolveEffectiveCwd(cwd)),

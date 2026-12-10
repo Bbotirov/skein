@@ -10,6 +10,7 @@ import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
 import type { TaskRecap } from './recap';
+import type { HookBlockRule, HookRunRecord, HooksSnapshot, HookTurn } from './hooks';
 import type {
   AddProviderInput,
   ModelDescriptor,
@@ -114,6 +115,12 @@ export const IPC_CHANNELS = {
   SUBAGENTS_LIST_LOCAL: 'subagents:list-local',
   RECAP_GET: 'recap:get',
   RECAP_UPDATED: 'recap:updated',
+  HOOKS_SNAPSHOT: 'hooks:snapshot',
+  HOOKS_TURNS: 'hooks:turns',
+  HOOKS_SET_ENABLED: 'hooks:set-enabled',
+  HOOKS_SAVE_RULES: 'hooks:save-rules',
+  HOOKS_TEST: 'hooks:test',
+  HOOKS_CHANGED: 'hooks:changed',
 
   MEMORY_LIST: 'knowledge:memory-list',
   MEMORY_GET: 'knowledge:memory-get',
@@ -344,6 +351,15 @@ export interface RecapApi {
   onUpdated: (cb: (recap: TaskRecap) => void) => () => void;
 }
 
+export interface HooksApi {
+  snapshot: (cwd?: string) => Promise<HooksSnapshot>;
+  turns: (sessionId: string) => Promise<HookTurn[]>;
+  setEnabled: (name: string, enabled: boolean) => Promise<boolean>;
+  saveRules: (rules: HookBlockRule[]) => Promise<HookBlockRule[]>;
+  test: () => Promise<{ ok: true; record: HookRunRecord } | { ok: false; error: string }>;
+  onChanged: (cb: (payload: { sessionId?: string }) => void) => () => void;
+}
+
 export interface SubagentsApi {
   getActivity: (parentSessionId: string, subagentSessionId: string) => Promise<SubagentActivity>;
   /** Goose has no per-delegate cancel: this sends session/cancel for the parent turn. */
@@ -482,6 +498,7 @@ export interface QoderApi {
   todos: TodosApi;
   subagents: SubagentsApi;
   recap: RecapApi;
+  hooks: HooksApi;
   knowledge: KnowledgeApi;
   mcp: McpApi;
   pet: PetApi;

@@ -10,6 +10,9 @@ import { SubagentCard } from './SubagentCard';
 import { useSettingsStore } from '../../store/settingsStore';
 import { splitToolsForSubagents } from './subagentGrouping';
 import { pickSubagentColor, subagentColorsForMessages } from './subagentColors';
+import { TurnHooks } from './TurnHooks';
+import { matchHookTurn, useHooksStore } from '../../store/hooksStore';
+import { SKEIN_HOOKS_PLUGIN_NAME } from '../../../shared/hooks';
 
 export interface TranscriptViewHandle {
   scrollToBottom: () => void;
@@ -30,6 +33,42 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
     );
 
     const subagentColors = useMemo(() => subagentColorsForMessages(messages), [messages]);
+    const hookTurns = useHooksStore((s) => (sessionId ? s.turnsBySession[sessionId] : undefined));
+    const hooksSnapshot = useHooksStore((s) => s.snapshot);
+    const loadHookTurns = useHooksStore((s) => s.loadTurns);
+    const loadHooksSnapshot = useHooksStore((s) => s.loadSnapshot);
+    const doneCount = messages.filter((m) => m.role === 'assistant' && m.status !== 'streaming').length;
+    useEffect(() => {
+      if (sessionId) void loadHookTurns(sessionId);
+    }, [sessionId, doneCount, loadHookTurns]);
+    useEffect(() => {
+      if (!hooksSnapshot) void loadHooksSnapshot();
+    }, [hooksSnapshot, loadHooksSnapshot]);
+    const hookTurnByMessage = useMemo(() => {
+      const out = new Map<string, ReturnType<typeof matchHookTurn>>();
+      const seen = new Map<string, number>();
+      let lastUser = '';
+      let occurrence = 0;
+      for (const m of messages) {
+        if (m.role === 'user') {
+          lastUser = m.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n').replace(/\s+/g, ' ').trim();
+          occurrence = seen.get(lastUser) ?? 0;
+          seen.set(lastUser, occurrence + 1);
+        } else if (lastUser && m.status !== 'streaming') {
+          out.set(m.id, matchHookTurn(hookTurns ?? [], lastUser, occurrence));
+        }
+      }
+      return out;
+    }, [messages, hookTurns]);
+    const lastDoneAssistantId = [...messages].reverse().find((m) => m.role === 'assistant' && m.status !== 'streaming')?.id;
+    const skeinHooks = hooksSnapshot?.plugins.find((p) => p.name === SKEIN_HOOKS_PLUGIN_NAME);
+    const hooksEmptyNote = !hooksSnapshot
+      ? undefined
+      : !hooksSnapshot.available
+        ? hooksSnapshot.unavailableReason
+        : skeinHooks && !skeinHooks.enabled
+          ? 'skein-hooks is turned off (Extensions → Hooks)'
+          : 'no hook events were recorded for this turn';
 
     const virtualizer = useVirtualizer({
       count: messages.length,
@@ -188,6 +227,12 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                       return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} />;
                     })}
 
+                    {hookTurnByMessage.has(msg.id) && (
+                      <TurnHooks
+                        turn={hookTurnByMessage.get(msg.id) ?? null}
+                        emptyNote={msg.id === lastDoneAssistantId ? hooksEmptyNote : undefined}
+                      />
+                    )}
                     {msg.status === 'aborted' && (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>
                         Generation stopped by user.

@@ -115,6 +115,10 @@ try {
   summary.sessionId = s.sessionId;
   const r1 = await request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: 'run the echo' }] });
   summary.stop1 = r1?.stopReason;
+  if (process.env.PROBE_REMOVE_BETWEEN === '1') {
+    fs.renameSync(candidates['p-root-agents'], path.join(outDir, 'p-root-agents-off'));
+    summary.removedRootPluginAfterTurn1 = true;
+  }
   const r2 = await request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: 'run FORBIDDEN echo' }] });
   summary.stop2 = r2?.stopReason;
 } catch (e) { summary.error = String(e.message); }
@@ -123,6 +127,7 @@ summary.toolResults = updates.filter((u) => u?.sessionUpdate === 'tool_call_upda
 const lines = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
 summary.loadedFrom = [...new Set(lines.map((l) => l.name))];
 summary.events = [...new Set(lines.map((l) => `${l.name}:${l.ev}`))];
+summary.rootPluginPrompts = lines.filter((l) => l.name === 'p-root-agents' && l.ev === 'UserPromptSubmit').map((l) => l.payload?.message);
 summary.sample = lines.slice(0, 3);
 fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2), 'utf8');
 console.log(JSON.stringify({ ...summary, sample: undefined }, null, 2));

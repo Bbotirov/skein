@@ -9,6 +9,7 @@ import {
 import qoduck2 from '../../../resources/branding/Qoduck02-D2T2IjPH.webp';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
+import { HooksOverview, useHooksCounter } from '../components/HooksPanels';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
@@ -184,6 +185,8 @@ export const ExtensionsView: React.FC = () => {
   const [selectedSkill, setSelectedSkill] = useState<SkillDescriptor | null>(null);
   const [showSkillForm, setShowSkillForm] = useState(false);
   const [showConnectorForm, setShowConnectorForm] = useState(false);
+  const hooksCounter = useHooksCounter(activeCwd);
+  const navigate = useAppStore((s) => s.navigate);
   const [skillName, setSkillName] = useState('');
   const [skillDesc, setSkillDesc] = useState('');
   const [skillBody, setSkillBody] = useState('');
@@ -242,7 +245,7 @@ export const ExtensionsView: React.FC = () => {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '14px 28px', overflowY: 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 18 }}>
-          {(['connectors', 'skills'] as const).map((k) => (
+          {(['connectors', 'skills', 'hooks'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -254,7 +257,7 @@ export const ExtensionsView: React.FC = () => {
                 color: tab === k ? 'var(--text-primary)' : 'var(--text-muted)',
               }}
             >
-              {k === 'connectors' ? t('views.extensionsConnectors') : t('views.extensionsSkills')}
+              {k === 'connectors' ? t('views.extensionsConnectors') : k === 'skills' ? t('views.extensionsSkills') : t('hooks.tab')}
             </button>
           ))}
         </div>
@@ -293,6 +296,23 @@ export const ExtensionsView: React.FC = () => {
               </button>
             </>
           )}
+          {tab === 'hooks' && (
+            <>
+              <span className="qv-btn" data-testid="hooks-counter" style={{ height: 32 }}>
+                {hooksCounter}
+              </span>
+              <button
+                type="button"
+                data-testid="hooks-open-settings"
+                className="qv-btn qv-btn-accent"
+                style={{ height: 32 }}
+                onClick={() => navigate('settings', { settingsTab: 'hooks' })}
+              >
+                {t('hooks.openSettings')}
+              </button>
+            </>
+          )}
+          {tab !== 'hooks' && (
           <button
             type="button"
             data-testid={tab === 'skills' ? 'skills-create-btn' : 'connectors-add-btn'}
@@ -308,6 +328,7 @@ export const ExtensionsView: React.FC = () => {
           >
             {tab === 'skills' ? t('views.addSkills') : t('views.addConnectors')}
           </button>
+          )}
         </div>
       </div>
 
@@ -375,7 +396,9 @@ export const ExtensionsView: React.FC = () => {
           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('views.extensionsBannerSub')}</div>
         </div>
 
-        {tab === 'connectors' ? (
+        {tab === 'hooks' ? (
+          <HooksOverview activeCwd={activeCwd} />
+        ) : tab === 'connectors' ? (
           <McpConnectorsPanel
             activeCwd={activeCwd}
             showAdd={showConnectorForm}

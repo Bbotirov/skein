@@ -23,6 +23,7 @@ export type SettingsPageId =
   | 'usage'
   | 'extensionManagement'
   | 'agent'
+  | 'hooks'
   | 'git'
   | 'worktrees'
   | 'workspaceIndex'
@@ -54,7 +55,7 @@ export interface ToastItem {
 interface AppState {
   activeView: MainView;
   settingsTab: SettingsPageId;
-  extensionsTab: 'skills' | 'connectors';
+  extensionsTab: 'skills' | 'connectors' | 'hooks';
   history: HistoryEntry[];
   historyIndex: number;
   leftSidebarCollapsed: boolean;
@@ -72,11 +73,11 @@ interface AppState {
     opts?: {
       settingsTab?: SettingsPageId;
       taskId?: string | null;
-      extensionsTab?: 'skills' | 'connectors';
+      extensionsTab?: 'skills' | 'connectors' | 'hooks';
     },
   ) => void;
   setSettingsTab: (tab: SettingsPageId) => void;
-  setExtensionsTab: (tab: 'skills' | 'connectors') => void;
+  setExtensionsTab: (tab: 'skills' | 'connectors' | 'hooks') => void;
   goBack: () => HistoryEntry | null;
   goForward: () => HistoryEntry | null;
   toggleLeftSidebar: () => void;

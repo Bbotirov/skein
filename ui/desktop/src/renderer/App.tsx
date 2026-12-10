@@ -799,6 +799,7 @@ export const App: React.FC = () => {
           'network',
           'extensionManagement',
           'agent',
+          'hooks',
           'git',
           'worktrees',
           'workspaceIndex',

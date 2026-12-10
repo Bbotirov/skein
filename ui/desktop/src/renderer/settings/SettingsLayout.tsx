@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Webhook,
   ArrowLeft,
   Search,
   User,
@@ -65,6 +66,7 @@ const GROUPS: SettingsGroup[] = [
     items: [
       { id: 'extensionManagement', Icon: LayoutGrid },
       { id: 'agent', Icon: Bot, beta: true },
+      { id: 'hooks', Icon: Webhook },
     ],
   },
   {
