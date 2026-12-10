@@ -122,6 +122,8 @@ interface SessionState {
   sendMessageToTask: (taskId: string, prompt: string, attachments?: MessageAttachment[]) => Promise<void>;
   stopTask: (taskId: string) => void;
   compactTask: (taskId: string) => Promise<void>;
+  /** `/clear`: a new Goose session with the same workspace, model and effort; the old one stays in history. */
+  clearTask: (taskId: string) => Promise<TaskItem>;
   exportTask: (taskId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
   applyStreamEvent: (ev: StreamEvent) => void;
   seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
@@ -148,6 +150,12 @@ interface SessionState {
   addAutomation: (item: Omit<AutomationItem, 'id'>) => void;
   toggleAutomation: (id: string) => void;
   deleteAutomation: (id: string) => void;
+}
+
+export const TURN_RUNNING_ERROR = 'Stop the current turn first';
+
+export function isTaskBusy(task: Pick<TaskItem, 'status'>): boolean {
+  return task.status === 'running' || task.status === 'waiting';
 }
 
 function summaryToTaskItem(s: SessionSummary): TaskItem {
@@ -700,7 +708,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   compactTask: async (taskId) => {
     if (typeof window === 'undefined' || !window.qoder?.sessions) return;
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    if (isTaskBusy(task)) throw new Error(TURN_RUNNING_ERROR);
     await get().sendMessageToTask(taskId, '/compact');
+  },
+
+  clearTask: async (taskId) => {
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task) throw new Error(`Unknown task ${taskId}`);
+    if (isTaskBusy(task)) throw new Error(TURN_RUNNING_ERROR);
+    const created = await get().createTask('', {
+      workspaceId: task.workspaceId,
+      cwd: task.cwd,
+      skipSend: true,
+      modelId: task.modelId,
+      effort: task.effort,
+      systemPrompt: task.systemPrompt,
+      allowedTools: task.allowedTools,
+    });
+    get().renameTask(created.id, task.title);
+    return get().tasks.find((t) => t.id === created.id) ?? created;
   },
 
   exportTask: async (taskId, format = 'markdown') => {

@@ -58,6 +58,13 @@ export const ru = {
     pinItems: 'Закрепить разделы панели',
     importSession: 'Импорт сессии или проекта',
   },
+  taskActions: {
+    compact: 'Сжать контекст',
+    clear: 'Очистить разговор',
+    compacting: 'Сжимаю контекст…',
+    cleared: 'Разговор очищен — прежняя сессия сохранена',
+    stopFirst: 'Сначала остановите текущий ход',
+  },
   taskMenu: {
     rename: 'Переименовать',
     pinGlobally: 'Закрепить',

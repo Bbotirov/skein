@@ -8,6 +8,7 @@ import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { TaskHeader } from '../components/TaskHeader';
 import { RightDock } from '../components/RightDock';
 import { Composer } from '../components/Composer';
+import { useTaskContextActions } from '../components/useTaskContextActions';
 import { ApprovalBanner } from '../components/ApprovalBanner';
 import { TodoPlanPanel } from '../components/TodoPlanPanel';
 import { TranscriptView, type TranscriptViewHandle } from '../components/transcript/TranscriptView';
@@ -26,6 +27,7 @@ export const ChatView: React.FC = () => {
   const stopTask = useSessionStore((s) => s.stopTask);
 
   const task = tasks.find((x) => x.id === activeTaskId) ?? tasks.find((x) => !x.archived) ?? null;
+  const contextActions = useTaskContextActions(task?.id);
 
   useEffect(() => {
     const resetDrag = () => {
@@ -159,6 +161,8 @@ export const ChatView: React.FC = () => {
               onSend={(prompt, attachments) => sendMessageToTask(task.id, prompt, attachments)}
               onStop={() => stopTask(task.id)}
               onScrollToBottom={() => transcriptRef.current?.scrollToBottom()}
+              onCompact={() => void contextActions.compact()}
+              onClear={() => void contextActions.clear()}
             />
           </div>
         </div>

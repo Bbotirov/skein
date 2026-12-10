@@ -24,6 +24,7 @@ import {
   File as FileIcon,
   GripVertical,
   Upload,
+  Minimize2,
 } from 'lucide-react';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
@@ -893,6 +894,27 @@ export const Composer: React.FC<ComposerProps> = ({
             </span>
             <span className="menu-shortcut">Shift+Shift</span>
           </button>
+          {onCompact && (
+            <button
+              type="button"
+              className="menu-item"
+              data-testid="composer-plus-compact"
+              aria-disabled={isStreaming}
+              title={isStreaming ? t('taskActions.stopFirst') : undefined}
+              style={isStreaming ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+              onClick={() => {
+                if (isStreaming) return;
+                setOpenMenu(null);
+                onCompact();
+              }}
+            >
+              <span className="menu-item-left">
+                <Minimize2 size={14} />
+                <span>{t('taskActions.compact')}</span>
+              </span>
+              <span className="menu-shortcut">/compact</span>
+            </button>
+          )}
 
           <div className="menu-separator" />
 

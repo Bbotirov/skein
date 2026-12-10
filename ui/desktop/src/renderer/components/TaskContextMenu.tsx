@@ -13,10 +13,13 @@ import {
   Archive,
   Trash2,
   History,
+  Minimize2,
+  Eraser,
 } from 'lucide-react';
 import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
+import { useTaskContextActions } from './useTaskContextActions';
 
 export interface TaskContextMenuProps {
   task: TaskItem;
@@ -38,7 +41,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const togglePinTask = useSessionStore((s) => s.togglePinTask);
   const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
   const forkTask = useSessionStore((s) => s.forkTask);
-  const compactTask = useSessionStore((s) => s.compactTask);
+  const contextActions = useTaskContextActions(task.id);
   const exportTask = useSessionStore((s) => s.exportTask);
   const archiveTask = useSessionStore((s) => s.archiveTask);
   const deleteTask = useSessionStore((s) => s.deleteTask);
@@ -213,17 +216,36 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
               type="button"
               className="menu-item"
               data-testid="task-context-compact"
+              aria-disabled={contextActions.busy}
+              title={contextActions.busy ? t('taskActions.stopFirst') : undefined}
+              style={contextActions.busy ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
               onClick={() => {
-                pushToast('Compacting context…');
-                void compactTask(task.id).catch((err: unknown) =>
-                  pushToast(err instanceof Error ? err.message : String(err), 'error'),
-                );
+                if (contextActions.busy) return;
+                void contextActions.compact();
                 onClose();
               }}
             >
               <span className="menu-item-left">
-                <Archive size={14} />
-                <span>Compact context</span>
+                <Minimize2 size={14} />
+                <span>{t('taskActions.compact')}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              data-testid="task-context-clear"
+              aria-disabled={contextActions.busy}
+              title={contextActions.busy ? t('taskActions.stopFirst') : undefined}
+              style={contextActions.busy ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+              onClick={() => {
+                if (contextActions.busy) return;
+                void contextActions.clear();
+                onClose();
+              }}
+            >
+              <span className="menu-item-left">
+                <Eraser size={14} />
+                <span>{t('taskActions.clear')}</span>
               </span>
             </button>
           </div>

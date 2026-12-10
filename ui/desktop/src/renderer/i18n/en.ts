@@ -58,6 +58,13 @@ export const en = {
     pinItems: 'Pin navigation items',
     importSession: 'Import session or workspace',
   },
+  taskActions: {
+    compact: 'Compact context',
+    clear: 'Clear conversation',
+    compacting: 'Compacting context…',
+    cleared: 'Conversation cleared — previous session saved',
+    stopFirst: 'Stop the current turn first',
+  },
   taskMenu: {
     rename: 'Rename',
     pinGlobally: 'Pin globally',

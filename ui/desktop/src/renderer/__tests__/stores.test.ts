@@ -49,4 +49,24 @@ describe('appStore & sessionStore', () => {
     updated = useSessionStore.getState().tasks.find((x) => x.id === created.id);
     expect(updated?.archived).toBe(false);
   });
+
+  it('/clear opens a new session with the same workspace, model and effort and keeps the old one', async () => {
+    const session = useSessionStore.getState();
+    const original = await session.createTask('Keep me', { cwd: 'C:/work/demo', skipSend: true, effort: 'high' });
+    useSessionStore.setState((s) => ({ tasks: s.tasks.map((t) => (t.id === original.id ? { ...t, status: 'running' } : t)) }));
+    await expect(useSessionStore.getState().clearTask(original.id)).rejects.toThrow('Stop the current turn first');
+    await expect(useSessionStore.getState().compactTask(original.id)).resolves.toBeUndefined();
+    useSessionStore.setState((s) => ({ tasks: s.tasks.map((t) => (t.id === original.id ? { ...t, status: 'idle' } : t)) }));
+
+    const cleared = await useSessionStore.getState().clearTask(original.id);
+    expect(cleared.id).not.toBe(original.id);
+    expect(cleared.cwd).toBe('C:/work/demo');
+    expect(cleared.modelId).toBe(original.modelId);
+    expect(cleared.effort).toBe('high');
+    expect(cleared.title).toBe(original.title);
+    expect(cleared.messages).toEqual([]);
+    const ids = useSessionStore.getState().tasks.map((t) => t.id);
+    expect(ids).toContain(original.id);
+    expect(useSessionStore.getState().activeTaskId).toBe(cleared.id);
+  });
 });
