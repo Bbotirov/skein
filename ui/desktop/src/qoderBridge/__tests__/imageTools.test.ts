@@ -144,6 +144,14 @@ describe('image generation providers', () => {
       outDir,
     });
     expect(nim.provider).toBe('nvidia');
+    await expect(
+      generateImage({
+        prompt: 'nim gone',
+        env: { SKEIN_IMAGE_GEN_PROVIDER: 'nvidia', NVIDIA_API_KEY: KEY, SKEIN_IMAGE_GEN_BASE_URL: 'http://127.0.0.1:1/retired' },
+        fetchImpl: fakeFetch([]),
+        outDir,
+      }),
+    ).rejects.toThrow(/HTTP 404 .*not available for the key's account.*SKEIN_IMAGE_GEN_BASE_URL/);
     const a1111 = await generateImage({
       prompt: 'a1111',
       size: '512x512',

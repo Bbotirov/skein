@@ -117,6 +117,18 @@ export function parseSerpApiImages(json) {
     .filter(Boolean);
 }
 
+// NIM answers 404 when the key's account has no access to the function and 410 once a model is retired.
+async function nvidiaJson(call) {
+  try {
+    return await call();
+  } catch (err) {
+    const m = /^HTTP (404|410) /.exec(err instanceof Error ? err.message : '');
+    if (!m) throw err;
+    const why = m[1] === '410' ? 'this NVIDIA model has been retired' : 'this NVIDIA model is not available for the key\'s account';
+    throw new Error(`${err.message}: ${why}. Set SKEIN_IMAGE_GEN_BASE_URL to a model your NVIDIA account can call, or pick another provider in Settings → Network.`);
+  }
+}
+
 async function getJson(fetchImpl, url, init, signal, timeoutMs) {
   const resp = await fetchImpl(url, { ...init, signal: anySignal(signal, timeoutMs) });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${hostOf(url)}`);
@@ -296,7 +308,7 @@ export async function generateImage({ prompt, size, env = process.env, fetchImpl
     else if (item?.url) bytes = await downloadBytes(fetchImpl, item.url, signal);
     else throw new Error('the provider response has no image (data[0].b64_json or data[0].url)');
   } else if (cfg.provider === 'nvidia') {
-    const json = await getJson(
+    const json = await nvidiaJson(() => getJson(
       fetchImpl,
       cfg.baseUrl,
       {
@@ -306,7 +318,7 @@ export async function generateImage({ prompt, size, env = process.env, fetchImpl
       },
       signal,
       GEN_TIMEOUT_MS,
-    );
+    ));
     bytes = decodeBase64Image(json?.artifacts?.[0]?.base64 ?? json?.image);
   } else if (cfg.provider === 'a1111') {
     const json = await getJson(
