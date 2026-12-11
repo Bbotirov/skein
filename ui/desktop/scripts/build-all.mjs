@@ -62,6 +62,7 @@ async function buildAll() {
           id === 'electron' ||
           id.startsWith('electron/') ||
           id === 'electron-squirrel-startup' ||
+          id === 'node-pty' ||
           nodeBuiltins.has(id),
       },
     },
