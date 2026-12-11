@@ -1188,7 +1188,7 @@ class QoderBridgeRuntime {
         );
 
         await this.checkpoints
-          .snapshot(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd), 'Before prompt')
+          .markTurnBase(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd))
           .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
         const response = await host.promptSession(req.sessionId, promptBlocks);
         usageTurn.inputTokens = response.usage?.inputTokens ?? 0;
@@ -3190,6 +3190,12 @@ class QoderBridgeRuntime {
       return this.usage.report({});
     });
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_LIST, (_ev, sessionId: string) => this.checkpoints.list(sessionId));
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_TURN_CHANGES, (_ev, sessionId: string) => this.checkpoints.turnChanges(sessionId));
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_FILE_DIFF, (_ev, sessionId: string, file: string) => this.checkpoints.fileDiff(sessionId, file));
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_REJECT_FILE, (_ev, sessionId: string, file: string) => this.checkpoints.rejectFile(sessionId, file));
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_REJECT_ALL, (_ev, sessionId: string, files: string[]) =>
+      this.checkpoints.rejectAll(sessionId, Array.isArray(files) ? files.map(String) : []),
+    );
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_CREATE, (_ev, sessionId: string) =>
       this.checkpoints.snapshot(
         sessionId,

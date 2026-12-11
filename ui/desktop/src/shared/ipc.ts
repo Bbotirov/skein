@@ -5,7 +5,7 @@ import type {
   AutomationsSnapshot,
   AutomationUpdateInput,
 } from './automations';
-import type { CheckpointRecord, CheckpointRestoreResult } from './checkpoints';
+import type { CheckpointRecord, CheckpointRestoreResult, TurnChanges, TurnFileDiff } from './checkpoints';
 import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
@@ -196,6 +196,10 @@ export const IPC_CHANNELS = {
   USAGE_CHANGED: 'usage:changed',
   CHECKPOINTS_CREATE: 'checkpoints:create',
   CHECKPOINTS_RESTORE: 'checkpoints:restore',
+  CHECKPOINTS_TURN_CHANGES: 'checkpoints:turn-changes',
+  CHECKPOINTS_FILE_DIFF: 'checkpoints:file-diff',
+  CHECKPOINTS_REJECT_FILE: 'checkpoints:reject-file',
+  CHECKPOINTS_REJECT_ALL: 'checkpoints:reject-all',
 
 
   ENGINE_STATUS: 'engine:status',
@@ -504,6 +508,10 @@ export interface CheckpointsApi {
   list: (sessionId: string) => Promise<CheckpointRecord[]>;
   create: (sessionId: string) => Promise<CheckpointRecord | null>;
   restore: (sessionId: string, checkpointId: string) => Promise<CheckpointRestoreResult>;
+  turnChanges: (sessionId: string) => Promise<TurnChanges>;
+  fileDiff: (sessionId: string, path: string) => Promise<TurnFileDiff>;
+  rejectFile: (sessionId: string, path: string) => Promise<{ path: string; action: 'restored' | 'removed' }>;
+  rejectAll: (sessionId: string, paths: string[]) => Promise<Array<{ path: string; action: 'restored' | 'removed' }>>;
 }
 
 export interface EngineStatusDto {

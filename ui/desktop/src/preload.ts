@@ -580,6 +580,10 @@ const qoderAPI: QoderApi = {
     create: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_CREATE, sessionId),
     restore: (sessionId, checkpointId) =>
       ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_RESTORE, sessionId, checkpointId),
+    turnChanges: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_TURN_CHANGES, sessionId),
+    fileDiff: (sessionId, file) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_FILE_DIFF, sessionId, file),
+    rejectFile: (sessionId, file) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_REJECT_FILE, sessionId, file),
+    rejectAll: (sessionId, files) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_REJECT_ALL, sessionId, files),
   },
   engine: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),

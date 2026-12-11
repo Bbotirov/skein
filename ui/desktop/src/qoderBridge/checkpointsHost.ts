@@ -3,7 +3,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CheckpointRecord, CheckpointRestoreResult } from '../shared/checkpoints';
+import {
+  DIFF_FILE_LIMIT,
+  parseTurnChanges,
+  sortTurnChanges,
+  type CheckpointRecord,
+  type CheckpointRestoreResult,
+  type TurnChanges,
+  type TurnFileChange,
+  type TurnFileDiff,
+} from '../shared/checkpoints';
 import { writeUtf8NoBom } from './providerConfig';
 
 export const MAX_CHECKPOINTS_PER_SESSION = 50;
@@ -33,6 +42,8 @@ const GIT_IDENTITY = {
 interface SessionFile {
   cwd: string;
   checkpoints: CheckpointRecord[];
+  /** Checkpoint taken right before the latest prompt: the base of the turn's diff review. */
+  turnBaseId?: string;
 }
 
 export interface CheckpointsHostOptions {
@@ -112,6 +123,126 @@ export class CheckpointsHost {
     });
   }
 
+  /** Forced snapshot before a prompt; the newest checkpoint (new or unchanged) becomes the turn base. */
+  public markTurnBase(sessionId: string, cwd: string): Promise<CheckpointRecord | null> {
+    if (!CheckpointsHost.isSafeWorkTree(cwd)) return Promise.resolve(null);
+    this.lastSnapshotAt.set(sessionId, this.now());
+    return this.enqueue(sessionId, async () => {
+      await this.doSnapshot(sessionId, cwd, 'Before prompt');
+      const state = this.readSession(sessionId);
+      const base = state.checkpoints[state.checkpoints.length - 1];
+      if (!base) return null;
+      state.turnBaseId = base.id;
+      this.writeSession(sessionId, state);
+      return base;
+    });
+  }
+
+  private turnBase(sessionId: string): { state: SessionFile; base: CheckpointRecord } | null {
+    const state = this.readSession(sessionId);
+    const base = state.checkpoints.find((c) => c.id === state.turnBaseId);
+    if (!base || !CheckpointsHost.isSafeWorkTree(state.cwd)) return null;
+    return { state, base };
+  }
+
+  /** Files that differ between the turn base and the working tree now. */
+  public turnChanges(sessionId: string): Promise<TurnChanges> {
+    return this.enqueue(sessionId, async () => {
+      const tb = this.turnBase(sessionId);
+      if (!tb) return { sessionId, baseCheckpointId: null, baseLabel: null, files: [] };
+      const env = await this.ensureRepo(sessionId, tb.state.cwd);
+      await this.run(env, ['add', '-A', '--ignore-errors', '.']).catch(() => this.run(env, ['add', '-A', '.']));
+      const numstat = await this.run(env, ['diff', '--cached', '--numstat', '-z', '--no-renames', tb.base.commit]);
+      const names = await this.run(env, ['diff', '--cached', '--name-status', '-z', '--no-renames', tb.base.commit]);
+      const rows = parseTurnChanges(numstat, names);
+      const files: TurnFileChange[] = [];
+      for (const r of rows) {
+        const abs = path.join(tb.state.cwd, r.path);
+        let mtimeMs = this.now();
+        let size = 0;
+        try {
+          const st = fs.statSync(abs);
+          mtimeMs = st.mtimeMs;
+          size = st.size;
+        } catch {
+          // deleted
+        }
+        const baseSize = r.status === 'added' ? 0 : await this.blobSize(env, tb.base.commit, r.path);
+        files.push({ ...r, mtimeMs: Math.round(mtimeMs), large: !r.binary && Math.max(size, baseSize) > DIFF_FILE_LIMIT });
+      }
+      return { sessionId, baseCheckpointId: tb.base.id, baseLabel: tb.base.label, files: sortTurnChanges(files) };
+    });
+  }
+
+  public fileDiff(sessionId: string, relPath: string): Promise<TurnFileDiff> {
+    return this.enqueue(sessionId, async () => {
+      const tb = this.turnBase(sessionId);
+      if (!tb) throw new Error('No turn to review');
+      const file = this.safeRel(tb.state.cwd, relPath);
+      const env = await this.ensureRepo(sessionId, tb.state.cwd);
+      await this.run(env, ['add', '-A', '--ignore-errors', '--', file]).catch(() => undefined);
+      const [row] = parseTurnChanges(
+        await this.run(env, ['diff', '--cached', '--numstat', '-z', '--no-renames', tb.base.commit, '--', file]),
+        await this.run(env, ['diff', '--cached', '--name-status', '-z', '--no-renames', tb.base.commit, '--', file]),
+      );
+      if (!row) return { path: file, status: 'modified', unavailable: null, diff: '' };
+      if (row.binary) return { path: file, status: row.status, unavailable: 'binary', diff: '' };
+      let size = 0;
+      try {
+        size = fs.statSync(path.join(tb.state.cwd, file)).size;
+      } catch {
+        // deleted
+      }
+      const baseSize = row.status === 'added' ? 0 : await this.blobSize(env, tb.base.commit, file);
+      if (Math.max(size, baseSize) > DIFF_FILE_LIMIT) return { path: file, status: row.status, unavailable: 'large', diff: '' };
+      const diff = await this.run(env, ['diff', '--cached', '--no-color', '--no-renames', '-U3', tb.base.commit, '--', file]);
+      return { path: file, status: row.status, unavailable: null, diff };
+    });
+  }
+
+  /** Puts one file back to the turn base: restores modified/deleted files, removes added ones. */
+  public rejectFile(sessionId: string, relPath: string): Promise<{ path: string; action: 'restored' | 'removed' }> {
+    return this.enqueue(sessionId, () => this.doRejectFile(sessionId, relPath));
+  }
+
+  public rejectAll(sessionId: string, relPaths: string[]): Promise<Array<{ path: string; action: 'restored' | 'removed' }>> {
+    return this.enqueue(sessionId, async () => {
+      const out: Array<{ path: string; action: 'restored' | 'removed' }> = [];
+      for (const p of relPaths) out.push(await this.doRejectFile(sessionId, p));
+      return out;
+    });
+  }
+
+  private async doRejectFile(sessionId: string, relPath: string): Promise<{ path: string; action: 'restored' | 'removed' }> {
+    const tb = this.turnBase(sessionId);
+    if (!tb) throw new Error('No turn to review');
+    const file = this.safeRel(tb.state.cwd, relPath);
+    const env = await this.ensureRepo(sessionId, tb.state.cwd);
+    const inBase = (await this.run(env, ['ls-tree', '--name-only', tb.base.commit, '--', file])).trim() !== '';
+    if (inBase) {
+      await this.run(env, ['checkout', tb.base.commit, '--', file]);
+      return { path: file, action: 'restored' };
+    }
+    await fs.promises.rm(path.join(tb.state.cwd, file), { force: true });
+    await this.run(env, ['rm', '--cached', '--quiet', '--ignore-unmatch', '--', file]).catch(() => undefined);
+    return { path: file, action: 'removed' };
+  }
+
+  private safeRel(cwd: string, relPath: string): string {
+    const abs = path.resolve(cwd, relPath);
+    const rel = path.relative(path.resolve(cwd), abs);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Path is outside the task folder: ${relPath}`);
+    return rel.replace(/\\/g, '/');
+  }
+
+  private async blobSize(env: NodeJS.ProcessEnv, commit: string, file: string): Promise<number> {
+    try {
+      return Number((await this.run(env, ['cat-file', '-s', `${commit}:${file}`])).trim()) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
   /**
    * Drops a session's checkpoints. Waits for a snapshot still running for that session (its git
    * process holds files open on Windows) and retries the delete; never throws, so deleting the
@@ -156,7 +287,11 @@ export class CheckpointsHost {
   private readSession(sessionId: string): SessionFile {
     try {
       const raw = JSON.parse(fs.readFileSync(this.stateFile(sessionId), 'utf8')) as SessionFile;
-      return { cwd: raw.cwd ?? '', checkpoints: Array.isArray(raw.checkpoints) ? raw.checkpoints : [] };
+      return {
+        cwd: raw.cwd ?? '',
+        checkpoints: Array.isArray(raw.checkpoints) ? raw.checkpoints : [],
+        ...(typeof raw.turnBaseId === 'string' ? { turnBaseId: raw.turnBaseId } : {}),
+      };
     } catch {
       return { cwd: '', checkpoints: [] };
     }

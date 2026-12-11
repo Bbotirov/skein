@@ -12,6 +12,7 @@ import { useTaskContextActions } from '../components/useTaskContextActions';
 import { ApprovalBanner } from '../components/ApprovalBanner';
 import { TodoPlanPanel } from '../components/TodoPlanPanel';
 import { PlanCard } from '../components/PlanCard';
+import { ChangesPanel } from '../components/ChangesPanel';
 import { TranscriptView, type TranscriptViewHandle } from '../components/transcript/TranscriptView';
 
 export const ChatView: React.FC = () => {
@@ -154,6 +155,7 @@ export const ChatView: React.FC = () => {
 
           <div style={{ padding: '0 24px 14px' }}>
             <TodoPlanPanel taskId={task.id} />
+            <ChangesPanel taskId={task.id} busy={task.status === 'running' || task.status === 'waiting'} />
             <PlanCard taskId={task.id} />
             <ApprovalBanner taskId={task.id} />
             <Composer

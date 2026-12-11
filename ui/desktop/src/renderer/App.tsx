@@ -3,6 +3,7 @@ import { useAppStore, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
 import { useGoalStore } from './store/goalStore';
+import { useChangesStore } from './store/changesStore';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -55,6 +56,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     const unsubStream = window.qoder.chat.onStreamEvent((ev) => {
       applyStreamEvent(ev);
+      if (ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error') {
+        void useChangesStore.getState().refresh(ev.sessionId, { newTurn: true });
+      }
     });
     const unsubApproval = window.qoder.tools?.onApprovalRequest
       ? window.qoder.tools.onApprovalRequest((req) => setPendingApproval(req))

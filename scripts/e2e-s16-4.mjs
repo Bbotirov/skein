@@ -805,9 +805,71 @@ async function verifyGoalAfterRestart(ctx, page) {
   log('Phase B: goal persisted');
 }
 
+// ---------- C: diff review ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, stats, reply }) => {
+  if (!userText.includes('S16_4_DIFF')) return false;
+  const writes = [
+    [path.join(stats.cwd, 'diff-new.txt'), 'brand new file S16_4_DIFF_NEW\nline two\n'],
+    [path.join(stats.cwd, 'src', 'keep.txt'), 'keep me\nedited by the agent S16_4_DIFF_EDIT\n'],
+  ];
+  if (toolTurns.length < writes.length) {
+    const [file, content] = writes[toolTurns.length];
+    writeToolCall(body, reply, file, content);
+    return true;
+  }
+  reply.text('Wrote two files. S16_4_DIFF_DONE');
+  return true;
+});
+
+async function scenarioDiffReview(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario diff-review: two files written, reject one, accept the other');
+  const newFile = path.join(ctx.defaultCwd, 'diff-new.txt');
+  const editFile = path.join(ctx.defaultCwd, 'src', 'keep.txt');
+  fs.writeFileSync(editFile, 'keep me\n');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'Write two files S16_4_DIFF', /S16_4_DIFF_DONE/);
+  assert.ok(fs.existsSync(newFile) && fs.readFileSync(editFile, 'utf8').includes('S16_4_DIFF_EDIT'), 'agent wrote both files');
+
+  const panel = page.locator('[data-testid="changes-panel"]');
+  await panel.waitFor({ state: 'visible', timeout: 15000 });
+  assert.match(await page.locator('[data-testid="changes-count"]').innerText(), /Changes · 2 files/);
+  await page.locator('[data-testid="changes-toggle"]').click();
+  const rows = page.locator('[data-testid="changes-file"]');
+  await poll(async () => (await rows.count()) === 2, { timeoutMs: 5000, label: 'two changed files' });
+  const byPath = async (p) => page.locator(`[data-testid="changes-file"][data-path="${p}"]`);
+  const newRow = await byPath('diff-new.txt');
+  const editRow = await byPath('src/keep.txt');
+  assert.equal(await newRow.getAttribute('data-status'), 'added');
+  assert.equal(await editRow.getAttribute('data-status'), 'modified');
+  assert.match(await newRow.innerText(), /\+2/);
+
+  await editRow.locator('.changes-file-main').click();
+  const diff = page.locator('[data-testid="changes-diff"]');
+  await diff.waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => (await diff.locator('[data-kind="add"]').allInnerTexts()).some((l) => l.includes('S16_4_DIFF_EDIT')), { timeoutMs: 5000, label: 'diff add line' });
+  assert.ok((await diff.locator('[data-kind="ctx"]').allInnerTexts()).some((l) => l.includes('keep me')), 'context line shown');
+  await shot(page, 'S16-4-03-diff.png');
+  ctx.shots.push('S16-4-03-diff.png');
+
+  await newRow.locator('[data-testid="changes-file-reject"]').click();
+  await poll(async () => (await rows.count()) === 1, { timeoutMs: 10000, label: 'rejected file left the list' });
+  assert.equal(fs.existsSync(newFile), false, 'Reject removed the new file');
+  assert.ok(fs.readFileSync(editFile, 'utf8').includes('S16_4_DIFF_EDIT'), 'the other file is untouched');
+  assert.match(await page.locator('[data-testid="changes-count"]').innerText(), /Changes · 1 file\b/);
+
+  await editRow.locator('[data-testid="changes-file-accept"]').click();
+  await editRow.locator('[data-testid="changes-file-reviewed"]').waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await editRow.getAttribute('data-reviewed'), 'true');
+  assert.ok(fs.readFileSync(editFile, 'utf8').includes('S16_4_DIFF_EDIT'), 'Accept keeps the file');
+  assert.ok(await page.locator('[data-testid="changes-reject-all"]').isDisabled(), 'nothing left to reject');
+  log('Scenario diff-review PASS');
+}
+
 const SCENARIOS = [
   { id: 'plan-mode', run: scenarioPlanMode },
   { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
+  { id: 'diff-review', run: scenarioDiffReview },
 ];
 
 async function main() {
