@@ -54,6 +54,9 @@ export interface TaskItem {
   archived: boolean;
   isSideTask?: boolean;
   parentSessionId?: string | null;
+  isBranch?: boolean;
+  fileAccess?: 'workspace' | 'all';
+  readOnlyRoots?: string[];
   systemPrompt?: string;
   allowedTools?: string[];
   modelId: string;
@@ -123,6 +126,8 @@ interface SessionState {
   setActiveTaskId: (id: string | null) => void;
   loadTask: (taskId: string) => Promise<void>;
   forkTask: (taskId: string) => Promise<string | null>;
+  /** S18-D: new task with this task's history up to message `index` (inclusive). */
+  branchTask: (taskId: string, index: number) => Promise<string>;
   createTask: (
     prompt: string,
     opts?: {
@@ -194,6 +199,9 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     archived: s.archived,
     isSideTask: s.isSideTask,
     parentSessionId: s.parentSessionId ?? null,
+    isBranch: s.isBranch,
+    fileAccess: s.fileAccess ?? 'workspace',
+    readOnlyRoots: s.readOnlyRoots,
     systemPrompt: s.systemPrompt,
     allowedTools: s.allowedTools,
     modelId: s.modelId,
@@ -627,6 +635,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }));
     void get().refreshDailyCounts();
     return forkedTask.id;
+  },
+
+  branchTask: async (taskId, index) => {
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task) throw new Error(`Unknown task ${taskId}`);
+    if (isTaskBusy(task)) throw new Error(TURN_RUNNING_ERROR);
+    const detail = await window.qoder.sessions.branch(
+      taskId,
+      index,
+      task.messages.map((m) => m.role),
+    );
+    const branch: TaskItem = { ...summaryToTaskItem(detail), messages: detail.messages, loaded: true, status: 'idle', queuedPrompts: [] };
+    set((s) => ({
+      tasks: [branch, ...s.tasks.filter((t) => t.id !== branch.id)],
+      activeTaskId: branch.id,
+      selectedModelId: detail.modelId,
+      selectedEffort: detail.reasoningEffort,
+      activeAvailableEfforts: detail.availableEfforts,
+    }));
+    void get().refreshDailyCounts();
+    return branch.id;
   },
 
   createTask: async (prompt, opts) => {

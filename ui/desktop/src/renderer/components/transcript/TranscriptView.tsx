@@ -14,6 +14,7 @@ import { TurnHooks } from './TurnHooks';
 import { matchHookTurn, useHooksStore } from '../../store/hooksStore';
 import { SKEIN_HOOKS_PLUGIN_NAME } from '../../../shared/hooks';
 import { MessageActions } from './MessageActions';
+import { MessageContextMenu } from './MessageContextMenu';
 import { useSessionStore } from '../../store/sessionStore';
 
 export interface TranscriptViewHandle {
@@ -99,6 +100,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
     const searchFocus = useSessionStore((s) => s.searchFocus);
     // The needle, not a message id: replaying a session after navigation gives messages new ids.
     const [flashNeedle, setFlashNeedle] = React.useState<string | null>(null);
+    const [contextMenu, setContextMenu] = React.useState<{ index: number; left: number; top: number } | null>(null);
     const [flashing, setFlashing] = React.useState(false);
     const flashIdx = useMemo(() => {
       if (!flashNeedle) return -1;
@@ -198,6 +200,17 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                 data-search-hit={flashId === msg.id ? 'true' : undefined}
                 className={flashing && flashId === msg.id ? 'search-flash' : undefined}
                 ref={virtualizer.measureElement}
+                onContextMenu={(e) => {
+                  if (!sessionId || msg.status === 'streaming') return;
+                  const selection = window.getSelection()?.toString() ?? '';
+                  if (selection.trim()) return;
+                  e.preventDefault();
+                  setContextMenu({
+                    index: virtualRow.index,
+                    left: Math.min(e.clientX, window.innerWidth - 270),
+                    top: Math.min(e.clientY, window.innerHeight - 100),
+                  });
+                }}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -317,6 +330,15 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
             );
           })}
         </div>
+        {contextMenu && messages[contextMenu.index] && (
+          <MessageContextMenu
+            messages={messages}
+            index={contextMenu.index}
+            sessionId={sessionId}
+            position={{ left: contextMenu.left, top: contextMenu.top }}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
       </div>
     );
   },

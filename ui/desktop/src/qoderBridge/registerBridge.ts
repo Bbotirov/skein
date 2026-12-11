@@ -144,6 +144,7 @@ import type { HookBlockRule } from '../shared/hooks';
 import { AttentionHost } from './attentionHost';
 import { ShareHost } from './shareHost';
 import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
+import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
@@ -405,6 +406,7 @@ class QoderBridgeRuntime {
       archived: uiMeta?.archived ?? false,
       isSideTask: uiMeta?.isSideTask,
       parentSessionId: uiMeta?.parentSessionId ?? null,
+      ...s18MetaFields(uiMeta),
       systemPrompt: uiMeta?.systemPrompt,
       allowedTools: uiMeta?.allowedTools,
       draft: uiMeta?.draft,
@@ -635,7 +637,43 @@ class QoderBridgeRuntime {
     return this.shareHost;
   }
 
+  private async branchSession(sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>): Promise<SessionDetail> {
+    if (this.activeRuns.has(sessionId)) throw new Error('Stop the current turn first');
+    const host = await this.ensureAcp();
+    const exported = JSON.parse((await host.exportSession(sessionId, 'json')).data) as Record<string, unknown>;
+    const conversation = Array.isArray(exported.conversation) ? (exported.conversation as GooseConversationMessage[]) : [];
+    const cut = branchCutIndex(conversation, uiRoles, uiIndex);
+    const source = this.uiStore.getSessionMeta(sessionId);
+    const title = branchTitle(source?.title || String(exported.name ?? '') || 'Task');
+    const imported = await host.importSession(JSON.stringify(buildBranchImport(exported, cut, title)));
+    const branchId = imported.sessionId;
+    await host.renameSession(branchId, title).catch(() => undefined);
+    const settings = this.uiStore.getSettings();
+    this.uiStore.upsertSessionMeta(branchId, {
+      title,
+      cwd: source?.cwd ?? (typeof exported.working_dir === 'string' ? exported.working_dir : undefined),
+      workspaceId: source?.workspaceId ?? null,
+      modelId: source?.modelId || settings.model.defaultModelId,
+      reasoningEffort: source?.reasoningEffort || settings.model.defaultReasoningEffort,
+      contextWindow: source?.contextWindow ?? 200000,
+      contextPercent: 0,
+      parentSessionId: sessionId,
+      isBranch: true,
+      systemPrompt: source?.systemPrompt,
+      allowedTools: source?.allowedTools,
+      fileAccess: source?.fileAccess,
+      readOnlyRoots: source?.readOnlyRoots,
+      createdAt: new Date().toISOString(),
+    });
+    const detail = await this.loadSessionDetail(branchId);
+    if (!detail) throw new Error('The branch was created but could not be opened');
+    return detail;
+  }
+
   private registerS18Ipc(): void {
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_BRANCH, (_ev, sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) =>
+      this.branchSession(sessionId, uiIndex, uiRoles),
+    );
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_DEFAULT_DIR, () => this.getShareHost().defaultDir());
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_PREVIEW, (_ev, doc: ShareDoc, format: ShareFormat, includeImages: boolean) =>
       this.getShareHost().preview(doc, format, Boolean(includeImages)),
@@ -1404,6 +1442,7 @@ class QoderBridgeRuntime {
         archived: uiMeta?.archived ?? Boolean(meta.archivedAt),
         isSideTask: uiMeta?.isSideTask,
         parentSessionId: uiMeta?.parentSessionId ?? null,
+        ...s18MetaFields(uiMeta),
         systemPrompt: uiMeta?.systemPrompt,
         allowedTools: uiMeta?.allowedTools,
         draft: uiMeta?.draft,
@@ -3442,6 +3481,7 @@ class QoderBridgeRuntime {
       archived: meta.archived,
       isSideTask: meta.isSideTask,
       parentSessionId: meta.parentSessionId ?? null,
+      ...s18MetaFields(meta),
       systemPrompt: meta.systemPrompt,
       allowedTools: meta.allowedTools,
       draft: meta.draft,
@@ -3455,6 +3495,14 @@ class QoderBridgeRuntime {
 }
 
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
+
+function s18MetaFields(meta: { isBranch?: boolean; fileAccess?: 'workspace' | 'all'; readOnlyRoots?: string[] } | undefined | null) {
+  return {
+    ...(meta?.isBranch ? { isBranch: true } : {}),
+    fileAccess: meta?.fileAccess === 'all' ? ('all' as const) : ('workspace' as const),
+    ...(meta?.readOnlyRoots?.length ? { readOnlyRoots: [...meta.readOnlyRoots] } : {}),
+  };
+}
 
 type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen';
 

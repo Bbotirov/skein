@@ -111,6 +111,9 @@ export interface SessionStateFile {
   archived: boolean;
   isSideTask?: boolean;
   parentSessionId?: string | null;
+  isBranch?: boolean;
+  fileAccess?: 'workspace' | 'all';
+  readOnlyRoots?: string[];
   systemPrompt?: string;
   allowedTools?: string[];
   draft?: string;

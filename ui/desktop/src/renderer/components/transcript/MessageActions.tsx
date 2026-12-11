@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy, FileText, RotateCcw } from 'lucide-react';
+import { Check, Copy, FileText, GitBranchPlus, RotateCcw } from 'lucide-react';
+import { useBranchFromMessage } from './MessageContextMenu';
 import type { TranscriptMessage } from '../../../shared/chat';
 import { markdownToPlainText, messageMarkdown, retrySourceIndex } from '../../../shared/messageText';
 import { isTaskBusy, useSessionStore } from '../../store/sessionStore';
@@ -23,6 +24,7 @@ export function MessageActions({ messages, index, sessionId }: Props) {
   const pushToast = useAppStore((s) => s.pushToast);
   const [copied, setCopied] = useState<'md' | 'text' | null>(null);
   const display = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay);
+  const { branch } = useBranchFromMessage(sessionId);
   const markdown = messageMarkdown(msg.blocks as Array<{ type: string; text?: string }>);
   if (msg.status === 'streaming') return null;
   const time = display.showTimestamps ? formatMessageTime(msg.timestamp) : '';
@@ -66,6 +68,19 @@ export function MessageActions({ messages, index, sessionId }: Props) {
           onClick={retry}
         >
           <RotateCcw size={13} />
+        </button>
+      )}
+      {msg.role === 'assistant' && sessionId && (
+        <button
+          type="button"
+          className="message-action"
+          data-testid="message-branch"
+          disabled={busy}
+          title={busy ? t('taskActions.stopFirst') : t('branch.fromHere')}
+          aria-label={t('branch.fromHere')}
+          onClick={() => void branch(index)}
+        >
+          <GitBranchPlus size={13} />
         </button>
       )}
       </>)}

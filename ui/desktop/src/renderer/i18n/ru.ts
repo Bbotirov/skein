@@ -697,6 +697,12 @@ export const ru = {
     confirmDeleteOne: 'Удалить «{{title}}» вместе с сообщениями? Отменить нельзя.',
     deletedAll: 'Удалено архивных задач: {{count}}',
   },
+  branch: {
+    fromHere: 'Создать новую задачу-ветку отсюда',
+    created: 'Задача-ветка создана',
+    sidebarHint: 'Ветка задачи «{{parent}}»',
+    parentUnknown: 'удалённой задачи',
+  },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',
     confirmDeleteMemory: 'Удалить запись памяти «{{name}}»?',

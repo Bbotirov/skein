@@ -354,6 +354,12 @@ export class AcpHostClient {
     return client.goose.sessionExport_unstable({ sessionId, format });
   }
 
+  public async importSession(input: string): Promise<{ sessionId: string; messageCount: number }> {
+    const client = await this.getClient();
+    const res = await client.goose.sessionImport_unstable({ input });
+    return { sessionId: String(res.sessionId), messageCount: res.messageCount };
+  }
+
   public async setSessionMode(
     sessionId: string,
     modeId: 'auto' | 'approve' | 'smart_approve',

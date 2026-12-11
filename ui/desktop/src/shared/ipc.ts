@@ -94,6 +94,7 @@ export const IPC_CHANNELS = {
   SESSIONS_CREATE: 'sessions:create',
   SESSIONS_LOAD: 'sessions:load',
   SESSIONS_FORK: 'sessions:fork',
+  SESSIONS_BRANCH: 'sessions:branch',
   SESSIONS_SEND: 'sessions:send',
   SESSIONS_STOP: 'sessions:stop',
   SESSIONS_RENAME: 'sessions:rename',
@@ -356,6 +357,8 @@ export interface SessionsApi {
   }) => Promise<SessionSummary>;
   load: (sessionId: string) => Promise<SessionDetail | null>;
   fork: (sessionId: string) => Promise<SessionDetail | null>;
+  /** New task with the history up to transcript message `uiIndex` (inclusive); the source is unchanged. */
+  branch: (sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) => Promise<SessionDetail>;
   send: (req: SendChatRequest) => Promise<{ runId: string; messageId: string }>;
   stop: (sessionId: string) => Promise<boolean>;
   rename: (sessionId: string, title: string) => Promise<SessionStateFile | null>;

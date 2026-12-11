@@ -691,6 +691,12 @@ export const en = {
     confirmDeleteOne: 'Delete \"{{title}}\" with its messages? This cannot be undone.',
     deletedAll: 'Deleted {{count}} archived tasks',
   },
+  branch: {
+    fromHere: 'Create a new branch task from here',
+    created: 'Branch task created',
+    sidebarHint: 'Branch of “{{parent}}”',
+    parentUnknown: 'a deleted task',
+  },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
     confirmDeleteMemory: 'Delete memory "{{name}}"?',

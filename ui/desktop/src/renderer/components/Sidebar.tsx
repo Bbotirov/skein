@@ -7,6 +7,7 @@ import {
   Folder,
   MoreHorizontal,
   Pin,
+  GitBranch,
 } from 'lucide-react';
 import { hasWorkspaceDropTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
@@ -323,6 +324,17 @@ export const Sidebar: React.FC = () => {
                       <>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                           {task.pinned && <Pin size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
+                          {task.isBranch && (
+                            <span
+                              data-testid="sidebar-task-branch"
+                              title={t('branch.sidebarHint', {
+                                parent: tasks.find((x) => x.id === task.parentSessionId)?.title ?? t('branch.parentUnknown'),
+                              })}
+                              style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--text-muted)' }}
+                            >
+                              <GitBranch size={11} />
+                            </span>
+                          )}
                           {task.unread && (
                             <span
                               style={{

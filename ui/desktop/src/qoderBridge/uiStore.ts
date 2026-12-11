@@ -36,6 +36,12 @@ export interface SessionUiMeta {
   /** Set on the new session /clear creates: goose does not list sessions without messages. */
   clearedFrom?: string;
   createdAt?: string;
+  /** S18-D: created by "branch from here"; parentSessionId is the source task. */
+  isBranch?: boolean;
+  /** S18-E: what the agent may read outside the task folder. */
+  fileAccess?: 'workspace' | 'all';
+  /** S18-J: folders attached read-only to this task (agent may read, never write). */
+  readOnlyRoots?: string[];
 }
 
 export class QoderUiStore {
