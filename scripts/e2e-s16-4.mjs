@@ -942,6 +942,97 @@ async function scenarioPalette(ctx) {
   log('Scenario palette PASS');
 }
 
+// ---------- F: search, copy, retry ----------
+MOCK_ROUTES.push(({ userText, reply, stats }) => {
+  if (userText.includes('S16_4_SEARCH_OTHER')) {
+    reply.text('Other task reply S16_4_SEARCH_OTHER_OK');
+    return true;
+  }
+  if (!userText.includes('S16_4_SEARCH_ALPHA')) return false;
+  stats.alphaCount = (stats.alphaCount ?? 0) + 1;
+  const n = stats.alphaCount;
+  const text = `Alpha reply S16_4_SEARCH_ALPHA_REPLY with **bold** and \`code\` #${n}`;
+  if (n >= 2) setTimeout(() => { try { reply.text(text); } catch { /* aborted */ } }, 2500);
+  else reply.text(text);
+  return true;
+});
+
+const readClipboard = (app) => app.evaluate(({ clipboard }) => clipboard.readText());
+
+async function scenarioSearchActions(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario search-actions: file + message search, preview highlight, jump, Copy md/text, Retry');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'Search seed S16_4_SEARCH_ALPHA', /S16_4_SEARCH_ALPHA_REPLY/);
+  const alphaTask = await activeTaskId(page);
+  await startNewMockTask(page);
+  await sendAndWait(page, 'Another S16_4_SEARCH_OTHER', /S16_4_SEARCH_OTHER_OK/);
+
+  await page.locator('[data-testid="sidebar-search"]').click();
+  const modal = page.locator('[data-testid="global-search"]');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => (await page.locator('[data-testid="global-search-hit"][data-kind="task"]').count()) >= 2, { timeoutMs: 8000, label: 'empty query lists recent tasks' });
+
+  await page.locator('[data-testid="global-search-input"]').fill('s16_4_needle');
+  const fileHit = page.locator('[data-testid="global-search-hit"][data-kind="file"]').first();
+  await fileHit.waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal(await fileHit.getAttribute('data-id'), 'src/app.ts:1');
+  assert.equal(await fileHit.locator('mark').first().innerText(), 'S16_4_NEEDLE');
+  await fileHit.click();
+  const preview = page.locator('[data-testid="global-search-preview"][data-state="ready"]');
+  await preview.waitFor({ state: 'visible', timeout: 8000 });
+  const hitLine = preview.locator('[data-testid="global-search-preview-line"][data-hit="true"]');
+  assert.equal(await hitLine.getAttribute('data-line'), '1');
+  assert.equal(await hitLine.locator('mark').innerText(), 'S16_4_NEEDLE');
+  await shot(page, 'S16-4-06-search.png');
+  ctx.shots.push('S16-4-06-search.png');
+  await page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'detached', timeout: 3000 });
+
+  await page.keyboard.press('Control+Shift+F');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="global-search-scope-all"]').click();
+  await page.locator('[data-testid="global-search-input"]').fill('S16_4_SEARCH_ALPHA_REPLY');
+  const msgHit = page.locator('[data-testid="global-search-hit"][data-kind="message"]').first();
+  await msgHit.waitFor({ state: 'visible', timeout: 10000 });
+  assert.ok((await msgHit.getAttribute('data-id')).startsWith(`${alphaTask}:`), 'message hit belongs to the first task');
+  await page.locator('[data-testid="global-search-scope-task"]').click();
+  await poll(async () => (await page.locator('[data-testid="global-search-hit"][data-kind="message"]').count()) === 0, { timeoutMs: 8000, label: 'task scope excludes other tasks' });
+  await page.locator('[data-testid="global-search-scope-all"]').click();
+  await msgHit.waitFor({ state: 'visible', timeout: 10000 });
+  await msgHit.click();
+  await modal.waitFor({ state: 'detached', timeout: 3000 });
+  await poll(async () => (await activeTaskId(page)) === alphaTask, { timeoutMs: 8000, label: 'jumped to the task of the message' });
+  await page.locator('[data-testid="transcript-message"][data-search-hit="true"]').waitFor({ state: 'visible', timeout: 8000 });
+
+
+  const assistant = page.locator('[data-testid="transcript-message"][data-role="assistant"]').last();
+  await assistant.hover();
+  await assistant.locator('[data-testid="message-copy-md"]').click();
+  await poll(async () => (await readClipboard(electronApp)).includes('**bold**'), { timeoutMs: 3000, label: 'markdown copied' });
+  await assistant.locator('[data-testid="message-copy-text"]').click();
+  await poll(async () => {
+    const text = await readClipboard(electronApp);
+    return text.includes('with bold and code #1') && !text.includes('**');
+  }, { timeoutMs: 3000, label: 'plain text copied' });
+
+  const replies = async () => page.locator('[data-testid="transcript-message"][data-role="assistant"]').count();
+  const users = async () => page.locator('[data-testid="transcript-message"][data-role="user"]').count();
+  const [r0, u0] = [await replies(), await users()];
+  await assistant.locator('[data-testid="message-retry"]').click();
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await page.locator('[data-testid="message-retry"]').first().isDisabled(), true, 'Retry is disabled during a turn');
+  await shot(page, 'S16-4-07-copy-retry.png');
+  ctx.shots.push('S16-4-07-copy-retry.png');
+  await poll(async () => (await page.getByText('S16_4_SEARCH_ALPHA_REPLY with').count()) >= 2, { timeoutMs: 30000, label: 'retry produced a new reply' });
+  await waitTurnIdle(page);
+  assert.equal(await users(), u0 + 1, 'retry is a new turn with the same user message');
+  assert.equal(await replies(), r0 + 1, 'old reply stays');
+  assert.ok((await page.locator('main').innerText()).includes('#1'), 'first reply kept');
+  assert.equal(await page.locator('[data-testid="message-retry"]').first().isDisabled(), false, 'Retry enabled again');
+  log('Scenario search-actions PASS');
+}
+
 // ---------- D: notifications & tray ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   const m = userText.match(/S16_4_NOTIFY_(\w+)/);
@@ -1073,6 +1164,7 @@ const SCENARIOS = [
   { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
   { id: 'diff-review', run: scenarioDiffReview },
   { id: 'palette', run: scenarioPalette },
+  { id: 'search-actions', run: scenarioSearchActions },
   // keep last: it quits the app through the tray
   { id: 'notifications-tray', run: scenarioNotificationsTray },
 ];

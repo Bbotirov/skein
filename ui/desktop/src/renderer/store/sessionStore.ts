@@ -106,6 +106,9 @@ interface SessionState {
   /** Text to put into the next mounted composer (not sent); consumed once. */
   composerPrefill: { text: string; nonce: number } | null;
   setComposerPrefill: (text: string | null) => void;
+  /** A search result to scroll to and flash once the task transcript is loaded. */
+  searchFocus: { taskId: string; text: string; nonce: number } | null;
+  setSearchFocus: (focus: { taskId: string; text: string } | null) => void;
 
   initFromMain: (preferredSessionId?: string | null) => Promise<void>;
   enqueueComposerAttachment: (att: MessageAttachment) => void;
@@ -378,6 +381,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   permissionMode: 'fullAccess',
   composerPrefill: null,
   setComposerPrefill: (text) => set({ composerPrefill: text === null ? null : { text, nonce: Date.now() } }),
+  searchFocus: null,
+  setSearchFocus: (focus) => set({ searchFocus: focus ? { ...focus, nonce: Date.now() } : null }),
   planMode: false,
   planByTask: {},
   approvePlan: async (taskId) => {

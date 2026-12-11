@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Search,
   FolderPlus,
   X,
-  Hash,
   Folder,
-  FileText,
   Laptop,
   Terminal,
   Code2,
@@ -23,7 +20,6 @@ import {
 import type { AutomationScheduleType } from '../../../shared/automations';
 import { extractDroppedPaths, hasWorkspaceDropTransfer } from '../../../shared/dnd';
 import type { ModelDescriptor } from '../../../shared/models';
-import type { SearchHit } from '../../../shared/session';
 import { useAppStore } from '../../store/appStore';
 import { useSessionStore } from '../../store/sessionStore';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -51,38 +47,20 @@ const WORKSPACE_ICONS = [
   { id: 'flask', Icon: FlaskConical },
 ] as const;
 
-const kbdStyle: React.CSSProperties = {
-  background: 'var(--bg-elevated)',
-  border: '1px solid var(--border-subtle)',
-  borderRadius: 4,
-  padding: '1px 5px',
-  fontSize: 10.5,
-  fontFamily: 'inherit',
-  color: 'var(--text-secondary)',
-};
 
 export const CoreModals: React.FC = () => {
   const { t } = useTranslation();
   const openModal = useAppStore((s) => s.openModal);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
-  const navigate = useAppStore((s) => s.navigate);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const workspaces = useSessionStore((s) => s.workspaces);
   const addWorkspace = useSessionStore((s) => s.addWorkspace);
-  const tasks = useSessionStore((s) => s.tasks);
-  const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
   const quickNotesText = useSessionStore((s) => s.quickNotesText);
   const setQuickNotesText = useSessionStore((s) => s.setQuickNotesText);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const selectedModelId = useSessionStore((s) => s.selectedModelId);
   const defaultModelId = useSettingsStore((s) => s.settings.model.defaultModelId);
-
-  // Global search state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchTab, setSearchTab] = useState<'all' | 'chats' | 'files'>('all');
-  const [searchIdx, setSearchIdx] = useState(0);
-  const [remoteHits, setRemoteHits] = useState<SearchHit[]>([]);
 
   // New workspace state
   const [wsPath, setWsPath] = useState('');
@@ -117,9 +95,6 @@ export const CoreModals: React.FC = () => {
     if (openModal === 'about') {
       void window.qoder.app.getInfo().then(setAppInfo).catch(() => undefined);
     }
-    if (openModal === 'globalSearch') {
-      setSearchIdx(0);
-    }
     if (openModal === 'createAutomation') {
       setAutoWorkspaceId(activeWorkspaceId || workspaces[0]?.id || '');
       setAutoModelId(selectedModelId || defaultModelId);
@@ -139,157 +114,7 @@ export const CoreModals: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [openModal, setOpenModal]);
 
-  useEffect(() => {
-    if (openModal !== 'globalSearch') return;
-    if (window.qoder?.sessions?.search) {
-      void window.qoder.sessions
-        .search(searchQuery)
-        .then(setRemoteHits)
-        .catch(() => undefined);
-    } else {
-      const q = searchQuery.trim().toLowerCase();
-      setRemoteHits(
-        tasks
-          .filter((x) => !x.archived && (!q || x.title.toLowerCase().includes(q)))
-          .map((x) => ({
-            kind: 'chat' as const,
-            id: x.id,
-            title: x.title,
-            subtitle: x.cwd || 'No workspace',
-            sessionId: x.id,
-          })),
-      );
-    }
-  }, [openModal, searchQuery, tasks]);
-
-  const searchResults = remoteHits.filter((hit) =>
-    searchTab === 'all' ? true : searchTab === 'chats' ? hit.kind === 'chat' : hit.kind === 'file',
-  );
-
   if (openModal === 'none') return null;
-
-  if (openModal === 'globalSearch') {
-    return (
-      <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-        <div
-          className="modal-card"
-          style={{ width: 640, maxWidth: '92vw' }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
-            <Search size={16} style={{ color: 'var(--text-muted)' }} />
-            <input
-              autoFocus
-              style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 14 }}
-              placeholder={t('views.searchPlaceholder')}
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setSearchIdx(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setSearchIdx((i) => Math.min(searchResults.length - 1, i + 1));
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setSearchIdx((i) => Math.max(0, i - 1));
-                } else if (e.key === 'Enter' && searchResults[searchIdx]) {
-                  const chosen = searchResults[searchIdx];
-                  if (chosen.kind === 'chat' && chosen.sessionId) {
-                    setActiveTaskId(chosen.sessionId);
-                    navigate('chat', { taskId: chosen.sessionId });
-                  } else if (chosen.filePath) {
-                    void navigator.clipboard.writeText(chosen.filePath);
-                    pushToast(`Copied file path: ${chosen.title}`);
-                  }
-                  setOpenModal('none');
-                }
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 16px', fontSize: 11.5, color: 'var(--text-muted)' }}>
-            <span>{t('nav.recentTasks')}</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <kbd style={kbdStyle}>↑</kbd>
-              <kbd style={kbdStyle}>↓</kbd>
-              <span>{t('dialogs.searchSelect')}</span>
-              <kbd style={kbdStyle}>Enter</kbd>
-              <span>{t('dialogs.searchOpen')}</span>
-              <kbd style={kbdStyle}>Esc</kbd>
-              <span>{t('dialogs.searchClose')}</span>
-            </span>
-          </div>
-
-          <div style={{ maxHeight: 340, overflowY: 'auto', padding: '0 8px 8px' }}>
-            {searchResults.map((item, idx) => (
-              <button
-                key={item.id}
-                type="button"
-                className="task-row"
-                data-active={idx === searchIdx}
-                style={{ width: '100%', height: 34, padding: '0 10px' }}
-                onClick={() => {
-                  if (item.kind === 'chat' && item.sessionId) {
-                    setActiveTaskId(item.sessionId);
-                    navigate('chat', { taskId: item.sessionId });
-                  } else if (item.filePath) {
-                    void navigator.clipboard.writeText(item.filePath);
-                    pushToast(`Copied file path: ${item.title}`);
-                  }
-                  setOpenModal('none');
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  {item.kind === 'chat' ? (
-                    <span
-                      style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: 9999,
-                        background: 'var(--bg-elevated)',
-                        display: 'grid',
-                        placeItems: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Hash size={12} style={{ color: 'var(--text-muted)' }} />
-                    </span>
-                  ) : (
-                    <FileText size={13} style={{ color: 'var(--accent)' }} />
-                  )}
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</span>
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 240, whiteSpace: 'nowrap' }}>
-                  {item.subtitle}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, padding: '8px 14px', borderTop: '1px solid var(--border-subtle)' }}>
-            {(['all', 'chats', 'files'] as const).map((tabKey) => (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setSearchTab(tabKey)}
-                style={{
-                  padding: '3px 10px',
-                  borderRadius: 6,
-                  fontSize: 12,
-                  background: searchTab === tabKey ? 'var(--bg-active)' : 'transparent',
-                  color: searchTab === tabKey ? 'var(--text-primary)' : 'var(--text-muted)',
-                }}
-              >
-                {t(`views.tab${tabKey.charAt(0).toUpperCase() + tabKey.slice(1)}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (openModal === 'newWorkspace') {
     return (

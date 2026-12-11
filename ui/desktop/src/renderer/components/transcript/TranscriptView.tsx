@@ -13,6 +13,8 @@ import { pickSubagentColor, subagentColorsForMessages } from './subagentColors';
 import { TurnHooks } from './TurnHooks';
 import { matchHookTurn, useHooksStore } from '../../store/hooksStore';
 import { SKEIN_HOOKS_PLUGIN_NAME } from '../../../shared/hooks';
+import { MessageActions } from './MessageActions';
+import { useSessionStore } from '../../store/sessionStore';
 
 export interface TranscriptViewHandle {
   scrollToBottom: () => void;
@@ -91,6 +93,40 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
 
     useImperativeHandle(ref, () => ({ scrollToBottom }));
 
+    const searchFocus = useSessionStore((s) => s.searchFocus);
+    // The needle, not a message id: replaying a session after navigation gives messages new ids.
+    const [flashNeedle, setFlashNeedle] = React.useState<string | null>(null);
+    const [flashing, setFlashing] = React.useState(false);
+    const flashIdx = useMemo(() => {
+      if (!flashNeedle) return -1;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        const text = messages[i].blocks.map((b) => ('text' in b && typeof b.text === 'string' ? b.text : '')).join('\n');
+        if (text.toLowerCase().includes(flashNeedle)) return i;
+      }
+      return -1;
+    }, [flashNeedle, messages]);
+    const flashId = flashIdx >= 0 ? messages[flashIdx].id : null;
+    useEffect(() => {
+      setFlashNeedle(null);
+    }, [sessionId]);
+    useEffect(() => {
+      if (!searchFocus || !sessionId || searchFocus.taskId !== sessionId) return;
+      setFlashNeedle(searchFocus.text.toLowerCase());
+      setFlashing(true);
+      const timer = setTimeout(() => {
+        setFlashing(false);
+        const st = useSessionStore.getState();
+        if (st.searchFocus?.nonce === searchFocus.nonce) st.setSearchFocus(null);
+      }, 2400);
+      return () => clearTimeout(timer);
+    }, [searchFocus, sessionId]);
+    useEffect(() => {
+      if (flashIdx < 0 || !flashing) return;
+      stickToBottomRef.current = false;
+      requestAnimationFrame(() => virtualizer.scrollToIndex(flashIdx, { align: 'center' }));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [flashIdx, flashing]);
+
     useEffect(() => {
       if (stickToBottomRef.current && messages.length > 0) {
         const el = parentRef.current;
@@ -138,6 +174,10 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
               <div
                 key={msg.id}
                 data-index={virtualRow.index}
+                data-testid="transcript-message"
+                data-role={msg.role}
+                data-search-hit={flashId === msg.id ? 'true' : undefined}
+                className={flashing && flashId === msg.id ? 'search-flash' : undefined}
                 ref={virtualizer.measureElement}
                 style={{
                   position: 'absolute',
@@ -253,6 +293,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                     )}
                   </div>
                 )}
+                <MessageActions messages={messages} index={virtualRow.index} sessionId={sessionId} />
               </div>
             );
           })}

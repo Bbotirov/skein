@@ -1,3 +1,4 @@
+import type { GlobalSearchRequest, GlobalSearchResult } from './search';
 import type { AgentEngineType, AppSettings, ModelOverride, ThinkingEffort } from './settings';
 import type {
   AutomationCreateInput,
@@ -104,6 +105,7 @@ export const IPC_CHANNELS = {
   SESSIONS_UPDATE_RUNTIME: 'sessions:update-runtime',
   SESSIONS_EXPORT: 'sessions:export',
   SESSIONS_SEARCH: 'sessions:search',
+  GLOBAL_SEARCH: 'search:global',
   SESSIONS_DAILY_COUNTS: 'sessions:daily-counts',
 
   MODELS_LIST: 'models:list',
@@ -361,6 +363,7 @@ export interface SessionsApi {
   ) => Promise<SessionStateFile | null>;
   exportHistory: (sessionId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
   search: (query: string) => Promise<SearchHit[]>;
+  globalSearch: (req: GlobalSearchRequest) => Promise<GlobalSearchResult>;
   dailyCounts: () => Promise<Record<string, number>>;
 }
 

@@ -465,6 +465,7 @@ const qoderAPI: QoderApi = {
     updateRuntime: (sessionId, patch) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_UPDATE_RUNTIME, sessionId, patch),
     exportHistory: (sessionId, format) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_EXPORT, sessionId, format),
     search: (query) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SEARCH, query),
+    globalSearch: (req) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_SEARCH, req),
     dailyCounts: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_DAILY_COUNTS),
   },
   tools: {

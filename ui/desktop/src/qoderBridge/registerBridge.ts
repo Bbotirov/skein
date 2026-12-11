@@ -117,6 +117,8 @@ import type { TerminalCreateRequest } from '../shared/workspaceTools';
 import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
 import { AttentionHost } from './attentionHost';
+import { gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
+import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import type { AttentionReason } from '../shared/attention';
 
 export interface OverlayBridgeHooks {
@@ -2156,6 +2158,26 @@ class QoderBridgeRuntime {
           subtitle: s.cwd || 'Default workspace',
           sessionId: s.sessionId,
         }));
+    });
+    ipcMain.handle(IPC_CHANNELS.GLOBAL_SEARCH, async (_ev, req: GlobalSearchRequest): Promise<GlobalSearchResult> => {
+      const query = String(req?.query ?? '').slice(0, 200);
+      const limit = Math.min(Math.max(Number(req?.limit) || 80, 1), 200);
+      if (!query.trim()) {
+        const sessions = await this.listSessionsSummary().catch(() => []);
+        const recent = sessions
+          .filter((s) => !s.archived)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .slice(0, 8)
+          .map((s) => ({ kind: 'task' as const, id: s.sessionId, sessionId: s.sessionId, title: s.title, subtitle: s.cwd || 'Default workspace' }));
+        return { files: [], messages: [], recent, fileEngine: 'none', truncated: false };
+      }
+      const cwd = req.cwd && fs.existsSync(req.cwd) ? req.cwd : null;
+      const [files, messages] = await Promise.all([
+        searchFiles(cwd, query, limit),
+        Promise.resolve(searchMessages(gooseSessionsDb(this.gooseRoot), query, req.sessionId ?? null, limit)),
+      ]);
+      const titled = messages.hits.map((h) => ({ ...h, sessionTitle: this.uiStore.getSessionMeta(h.sessionId)?.title || h.sessionTitle }));
+      return { files: files.hits, messages: titled, recent: [], fileEngine: files.engine, truncated: files.truncated || messages.truncated };
     });
     ipcMain.handle(IPC_CHANNELS.SESSIONS_DAILY_COUNTS, async () => {
       const sessions = await this.listSessionsSummary().catch(() => []);

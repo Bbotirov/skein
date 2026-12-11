@@ -128,6 +128,7 @@ export const Sidebar: React.FC = () => {
         <button
           type="button"
           className="sidebar-nav-row"
+          data-testid="sidebar-search"
           onClick={() => setOpenModal('globalSearch')}
         >
           <Search size={16} />
