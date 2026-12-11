@@ -709,8 +709,8 @@ async function scenarioLongChat(ctx) {
   const times = mock.stats.longTimes ?? [];
   const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
   perf.longChat = { toolCalls: LONG_TOOL_CALLS, messages, loopMs, perCallMedianMs: gaps[Math.floor(gaps.length / 2)] ?? null, switchBackMs: switchMs, fillMs: typeMs, scrollHeight: scrolled.height };
-  await shot(page, 'S17-09-long-chat.png');
-  ctx.shots.push('S17-09-long-chat.png');
+  await shot(page, 'S17-10-long-chat.png');
+  ctx.shots.push('S17-10-long-chat.png');
   log('long-chat', JSON.stringify(perf.longChat));
   log('Scenario long-chat PASS');
 }

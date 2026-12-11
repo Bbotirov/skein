@@ -1165,6 +1165,8 @@ const createChat = async (
       appConfig.GOOSE_PATH_ROOT as string | undefined
     );
     const bridgeRuntime = getQoderBridgeRuntime();
+    // Added models reach goose through Skein's key proxy; their provider files must name this run's port.
+    await bridgeRuntime.prepareModelProviders().catch((err) => log.warn('model proxy setup failed', err));
     const secretEnvMap = bridgeRuntime.getSecretEnvMap();
     const gooseServeEnv: Record<string, string | undefined> = {
       ...secretEnvMap,

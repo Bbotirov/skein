@@ -13,10 +13,6 @@ import {
   E2E_MOCK_MODEL,
   QODER_E2E_MODEL_ID,
   QODER_E2E_PROVIDER_ID,
-  NVIDIA_DEFAULT_MODEL,
-  QODER_NVIDIA_MODEL_ID,
-  QODER_NVIDIA_PROVIDER_ID,
-  getNvidiaEnvKeySet,
   writeUtf8NoBom,
 } from './providerConfig';
 
@@ -141,32 +137,6 @@ export class QoderUiStore {
       }
     };
 
-    if (getNvidiaEnvKeySet()) {
-      upsertProvider(
-        {
-          id: QODER_NVIDIA_PROVIDER_ID,
-          presetId: 'nvidia-nim',
-          label: 'NVIDIA NIM',
-          type: 'preset',
-          protocol: 'openai',
-          authType: 'bearer',
-          baseUrl: 'https://integrate.api.nvidia.com/v1',
-          apiKeyRef: 'env:NVIDIA_API_KEY',
-          models: [NVIDIA_DEFAULT_MODEL],
-          enabled: true,
-        },
-        {
-          id: QODER_NVIDIA_MODEL_ID,
-          label: NVIDIA_DEFAULT_MODEL,
-          providerId: QODER_NVIDIA_PROVIDER_ID,
-          model: NVIDIA_DEFAULT_MODEL,
-          contextWindow: 131072,
-          maxContextWindow: 131072,
-          capabilities: ['tools', 'streaming', 'thinking'],
-        },
-      );
-    }
-
     const mockUrl = process.env.QODER_E2E_MOCK_URL?.trim();
     if (mockUrl) {
       upsertProvider(
@@ -198,11 +168,9 @@ export class QoderUiStore {
     if (mockUrl) {
       defaultModelId = QODER_E2E_MODEL_ID;
       changed = true;
-    } else if (
-      getNvidiaEnvKeySet() &&
-      (!defaultModelId || defaultModelId === 'local-deepseek-flash')
-    ) {
-      defaultModelId = QODER_NVIDIA_MODEL_ID;
+    } else if (defaultModelId && !defaultModelId.startsWith('goose::') && !customModels.some((m) => m.id === defaultModelId)) {
+      // Older builds defaulted to demo ids that no longer exist; fall back to a real model or none.
+      defaultModelId = customModels[0]?.id ?? '';
       changed = true;
     }
 

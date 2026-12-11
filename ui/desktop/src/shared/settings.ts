@@ -179,11 +179,11 @@ export const SettingsSchema = z
     schemaVersion: z.number().int().default(1),
     profile: z
       .object({
-        displayName: z.string().default('Bbotirov'),
+        displayName: z.string().default(''),
         avatarId: z.string().default('qoduck-01'),
       })
       .passthrough()
-      .default({ displayName: 'Bbotirov', avatarId: 'qoduck-01' }),
+      .default({ displayName: '', avatarId: 'qoduck-01' }),
     general: z
       .object({
         notifications: z
@@ -359,7 +359,7 @@ export const SettingsSchema = z
       }),
     model: z
       .object({
-        defaultModelId: z.string().default('local-deepseek-flash'),
+        defaultModelId: z.string().default(''),
         defaultReasoningEffort: ThinkingEffortSchema.default('medium'),
         providers: z.array(ModelProviderConfigSchema).default([]),
         customModels: z.array(CustomModelConfigSchema).default([]),
@@ -371,7 +371,7 @@ export const SettingsSchema = z
       })
       .passthrough()
       .default({
-        defaultModelId: 'local-deepseek-flash',
+        defaultModelId: '',
         defaultReasoningEffort: 'medium',
         providers: [],
         customModels: [],

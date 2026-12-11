@@ -33,7 +33,8 @@ import {
   formatFileSize,
   hasExternalFileTransfer,
 } from '../../shared/dnd';
-import { BUILTIN_DEMO_MODELS, EFFORT_LABELS, PROVIDER_PRESETS, type ModelDescriptor } from '../../shared/models';
+import { EFFORT_LABELS, type ModelDescriptor } from '../../shared/models';
+import { hostOf } from '../../shared/modelEndpoint';
 import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settings';
 import { useAppStore } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -152,13 +153,12 @@ export const Composer: React.FC<ComposerProps> = ({
   const availableModels = useMemo<ModelDescriptor[]>(() => {
     const customList: ModelDescriptor[] = settings.model.customModels.map((cm) => {
       const prov = settings.model.providers.find((p) => p.id === cm.providerId);
-      const preset = PROVIDER_PRESETS.find((pr) => pr.id === prov?.presetId);
       return {
         id: cm.id,
         name: cm.label || cm.model,
         providerId: cm.providerId,
-        providerName: prov?.label ?? preset?.label ?? cm.providerId,
-        providerColor: preset?.color ?? '#73CD94',
+        providerName: prov ? hostOf(prov.baseUrl) || prov.label || cm.providerId : cm.providerId,
+        providerColor: '#73CD94',
         isDefault: false,
         rateLabel: cm.inputPricePer1M ? `$${cm.inputPricePer1M}/1M` : 'BYOK',
         maxContextWindow: cm.maxContextWindow ?? cm.contextWindow ?? 200000,
@@ -169,18 +169,24 @@ export const Composer: React.FC<ComposerProps> = ({
         capabilities: cm.capabilities,
       };
     });
-    const combined = [...customList, ...BUILTIN_DEMO_MODELS];
-    return combined.filter((m) => settings.model.overrides[m.id]?.visible !== false);
+    return customList.filter((m) => settings.model.overrides[m.id]?.visible !== false);
   }, [settings.model]);
 
-  const activeModel =
-    availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0] ?? BUILTIN_DEMO_MODELS[0];
+  // Clean install: no model until the user adds one; sending stays off and the picker offers Add model.
+  const activeModel: ModelDescriptor | undefined =
+    availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0];
+  const hasModel = Boolean(activeModel);
+  const fallbackModelId = activeModel && activeModel.id !== selectedModelId ? activeModel.id : null;
+  useEffect(() => {
+    // The selected model was deleted (or none was picked yet): follow the first model that exists.
+    if (fallbackModelId) setSelectedModel(fallbackModelId);
+  }, [fallbackModelId, setSelectedModel]);
 
   const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null;
   const acpEfforts = activeTask ? activeTask.availableEfforts : activeAvailableEfforts;
-  const activeModelOverride = settings.model.overrides[activeModel.id];
+  const activeModelOverride = activeModel ? settings.model.overrides[activeModel.id] : undefined;
   const effortSupported =
-    activeModel.supportsThinking &&
+    Boolean(activeModel?.supportsThinking) &&
     activeModelOverride?.thinking !== false &&
     !(Array.isArray(acpEfforts) && acpEfforts.length === 0);
   const allowedEfforts: ThinkingEffort[] = useMemo(() => {
@@ -311,6 +317,10 @@ export const Composer: React.FC<ComposerProps> = ({
   const handleSubmit = () => {
     if (isStreaming) {
       onStop?.();
+      return;
+    }
+    if (!hasModel) {
+      setOpenModal('addModel');
       return;
     }
     const trimmed = composeSlashPrompt(chips, text);
@@ -758,6 +768,7 @@ export const Composer: React.FC<ComposerProps> = ({
           {/* Right controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              {activeModel ? (
               <button
                 type="button"
                 data-testid="composer-model-btn"
@@ -781,6 +792,27 @@ export const Composer: React.FC<ComposerProps> = ({
                 />
                 <span>{activeModel.name}</span>
               </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="composer-add-model"
+                  onClick={() => setOpenModal('addModel')}
+                  style={{
+                    height: 26,
+                    padding: '0 8px',
+                    borderRadius: 6,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 12.5,
+                    color: 'var(--accent)',
+                    border: '1px solid var(--accent-border)',
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>{t('composer.addModel')}</span>
+                </button>
+              )}
 
               {effortSupported ? (
                 <button
@@ -828,7 +860,8 @@ export const Composer: React.FC<ComposerProps> = ({
             <button
               type="button"
               aria-label={isStreaming ? t('transcript.stop') : 'Send'}
-              disabled={!isStreaming && text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0}
+              title={!isStreaming && !hasModel ? t('composer.noModel') : undefined}
+              disabled={!isStreaming && (!hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0))}
               onClick={handleSubmit}
               style={{
                 width: 30,
@@ -838,7 +871,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 color: 'var(--on-accent)',
                 display: 'grid',
                 placeItems: 'center',
-                opacity: !isStreaming && text.trim().length === 0 && allAttachments.length === 0 ? 0.45 : 1,
+                opacity: !isStreaming && (!hasModel || (text.trim().length === 0 && allAttachments.length === 0)) ? 0.45 : 1,
                 cursor:
                   !isStreaming && text.trim().length === 0 && allAttachments.length === 0
                     ? 'default'
@@ -1156,25 +1189,9 @@ export const Composer: React.FC<ComposerProps> = ({
           className="menu-popup"
           style={{ position: 'absolute', right: 86, bottom: 72, width: 300, padding: 0, overflow: 'hidden' }}
         >
-          <div
-            style={{
-              padding: '7px 12px',
-              background: 'var(--ok-dim)',
-              color: 'var(--ok)',
-              fontSize: 12,
-              fontWeight: 500,
-              borderBottom: '1px solid var(--border-subtle)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <Sparkles size={13} style={{ flexShrink: 0 }} />
-            <span>{t('composer.offPeakBanner')}</span>
-          </div>
           <div style={{ padding: 5, maxHeight: 300, overflowY: 'auto' }}>
             {availableModels.map((model) => {
-              const selected = model.id === activeModel.id;
+              const selected = model.id === activeModel?.id;
               return (
                 <button
                   key={model.id}

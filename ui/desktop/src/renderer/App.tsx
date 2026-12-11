@@ -244,9 +244,7 @@ export const App: React.FC = () => {
         await waitPaint();
 
         // 1. Model Picker open
-        const modelBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
-          b.textContent?.includes('DeepSeek-Flash'),
-        );
+        const modelBtn = document.querySelector<HTMLButtonElement>('[data-testid="composer-model-btn"]');
         modelBtn?.click();
         await waitPaint();
         await window.qoder.app.capturePage('S3-model-picker.png');
@@ -277,8 +275,8 @@ export const App: React.FC = () => {
         await useSettingsStore.getState().update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
         const s = useSessionStore.getState();
         const ws = await s.addWorkspace({
-          name: 'qoder-vibe-app',
-          path: 'C:\\Users\\user\\Desktop\\Agent-Workspace\\qoder-vibe-app',
+          name: 'demo-app',
+          path: 'C:\\Projects\\demo-app',
           icon: 'FolderKanban',
           color: '#4584ff',
           indexed: true,
@@ -292,7 +290,7 @@ export const App: React.FC = () => {
         });
 
         useSessionStore.getState().setActiveTaskId(null);
-        useSessionStore.getState().setSelectedModel('local-deepseek-flash');
+        useSessionStore.getState().setSelectedModel('');
         useSessionStore.getState().setSelectedEffort('medium');
         const tB = await useSessionStore.getState().createTask('Check parallel runner isolation', {
           workspaceId: ws.id,
@@ -462,7 +460,7 @@ export const App: React.FC = () => {
           scope: 'global',
           title: 'agent-output-workspace',
           category: 'specification',
-          summary: 'All generated apps and scripts belong in C:\\Users\\user\\Desktop\\Agent-Workspace',
+          summary: 'All generated apps and scripts belong in C:\\Projects',
           content: 'Save generated deliverables cleanly in workspace directories.',
         });
         await window.qoder.knowledge.createSkill({
@@ -857,7 +855,7 @@ export const App: React.FC = () => {
         const info = await window.qoder.app.getInfo();
         const wsPath = `${info.dataDir}\\s13-workspace`;
         const ws = await useSessionStore.getState().addWorkspace({
-          name: 'qoder-vibe-app',
+          name: 'demo-app',
           path: wsPath,
           icon: 'FolderKanban',
           color: '#E5BF52',
@@ -888,9 +886,7 @@ export const App: React.FC = () => {
         await window.qoder.app.capturePage('S13-main-chat.png');
 
         // Model picker popover (exclude sidebar "Automations" button!)
-        const modelBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('main button')).find((b) =>
-          b.textContent?.includes('DeepSeek-Flash'),
-        );
+        const modelBtn = document.querySelector<HTMLButtonElement>('main [data-testid="composer-model-btn"]');
         modelBtn?.click();
         await waitMs(150);
         await waitPaint();
@@ -1008,7 +1004,13 @@ export const App: React.FC = () => {
       };
       try {
         launchCtx = await window.qoder.app.getLaunchContext();
-        await useSessionStore.getState().initFromMain(launchCtx.sessionId);
+        // The splash must never outlive a slow engine start: after 8 s the app shows and tasks fill in when ready.
+        const hydrate = useSessionStore.getState().initFromMain(launchCtx.sessionId);
+        const slow = await Promise.race([hydrate.then(() => false), waitMs(8000).then(() => true)]);
+        if (slow) {
+          console.warn('[boot] session list is slow; showing the app before it arrives');
+          void hydrate.catch((err) => console.warn('[boot] session list failed:', err));
+        }
       } catch {
         // Fallback when running outside Electron preload
       }

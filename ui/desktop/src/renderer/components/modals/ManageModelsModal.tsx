@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Info, Boxes, Plus, HelpCircle } from 'lucide-react';
 import {
-  BUILTIN_DEMO_MODELS,
   EFFORT_LABELS,
-  PROVIDER_PRESETS,
   formatContextMark,
   type ModelDescriptor,
 } from '../../../shared/models';
 import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
+import { hostOf } from '../../../shared/modelEndpoint';
 import { useAppStore } from '../../store/appStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { ModelBrandIcon } from '../ModelBrandIcon';
@@ -37,20 +36,18 @@ export const ManageModelsModal: React.FC = () => {
   const pushToast = useAppStore((s) => s.pushToast);
   const settings = useSettingsStore((s) => s.settings);
 
-  const [tab, setTab] = useState<'default' | 'custom'>('default');
   const [saving, setSaving] = useState(false);
 
   const customDescriptors = useMemo<ModelDescriptor[]>(() => {
     return settings.model.customModels.map((cm) => {
       const prov = settings.model.providers.find((p) => p.id === cm.providerId);
-      const preset = PROVIDER_PRESETS.find((pr) => pr.id === prov?.presetId);
       const hasThinking = cm.capabilities.includes('thinking');
       return {
         id: cm.id,
         name: cm.label || cm.model,
         providerId: cm.providerId,
-        providerName: prov?.label ?? preset?.label ?? cm.providerId,
-        providerColor: preset?.color ?? '#73CD94',
+        providerName: prov ? hostOf(prov.baseUrl) || prov.label || cm.providerId : cm.providerId,
+        providerColor: '#73CD94',
         isDefault: false,
         rateLabel: 'BYOK',
         maxContextWindow: cm.maxContextWindow ?? Math.max(cm.contextWindow, 200000),
@@ -63,10 +60,7 @@ export const ManageModelsModal: React.FC = () => {
     });
   }, [settings.model]);
 
-  const allModels = useMemo(
-    () => [...BUILTIN_DEMO_MODELS, ...customDescriptors],
-    [customDescriptors],
-  );
+  const allModels = customDescriptors;
 
   const buildInitialDraft = (): Record<string, ModelOverride> => {
     const map: Record<string, ModelOverride> = {};
@@ -110,7 +104,7 @@ export const ManageModelsModal: React.FC = () => {
     }
   };
 
-  const activeRows = tab === 'default' ? BUILTIN_DEMO_MODELS : customDescriptors;
+  const activeRows = customDescriptors;
 
   return (
     <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
@@ -128,30 +122,7 @@ export const ManageModelsModal: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-            <button
-              type="button"
-              onClick={() => setTab('default')}
-              style={{
-                fontSize: 13.5,
-                fontWeight: tab === 'default' ? 600 : 400,
-                color: tab === 'default' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              {t('settings.models.manageDefaultTab')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('custom')}
-              style={{
-                fontSize: 13.5,
-                fontWeight: tab === 'custom' ? 600 : 400,
-                color: tab === 'custom' ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
-            >
-              {t('settings.models.manageCustomTab')}
-            </button>
-          </div>
+          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t('composer.manageModels')}</h2>
 
           <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}>
             <X size={16} />
@@ -171,7 +142,7 @@ export const ManageModelsModal: React.FC = () => {
             padding: '6px 16px',
           }}
         >
-          {tab === 'custom' && activeRows.length === 0 ? (
+          {activeRows.length === 0 ? (
             <div
               style={{
                 minHeight: 300,
@@ -268,7 +239,7 @@ export const ManageModelsModal: React.FC = () => {
                           />
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                             <span style={{ fontWeight: 500 }}>{model.name}</span>
-                            {tab === 'custom' && (
+                            {(
                               <span
                                 style={{
                                   fontSize: 11,
@@ -456,7 +427,7 @@ export const ManageModelsModal: React.FC = () => {
             </table>
           )}
 
-          {tab === 'custom' && activeRows.length > 0 && (
+          {activeRows.length > 0 && (
             <div style={{ marginTop: 14, marginBottom: 8 }}>
               <button type="button" className="qv-btn" onClick={() => setOpenModal('addModel')}>
                 <Plus size={14} /> {t('settings.models.manageAddModelsBtn').replace(/^\+\s*/, '')}

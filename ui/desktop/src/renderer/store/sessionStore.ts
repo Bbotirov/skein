@@ -427,7 +427,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       delete next[taskId];
       return { planByTask: next };
     }),
-  selectedModelId: 'local-deepseek-flash',
+  selectedModelId: '',
   selectedEffort: 'medium',
   activeAvailableEfforts: undefined,
   backgroundProcesses: [],
@@ -511,7 +511,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       activeWorkspaceId: wsList[0]?.id ?? null,
       tasks: mappedTasks,
       activeTaskId: targetId,
-      selectedModelId: modelCfg.defaultModelId || 'local-deepseek-flash',
+      selectedModelId: modelCfg.defaultModelId || '',
       selectedEffort: modelCfg.defaultReasoningEffort || 'medium',
       activeAvailableEfforts: undefined,
       dailyCounts: counts,

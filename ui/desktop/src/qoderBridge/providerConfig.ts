@@ -6,10 +6,6 @@ import path from 'node:path';
 import type { McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { AppSettings, CustomModelConfig, ModelProviderConfig } from '../shared/settings';
 
-export const NVIDIA_PROVIDER_ID = 'custom_nvidia_nim';
-export const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
-export const QODER_NVIDIA_PROVIDER_ID = 'nvidia-nim';
-export const QODER_NVIDIA_MODEL_ID = `${QODER_NVIDIA_PROVIDER_ID}::${NVIDIA_DEFAULT_MODEL}`;
 
 export const E2E_MOCK_PROVIDER_ID = 'custom_e2e_mock';
 export const E2E_MOCK_MODEL = 'e2e-mock-model';
@@ -284,9 +280,6 @@ export function toSafeProviderSlug(providerId: string): string {
 }
 
 export function toGooseCustomProviderName(providerId: string): string {
-  if (providerId === QODER_NVIDIA_PROVIDER_ID || providerId === NVIDIA_PROVIDER_ID) {
-    return NVIDIA_PROVIDER_ID;
-  }
   if (providerId === QODER_E2E_PROVIDER_ID || providerId === E2E_MOCK_PROVIDER_ID) {
     return E2E_MOCK_PROVIDER_ID;
   }
@@ -294,10 +287,6 @@ export function toGooseCustomProviderName(providerId: string): string {
     return providerId;
   }
   return `custom_qoder_${toSafeProviderSlug(providerId).toLowerCase()}`;
-}
-
-export function getNvidiaEnvKeySet(): boolean {
-  return Boolean(process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0);
 }
 
 export function ensureIsolatedGooseProviders(gooseRoot?: string): {
@@ -332,32 +321,6 @@ export function ensureIsolatedGooseProviders(gooseRoot?: string): {
   let defaultProvider: string | undefined;
   let defaultModel: string | undefined;
 
-  if (getNvidiaEnvKeySet()) {
-    const nvidiaPayload = {
-      name: NVIDIA_PROVIDER_ID,
-      engine: 'openai',
-      display_name: 'NVIDIA NIM',
-      description: 'NVIDIA NIM OpenAI-compatible provider (key from NVIDIA_API_KEY env)',
-      api_key_env: 'NVIDIA_API_KEY',
-      base_url: 'https://integrate.api.nvidia.com',
-      base_path: 'v1/chat/completions',
-      models: [
-        { name: NVIDIA_DEFAULT_MODEL, context_limit: 131072, reasoning: true },
-        { name: 'z-ai/glm-5.3-flash', context_limit: 131072, reasoning: true },
-        { name: 'minimaxai/minimax-m3.1-flash', context_limit: 131072, reasoning: true },
-      ],
-      supports_streaming: true,
-      requires_auth: true,
-      dynamic_models: true,
-    };
-    writeUtf8NoBom(
-      path.join(customProvidersDir, `${NVIDIA_PROVIDER_ID}.json`),
-      `${JSON.stringify(nvidiaPayload, null, 2)}\n`,
-    );
-    defaultProvider = NVIDIA_PROVIDER_ID;
-    defaultModel = NVIDIA_DEFAULT_MODEL;
-  }
-
   const mockUrl = process.env.QODER_E2E_MOCK_URL?.trim();
   if (mockUrl) {
     const endpoint = resolveGooseEndpoint(mockUrl, 'openai');
@@ -385,16 +348,19 @@ export function ensureIsolatedGooseProviders(gooseRoot?: string): {
   return { defaultProvider, defaultModel, defaultCwd };
 }
 
-export function writeCustomProviderFileInRoot(
+/**
+ * goose's view of a user-added model: an OpenAI-compatible provider whose URL is Skein's loopback
+ * proxy. The file carries no key and no api_key_env; the proxy adds the key from the vault.
+ */
+export function writeProxiedProviderFile(
   gooseRoot: string,
   provider: ModelProviderConfig,
   customModels: CustomModelConfig[],
-  envVarName: string,
+  endpoint: { apiUrl: string; basePath: string },
 ): { gooseProviderName: string; filePath: string } {
   const customProvidersDir = path.join(path.resolve(gooseRoot), 'config', 'custom_providers');
   fs.mkdirSync(customProvidersDir, { recursive: true });
   const gooseProviderName = toGooseCustomProviderName(provider.id);
-  const endpoint = resolveGooseEndpoint(provider.baseUrl, provider.protocol);
   const matching = customModels.filter((cm) => cm.providerId === provider.id);
   const modelNames = Array.from(
     new Set([...provider.models, ...matching.map((cm) => cm.model)].map((s) => s.trim()).filter(Boolean)),
@@ -404,28 +370,45 @@ export function writeCustomProviderFileInRoot(
     return {
       name,
       context_limit: cm?.contextWindow ?? 128000,
-      reasoning: cm ? cm.capabilities.includes('thinking') : true,
+      reasoning: cm ? cm.capabilities.includes('thinking') : false,
       supports_vision: cm ? cm.capabilities.includes('vision') : false,
     };
   });
 
   const payload = {
     name: gooseProviderName,
-    engine: provider.protocol === 'anthropic' ? 'anthropic' : 'openai',
+    engine: 'openai',
     display_name: provider.label?.trim() || provider.id,
-    description: 'Configured in Qoder (vibe)',
-    api_key_env: provider.authType === 'none' ? '' : envVarName,
-    base_url: endpoint.baseUrl,
-    ...(endpoint.basePath ? { base_path: endpoint.basePath } : {}),
+    description: 'Added in Skein; requests go through the Skein key proxy',
+    api_key_env: '',
+    base_url: endpoint.apiUrl,
+    base_path: endpoint.basePath,
     models,
     supports_streaming: true,
-    requires_auth: provider.authType !== 'none',
-    dynamic_models: models.length === 0,
+    requires_auth: false,
+    dynamic_models: false,
   };
 
   const filePath = path.join(customProvidersDir, `${gooseProviderName}.json`);
   writeUtf8NoBom(filePath, `${JSON.stringify(payload, null, 2)}\n`);
   return { gooseProviderName, filePath };
+}
+
+/**
+ * Sets (or clears) the top-level GOOSE_PROVIDER / GOOSE_MODEL in an isolated goose config.yaml.
+ * goose re-reads the file when it opens a session, so this works while goose serve runs.
+ */
+export function setGooseDefaultModelInConfig(configPath: string, provider?: string, model?: string): void {
+  let lines: string[] = [];
+  try {
+    lines = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+  } catch {
+    lines = [];
+  }
+  const kept = lines.filter((l) => !/^GOOSE_(PROVIDER|MODEL)\s*:/.test(l));
+  const head = provider && model ? [`GOOSE_PROVIDER: ${formatYamlQuoted(provider)}`, `GOOSE_MODEL: ${formatYamlQuoted(model)}`] : [];
+  const body = [...head, ...kept].join('\n');
+  writeUtf8NoBom(configPath, body.endsWith('\n') ? body : `${body}\n`);
 }
 
 export function resolveProviderAndModel(
@@ -465,9 +448,6 @@ export function resolveProviderAndModel(
 
   if (process.env.QODER_E2E_MOCK_URL?.trim()) {
     return { providerId: E2E_MOCK_PROVIDER_ID, modelName: E2E_MOCK_MODEL };
-  }
-  if (getNvidiaEnvKeySet()) {
-    return { providerId: NVIDIA_PROVIDER_ID, modelName: NVIDIA_DEFAULT_MODEL };
   }
 
   return null;

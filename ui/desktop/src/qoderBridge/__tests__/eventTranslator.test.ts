@@ -11,9 +11,9 @@ import {
   translateSessionUpdateToStreamEvents,
 } from '../eventTranslator';
 import {
-  NVIDIA_DEFAULT_MODEL,
-  NVIDIA_PROVIDER_ID,
   ensureIsolatedGooseProviders,
+  setGooseDefaultModelInConfig,
+  writeProxiedProviderFile,
 } from '../providerConfig';
 
 describe('qoderBridge/eventTranslator', () => {
@@ -226,38 +226,73 @@ describe('qoderBridge/providerConfig', () => {
     }
   });
 
-  it('writes UTF-8 no-BOM isolated NVIDIA provider config using api_key_env without leaking secret', () => {
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qoder-s16-provider-'));
+  it('a clean isolated root gets no built-in model, even with NVIDIA_API_KEY in the environment', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-s17-provider-'));
     createdDirs.push(tmpRoot);
-    const dummySecret = 'nvapi-dummy-unit-test-token-do-not-write';
-    process.env.NVIDIA_API_KEY = dummySecret;
+    process.env.NVIDIA_API_KEY = 'nvapi-dummy-unit-test-token-do-not-write';
 
     const res = ensureIsolatedGooseProviders(tmpRoot);
-    expect(res.defaultProvider).toBe(NVIDIA_PROVIDER_ID);
-    expect(res.defaultModel).toBe(NVIDIA_DEFAULT_MODEL);
-
-    const providerFile = path.join(tmpRoot, 'config', 'custom_providers', `${NVIDIA_PROVIDER_ID}.json`);
-    const rawBuf = fs.readFileSync(providerFile);
-    expect(rawBuf.length).toBeGreaterThan(10);
-    expect(rawBuf[0] === 0xef && rawBuf[1] === 0xbb && rawBuf[2] === 0xbf).toBe(false);
-
-    const parsed = JSON.parse(rawBuf.toString('utf8'));
-    expect(parsed.name).toBe(NVIDIA_PROVIDER_ID);
-    expect(parsed.api_key_env).toBe('NVIDIA_API_KEY');
-    expect(parsed.base_url).toBe('https://integrate.api.nvidia.com');
-    expect(parsed.base_path).toBe('v1/chat/completions');
-    expect(rawBuf.toString('utf8')).not.toContain(dummySecret);
+    expect(res.defaultProvider).toBeUndefined();
+    expect(res.defaultModel).toBeUndefined();
+    expect(fs.readdirSync(path.join(tmpRoot, 'config', 'custom_providers'))).toEqual([]);
 
     const configYamlBuf = fs.readFileSync(path.join(tmpRoot, 'config', 'config.yaml'));
-    expect(configYamlBuf[0] === 0xef && configYamlBuf[1] === 0xbb && configYamlBuf[2] === 0xbf).toBe(
-      false,
-    );
+    expect(configYamlBuf[0] === 0xef && configYamlBuf[1] === 0xbb && configYamlBuf[2] === 0xbf).toBe(false);
     const yamlText = configYamlBuf.toString('utf8');
+    expect(yamlText).not.toContain('GOOSE_PROVIDER');
     expect(yamlText).toContain('web-search:');
     expect(yamlText).toContain('fetch:');
     expect(yamlText).toContain('playwright:');
     expect(yamlText).toContain('context7:');
     expect(yamlText).toContain('memory:');
     expect(yamlText).toContain('todo:');
+  });
+
+  it('writes an added model as a keyless provider that points at the Skein proxy', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-s17-proxied-'));
+    createdDirs.push(tmpRoot);
+    const { gooseProviderName, filePath } = writeProxiedProviderFile(
+      tmpRoot,
+      {
+        id: 'model-api-example-com-abc',
+        label: 'demo-model',
+        type: 'openai-compatible',
+        protocol: 'openai',
+        authType: 'bearer',
+        baseUrl: 'https://api.example.com/v1',
+        apiKeyRef: 'vault:model-api-example-com-abc',
+        models: ['demo-model'],
+        enabled: true,
+      },
+      [],
+      { apiUrl: 'http://127.0.0.1:5555', basePath: 'tok/p/model-api-example-com-abc/chat/completions' },
+    );
+    const raw = fs.readFileSync(filePath);
+    expect(raw[0]).not.toBe(0xef);
+    const parsed = JSON.parse(raw.toString('utf8'));
+    expect(parsed.name).toBe(gooseProviderName);
+    expect(parsed.base_url).toBe('http://127.0.0.1:5555');
+    expect(parsed.base_path).toBe('tok/p/model-api-example-com-abc/chat/completions');
+    expect(parsed.api_key_env).toBe('');
+    expect(parsed.requires_auth).toBe(false);
+    expect(raw.toString('utf8')).not.toContain('api.example.com');
+    expect(parsed.models.map((m: { name: string }) => m.name)).toEqual(['demo-model']);
+  });
+
+  it('sets and clears the default model in config.yaml without touching other keys', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-s17-default-'));
+    createdDirs.push(tmpRoot);
+    const cfg = path.join(tmpRoot, 'config.yaml');
+    fs.writeFileSync(cfg, '\uFEFFGOOSE_MODE: auto\nGOOSE_PROVIDER: old\nextensions:\n  todo:\n    enabled: true\n');
+    setGooseDefaultModelInConfig(cfg, 'custom_qoder_x', 'org/model');
+    let text = fs.readFileSync(cfg, 'utf8');
+    expect(text.startsWith('GOOSE_PROVIDER: "custom_qoder_x"\nGOOSE_MODEL: "org/model"\n')).toBe(true);
+    expect(text).toContain('GOOSE_MODE: auto');
+    expect(text).toContain('  todo:');
+    expect(text).not.toContain('old');
+    setGooseDefaultModelInConfig(cfg);
+    text = fs.readFileSync(cfg, 'utf8');
+    expect(text).not.toContain('GOOSE_PROVIDER');
+    expect(text).not.toContain('GOOSE_MODEL');
   });
 });

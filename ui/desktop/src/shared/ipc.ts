@@ -14,10 +14,10 @@ import type { TaskRecap } from './recap';
 import type { GoalInput, TaskGoal } from './goal';
 import type { HookBlockRule, HookRunRecord, HooksSnapshot, HookTurn } from './hooks';
 import type {
-  AddProviderInput,
+  ModelConnectRequest,
   ModelDescriptor,
   SafeProviderView,
-  ValidationRequest,
+  SaveModelInput,
   ValidationResult,
 } from './models';
 import type { SearchHit, SessionDetail, SessionStateFile, SessionSummary } from './session';
@@ -112,9 +112,9 @@ export const IPC_CHANNELS = {
   SESSIONS_DAILY_COUNTS: 'sessions:daily-counts',
 
   MODELS_LIST: 'models:list',
-  MODELS_VALIDATE: 'models:validate',
+  MODELS_CONNECT: 'models:connect',
   MODELS_VALIDATE_PROVIDER: 'models:validate-provider',
-  MODELS_ADD_PROVIDER: 'models:add-provider',
+  MODELS_SAVE: 'models:save',
   MODELS_DELETE_PROVIDER: 'models:delete-provider',
   MODELS_SAVE_OVERRIDES: 'models:save-overrides',
 
@@ -379,9 +379,9 @@ export interface ChatApi {
 
 export interface ModelsApi {
   list: () => Promise<{ providers: SafeProviderView[]; models: ModelDescriptor[] }>;
-  validate: (req: ValidationRequest) => Promise<ValidationResult>;
+  connect: (req: ModelConnectRequest) => Promise<ValidationResult>;
   validateProvider: (providerId: string) => Promise<ValidationResult>;
-  addProvider: (input: AddProviderInput) => Promise<SafeProviderView>;
+  save: (input: SaveModelInput) => Promise<SafeProviderView>;
   deleteProvider: (providerId: string) => Promise<boolean>;
   saveOverrides: (overrides: Record<string, ModelOverride>) => Promise<Record<string, ModelOverride>>;
 }

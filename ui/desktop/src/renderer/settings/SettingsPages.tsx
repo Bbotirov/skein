@@ -7,6 +7,7 @@ import {
   FolderOpen,
   HelpCircle,
   Moon,
+  Pencil,
   Shield,
   ShieldCheck,
   Sun,
@@ -23,7 +24,6 @@ import { useAppStore } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { Toggle } from '../components/Toggle';
-import { PROVIDER_PRESETS } from '../../shared/models';
 import { DesktopPetSettingsPanel } from './DesktopPetSettingsPanel';
 import { ComputerUseSettingsPanel } from './ComputerUseSettingsPanel';
 import { AgentsSettingsPanel, MemoryAndRulesPanel } from './KnowledgeSettingsPanels';
@@ -376,8 +376,12 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
   }
 
   if (page === 'models') {
+    const defaultModelId = settings.model.defaultModelId;
+    const modelIdOf = (providerId: string) =>
+      settings.model.customModels.find((m) => m.providerId === providerId)?.id ?? '';
+    const refresh = async () => setSafeProviders((await window.qoder.models.list()).providers);
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-models">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.models.title')}</h1>
@@ -388,6 +392,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
           <button
             type="button"
             className="qv-btn qv-btn-accent"
+            data-testid="settings-add-model"
             onClick={() => setOpenModal('addModel')}
           >
             {t('settings.models.addModel')}
@@ -395,43 +400,61 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
         </div>
 
         {safeProviders.length === 0 ? (
-          <div style={{ ...cardStyle, padding: '44px 24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-            {t('settings.models.emptyPreparing')}
+          <div
+            data-testid="models-empty"
+            style={{ ...cardStyle, padding: '40px 24px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}
+          >
+            <div style={{ fontSize: 15, fontWeight: 600 }}>{t('settings.models.emptyTitle')}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 420 }}>{t('settings.models.emptyDesc')}</div>
+            <button type="button" className="qv-btn qv-btn-accent" onClick={() => setOpenModal('addModel')}>
+              {t('settings.models.emptyCta')}
+            </button>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="models-list">
             {safeProviders.map((p) => {
-              const preset = PROVIDER_PRESETS.find((x) => x.id === p.presetId);
+              const modelId = p.models[0] ?? '';
+              const isDefault = Boolean(defaultModelId) && modelIdOf(p.id) === defaultModelId;
+              const keyBadge = p.keySource === 'env' && p.hasKey ? `${t('settings.models.keyFromEnv')}` : p.maskedKey;
               return (
-                <div key={p.id} style={{ ...cardStyle, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div
+                  key={p.id}
+                  data-testid="models-row"
+                  data-provider-id={p.id}
+                  style={{ ...cardStyle, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+                >
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ width: 9, height: 9, borderRadius: 9999, background: preset?.color ?? '#73CD94' }} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 14, fontWeight: 600 }}>{p.label}</span>
-                      {p.maskedKey ? (
+                      {isDefault && (
+                        <span style={{ fontSize: 11, color: 'var(--accent)', background: 'var(--accent-dim)', padding: '1px 6px', borderRadius: 5 }}>
+                          {t('settings.models.defaultBadge')}
+                        </span>
+                      )}
+                      {keyBadge ? (
                         <code style={{ fontSize: 11.5, color: 'var(--text-muted)', background: 'var(--bg-app)', padding: '1px 6px', borderRadius: 5 }}>
-                          {p.maskedKey}
+                          {keyBadge}
                         </code>
                       ) : (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            color: 'var(--text-muted)',
-                            background: 'var(--bg-app)',
-                            border: '1px solid var(--border-subtle)',
-                            padding: '1px 6px',
-                            borderRadius: 5,
-                          }}
-                        >
+                        <span style={{ fontSize: 11, color: 'var(--danger-soft)', background: 'var(--bg-app)', border: '1px solid var(--border-subtle)', padding: '1px 6px', borderRadius: 5 }}>
                           {t('settings.models.noKeyBadge')}
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {p.protocol} · {p.baseUrl} · {p.models.join(', ')}
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {p.host} · {modelId}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    {!isDefault && modelIdOf(p.id) && (
+                      <button
+                        type="button"
+                        className="qv-btn"
+                        onClick={() => void update({ model: { defaultModelId: modelIdOf(p.id) } })}
+                      >
+                        {t('settings.models.makeDefault')}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="qv-btn"
@@ -440,18 +463,28 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                         pushToast(res.message, res.ok ? 'success' : 'error');
                       }}
                     >
-                      {t('common.test')}
+                      {t('settings.models.test')}
                     </button>
                     <button
                       type="button"
                       className="qv-btn"
+                      data-testid="models-row-edit"
+                      aria-label={t('settings.models.edit', { name: p.label })}
+                      title={t('settings.models.edit', { name: p.label })}
+                      onClick={() => useAppStore.getState().openModelEditor(p.id)}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      data-testid="models-row-delete"
                       aria-label={t('settings.models.deleteProvider', { name: p.label })}
                       title={t('settings.models.deleteProvider', { name: p.label })}
                       onClick={async () => {
                         if (!window.confirm(t('settings.models.deleteProviderConfirm', { name: p.label }))) return;
                         await window.qoder.models.deleteProvider(p.id);
-                        const next = await window.qoder.models.list();
-                        setSafeProviders(next.providers);
+                        await refresh();
                       }}
                     >
                       <Trash2 size={13} />
@@ -513,7 +546,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 16, fontWeight: 600 }}>
-                  {settings.profile.displayName || 'Bbotirov'}
+                  {settings.profile.displayName || 'You'}
                 </span>
                 <span className="qv-badge-beta">Local profile</span>
               </div>

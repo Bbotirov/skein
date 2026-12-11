@@ -17,7 +17,7 @@ export const LeftRail: React.FC = () => {
   const activeView = useAppStore((s) => s.activeView);
   const navigate = useAppStore((s) => s.navigate);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
-  const displayName = useSettingsStore((s) => s.settings.profile.displayName || 'Bbotirov');
+  const displayName = useSettingsStore((s) => s.settings.profile.displayName || 'You');
 
   const badge = useAttentionBadge();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -32,7 +32,7 @@ export const LeftRail: React.FC = () => {
     return () => window.removeEventListener('mousedown', close);
   }, [profileOpen]);
 
-  const initialLetter = displayName.trim().charAt(0).toUpperCase() || 'B';
+  const initialLetter = displayName.trim().charAt(0).toUpperCase() || 'Y';
 
   const coreNav: Array<{ id: MainView; label: string; Icon: React.FC<{ size?: number }> }> = [
     { id: 'new-task', label: t('nav.home'), Icon: Home },

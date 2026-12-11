@@ -446,9 +446,9 @@ const qoderAPI: QoderApi = {
   },
   models: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.MODELS_LIST),
-    validate: (req) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_VALIDATE, req),
+    connect: (req) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_CONNECT, req),
     validateProvider: (providerId) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_VALIDATE_PROVIDER, providerId),
-    addProvider: (input) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_ADD_PROVIDER, input),
+    save: (input) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_SAVE, input),
     deleteProvider: (providerId) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_DELETE_PROVIDER, providerId),
     saveOverrides: (overrides: Record<string, ModelOverride>) =>
       ipcRenderer.invoke(IPC_CHANNELS.MODELS_SAVE_OVERRIDES, overrides),

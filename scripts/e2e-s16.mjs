@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
+import { addModelViaUi } from './lib/add-model.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -515,6 +516,7 @@ async function main() {
   const allErrors = [];
   const defaultCwd = path.join(GOOSE_ROOT, 'default-cwd');
 
+  let liveProviderId = null;
   console.log('[S16-E2E] === Instance A: boot + live NVIDIA NIM streaming ===');
   const instA = await launchQoderApp();
   try {
@@ -545,15 +547,19 @@ async function main() {
     assert.ok(fs.existsSync(shot1), 'S16-01 screenshot should exist');
     console.log('[S16-E2E] Scenario 1 (boot) PASS ->', shot1);
 
-    // 2. Live NVIDIA NIM stream
-    const modelBtn = mainPage.locator('[data-testid="composer-model-btn"]');
-    await modelBtn.click();
-    const nvOption = mainPage
-      .locator('.menu-popup button.menu-item')
-      .filter({ hasText: 'nvidia/nemotron-3.5-lightning-30b-a3b' })
-      .first();
-    await nvOption.waitFor({ state: 'visible', timeout: 5000 });
-    await nvOption.click();
+    // 2. Live NVIDIA NIM stream through a model added like a user would (S17-H: no built-in models)
+    assert.equal(
+      await mainPage.locator('[data-testid="composer-model-btn"]').count(),
+      0,
+      'a clean install must not show any model before one is added',
+    );
+    const added = await addModelViaUi(mainPage, {
+      baseUrl: process.env.SKEIN_LIVE_BASE_URL || 'https://integrate.api.nvidia.com/v1',
+      apiKey: process.env.NVIDIA_API_KEY.trim(),
+    });
+    liveProviderId = added.providerId;
+    console.log(`[S16-E2E] live model added: ${added.modelId} (${added.models.length} listed)`);
+    await mainPage.locator('[data-testid="composer-model-btn"]').waitFor({ state: 'visible', timeout: 5000 });
 
     await sendPromptFromComposer(
       mainPage,
@@ -808,11 +814,18 @@ async function main() {
   assert.equal(allErrors.length, 0, `Unexpected console/page errors:\n${allErrors.join('\n')}`);
   assert.equal(getNewGoosePids(baselinePids).length, 0, 'No lingering goose.exe processes allowed');
 
-  const nvidiaJson = path.join(GOOSE_ROOT, 'config', 'custom_providers', 'custom_nvidia_nim.json');
+  assert.ok(liveProviderId, 'live model must have been saved');
+  const providerFiles = fs
+    .readdirSync(path.join(GOOSE_ROOT, 'config', 'custom_providers'))
+    .map((f) => path.join(GOOSE_ROOT, 'config', 'custom_providers', f));
+  const liveJson = providerFiles.find((f) => JSON.parse(fs.readFileSync(f, 'utf8')).base_path?.includes(`/p/${liveProviderId}/`));
   const configYaml = path.join(GOOSE_ROOT, 'config', 'config.yaml');
-  assert.ok(fs.existsSync(nvidiaJson), 'custom_nvidia_nim.json must exist');
+  assert.ok(liveJson, 'the added model must have a goose provider file pointing at the Skein proxy');
+  const liveCfg = JSON.parse(fs.readFileSync(liveJson, 'utf8'));
+  assert.match(liveCfg.base_url, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(liveCfg.api_key_env, '');
   assert.ok(fs.existsSync(configYaml), 'config.yaml must exist');
-  assert.equal(hasUtf8Bom(nvidiaJson), false, 'custom_nvidia_nim.json must NOT have UTF-8 BOM');
+  assert.equal(hasUtf8Bom(liveJson), false, 'provider file must NOT have UTF-8 BOM');
   assert.equal(hasUtf8Bom(configYaml), false, 'config.yaml must NOT have UTF-8 BOM');
 
   const apiKeyVal = process.env.NVIDIA_API_KEY.trim();

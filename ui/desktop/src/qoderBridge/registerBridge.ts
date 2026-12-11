@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
@@ -20,12 +20,34 @@ import type { AppSettings } from '../shared/settings';
 import type { ComputerUseBannerState } from '../shared/computerUse';
 import type { AddMcpServerInput, McpServerStatus } from '../shared/mcp';
 import type {
-  AddProviderInput,
+  ModelConnectRequest,
   ModelDescriptor,
   SafeProviderView,
-  ValidationRequest,
+  SaveModelInput,
   ValidationResult,
 } from '../shared/models';
+import {
+  checkApiKey,
+  checkBaseUrl,
+  checkModelId,
+  hostOf,
+  maskKey,
+  parseModelList,
+  upstreamUrl,
+} from '../shared/modelEndpoint';
+import type { ModelProviderConfig } from '../shared/settings';
+import { KeyVault } from './keyVault';
+
+function sameHost(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.protocol === y.protocol && x.host.toLowerCase() === y.host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+import { ModelProxy, type ProxyTarget } from './modelProxy';
 import type { DesktopPetState, PetActionPayload, PetPhase } from '../shared/pet';
 import type { SessionDetail, SessionStateFile, SessionSummary } from '../shared/session';
 import { slugifyPath } from '../shared/session';
@@ -61,14 +83,14 @@ import {
   type AcpTurnStreamState,
 } from './eventTranslator';
 import {
-  getNvidiaEnvKeySet,
+  QODER_E2E_PROVIDER_ID,
   parseE2eMcpServers,
-  resolveGooseEndpoint,
   resolveProviderAndModel,
   resolveResourcePath,
+  setGooseDefaultModelInConfig,
   toGooseCustomProviderName,
   toSafeProviderSlug,
-  writeCustomProviderFileInRoot,
+  writeProxiedProviderFile,
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
 import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
@@ -224,6 +246,8 @@ class QoderBridgeRuntime {
   private recaps!: RecapStore;
   private hooks!: HooksHost;
   private hooksReady: Promise<void> = Promise.resolve();
+  private keyVault!: KeyVault;
+  private modelProxy!: ModelProxy;
   private plugins!: PluginsHost;
   private pluginUiWindows = new Map<string, BrowserWindow>();
   private terminals = new TerminalHost({
@@ -242,6 +266,8 @@ class QoderBridgeRuntime {
       ? path.join(this.gooseRoot, 'qoder-ui')
       : path.join(app.getPath('userData'), 'qoder-ui');
     this.uiStore = new QoderUiStore(uiDir);
+    this.keyVault = new KeyVault(path.join(uiDir, 'key-vault.json'), safeStorage);
+    this.modelProxy = new ModelProxy({ resolve: (id) => this.resolveProxyTarget(id) });
     this.recaps = new RecapStore(uiDir);
     this.goals = new GoalStore(this.getDataDir());
     this.defaultWorkingDir = this.gooseRoot
@@ -557,6 +583,153 @@ class QoderBridgeRuntime {
     if (!this.acpHost) return false;
     await this.acpHost.cancelPrompt(sessionId).catch(() => undefined);
     return true;
+  }
+
+  /**
+   * Before goose serve starts: run the key proxy and point every user-added model's goose provider
+   * file at this run's proxy port, then write the default model into the isolated goose config.
+   */
+  public async prepareModelProviders(): Promise<void> {
+    await this.modelProxy.start();
+    const settings = this.uiStore.getSettings();
+    const known = new Set(settings.model.providers.map((p) => p.id));
+    for (const id of this.keyVault.ids()) {
+      if (!known.has(id)) this.keyVault.delete(id);
+    }
+    if (!this.gooseRoot) return;
+    for (const provider of settings.model.providers) {
+      if (!this.isProxiedProvider(provider)) continue;
+      writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, this.modelProxy.endpointFor(provider.id));
+    }
+    this.syncGooseDefaultModel();
+  }
+
+  private isProxiedProvider(provider: ModelProviderConfig): boolean {
+    return provider.id !== QODER_E2E_PROVIDER_ID;
+  }
+
+  private resolveProxyTarget(providerId: string): ProxyTarget | null {
+    const provider = this.uiStore.getSettings().model.providers.find((p) => p.id === providerId);
+    if (!provider || !this.isProxiedProvider(provider)) return null;
+    return { baseUrl: provider.baseUrl, apiKey: this.readProviderKey(provider) ?? '' };
+  }
+
+  /** The key for a saved model: from the vault, or from an environment variable named in settings. */
+  private readProviderKey(provider: ModelProviderConfig): string | undefined {
+    const ref = provider.apiKeyRef ?? '';
+    if (ref.startsWith('vault:')) return this.keyVault.get(ref.slice('vault:'.length));
+    if (ref.startsWith('env:')) return process.env[ref.slice('env:'.length)]?.trim() || undefined;
+    return undefined;
+  }
+
+  private toSafeProviderView(provider: ModelProviderConfig): SafeProviderView {
+    const ref = provider.apiKeyRef ?? '';
+    const key = this.readProviderKey(provider);
+    const keySource: SafeProviderView['keySource'] = ref.startsWith('vault:') ? 'vault' : ref.startsWith('env:') ? 'env' : 'none';
+    return {
+      id: provider.id,
+      label: provider.label ?? provider.id,
+      baseUrl: provider.baseUrl,
+      host: hostOf(provider.baseUrl),
+      maskedKey: keySource === 'env' ? (key ? `env ${ref.slice('env:'.length)}` : '') : maskKey(key),
+      hasKey: Boolean(key) || provider.authType === 'none',
+      keySource,
+      models: provider.models,
+    };
+  }
+
+  /** goose needs a default provider to open sessions; keep it on the default model the user picked. */
+  private syncGooseDefaultModel(): void {
+    if (!this.gooseRoot) return;
+    const settings = this.uiStore.getSettings();
+    const target = settings.model.defaultModelId
+      ? resolveProviderAndModel(settings.model.defaultModelId, settings)
+      : null;
+    setGooseDefaultModelInConfig(
+      path.join(this.gooseRoot, 'config', 'config.yaml'),
+      target?.providerId,
+      target?.modelName,
+    );
+  }
+
+  private async registerProxiedProvider(provider: ModelProviderConfig): Promise<void> {
+    if (!this.gooseRoot) return;
+    await this.modelProxy.start();
+    const endpoint = this.modelProxy.endpointFor(provider.id);
+    const settings = this.uiStore.getSettings();
+    const { gooseProviderName } = writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, endpoint);
+    if (!this.acpHost?.isConnected()) return;
+    try {
+      await this.acpHost.updateCustomProvider({
+        providerId: gooseProviderName,
+        engine: 'openai',
+        displayName: provider.label ?? provider.id,
+        apiUrl: endpoint.apiUrl,
+        apiKey: null,
+        models: provider.models,
+        supportsStreaming: true,
+        requiresAuth: false,
+        basePath: endpoint.basePath,
+        preservesThinking: true,
+        toolshim: false,
+      });
+    } catch (err) {
+      console.warn('[models] goose did not reload the provider file:', err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  /** GET {base}/models with the key; the key only travels in the Authorization header. */
+  private async connectModelEndpoint(req: ModelConnectRequest): Promise<ValidationResult> {
+    const url = checkBaseUrl(req.baseUrl ?? '');
+    if (!url.ok) return { ok: false, models: [], message: url.error };
+    let apiKey = req.apiKey?.trim() ?? '';
+    if (!apiKey && req.providerId) {
+      const provider = this.uiStore.getSettings().model.providers.find((p) => p.id === req.providerId);
+      // A saved key only goes back to the host it was saved for; a new host needs the key typed again.
+      if (provider && !sameHost(provider.baseUrl, url.value)) {
+        return { ok: false, models: [], message: 'The Base URL points to a new host. Enter the API key for it.' };
+      }
+      apiKey = (provider && this.readProviderKey(provider)) ?? '';
+    }
+    const key = checkApiKey(apiKey);
+    if (!key.ok) return { ok: false, models: [], message: key.error };
+    let resp: Response;
+    try {
+      resp = await fetch(upstreamUrl(url.value, 'models'), {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${key.value}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (err) {
+      const reason = err instanceof Error && err.name === 'TimeoutError' ? 'timed out' : 'could not be reached';
+      return { ok: false, models: [], message: `${hostOf(url.value)} ${reason}. Check the Base URL and your network.` };
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      return { ok: false, models: [], statusCode: resp.status, message: `The endpoint rejected the API key (HTTP ${resp.status}).` };
+    }
+    if (resp.status === 404 || resp.status === 405) {
+      return {
+        ok: true,
+        models: [],
+        listUnavailable: true,
+        statusCode: resp.status,
+        message: 'This endpoint does not list its models. Enter the Model ID by hand.',
+      };
+    }
+    if (!resp.ok) {
+      return { ok: false, models: [], statusCode: resp.status, message: `The endpoint answered HTTP ${resp.status}.` };
+    }
+    const models = parseModelList(await resp.json().catch(() => null));
+    if (models.length === 0) {
+      return {
+        ok: true,
+        models: [],
+        listUnavailable: true,
+        statusCode: resp.status,
+        message: 'Connected, but the endpoint returned no model list. Enter the Model ID by hand.',
+      };
+    }
+    return { ok: true, models, statusCode: resp.status, message: `Connected: ${models.length} model${models.length === 1 ? '' : 's'}` };
   }
 
   /** Resolves once hooks.json points at this run's hook handler; Goose must not start sessions before that. */
@@ -1867,12 +2040,17 @@ class QoderBridgeRuntime {
       this.attention.setBadge(Number(count) || 0);
     });
     ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_ev, patch: Record<string, unknown>) => {
+      const before = this.uiStore.getSettings().model.defaultModelId;
       const next = this.uiStore.updateSettings(patch);
+      if (next.model.defaultModelId !== before) this.syncGooseDefaultModel();
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return next;
     });
     ipcMain.handle(IPC_CHANNELS.SETTINGS_RESET, () => {
-      const fresh = this.uiStore.resetSettings();
+      // Added models are the user's data, not preferences: a settings reset keeps them and their keys.
+      const { providers, customModels, defaultModelId } = this.uiStore.getSettings().model;
+      this.uiStore.resetSettings();
+      const fresh = this.uiStore.updateSettings({ model: { providers, customModels, defaultModelId } });
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, fresh);
       return fresh;
     });
@@ -2357,353 +2535,135 @@ class QoderBridgeRuntime {
     // Models & Providers
     ipcMain.handle(IPC_CHANNELS.MODELS_LIST, async () => {
       const settings = this.uiStore.getSettings();
-      const providers: SafeProviderView[] = settings.model.providers.map((p) => ({
-        id: p.id,
-        presetId: p.presetId,
-        label: p.label ?? p.id,
-        type: p.type,
-        protocol: p.protocol,
-        authType: p.authType,
-        baseUrl: p.baseUrl,
-        maskedKey:
-          p.apiKeyRef === 'env:NVIDIA_API_KEY'
-            ? getNvidiaEnvKeySet()
-              ? 'ENV:NVIDIA_API_KEY'
-              : ''
-            : p.authType === 'none'
-              ? ''
-              : '••••••••',
-        hasKey:
-          p.apiKeyRef === 'env:NVIDIA_API_KEY'
-            ? getNvidiaEnvKeySet()
-            : p.authType === 'none' || Boolean(this.uiStore.getInMemorySecret(p.id)),
-        models: p.models,
-        tokenPlan: p.tokenPlan,
-      }));
-
-      const models: ModelDescriptor[] = settings.model.customModels.map((cm) => ({
-        id: cm.id,
-        name: cm.label || cm.model,
-        providerId: cm.providerId,
-        providerName:
-          providers.find((p) => p.id === cm.providerId)?.label ?? cm.providerId,
-        providerColor: cm.providerId.includes('nvidia') ? '#76B900' : '#73CD94',
-        isDefault: cm.id === settings.model.defaultModelId,
-        rateLabel: 'BYOK',
-        maxContextWindow: cm.maxContextWindow ?? cm.contextWindow ?? 200000,
-        defaultContextWindow: cm.contextWindow ?? 128000,
-        supportsThinking: cm.capabilities.includes('thinking'),
-        defaultThinking: cm.capabilities.includes('thinking'),
-        defaultEffort: settings.model.defaultReasoningEffort,
-        capabilities: cm.capabilities,
-      }));
-
-      if (this.acpHost?.isConnected()) {
-        try {
-          const gooseProviders = await this.acpHost.listProviders();
-          for (const entry of gooseProviders.entries) {
-            if (!entry.configured && !entry.providerId.startsWith('custom_')) continue;
-            for (const m of entry.models) {
-              const id = `goose::${entry.providerId}::${m.id}`;
-              if (!models.some((existing) => existing.id === id)) {
-                models.push({
-                  id,
-                  name: m.id,
-                  providerId: entry.providerId,
-                  providerName: entry.providerName,
-                  providerColor: '#73CD94',
-                  isDefault: false,
-                  rateLabel: 'Goose',
-                  maxContextWindow: m.contextLimit ?? 128000,
-                  defaultContextWindow: m.contextLimit ?? 128000,
-                  supportsThinking: Boolean(m.reasoning),
-                  defaultThinking: Boolean(m.reasoning),
-                  defaultEffort: settings.model.defaultReasoningEffort,
-                  capabilities: ['tools', 'streaming', ...(m.reasoning ? (['thinking'] as const) : [])],
-                });
-              }
-            }
-          }
-        } catch {
-          // Ignore if ACP provider refresh fails
-        }
-      }
-
+      const providers = settings.model.providers.map((p) => this.toSafeProviderView(p));
+      const models: ModelDescriptor[] = settings.model.customModels.map((cm) => {
+        const provider = providers.find((p) => p.id === cm.providerId);
+        return {
+          id: cm.id,
+          name: cm.label || cm.model,
+          providerId: cm.providerId,
+          providerName: provider?.host || provider?.label || cm.providerId,
+          providerColor: '#73CD94',
+          isDefault: cm.id === settings.model.defaultModelId,
+          rateLabel: 'BYOK',
+          maxContextWindow: cm.maxContextWindow ?? cm.contextWindow ?? 128000,
+          defaultContextWindow: cm.contextWindow ?? 128000,
+          supportsThinking: cm.capabilities.includes('thinking'),
+          defaultThinking: cm.capabilities.includes('thinking'),
+          defaultEffort: settings.model.defaultReasoningEffort,
+          capabilities: cm.capabilities,
+        };
+      });
       return { providers, models };
     });
 
-    ipcMain.handle(
-      IPC_CHANNELS.MODELS_VALIDATE,
-      async (_ev, req: ValidationRequest): Promise<ValidationResult> => {
-        const cleanUrl = req.baseUrl.trim().replace(/\/+$/, '');
-        if (!cleanUrl) {
-          return { ok: false, models: [], message: 'Base URL is required' };
-        }
-        try {
-          const headers: Record<string, string> = {};
-          const key = req.apiKey.trim();
-          if (key && req.authType === 'bearer') {
-            headers.Authorization = `Bearer ${key}`;
-          } else if (key && req.authType === 'api-key') {
-            headers['x-api-key'] = key;
-          }
-          const resp = await fetch(`${cleanUrl}/models`, {
-            method: 'GET',
-            headers,
-            signal: AbortSignal.timeout(8000),
-          });
-          if (resp.ok) {
-            const json = (await resp.json().catch(() => ({}))) as {
-              data?: Array<{ id?: string }>;
-            };
-            const list = Array.isArray(json.data)
-              ? json.data.map((d) => String(d.id ?? '')).filter(Boolean)
-              : [];
-            return {
-              ok: true,
-              models: list,
-              message: `Connected (${resp.status})`,
-              statusCode: resp.status,
-            };
-          }
-          return {
-            ok: false,
-            models: [],
-            message: `Provider returned HTTP ${resp.status}`,
-            statusCode: resp.status,
-          };
-        } catch (err) {
-          return {
-            ok: false,
-            models: [],
-            message: err instanceof Error ? err.message : String(err),
-          };
-        }
-      },
-    );
+    ipcMain.handle(IPC_CHANNELS.MODELS_CONNECT, (_ev, req: ModelConnectRequest) => this.connectModelEndpoint(req ?? { baseUrl: '' }));
 
     ipcMain.handle(
       IPC_CHANNELS.MODELS_VALIDATE_PROVIDER,
       async (_ev, providerId: string): Promise<ValidationResult> => {
-        const settings = this.uiStore.getSettings();
-        const provider = settings.model.providers.find((p) => p.id === providerId);
-        const gooseName = toGooseCustomProviderName(providerId);
-
-        if (provider) {
-          let apiKey = '';
-          if (provider.apiKeyRef === 'env:NVIDIA_API_KEY') {
-            apiKey = process.env.NVIDIA_API_KEY?.trim() ?? '';
-          } else if (provider.apiKeyRef.startsWith('mem:')) {
-            apiKey = this.uiStore.getInMemorySecret(provider.apiKeyRef.slice('mem:'.length)) ?? '';
-          }
-
-          if (provider.authType !== 'none' && !apiKey) {
-            return {
-              ok: false,
-              models: [],
-              message: 'API key is not configured in env or active session memory',
-            };
-          }
-
-          const cleanUrl = provider.baseUrl.trim().replace(/\/+$/, '');
-          if (cleanUrl) {
-            try {
-              const headers: Record<string, string> = {};
-              if (apiKey && provider.authType === 'bearer') {
-                headers.Authorization = `Bearer ${apiKey}`;
-              } else if (apiKey && provider.authType === 'api-key') {
-                headers['x-api-key'] = apiKey;
-              }
-              const resp = await fetch(`${cleanUrl}/models`, {
-                method: 'GET',
-                headers,
-                signal: AbortSignal.timeout(5000),
-              });
-              if (resp.ok) {
-                const json = (await resp.json().catch(() => ({}))) as {
-                  data?: Array<{ id?: string }>;
-                };
-                const list = Array.isArray(json.data)
-                  ? json.data.map((d) => String(d.id ?? '')).filter(Boolean)
-                  : provider.models;
-                return {
-                  ok: true,
-                  models: list,
-                  message: `Connected (${resp.status})`,
-                  statusCode: resp.status,
-                };
-              }
-              return {
-                ok: false,
-                models: [],
-                message: `Provider returned HTTP ${resp.status}`,
-                statusCode: resp.status,
-              };
-            } catch (err) {
-              return {
-                ok: false,
-                models: [],
-                message: err instanceof Error ? err.message : String(err),
-              };
-            }
-          }
+        const provider = this.uiStore.getSettings().model.providers.find((p) => p.id === providerId);
+        if (!provider) return { ok: false, models: [], message: 'This model is not configured' };
+        if (provider.authType === 'none') {
+          return { ok: true, models: provider.models, message: 'Local endpoint without a key' };
         }
-
-        if (this.acpHost?.isConnected()) {
-          try {
-            const check = await this.acpHost.checkProviderReadiness(gooseName);
-            return {
-              ok: check.ready,
-              models: [],
-              message: check.ready ? 'Provider ready in Goose' : check.error || 'Provider is not ready',
-            };
-          } catch (err) {
-            return {
-              ok: false,
-              models: [],
-              message: err instanceof Error ? err.message : String(err),
-            };
-          }
-        }
-
-        return {
-          ok: false,
-          models: [],
-          message: `Provider "${providerId}" not found or Goose not connected`,
-        };
+        const res = await this.connectModelEndpoint({ baseUrl: provider.baseUrl, providerId });
+        if (res.ok && res.listUnavailable) return { ...res, message: 'Connected' };
+        return res;
       },
     );
 
-    ipcMain.handle(
-      IPC_CHANNELS.MODELS_ADD_PROVIDER,
-      async (_ev, input: AddProviderInput): Promise<SafeProviderView> => {
-        const settings = this.uiStore.getSettings();
-        const provId = input.id?.trim() || `${input.presetId || 'custom'}-${Date.now()}`;
-        const safeSlug = toSafeProviderSlug(provId);
-        const envVarName = `QODER_BYOK_${safeSlug}`;
-        if (input.apiKey.trim()) {
-          this.uiStore.setInMemorySecret(envVarName, input.apiKey.trim());
-        }
+    ipcMain.handle(IPC_CHANNELS.MODELS_SAVE, async (_ev, input: SaveModelInput): Promise<SafeProviderView> => {
+      const url = checkBaseUrl(input?.baseUrl ?? '');
+      if (!url.ok) throw new Error(url.error);
+      const modelId = checkModelId(input?.model ?? '');
+      if (!modelId.ok) throw new Error(modelId.error);
+      const settings = this.uiStore.getSettings();
+      const existing = input.providerId
+        ? settings.model.providers.find((p) => p.id === input.providerId)
+        : undefined;
+      if (input.providerId && !existing) throw new Error('This model no longer exists');
+      const id = existing?.id ?? `model-${toSafeProviderSlug(hostOf(url.value)).toLowerCase()}-${Date.now().toString(36)}`;
 
-        const newProvider = {
-          id: provId,
-          presetId: input.presetId,
-          label: input.label.trim() || provId,
-          type: input.type,
-          protocol: input.protocol,
-          authType: input.authType,
-          baseUrl: input.baseUrl.trim(),
-          apiKeyRef: input.authType === 'none' ? '' : `mem:${envVarName}`,
-          tokenPlan: input.tokenPlan,
-          models: input.models,
-          enabled: true,
-        };
+      let apiKeyRef = existing?.apiKeyRef ?? '';
+      const typedKey = input.apiKey?.trim() ?? '';
+      if (typedKey) {
+        const key = checkApiKey(typedKey);
+        if (!key.ok) throw new Error(key.error);
+        this.keyVault.set(id, key.value);
+        apiKeyRef = `vault:${id}`;
+      } else if (!existing || !this.readProviderKey(existing)) {
+        throw new Error('API key is required');
+      } else if (!sameHost(existing.baseUrl, url.value)) {
+        throw new Error('The Base URL points to a new host. Enter the API key for it.');
+      }
 
-        const newModels = input.models.map((m) => ({
-          id: `${provId}::${m}`,
-          label: m,
-          providerId: provId,
-          model: m,
-          contextWindow: input.contextWindow ?? 128000,
-          maxContextWindow: input.contextWindow ?? 128000,
-          capabilities: ['tools', 'streaming', 'thinking'] as Array<
-            'tools' | 'vision' | 'streaming' | 'thinking'
-          >,
-        }));
+      const label = input.label?.trim() || modelId.value;
+      const provider: ModelProviderConfig = {
+        id,
+        label,
+        type: 'openai-compatible',
+        protocol: 'openai',
+        authType: 'bearer',
+        baseUrl: url.value,
+        apiKeyRef,
+        models: [modelId.value],
+        enabled: true,
+      };
+      const newModelId = `${id}::${modelId.value}`;
+      const oldModelIds = new Set(settings.model.customModels.filter((m) => m.providerId === id).map((m) => m.id));
+      const defaultModelId =
+        !settings.model.defaultModelId ||
+        oldModelIds.has(settings.model.defaultModelId) ||
+        !settings.model.customModels.some((m) => m.id === settings.model.defaultModelId)
+          ? newModelId
+          : settings.model.defaultModelId;
 
-        const next = this.uiStore.updateSettings({
-          model: {
-            providers: [
-              newProvider,
-              ...settings.model.providers.filter((p) => p.id !== provId),
-            ],
-            customModels: [
-              ...newModels,
-              ...settings.model.customModels.filter((m) => m.providerId !== provId),
-            ],
-          },
-        });
-
-        if (this.gooseRoot) {
-          writeCustomProviderFileInRoot(
-            this.gooseRoot,
-            newProvider,
-            next.model.customModels,
-            envVarName,
-          );
-        }
-
-        if (this.acpHost?.isConnected()) {
-          const gooseProviderName = toGooseCustomProviderName(provId);
-          const endpoint = resolveGooseEndpoint(newProvider.baseUrl, newProvider.protocol);
-          const engine = newProvider.protocol === 'anthropic' ? 'anthropic' : 'openai';
-          const trimmedKey = input.apiKey.trim();
-          try {
-            await this.acpHost.updateCustomProvider({
-              providerId: gooseProviderName,
-              engine,
-              displayName: newProvider.label,
-              apiUrl: endpoint.baseUrl,
-              apiKey: trimmedKey || null,
-              models: newProvider.models,
-              supportsStreaming: true,
-              requiresAuth: newProvider.authType !== 'none',
-              basePath: endpoint.basePath ?? null,
-              preservesThinking: true,
-              toolshim: false,
-            });
-          } catch {
-            await this.acpHost
-              .createCustomProvider({
-                engine,
-                displayName: newProvider.label,
-                apiUrl: endpoint.baseUrl,
-                apiKey: trimmedKey || null,
-                models: newProvider.models,
-                supportsStreaming: true,
-                requiresAuth: newProvider.authType !== 'none',
-                basePath: endpoint.basePath ?? null,
-                preservesThinking: true,
-                toolshim: false,
-              })
-              .catch(() => undefined);
-          }
-          await this.acpHost.refreshProviderInventory([gooseProviderName]).catch(() => undefined);
-        }
-
-        this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
-
-        return {
-          id: newProvider.id,
-          presetId: newProvider.presetId,
-          label: newProvider.label ?? newProvider.id,
-          type: newProvider.type,
-          protocol: newProvider.protocol,
-          authType: newProvider.authType,
-          baseUrl: newProvider.baseUrl,
-          maskedKey: newProvider.authType === 'none' ? '' : '••••••••',
-          hasKey: newProvider.authType === 'none' || Boolean(input.apiKey.trim()),
-          models: newProvider.models,
-          tokenPlan: newProvider.tokenPlan,
-        };
-      },
-    );
+      const next = this.uiStore.updateSettings({
+        model: {
+          defaultModelId,
+          providers: [...settings.model.providers.filter((p) => p.id !== id), provider],
+          customModels: [
+            ...settings.model.customModels.filter((m) => m.providerId !== id),
+            {
+              id: newModelId,
+              label,
+              providerId: id,
+              model: modelId.value,
+              contextWindow: 128000,
+              maxContextWindow: 128000,
+              capabilities: ['tools', 'streaming'],
+            },
+          ],
+        },
+      });
+      await this.registerProxiedProvider(provider);
+      this.syncGooseDefaultModel();
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      return this.toSafeProviderView(provider);
+    });
 
     ipcMain.handle(IPC_CHANNELS.MODELS_DELETE_PROVIDER, async (_ev, providerId: string) => {
       const settings = this.uiStore.getSettings();
+      const remainingModels = settings.model.customModels.filter((m) => m.providerId !== providerId);
+      const defaultModelId = remainingModels.some((m) => m.id === settings.model.defaultModelId)
+        ? settings.model.defaultModelId
+        : (remainingModels[0]?.id ?? '');
       const next = this.uiStore.updateSettings({
         model: {
+          defaultModelId,
           providers: settings.model.providers.filter((p) => p.id !== providerId),
-          customModels: settings.model.customModels.filter((m) => m.providerId !== providerId),
+          customModels: remainingModels,
         },
       });
+      this.keyVault.delete(providerId);
+      this.syncGooseDefaultModel();
       const gName = toGooseCustomProviderName(providerId);
-      if (this.gooseRoot) {
-        const filePath = path.join(this.gooseRoot, 'config', 'custom_providers', `${gName}.json`);
-        fs.rmSync(filePath, { force: true });
-      }
       if (this.acpHost?.isConnected()) {
         await this.acpHost.deleteCustomProvider(gName).catch(() => undefined);
+      }
+      if (this.gooseRoot) {
+        fs.rmSync(path.join(this.gooseRoot, 'config', 'custom_providers', `${gName}.json`), { force: true });
       }
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return true;

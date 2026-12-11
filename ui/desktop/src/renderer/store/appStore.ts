@@ -89,6 +89,8 @@ interface AppState {
   rightDockExpandedProcessId: string | null;
   layoutWideSplit: boolean;
   openModal: ModalId;
+  /** Saved model the Add model dialog edits; null adds a new one. */
+  editingModelProviderId: string | null;
   checkpointsTaskId: string | null;
   windowWidth: number;
   toasts: ToastItem[];
@@ -122,6 +124,7 @@ interface AppState {
   setRightDockExpandedProcessId: (id: string | null) => void;
   toggleLayoutWideSplit: () => void;
   setOpenModal: (modal: ModalId) => void;
+  openModelEditor: (providerId: string | null) => void;
   setCheckpointsTaskId: (taskId: string | null) => void;
   setWindowWidth: (width: number) => void;
   pushToast: (message: string, tone?: ToastItem['tone']) => void;
@@ -140,6 +143,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightDockExpandedProcessId: null,
   layoutWideSplit: false,
   openModal: 'none',
+  editingModelProviderId: null,
   checkpointsTaskId: null,
   windowWidth: 1445,
   toasts: [],
@@ -235,7 +239,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   toggleLayoutWideSplit: () => set((s) => ({ layoutWideSplit: !s.layoutWideSplit })),
 
-  setOpenModal: (modal) => set({ openModal: modal }),
+  setOpenModal: (modal) =>
+    set(modal === 'addModel' ? { openModal: modal, editingModelProviderId: null } : { openModal: modal }),
+  openModelEditor: (providerId) => set({ openModal: 'addModel', editingModelProviderId: providerId }),
   setCheckpointsTaskId: (taskId) => set({ checkpointsTaskId: taskId }),
 
   setWindowWidth: (width) => set({ windowWidth: width }),

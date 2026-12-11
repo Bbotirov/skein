@@ -23,6 +23,8 @@ function findTrayIcon(): string | null {
   const names = process.platform === 'win32' ? ['icon.ico', 'icon.png'] : ['iconTemplate.png'];
   const roots = [
     path.join(process.resourcesPath ?? '', 'images'),
+    // Dev runs: the app path is ui/desktop whatever folder Electron was started from.
+    path.join(app.getAppPath(), 'src', 'images'),
     path.join(process.cwd(), 'src', 'images'),
     path.join(__dirname, '..', 'images'),
     path.join(__dirname, 'images'),

@@ -1236,6 +1236,9 @@ async function scenarioNotificationsTray(ctx) {
   await mockNotifications(electronApp);
   await page.evaluate(() => window.qoder.settings.update({ general: { notifications: { turnCompletion: 'onlyWhenUnfocused' } } }));
   await startNewMockTask(page);
+  // Earlier scenarios may leave tasks that finished in the background unread; count from here.
+  const badge = page.locator('[data-testid="attention-badge"]');
+  const badgeBefore = (await badge.count()) > 0 ? Number(await badge.innerText()) : 0;
   const state = await sendInBackground(ctx, 'ONE');
   await poll(async () => (await notifCount(electronApp)) === 1, { timeoutMs: 5000, label: 'turn-end notification shown' });
   const n = await electronApp.evaluate(() => {
@@ -1244,10 +1247,9 @@ async function scenarioNotificationsTray(ctx) {
   });
   assert.ok(n.body.includes('S16_4_NOTIFY_DONE_ONE'), `notification body carries the reply: ${n.body}`);
   assert.ok(n.title.length > 0, 'notification has the task title');
-  const badge = page.locator('[data-testid="attention-badge"]');
   await badge.waitFor({ state: 'visible', timeout: 5000 });
-  assert.equal(await badge.innerText(), '1');
-  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.getBadge()), 1, 'tray badge mirrors the count');
+  assert.equal(await badge.innerText(), String(badgeBefore + 1));
+  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.getBadge()), badgeBefore + 1, 'tray badge mirrors the count');
   if (!state.minimized) {
     await shot(page, 'S16-4-04-notifications.png');
     ctx.shots.push('S16-4-04-notifications.png');
@@ -1265,8 +1267,9 @@ async function scenarioNotificationsTray(ctx) {
   );
   assert.ok(focused);
   await poll(async () => (await activeTaskId(page)) === otherTask, { timeoutMs: 5000, label: 'notification click opens its task' });
-  await badge.waitFor({ state: 'detached', timeout: 5000 });
-  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.getBadge()), 0);
+  if (badgeBefore === 0) await badge.waitFor({ state: 'detached', timeout: 5000 });
+  else await poll(async () => (await badge.innerText()) === String(badgeBefore), { timeoutMs: 5000, label: 'opened task leaves the badge' });
+  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.getBadge()), badgeBefore);
   if (state.minimized) {
     log('note: blur fell back to minimize; screenshot taken after restore');
   }
