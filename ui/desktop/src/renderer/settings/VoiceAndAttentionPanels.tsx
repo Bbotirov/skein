@@ -97,6 +97,7 @@ export interface ShortcutDefinition {
 
 export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'input.send', category: 'Input', label: 'Send message', defaultCombo: 'Enter', editable: false },
+  { id: 'nav.palette', category: 'Navigation', label: 'Command palette (also Ctrl+Shift+P)', defaultCombo: 'Ctrl+K', editable: true },
   { id: 'nav.settings', category: 'Navigation', label: 'Open Settings', defaultCombo: 'Ctrl+,', editable: true },
   { id: 'nav.back', category: 'Navigation', label: 'Navigate back', defaultCombo: 'Ctrl+[', editable: true },
   { id: 'nav.forward', category: 'Navigation', label: 'Navigate forward', defaultCombo: 'Ctrl+]', editable: true },

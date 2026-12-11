@@ -866,6 +866,82 @@ async function scenarioDiffReview(ctx) {
   log('Scenario diff-review PASS');
 }
 
+// ---------- E: command palette ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S16_4_PALETTE')) return false;
+  reply.text('Palette task ready S16_4_PALETTE_OK');
+  return true;
+});
+
+const paletteItems = (page) => page.locator('[data-testid="command-palette-item"]');
+
+async function openPalette(page, combo) {
+  await page.keyboard.press(combo);
+  await page.locator('[data-testid="command-palette"]').waitFor({ state: 'visible', timeout: 5000 });
+}
+
+async function scenarioPalette(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario palette: Ctrl+K term -> terminal, compact -> manual /compact, Esc, no dead items');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'Prepare S16_4_PALETTE', /S16_4_PALETTE_OK/);
+
+  await openPalette(page, 'Control+K');
+  const all = await paletteItems(page).evaluateAll((els) =>
+    els.map((el) => ({
+      id: el.dataset.id,
+      disabled: el.dataset.disabled === 'true',
+      reason: el.querySelector('[data-testid="command-palette-reason"]')?.textContent?.trim() ?? '',
+    })),
+  );
+  for (const id of ['cmd:new-task', 'cmd:focus-composer', 'cmd:files', 'cmd:terminal', 'cmd:search', 'cmd:settings', 'cmd:compact', 'cmd:clear']) {
+    assert.ok(all.some((i) => i.id === id), `palette has ${id}`);
+  }
+  assert.ok(all.some((i) => i.id.startsWith('task:')), 'palette lists tasks');
+  assert.ok(all.some((i) => i.id.startsWith('agent:')), 'palette lists agents');
+  const deadDisabled = all.filter((i) => i.disabled && !i.reason);
+  assert.equal(deadDisabled.length, 0, 'disabled items carry a reason');
+  await shot(page, 'S16-4-05-palette.png');
+  ctx.shots.push('S16-4-05-palette.png');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="command-palette"]').waitFor({ state: 'detached', timeout: 3000 });
+
+  await openPalette(page, 'Control+K');
+  await page.locator('[data-testid="command-palette-input"]').fill('term');
+  assert.equal(await paletteItems(page).first().getAttribute('data-id'), 'cmd:terminal');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-testid="command-palette"]').waitFor({ state: 'detached', timeout: 3000 });
+  await page.locator('[data-testid="terminal-panel"]').waitFor({ state: 'visible', timeout: 10000 });
+  await openPalette(page, 'Control+Shift+P');
+  await page.locator('[data-testid="command-palette-input"]').fill('terminal');
+  await page.keyboard.press('Enter');
+  await poll(async () => (await page.locator('[data-testid="terminal-panel"][data-state="open"]').count()) === 0, { timeoutMs: 10000, label: 'terminal toggled off (minimized)' });
+
+  const notices = async () => (await page.locator('main').innerText()).split('manual /compact').length - 1;
+  const before = await notices();
+  await openPalette(page, 'Control+Shift+P');
+  await page.locator('[data-testid="command-palette-input"]').fill('compact');
+  const first = paletteItems(page).first();
+  assert.equal(await first.getAttribute('data-id'), 'cmd:compact');
+  assert.equal(await first.getAttribute('data-disabled'), 'false', 'compact is available on an idle task');
+  await page.keyboard.press('Enter');
+  await poll(async () => (await notices()) === before + 1, { timeoutMs: 45000, label: 'manual /compact notice' });
+  await waitTurnIdle(page, 30000);
+
+  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await openPalette(page, 'Control+K');
+  await page.locator('[data-testid="command-palette-input"]').fill('compact');
+  assert.equal(await paletteItems(page).first().getAttribute('data-disabled'), 'true', 'compact needs a task');
+  assert.match(await paletteItems(page).first().innerText(), /Open a task first/);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('[data-testid="command-palette"]').count(), 1, 'disabled item does not run');
+  await page.locator('[data-testid="command-palette-input"]').fill('Prepare S16_4_PALETTE');
+  await page.keyboard.press('Enter');
+  await page.locator('[data-testid="composer-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => (await page.getByText('S16_4_PALETTE_OK').count()) > 0, { timeoutMs: 5000, label: 'palette opened the task by name' });
+  log('Scenario palette PASS');
+}
+
 // ---------- D: notifications & tray ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   const m = userText.match(/S16_4_NOTIFY_(\w+)/);
@@ -996,6 +1072,7 @@ const SCENARIOS = [
   { id: 'plan-mode', run: scenarioPlanMode },
   { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
   { id: 'diff-review', run: scenarioDiffReview },
+  { id: 'palette', run: scenarioPalette },
   // keep last: it quits the app through the tray
   { id: 'notifications-tray', run: scenarioNotificationsTray },
 ];

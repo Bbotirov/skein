@@ -33,6 +33,7 @@ export type SettingsPageId =
 export type ModalId =
   | 'none'
   | 'globalSearch'
+  | 'commandPalette'
   | 'newWorkspace'
   | 'createAutomation'
   | 'manageModels'

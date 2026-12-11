@@ -143,7 +143,23 @@ export function useGlobalShortcuts(): void {
       }
     };
 
+    // Capture phase so the palette opens from inside the terminal too; Ctrl+K stays the shell's
+    // kill-line there, Ctrl+Shift+P works everywhere.
+    const onPaletteKey = (e: KeyboardEvent) => {
+      const overrides = useSettingsStore.getState().settings.shortcuts ?? {};
+      const combo = overrides['nav.palette'] || SHORTCUT_DEFAULTS.get('nav.palette') || 'Ctrl+K';
+      const inTerminal = e.target instanceof Element && Boolean(e.target.closest('.xterm'));
+      if (!eventMatchesCombo(e, 'Ctrl+Shift+P') && !(eventMatchesCombo(e, combo) && !inTerminal)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const store = useAppStore.getState();
+      store.setOpenModal(store.openModal === 'commandPalette' ? 'none' : 'commandPalette');
+    };
+    window.addEventListener('keydown', onPaletteKey, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onPaletteKey, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 }
