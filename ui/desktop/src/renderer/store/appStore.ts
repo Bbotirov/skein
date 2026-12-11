@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { HomeSelection } from '../../shared/agents';
 
 export type MainView =
   | 'new-task'
@@ -41,7 +42,7 @@ export type ModalId =
   | 'quickNotes'
   | 'about';
 
-export type ExtensionsTab = 'skills' | 'connectors' | 'hooks' | 'plugins';
+export type ExtensionsTab = 'skills' | 'connectors' | 'hooks' | 'plugins' | 'agents';
 
 const FILES_PANEL_KEY = 'skein.filesPanelByTask';
 /** Key for the files panel state when no task is open (new-task screen). */
@@ -98,6 +99,9 @@ interface AppState {
   filesPanelByTask: Record<string, boolean>;
   terminalPanel: 'closed' | 'open' | 'minimized';
   terminalHeight: number;
+  /** S18-I: agent or team picked in the New Task home selector; null = plain Skein. */
+  homeSelection: HomeSelection | null;
+  setHomeSelection: (sel: HomeSelection | null) => void;
 
   navigate: (
     view: MainView,
@@ -150,6 +154,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   filesPanelByTask: loadFilesPanelState(),
   terminalPanel: 'closed',
   terminalHeight: 260,
+  homeSelection: null,
+  setHomeSelection: (sel) => set({ homeSelection: sel }),
 
   isFilesPanelOpen: (taskKey) => Boolean(get().filesPanelByTask[taskKey]),
   setFilesPanelOpen: (taskKey, open) => {

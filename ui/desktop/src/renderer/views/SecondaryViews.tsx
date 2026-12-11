@@ -12,6 +12,7 @@ import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { HooksOverview, useHooksCounter } from '../components/HooksPanels';
 import { Toggle } from '../components/Toggle';
 import { PluginsPanel } from '../components/PluginsPanel';
+import { AgentsPanel } from '../components/AgentsPanel';
 import { startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
 import type { PluginsSnapshot } from '../../shared/plugins';
 import { useAppStore } from '../store/appStore';
@@ -258,7 +259,7 @@ export const ExtensionsView: React.FC = () => {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '14px 28px', overflowY: 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 18 }}>
-          {(['connectors', 'skills', 'plugins', 'hooks'] as const).map((k) => (
+          {(['connectors', 'skills', 'agents', 'plugins', 'hooks'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -275,9 +276,11 @@ export const ExtensionsView: React.FC = () => {
                 ? t('views.extensionsConnectors')
                 : k === 'skills'
                   ? t('views.extensionsSkills')
-                  : k === 'plugins'
-                    ? `${t('tools.pluginsSection')}${pluginsSnapshot ? ` ${pluginsSnapshot.plugins.length}` : ''}`
-                    : t('hooks.tab')}
+                  : k === 'agents'
+                    ? t('homeAgents.tab')
+                    : k === 'plugins'
+                      ? `${t('tools.pluginsSection')}${pluginsSnapshot ? ` ${pluginsSnapshot.plugins.length}` : ''}`
+                      : t('hooks.tab')}
             </button>
           ))}
         </div>
@@ -354,7 +357,7 @@ export const ExtensionsView: React.FC = () => {
               </button>
             </>
           )}
-          {tab !== 'hooks' && tab !== 'plugins' && (
+          {tab !== 'hooks' && tab !== 'plugins' && tab !== 'agents' && (
           <button
             type="button"
             data-testid={tab === 'skills' ? 'skills-create-btn' : 'connectors-add-btn'}
@@ -438,7 +441,9 @@ export const ExtensionsView: React.FC = () => {
           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('views.extensionsBannerSub')}</div>
         </div>
 
-        {tab === 'plugins' ? (
+        {tab === 'agents' ? (
+          <AgentsPanel activeCwd={activeCwd} />
+        ) : tab === 'plugins' ? (
           <PluginsPanel snapshot={pluginsSnapshot} error={plugins.error} onChanged={setPluginsOverride} />
         ) : tab === 'hooks' ? (
           <HooksOverview activeCwd={activeCwd} />

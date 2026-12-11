@@ -57,6 +57,7 @@ export interface TaskItem {
   isBranch?: boolean;
   fileAccess?: 'workspace' | 'all';
   readOnlyRoots?: string[];
+  agentLabel?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   modelId: string;
@@ -141,6 +142,8 @@ interface SessionState {
       systemPrompt?: string;
       allowedTools?: string[];
       clearedFrom?: string;
+      /** S18-I: chip text; its name (after "Agent: "/"Team: ") prefixes the title. */
+      agentLabel?: string;
     },
   ) => Promise<TaskItem>;
   sendMessageToTask: (
@@ -204,6 +207,7 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     isBranch: s.isBranch,
     fileAccess: s.fileAccess ?? 'workspace',
     readOnlyRoots: s.readOnlyRoots,
+    agentLabel: s.agentLabel,
     systemPrompt: s.systemPrompt,
     allowedTools: s.allowedTools,
     modelId: s.modelId,
@@ -669,7 +673,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const effectiveEffort = opts?.effort || state.selectedEffort;
     const hasAttachments = Boolean(opts?.attachments && opts.attachments.length > 0);
     const fallbackTitle = hasAttachments ? opts!.attachments![0].name : 'New task';
-    const title = (prompt.trim().split(/\r?\n/)[0] ?? '').trim().slice(0, 48) || fallbackTitle;
+    const firstLine = (prompt.trim().split(/\r?\n/)[0] ?? '').trim().slice(0, 48) || fallbackTitle;
+    const agentName = opts?.agentLabel?.replace(/^(Agent|Team):\s*/, '');
+    const title = agentName ? `${agentName}: ${firstLine}`.slice(0, 72) : firstLine;
 
     let task: TaskItem;
     if (typeof window !== 'undefined' && window.qoder?.sessions) {
@@ -684,6 +690,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         systemPrompt: opts?.systemPrompt,
         allowedTools: opts?.allowedTools,
         ...(opts?.clearedFrom ? { clearedFrom: opts.clearedFrom } : {}),
+        ...(opts?.agentLabel ? { agentLabel: opts.agentLabel } : {}),
       });
       task = { ...summaryToTaskItem(summary), loaded: true };
     } else {

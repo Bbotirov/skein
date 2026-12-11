@@ -359,6 +359,7 @@ export interface SessionsApi {
     systemPrompt?: string;
     allowedTools?: string[];
     clearedFrom?: string;
+    agentLabel?: string;
   }) => Promise<SessionSummary>;
   load: (sessionId: string) => Promise<SessionDetail | null>;
   fork: (sessionId: string) => Promise<SessionDetail | null>;

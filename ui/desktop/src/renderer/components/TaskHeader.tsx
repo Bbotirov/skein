@@ -7,6 +7,8 @@ import {
   Columns2,
   ListTodo,
   Share2,
+  Bot,
+  Users,
 } from 'lucide-react';
 import { ShareDialog } from './modals/ShareDialog';
 import type { TaskItem } from '../store/sessionStore';
@@ -102,6 +104,12 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {task.agentLabel && (
+          <span className="home-agent-chip" data-testid="task-agent-chip" title={task.agentLabel}>
+            {task.agentLabel.startsWith('Team:') ? <Users size={11} /> : <Bot size={11} />}
+            {task.agentLabel}
+          </span>
+        )}
         <GoalChip taskId={task.id} />
         <FileAccessChip task={task} />
         <button

@@ -114,6 +114,8 @@ export interface SessionStateFile {
   isBranch?: boolean;
   fileAccess?: 'workspace' | 'all';
   readOnlyRoots?: string[];
+  /** S18-I: "Agent: X" / "Team: X" chosen on the New Task home. */
+  agentLabel?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   draft?: string;

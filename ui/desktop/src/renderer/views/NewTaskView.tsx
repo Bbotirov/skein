@@ -7,6 +7,8 @@ import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { Composer } from '../components/Composer';
+import { HomeAgentSelector } from '../components/HomeAgentSelector';
+import { selectionLabel, selectionSystemPrompt } from '../../shared/agents';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -147,7 +149,7 @@ export const NewTaskView: React.FC = () => {
             }}
           >
             <span>{t('home.whatCanBuild')}</span>
-            <span style={{ color: 'var(--text-secondary)' }}>{t('home.roleDefault')}</span>
+            <HomeAgentSelector />
             <span>{t('home.helpYouBuild')}</span>
           </div>
         </div>
@@ -200,7 +202,14 @@ export const NewTaskView: React.FC = () => {
       <Composer
         mode="new-task"
         onSend={async (prompt, attachments) => {
-          const created = await createTask(prompt, { attachments });
+          const selection = useAppStore.getState().homeSelection;
+          const created = await createTask(
+            prompt,
+            selection
+              ? { attachments, systemPrompt: selectionSystemPrompt(selection), agentLabel: selectionLabel(selection) }
+              : { attachments },
+          );
+          if (selection) useAppStore.getState().setHomeSelection(null);
           navigate('chat', { taskId: created.id });
         }}
       />

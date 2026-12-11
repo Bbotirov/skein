@@ -24,6 +24,8 @@ import {
   GripVertical,
   Upload,
   Minimize2,
+  Bot,
+  Users,
 } from 'lucide-react';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
@@ -41,6 +43,7 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore, type PermissionMode } from '../store/sessionStore';
 import { useGoalStore, useTaskGoal } from '../store/goalStore';
 import { formatGoalProgress } from '../../shared/goal';
+import { selectionLabel } from '../../shared/agents';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { ContextMeter } from './ContextMeter';
 import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
@@ -137,6 +140,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const goalTaskId = mode === 'chat' ? activeTaskId : null;
   const taskGoal = useTaskGoal(goalTaskId);
   const openGoalEditor = useGoalStore((s) => s.openEditor);
+  const homeSelection = useAppStore((s) => (mode === 'new-task' ? s.homeSelection : null));
+  const setHomeSelection = useAppStore((s) => s.setHomeSelection);
   const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
   const selectedModelId = useSessionStore((s) => s.selectedModelId);
   const selectedEffort = useSessionStore((s) => s.selectedEffort);
@@ -445,8 +450,23 @@ export const Composer: React.FC<ComposerProps> = ({
             onPick={pickSlashItem}
           />
         )}
-        {(taskGoal || planMode || allAttachments.length > 0 || chips.length > 0) && (
+        {(taskGoal || planMode || allAttachments.length > 0 || chips.length > 0 || homeSelection) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {homeSelection && (
+              <span
+                data-testid="home-agent-chip"
+                data-kind={homeSelection.kind}
+                data-agent-id={homeSelection.id}
+                className="home-agent-chip"
+                title={homeSelection.kind === 'team' ? t('homeAgents.teamChipHint') : t('homeAgents.agentChipHint')}
+              >
+                {homeSelection.kind === 'team' ? <Users size={11} /> : <Bot size={11} />}
+                {selectionLabel(homeSelection)}
+                <button type="button" data-testid="home-agent-chip-remove" aria-label={t('homeAgents.clear')} onClick={() => setHomeSelection(null)}>
+                  <X size={11} />
+                </button>
+              </span>
+            )}
             {chips.map((chip) => (
               <span
                 key={chip.id}

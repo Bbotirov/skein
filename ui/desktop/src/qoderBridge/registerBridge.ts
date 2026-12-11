@@ -2243,6 +2243,7 @@ class QoderBridgeRuntime {
           systemPrompt?: string;
           allowedTools?: string[];
           clearedFrom?: string;
+          agentLabel?: string;
         },
       ): Promise<SessionSummary> => {
         const host = await this.ensureAcp();
@@ -2283,6 +2284,7 @@ class QoderBridgeRuntime {
           allowedTools: input.allowedTools,
           createdAt: new Date().toISOString(),
           ...(input.clearedFrom ? { clearedFrom: input.clearedFrom } : {}),
+          ...(input.agentLabel?.trim() ? { agentLabel: input.agentLabel.trim().slice(0, 80) } : {}),
         });
 
         const now = new Date().toISOString();
@@ -3521,11 +3523,14 @@ class QoderBridgeRuntime {
 
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
-function s18MetaFields(meta: { isBranch?: boolean; fileAccess?: 'workspace' | 'all'; readOnlyRoots?: string[] } | undefined | null) {
+function s18MetaFields(
+  meta: { isBranch?: boolean; fileAccess?: 'workspace' | 'all'; readOnlyRoots?: string[]; agentLabel?: string } | undefined | null,
+) {
   return {
     ...(meta?.isBranch ? { isBranch: true } : {}),
     fileAccess: meta?.fileAccess === 'all' ? ('all' as const) : ('workspace' as const),
     ...(meta?.readOnlyRoots?.length ? { readOnlyRoots: [...meta.readOnlyRoots] } : {}),
+    ...(meta?.agentLabel ? { agentLabel: meta.agentLabel } : {}),
   };
 }
 

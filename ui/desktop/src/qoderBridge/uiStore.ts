@@ -42,6 +42,8 @@ export interface SessionUiMeta {
   fileAccess?: 'workspace' | 'all';
   /** S18-J: folders attached read-only to this task (agent may read, never write). */
   readOnlyRoots?: string[];
+  /** S18-I: "Agent: X" / "Team: X" chosen on the New Task home. */
+  agentLabel?: string;
 }
 
 export class QoderUiStore {
