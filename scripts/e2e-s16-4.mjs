@@ -1515,6 +1515,7 @@ async function scenarioContextSession(ctx) {
   await taskRow(page, clearedId).waitFor({ state: 'visible', timeout: 5000 });
   ctx.clearedTaskId = clearedId;
   ctx.clearedFromId = oldId;
+  log('Scenario context-session PASS');
 }
 
 async function verifyClearedAfterRestart(ctx, page) {

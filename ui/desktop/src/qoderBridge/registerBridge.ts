@@ -624,7 +624,9 @@ class QoderBridgeRuntime {
     for (const ev of outcome.events) {
       if (ev.type === 'usage') {
         const pct = contextPercentFromUsage(ev.context);
-        if (pct !== null) this.uiStore.upsertSessionMeta(sessionId, { contextPercent: pct });
+        if (pct !== null && this.uiStore.getSessionMeta(sessionId)?.contextPercent !== pct) {
+          this.uiStore.upsertSessionMeta(sessionId, { contextPercent: pct });
+        }
       }
       if (ev.type === 'tool_start') {
         run.recap.tools.push(ev.tool.name);

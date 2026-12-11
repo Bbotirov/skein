@@ -1,5 +1,7 @@
 # Handoff: S16-3 / S16-3.1 / S16-3.2 / S16-3.3 → S16-4 (Skein на Goose Desktop v1.62.0)
 
+> S16-4 завершена. Следующий handoff: [S17-HANDOFF.md](./S17-HANDOFF.md).
+
 Дата: 2026-12-10
 Автор: Bbotirov
 Репозиторий: `C:\Users\user\Desktop\Agent-Workspace\qoder-goose-shell`, ветка `main`, последний коммит S16-3 — см. `git log` (без push).

@@ -664,6 +664,9 @@ async function scenarioCheckpoints(ctx) {
     timeoutMs: 20000,
     label: 'agent rewrote notes.txt and created later.txt',
   });
+  // Restore is refused while a turn runs; wait for the turn's own reply, not only for the files.
+  await poll(async () => (await mainPage.getByText('CHECKPOINT_TURN_DONE').count()) > 0, { timeoutMs: 30000, label: 'checkpoint turn finished' });
+  await waitTurnIdle(mainPage);
 
   const sessions = await mainPage.evaluate(() => window.qoder.sessions.list());
   const sess = sessions.find((s) => s.title.includes('S16_3_CHECKPOINT'));
@@ -904,7 +907,7 @@ async function scenarioCompactionRetry(ctx) {
   await startNewMockTask(mainPage);
   await sendPromptFromComposer(mainPage, 'S16_3_STRESS loop index_status');
   await poll(async () => (await mainPage.locator('main').innerText()).includes('STRESS_DONE'), {
-    timeoutMs: 300000,
+    timeoutMs: 600000, // 210 tool calls x 3 hook spawns; ~2 s per call under memory pressure
     intervalMs: 1000,
     label: 'stress turn finished',
   });
