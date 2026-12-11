@@ -109,3 +109,6 @@ ui/desktop/src/bin/*.exe
 out/
 ui/desktop/playwright-report/
 ui/desktop/test-results/
+
+# Partial dead-button audit (S17_AUDIT_ONLY runs)
+docs/S17-AUDIT-RAW-partial.json
