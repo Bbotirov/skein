@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
+import { stripImagesMarker } from '../../../shared/imageTools';
+import { ToolMedia } from './ToolMedia';
 
 export interface ToolGroupProps {
   status: 'running' | 'done';
@@ -165,7 +167,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                     )}
                     {tool.output && (
                       <div style={{ color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
-                        {tool.output}
+                        {stripImagesMarker(tool.output)}
                       </div>
                     )}
                     {tool.error && (
@@ -231,6 +233,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
           })}
         </div>
       )}
+      <ToolMedia tools={tools} />
     </div>
   );
 };

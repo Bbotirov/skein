@@ -106,6 +106,9 @@ export const IPC_CHANNELS = {
   SESSIONS_EXPORT: 'sessions:export',
   SESSIONS_SEARCH: 'sessions:search',
   GLOBAL_SEARCH: 'search:global',
+  MEDIA_FETCH_IMAGE: 'media:fetch-image',
+  MEDIA_READ_GENERATED: 'media:read-generated',
+  MEDIA_REVEAL_GENERATED: 'media:reveal-generated',
   SESSIONS_DAILY_COUNTS: 'sessions:daily-counts',
 
   MODELS_LIST: 'models:list',
@@ -587,7 +590,16 @@ export interface AppApi {
   setAttentionBadge: (count: number) => Promise<void>;
 }
 
+export interface MediaApi {
+  /** Remote image through the main-process proxy, as a data URL (http(s), image types only, size-capped). */
+  fetchImage: (url: string) => Promise<string>;
+  /** A file from <dataDir>/generated as a data URL. */
+  readGenerated: (file: string) => Promise<string>;
+  revealGenerated: (file: string) => Promise<boolean>;
+}
+
 export interface QoderApi {
+  media: MediaApi;
   window: WindowControlApi;
   settings: SettingsApi;
   workspace: WorkspaceApi;

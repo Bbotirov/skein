@@ -460,6 +460,19 @@ export const en = {
     createSite: 'Create site',
   },
   settings: {
+    images: {
+      title: 'Images',
+      searchProvider: 'Image search',
+      searchProviderDesc: 'Provider for the image-search tool. Keys are read only from the environment or the app vault.',
+      genProvider: 'Image generation',
+      genProviderDesc: 'Provider for the image-gen tool. Files are saved to <data folder>/generated.',
+      baseUrl: 'Generation endpoint',
+      baseUrlDesc: 'Optional: OpenAI-compatible base URL, NIM URL or local WebUI / ComfyUI address.',
+      model: 'Generation model',
+      modelDesc: 'Optional for OpenAI-compatible; required checkpoint name for ComfyUI.',
+      auto: 'From environment (default)',
+      off: 'Off',
+    },
     searchPlaceholder: 'Search settings…',
     groups: {
       account: 'Account preferences',

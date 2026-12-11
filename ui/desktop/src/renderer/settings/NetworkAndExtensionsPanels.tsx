@@ -76,6 +76,59 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
         </div>
       </div>
 
+      <div data-testid="settings-images">
+        <div style={sectionTitleStyle}>{t('settings.images.title')}</div>
+        <div style={cardStyle}>
+          <SettingRow title={t('settings.images.searchProvider')} desc={t('settings.images.searchProviderDesc')}>
+            <select
+              className="qv-select"
+              data-testid="settings-image-search-provider"
+              value={settings.media.imageSearch.provider}
+              onChange={(e) => void update({ media: { imageSearch: { provider: e.target.value } } })}
+            >
+              <option value="auto">{t('settings.images.auto')}</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+              <option value="brave">Brave Search (BRAVE_SEARCH_API_KEY)</option>
+              <option value="serpapi">SerpAPI (SERPAPI_API_KEY)</option>
+            </select>
+          </SettingRow>
+          <SettingRow title={t('settings.images.genProvider')} desc={t('settings.images.genProviderDesc')}>
+            <select
+              className="qv-select"
+              data-testid="settings-image-gen-provider"
+              value={settings.media.imageGen.provider}
+              onChange={(e) => void update({ media: { imageGen: { provider: e.target.value } } })}
+            >
+              <option value="auto">{t('settings.images.auto')}</option>
+              <option value="openai">OpenAI-compatible (SKEIN_IMAGE_GEN_API_KEY / OPENAI_API_KEY)</option>
+              <option value="nvidia">NVIDIA NIM SDXL (NVIDIA_API_KEY)</option>
+              <option value="a1111">Stable Diffusion WebUI (local)</option>
+              <option value="comfyui">ComfyUI (local)</option>
+              <option value="none">{t('settings.images.off')}</option>
+            </select>
+          </SettingRow>
+          <SettingRow title={t('settings.images.baseUrl')} desc={t('settings.images.baseUrlDesc')}>
+            <input
+              className="qv-input"
+              data-testid="settings-image-gen-base-url"
+              style={{ width: 280 }}
+              placeholder="https://api.openai.com/v1"
+              defaultValue={settings.media.imageGen.baseUrl}
+              onBlur={(e) => void update({ media: { imageGen: { baseUrl: e.target.value.trim() } } })}
+            />
+          </SettingRow>
+          <SettingRow title={t('settings.images.model')} desc={t('settings.images.modelDesc')} last>
+            <input
+              className="qv-input"
+              data-testid="settings-image-gen-model"
+              style={{ width: 280 }}
+              defaultValue={settings.media.imageGen.model}
+              onBlur={(e) => void update({ media: { imageGen: { model: e.target.value.trim() } } })}
+            />
+          </SettingRow>
+        </div>
+      </div>
+
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Connection diagnostics</span>

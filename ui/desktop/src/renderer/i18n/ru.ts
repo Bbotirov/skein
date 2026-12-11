@@ -466,6 +466,19 @@ export const ru = {
     createSite: 'Создать сайт',
   },
   settings: {
+    images: {
+      title: 'Изображения',
+      searchProvider: 'Поиск картинок',
+      searchProviderDesc: 'Провайдер инструмента image-search. Ключи берутся только из окружения или хранилища приложения.',
+      genProvider: 'Генерация картинок',
+      genProviderDesc: 'Провайдер инструмента image-gen. Файлы сохраняются в <папка данных>/generated.',
+      baseUrl: 'Адрес генерации',
+      baseUrlDesc: 'Необязательно: базовый URL OpenAI-совместимого API, адрес NIM или локального WebUI / ComfyUI.',
+      model: 'Модель генерации',
+      modelDesc: 'Для OpenAI-совместимых — необязательно; для ComfyUI — имя чекпойнта.',
+      auto: 'Из окружения (по умолчанию)',
+      off: 'Выключено',
+    },
     searchPlaceholder: 'Поиск настроек…',
     groups: {
       account: 'Параметры аккаунта',

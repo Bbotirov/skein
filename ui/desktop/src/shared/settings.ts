@@ -263,6 +263,23 @@ export const SettingsSchema = z
         myNotifications: true,
       }),
     shortcuts: z.record(z.string(), z.string()).default({}),
+    media: z
+      .object({
+        imageSearch: z
+          .object({ provider: z.enum(['auto', 'duckduckgo', 'brave', 'serpapi']).default('auto') })
+          .passthrough()
+          .default({ provider: 'auto' }),
+        imageGen: z
+          .object({
+            provider: z.enum(['auto', 'openai', 'nvidia', 'a1111', 'comfyui', 'none']).default('auto'),
+            baseUrl: z.string().default(''),
+            model: z.string().default(''),
+          })
+          .passthrough()
+          .default({ provider: 'auto', baseUrl: '', model: '' }),
+      })
+      .passthrough()
+      .default({ imageSearch: { provider: 'auto' }, imageGen: { provider: 'auto', baseUrl: '', model: '' } }),
     taskRuntime: z
       .object({
         inputWhileRunning: z.enum(['queue', 'interrupt', 'block']).default('queue'),

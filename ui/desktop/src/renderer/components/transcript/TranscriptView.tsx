@@ -138,6 +138,19 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
       }
     }, [messages]);
 
+    // Late content (images through the proxy, hook rows) grows the list after the messages settle.
+    const innerRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const inner = innerRef.current;
+      const el = parentRef.current;
+      if (!inner || !el || typeof ResizeObserver === 'undefined') return;
+      const ro = new ResizeObserver(() => {
+        if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+      });
+      ro.observe(inner);
+      return () => ro.disconnect();
+    }, []);
+
     const handleScroll = () => {
       const el = parentRef.current;
       if (!el) return;
@@ -157,6 +170,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
         }}
       >
         <div
+          ref={innerRef}
           className="selectable-text"
           style={{
             maxWidth: layoutWideSplit ? '100%' : 'var(--content-max-width)',

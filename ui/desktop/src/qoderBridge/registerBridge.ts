@@ -119,6 +119,7 @@ import type { HookBlockRule } from '../shared/hooks';
 import { AttentionHost } from './attentionHost';
 import { gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
+import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
 import type { AttentionReason } from '../shared/attention';
 
 export interface OverlayBridgeHooks {
@@ -810,8 +811,25 @@ class QoderBridgeRuntime {
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
         { name: 'SKEIN_WORKSPACE', value: cwd },
         { name: 'SKEIN_CODE_INDEX_DATA_DIR', value: this.getDataDir() },
+        ...this.mediaMcpEnv(name),
       ],
     };
+  }
+
+  /** Provider choice from Settings; keys are never passed here, the server reads them from the inherited env. */
+  private mediaMcpEnv(name: SessionMcpName): Array<{ name: string; value: string }> {
+    const media = this.uiStore.getSettings().media;
+    if (name === 'image-search') {
+      return media.imageSearch.provider === 'auto' ? [] : [{ name: 'SKEIN_IMAGE_SEARCH_PROVIDER', value: media.imageSearch.provider }];
+    }
+    if (name === 'image-gen') {
+      const out = [{ name: 'SKEIN_GENERATED_DIR', value: path.join(this.getDataDir(), 'generated') }];
+      if (media.imageGen.provider !== 'auto') out.push({ name: 'SKEIN_IMAGE_GEN_PROVIDER', value: media.imageGen.provider });
+      if (media.imageGen.baseUrl.trim()) out.push({ name: 'SKEIN_IMAGE_GEN_BASE_URL', value: media.imageGen.baseUrl.trim() });
+      if (media.imageGen.model.trim()) out.push({ name: 'SKEIN_IMAGE_GEN_MODEL', value: media.imageGen.model.trim() });
+      return out;
+    }
+    return [];
   }
 
   private toGooseStdioExtension(server: McpServer): GooseExtension {
@@ -2179,6 +2197,39 @@ class QoderBridgeRuntime {
       const titled = messages.hits.map((h) => ({ ...h, sessionTitle: this.uiStore.getSessionMeta(h.sessionId)?.title || h.sessionTitle }));
       return { files: files.hits, messages: titled, recent: [], fileEngine: files.engine, truncated: files.truncated || messages.truncated };
     });
+    ipcMain.handle(IPC_CHANNELS.MEDIA_FETCH_IMAGE, async (_ev, url: string) => {
+      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('Only http(s) images can be loaded');
+      const resp = await fetch(url, {
+        headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' },
+        signal: AbortSignal.timeout(MEDIA_PROXY_TIMEOUT_MS),
+        redirect: 'follow',
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const type = resp.headers.get('content-type');
+      if (!isProxyImageType(type)) throw new Error('Not an image');
+      const declared = Number(resp.headers.get('content-length') || 0);
+      if (declared > MEDIA_PROXY_MAX_BYTES) throw new Error('Image is too large');
+      const buf = Buffer.from(await resp.arrayBuffer());
+      if (buf.length > MEDIA_PROXY_MAX_BYTES) throw new Error('Image is too large');
+      return `data:${String(type).split(';')[0]};base64,${buf.toString('base64')}`;
+    });
+    ipcMain.handle(IPC_CHANNELS.MEDIA_READ_GENERATED, async (_ev, file: string) => {
+      const dir = path.join(this.getDataDir(), 'generated');
+      const abs = path.resolve(String(file ?? ''));
+      if (!isInsideDir(abs, dir, path.sep)) throw new Error('Only images from the generated folder can be shown');
+      const buf = await fs.promises.readFile(abs);
+      if (buf.length > 20 * 1024 * 1024) throw new Error('Image is too large');
+      const ext = path.extname(abs).slice(1).toLowerCase();
+      const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+      return `data:${mime};base64,${buf.toString('base64')}`;
+    });
+    ipcMain.handle(IPC_CHANNELS.MEDIA_REVEAL_GENERATED, async (_ev, file: string) => {
+      const dir = path.join(this.getDataDir(), 'generated');
+      const abs = path.resolve(String(file ?? ''));
+      if (!isInsideDir(abs, dir, path.sep) || !fs.existsSync(abs)) return false;
+      shell.showItemInFolder(abs);
+      return true;
+    });
     ipcMain.handle(IPC_CHANNELS.SESSIONS_DAILY_COUNTS, async () => {
       const sessions = await this.listSessionsSummary().catch(() => []);
       const counts: Record<string, number> = {};
@@ -3316,7 +3367,7 @@ class QoderBridgeRuntime {
 
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
-type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use';
+type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -3342,6 +3393,19 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     script: 'docs-reader/docs-reader-mcp.mjs',
     description: 'Text extraction from PDF / DOCX files (pdf-parse + mammoth), offline; used for attached documents',
     readOnlyTools: ['read_document'],
+  },
+  {
+    name: 'image-search',
+    script: 'image-search-mcp.mjs',
+    description: 'Web image search: DuckDuckGo without a key, Brave or SerpAPI with a key from env/vault; results shown as an image grid',
+    readOnlyTools: ['search_images'],
+  },
+  {
+    name: 'image-gen',
+    script: 'image-gen-mcp.mjs',
+    description:
+      'Image generation via an OpenAI-compatible /images/generations endpoint, NVIDIA NIM SDXL or a local SD WebUI / ComfyUI; files saved to <dataDir>/generated',
+    readOnlyTools: [],
   },
   ...(process.platform === 'win32'
     ? [

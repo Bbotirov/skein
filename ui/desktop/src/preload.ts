@@ -406,6 +406,11 @@ function subscribeQoder<T>(channel: string, cb: (payload: T) => void): () => voi
 }
 
 const qoderAPI: QoderApi = {
+  media: {
+    fetchImage: (url) => ipcRenderer.invoke(IPC_CHANNELS.MEDIA_FETCH_IMAGE, url),
+    readGenerated: (file) => ipcRenderer.invoke(IPC_CHANNELS.MEDIA_READ_GENERATED, file),
+    revealGenerated: (file) => ipcRenderer.invoke(IPC_CHANNELS.MEDIA_REVEAL_GENERATED, file),
+  },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
     toggleMaximize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE),

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -1033,6 +1034,161 @@ async function scenarioSearchActions(ctx) {
   log('Scenario search-actions PASS');
 }
 
+// ---------- G: image search + image generation ----------
+/** Small real PNG (RGB gradient) so screenshots show an actual picture. */
+function makePng(w, h, color) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(td) >>> 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = color(x / w, y / h);
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      raw[o] = r;
+      raw[o + 1] = g;
+      raw[o + 2] = b;
+    }
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const THUMBS = Array.from({ length: 6 }, (_, i) => makePng(160, 120, (x, y) => [180 + Math.round(60 * x), 70 + i * 22, Math.round(40 + 120 * y)]));
+const TINY_PNG = makePng(256, 256, (x, y) => [Math.round(30 + 60 * x), Math.round(40 + 90 * (1 - y)), Math.round(90 + 140 * y)]);
+
+function startImageMockServer(stats) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      stats.imageRequests = stats.imageRequests ?? [];
+      stats.imageRequests.push(url.pathname);
+      if (url.pathname === '/ddg/') {
+        stats.ddgQuery = url.searchParams.get('q');
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><script>vqd="4-777";</script></html>');
+        return;
+      }
+      if (url.pathname === '/ddg/i.js') {
+        stats.ddgVqd = url.searchParams.get('vqd');
+        const base = `http://127.0.0.1:${server.address().port}`;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          results: Array.from({ length: 6 }, (_, i) => ({
+            title: `Red panda ${i + 1}`,
+            url: `https://pandas.example/photo-${i + 1}`,
+            thumbnail: `${base}/thumb/${i + 1}.png`,
+            image: `${base}/full/${i + 1}.png`,
+            source: 'pandas.example',
+          })),
+        }));
+        return;
+      }
+      if (url.pathname.startsWith('/thumb/')) {
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(THUMBS[(Number(url.pathname.match(/(\d+)/)?.[1]) - 1) % THUMBS.length || 0]);
+        return;
+      }
+      if (url.pathname === '/img/v1/images/generations' && req.method === 'POST') {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+          stats.genAuthOk = req.headers.authorization === `Bearer ${SECRET_CANARY}`;
+          stats.genBody = JSON.parse(body || '{}');
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ data: [{ b64_json: TINY_PNG.toString('base64') }] }));
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (userText.includes('S16_4_IMG_SEARCH')) {
+    if (toolTurns.length === 0) {
+      stats.imageSearchTool = pickToolSpec(body.tools, ['image-search__search_images'])?.name ?? null;
+      reply.tool(stats.imageSearchTool ?? 'image-search__search_images', { query: 'red panda', max_results: 6 });
+      return true;
+    }
+    stats.imageSearchResult = toolText;
+    reply.text('Here are red panda pictures S16_4_IMG_SEARCH_DONE');
+    return true;
+  }
+  if (userText.includes('S16_4_IMG_GEN')) {
+    if (toolTurns.length === 0) {
+      stats.imageGenTool = pickToolSpec(body.tools, ['image-gen__generate_image'])?.name ?? null;
+      reply.tool(stats.imageGenTool ?? 'image-gen__generate_image', { prompt: 'A small lighthouse at dusk', size: '512x512' });
+      return true;
+    }
+    stats.imageGenResult = toolText;
+    reply.text('Your image is ready S16_4_IMG_GEN_DONE');
+    return true;
+  }
+  return false;
+});
+
+async function prepareImages(ctx) {
+  const server = await startImageMockServer(ctx.mock.stats);
+  ctx.extraServers.push(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    SKEIN_IMAGE_SEARCH_DDG_BASE: `${base}/ddg`,
+    SKEIN_IMAGE_GEN_BASE_URL: `${base}/img/v1`,
+    SKEIN_IMAGE_GEN_API_KEY: SECRET_CANARY,
+  };
+}
+
+async function scenarioImages(ctx) {
+  const { mainPage: page, electronApp, mock } = ctx;
+  log('Scenario images: image-search grid via main proxy, click opens source; image-gen saves to dataDir/generated');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'Find pictures S16_4_IMG_SEARCH', /S16_4_IMG_SEARCH_DONE/, 90000);
+  assert.ok(mock.stats.imageSearchTool, 'image-search tool is offered to the model');
+  assert.equal(mock.stats.ddgQuery, 'red panda');
+  assert.equal(mock.stats.ddgVqd, '4-777');
+  const grid = page.locator('[data-testid="image-search-grid"]').last();
+  await grid.waitFor({ state: 'visible', timeout: 15000 });
+  const tiles = grid.locator('[data-testid="image-search-tile"]');
+  assert.equal(await tiles.count(), 6);
+  await poll(async () => (await grid.locator('[data-testid="image-search-tile"][data-loaded="true"]').count()) === 6, { timeoutMs: 15000, label: 'thumbnails loaded through the proxy' });
+  const src = await tiles.first().locator('img').getAttribute('src');
+  assert.ok(src.startsWith('data:image/png;base64,'), 'renderer gets a data URL, not the remote host');
+  assert.ok(mock.stats.imageRequests.filter((p) => p.startsWith('/thumb/')).length >= 6, 'thumbnails fetched by the main process');
+  await shot(page, 'S16-4-08-image-search.png');
+  ctx.shots.push('S16-4-08-image-search.png');
+  await tiles.nth(1).click();
+  await poll(async () => (await shellCalls(electronApp)).opened.includes('https://pandas.example/photo-2'), { timeoutMs: 5000, label: 'tile click opens the source page' });
+
+  await sendAndWait(page, 'Draw something S16_4_IMG_GEN', /S16_4_IMG_GEN_DONE/, 90000);
+  assert.equal(mock.stats.genAuthOk, true, 'key reached the provider only as a Bearer header');
+  assert.equal(mock.stats.genBody.size, '512x512');
+  const genDir = path.join(ctx.dataDir, 'generated');
+  const files = fs.existsSync(genDir) ? fs.readdirSync(genDir).filter((f) => f.endsWith('.png')) : [];
+  assert.equal(files.length, 1, 'one PNG saved in dataDir/generated');
+  assert.ok(fs.readFileSync(path.join(genDir, files[0])).equals(TINY_PNG));
+  const gen = page.locator('[data-testid="generated-image"]').last();
+  await gen.waitFor({ state: 'visible', timeout: 15000 });
+  await poll(async () => (await gen.getAttribute('data-loaded')) === 'true', { timeoutMs: 10000, label: 'generated image shown' });
+  assert.ok((await gen.locator('[data-testid="generated-image-path"]').innerText()).endsWith(files[0]));
+  assert.ok(!(mock.stats.imageGenResult ?? '').includes(SECRET_CANARY), 'tool result has no key');
+  await shot(page, 'S16-4-09-image-gen.png');
+  ctx.shots.push('S16-4-09-image-gen.png');
+  log('Scenario images PASS');
+}
+
 // ---------- D: notifications & tray ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   const m = userText.match(/S16_4_NOTIFY_(\w+)/);
@@ -1165,6 +1321,7 @@ const SCENARIOS = [
   { id: 'diff-review', run: scenarioDiffReview },
   { id: 'palette', run: scenarioPalette },
   { id: 'search-actions', run: scenarioSearchActions },
+  { id: 'images', run: scenarioImages, prepare: prepareImages },
   // keep last: it quits the app through the tray
   { id: 'notifications-tray', run: scenarioNotificationsTray },
 ];
