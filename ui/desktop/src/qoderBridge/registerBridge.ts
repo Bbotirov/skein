@@ -147,6 +147,7 @@ import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { ActionsHost } from './actionsHost';
+import { isInside } from '../shared/fileAccess';
 import { folderAttachment } from './folderAttach';
 import { isImageFile, type IncomingAttachmentCandidate } from '../shared/dnd';
 import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
@@ -299,7 +300,13 @@ class QoderBridgeRuntime {
       fileAccessFor: (sessionId) => {
         const meta = this.uiStore.getSessionMeta(sessionId);
         if (!meta?.cwd) return undefined;
-        return { cwd: meta.cwd, mode: meta.fileAccess === 'all' ? 'all' : 'workspace', readOnlyRoots: meta.readOnlyRoots };
+        const pluginTask = path.resolve(meta.cwd).toLowerCase() === path.resolve(this.plugins.pluginsDir).toLowerCase();
+        return {
+          cwd: meta.cwd,
+          mode: meta.fileAccess === 'all' ? 'all' : 'workspace',
+          readOnlyRoots: meta.readOnlyRoots,
+          ...(pluginTask ? { writableFiles: [this.plugins.settingsPath] } : {}),
+        };
       },
     });
     try {
@@ -1633,7 +1640,11 @@ class QoderBridgeRuntime {
           }
         }
 
-        const folderRoots = (req.attachments ?? []).filter((a) => a.kind === 'folder' && a.path).map((a) => path.resolve(a.path!));
+        const taskCwd = this.uiStore.getSessionMeta(req.sessionId)?.cwd;
+        // attached folders are read-only; attached files outside the task folder become readable (and stay unwritable)
+        const folderRoots = (req.attachments ?? [])
+          .filter((a) => a.path && (a.kind === 'folder' || !taskCwd || !isInside(path.resolve(taskCwd), path.resolve(a.path))))
+          .map((a) => path.resolve(a.path!));
         if (folderRoots.length > 0) {
           const prev = this.uiStore.getSessionMeta(req.sessionId)?.readOnlyRoots ?? [];
           this.uiStore.upsertSessionMeta(req.sessionId, { readOnlyRoots: [...new Set([...prev, ...folderRoots])] });

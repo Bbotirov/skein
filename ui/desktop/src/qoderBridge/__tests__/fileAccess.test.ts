@@ -51,6 +51,20 @@ describe('evaluateFileAccess', () => {
     expect(shellAbsolutePaths('cmd /c dir /b C:\\Users\\x\\a.txt https://example.com/a')).toEqual(['C:\\Users\\x\\a.txt']);
   });
 
+  it('the Create plugin task may write exactly the listed settings file', () => {
+    const settings = path.resolve(os.tmpdir(), 'skein-fa', 'settings.json');
+    const plugin = { ...ws, writableFiles: [settings] };
+    expect(evaluateFileAccess(plugin, 'write', { path: settings, content: '{}' }, home).allowed).toBe(true);
+    expect(evaluateFileAccess(plugin, 'write', { path: settings + '.bak', content: '{}' }, home).allowed).toBe(false);
+    expect(evaluateFileAccess(ws, 'write', { path: settings, content: '{}' }, home).allowed).toBe(false);
+  });
+
+  it('an attached file outside the folder is readable but not writable', () => {
+    const attached = { ...ws, readOnlyRoots: [outside] };
+    expect(evaluateFileAccess(attached, 'read', { path: outside }, home).allowed).toBe(true);
+    expect(evaluateFileAccess(attached, 'write', { path: outside, content: 'x' }, home).allowed).toBe(false);
+  });
+
   it('tasks without a folder are not restricted', () => {
     expect(evaluateFileAccess({ cwd: '', mode: 'workspace' }, 'write', { path: outside }, home).allowed).toBe(true);
   });

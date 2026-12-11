@@ -7,6 +7,8 @@ export interface FileAccessPolicy {
   mode: FileAccessMode;
   /** Attached folders: readable in any mode, never writable. */
   readOnlyRoots?: string[];
+  /** Exact files outside the folder this task may also write (the Create plugin task: Skein settings.json). */
+  writableFiles?: string[];
 }
 
 export type FileAccessVerdict = { allowed: true } | { allowed: false; reason: string };
@@ -99,6 +101,7 @@ export function evaluateFileAccess(
   const input = (toolInput && typeof toolInput === 'object' ? toolInput : {}) as Record<string, unknown>;
   const cwd = normalize(policy.cwd, home);
   const roots = (policy.readOnlyRoots ?? []).map((r) => normalize(r, home));
+  const writable = (policy.writableFiles ?? []).map((r) => normalize(r, home));
   const resolve = (p: string) => normalize(path.isAbsolute(p) || /^~([\\/]|$)/.test(p) ? p : path.join(policy.cwd, p), home);
 
   let targets: string[];
@@ -117,7 +120,7 @@ export function evaluateFileAccess(
   }
   for (const raw of targets) {
     const target = resolve(raw);
-    const inCwd = isInside(cwd, target);
+    const inCwd = isInside(cwd, target) || writable.includes(target);
     const inReadOnly = roots.some((r) => isInside(r, target));
     if (writes && inReadOnly) {
       return { allowed: false, reason: `Skein file access: "${raw}" is an attached read-only folder; writing there is not allowed` };

@@ -12,7 +12,7 @@ export interface PptSpec {
   slides: PptSlideSpec[];
 }
 export declare function normalizeSpec(input: unknown): PptSpec;
-export declare function targetPath(baseDir: string, fileName: string | undefined, title: string): string;
+export declare function targetPath(baseDir: string, fileName: string | undefined, title: string, now?: Date): string;
 export declare function renderDeck(spec: PptSpec): Promise<Buffer>;
 export declare function createPresentation(
   args: Record<string, unknown>,

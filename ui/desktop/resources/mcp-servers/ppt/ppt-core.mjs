@@ -43,7 +43,7 @@ export function normalizeSpec(input) {
 }
 
 /** File name in the workspace: sanitized, always .pptx, never overwrites an existing file. */
-export function targetPath(baseDir, fileName, title) {
+export function targetPath(baseDir, fileName, title, now = new Date()) {
   const stem =
     String(fileName || title || 'presentation')
       .replace(/\.pptx$/i, '')
@@ -51,8 +51,11 @@ export function targetPath(baseDir, fileName, title) {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80) || 'presentation';
-  let candidate = path.join(baseDir, `${stem}.pptx`);
-  for (let n = 2; fs.existsSync(candidate); n += 1) candidate = path.join(baseDir, `${stem} (${n}).pptx`);
+  const pad = (n) => String(n).padStart(2, '0');
+  const dated = `${stem}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  // an existing deck is never overwritten: a repeat run on the same day gets " (2)", " (3)", ...
+  let candidate = path.join(baseDir, `${dated}.pptx`);
+  for (let n = 2; fs.existsSync(candidate); n += 1) candidate = path.join(baseDir, `${dated} (${n}).pptx`);
   return candidate;
 }
 

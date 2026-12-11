@@ -1143,8 +1143,16 @@ async function scenarioHomeAgents(ctx) {
   assert.equal(await page.locator('[data-testid="extensions-agent"]').count(), 7);
   assert.equal(await page.locator('[data-testid="extensions-team"]').count(), 2);
   await shot(page, 'S18-09b-extensions-agents.png');
-  await page.locator('.left-rail .left-rail-new').click();
+  await page.locator('[data-testid="extensions-team"][data-team-id="professional-writing"] [data-testid="extensions-team-use"]').click();
   await selector.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await selector.getAttribute('data-selected'), 'team:professional-writing', 'Use on a team returns to New Task with it selected');
+  await page.locator('[data-testid="home-agent-chip-remove"]').click();
+  await selector.click();
+  await page.locator('[data-testid="home-agent-customize"]').click();
+  await page.locator('[data-testid="extensions-agent"][data-agent-id="research-assistant"] [data-testid="extensions-agent-use"]').click();
+  await selector.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await selector.getAttribute('data-selected'), 'agent:research-assistant', 'Use on an agent returns to New Task with it selected');
+  await page.locator('[data-testid="home-agent-chip-remove"]').click();
   log('Scenario home-agents PASS');
 }
 
@@ -1200,7 +1208,7 @@ async function scenarioPpt(ctx) {
   assert.equal(await page.locator('[data-testid="transcript-message"]').count(), 0, 'prefill does not send');
   await sendAndWait(page, 'S18_PPT build a deck', 'S18_PPT_DONE', 90000);
   assert.match(mock.stats.pptTool, /Saved presentation: /, `tool output: ${mock.stats.pptTool}`);
-  const card = page.locator('[data-testid="ppt-artifact"]');
+  const card = page.locator('[data-testid="ppt-artifact"]').first();
   await card.waitFor({ state: 'visible', timeout: 10000 });
   const file = await card.getAttribute('data-file');
   assert.ok(file.endsWith('.pptx') && fs.existsSync(file), `pptx exists: ${file}`);
@@ -1215,6 +1223,12 @@ async function scenarioPpt(ctx) {
     const c = await shellCalls(electronApp);
     return c.opened.includes(file) && c.shown.includes(file);
   }, { timeoutMs: 3000, label: 'open + reveal' });
+  assert.match(path.basename(file), /^s18-deck-\d{4}-\d{2}-\d{2}\.pptx$/, 'file name carries the date');
+  await sendAndWait(page, 'S18_PPT again', 'S18_PPT_DONE', 90000);
+  await poll(async () => (await page.locator('[data-testid="ppt-artifact"]').count()) === 2, { timeoutMs: 10000, label: 'second deck card' });
+  const file2 = await page.locator('[data-testid="ppt-artifact"]').nth(1).getAttribute('data-file');
+  assert.equal(path.basename(file2), path.basename(file).replace(/\.pptx$/, ' (2).pptx'), 'repeat run keeps the first deck');
+  assert.ok(fs.existsSync(file) && fs.existsSync(file2));
   await card.scrollIntoViewIfNeeded();
   await shot(page, 'S18-11-ppt.png');
   ctx.shots.push('S18-11-ppt.png');
