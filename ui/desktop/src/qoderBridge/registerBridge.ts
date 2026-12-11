@@ -142,6 +142,8 @@ import type { TerminalCreateRequest } from '../shared/workspaceTools';
 import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
 import { AttentionHost } from './attentionHost';
+import { ShareHost } from './shareHost';
+import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
@@ -567,6 +569,58 @@ class QoderBridgeRuntime {
 
   private sessionTitle(sessionId: string): string {
     return this.uiStore.getSessionMeta(sessionId)?.title || 'Task';
+  }
+
+  private shareHost: ShareHost | null = null;
+
+  private knownSecretValues(): string[] {
+    const out = new Set<string>();
+    for (const v of Object.values(this.uiStore.getSecretEnvMap())) if (v) out.add(v);
+    try {
+      for (const id of this.keyVault.ids()) {
+        const v = this.keyVault.get(id);
+        if (v) out.add(v);
+      }
+    } catch {
+      // vault unavailable: pattern redaction still applies
+    }
+    for (const [k, v] of Object.entries(process.env)) {
+      if (v && v.length >= 12 && /(KEY|TOKEN|SECRET|PASSWORD)/i.test(k)) out.add(v);
+    }
+    return [...out];
+  }
+
+  private getShareHost(): ShareHost {
+    if (this.shareHost) return this.shareHost;
+    this.shareHost = new ShareHost({
+      exportsDir: path.join(this.getDataDir(), 'exports'),
+      knownSecrets: () => this.knownSecretValues(),
+      openFolder: async (dir) => {
+        await shell.openPath(dir);
+      },
+      printToPdf: async (htmlFile) => {
+        const win = new BrowserWindow({
+          show: false,
+          webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'skein-share-print' },
+        });
+        try {
+          win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_d, cb) => cb({ cancel: true }));
+          await win.loadFile(htmlFile);
+          return await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
+        } finally {
+          win.destroy();
+        }
+      },
+    });
+    return this.shareHost;
+  }
+
+  private registerS18Ipc(): void {
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_DEFAULT_DIR, () => this.getShareHost().defaultDir());
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_PREVIEW, (_ev, doc: ShareDoc, format: ShareFormat, includeImages: boolean) =>
+      this.getShareHost().preview(doc, format, Boolean(includeImages)),
+    );
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_SAVE, (_ev, req: ShareSaveRequest) => this.getShareHost().save(req));
   }
 
   public getMainWindow(): BrowserWindow | null {
@@ -3101,6 +3155,8 @@ class QoderBridgeRuntime {
       }),
     );
     ipcMain.on(IPC_CHANNELS.DND_START_FILE_DRAG, () => undefined);
+
+    this.registerS18Ipc();
 
     // App
     ipcMain.handle(

@@ -9,6 +9,7 @@ import type {
 import type { CheckpointRecord, CheckpointRestoreResult, TurnChanges, TurnFileDiff } from './checkpoints';
 import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
+import type { ShareDoc, ShareFormat, SharePreview, ShareSaveRequest, ShareSaveResult } from './shareExport';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
 import type { TaskRecap } from './recap';
 import type { GoalInput, TaskGoal } from './goal';
@@ -104,6 +105,9 @@ export const IPC_CHANNELS = {
   SESSIONS_SAVE_DRAFT: 'sessions:save-draft',
   SESSIONS_UPDATE_RUNTIME: 'sessions:update-runtime',
   SESSIONS_EXPORT: 'sessions:export',
+  SESSIONS_SHARE_PREVIEW: 'sessions:share-preview',
+  SESSIONS_SHARE_SAVE: 'sessions:share-save',
+  SESSIONS_SHARE_DEFAULT_DIR: 'sessions:share-default-dir',
   SESSIONS_SEARCH: 'sessions:search',
   GLOBAL_SEARCH: 'search:global',
   MEDIA_FETCH_IMAGE: 'media:fetch-image',
@@ -366,6 +370,9 @@ export interface SessionsApi {
     patch: { modelId?: string; reasoningEffort?: ThinkingEffort; contextWindow?: number },
   ) => Promise<SessionStateFile | null>;
   exportHistory: (sessionId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
+  sharePreview: (doc: ShareDoc, format: ShareFormat, includeImages: boolean) => Promise<SharePreview>;
+  shareSave: (req: ShareSaveRequest) => Promise<ShareSaveResult>;
+  shareDefaultDir: () => Promise<string>;
   search: (query: string) => Promise<SearchHit[]>;
   globalSearch: (req: GlobalSearchRequest) => Promise<GlobalSearchResult>;
   dailyCounts: () => Promise<Record<string, number>>;

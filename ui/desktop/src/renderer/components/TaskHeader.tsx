@@ -6,7 +6,9 @@ import {
   PanelRight,
   Columns2,
   ListTodo,
+  Share2,
 } from 'lucide-react';
+import { ShareDialog } from './modals/ShareDialog';
 import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
@@ -21,6 +23,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   const { t } = useTranslation();
   const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState(task.title);
 
   const renameTask = useSessionStore((s) => s.renameTask);
@@ -141,6 +144,17 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
         <button
           type="button"
           className="titlebar-icon-btn"
+          data-testid="task-share-btn"
+          title={t('share.title')}
+          aria-label={t('share.button')}
+          onClick={() => setShareOpen(true)}
+        >
+          <Share2 size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="titlebar-icon-btn"
           data-testid="task-fork-btn"
           title={t('taskHeader.forkSession')}
           onClick={async () => {
@@ -177,6 +191,8 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           <Columns2 size={15} />
         </button>
       </div>
+
+      {shareOpen && <ShareDialog task={task} onClose={() => setShareOpen(false)} />}
 
       {menuPos && (
         <TaskContextMenu
