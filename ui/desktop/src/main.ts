@@ -1193,6 +1193,8 @@ const createChat = async (
     };
 
     let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
+    // hooks.json must name this run's hook handler before goose serve reads plugins.
+    await getQoderBridgeRuntime().whenHooksReady();
     try {
       gooseServeResult = await startGooseServe({
         serverSecret,

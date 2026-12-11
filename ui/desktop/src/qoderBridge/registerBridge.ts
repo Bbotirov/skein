@@ -223,6 +223,7 @@ class QoderBridgeRuntime {
   }
   private recaps!: RecapStore;
   private hooks!: HooksHost;
+  private hooksReady: Promise<void> = Promise.resolve();
   private plugins!: PluginsHost;
   private pluginUiWindows = new Map<string, BrowserWindow>();
   private terminals = new TerminalHost({
@@ -265,6 +266,8 @@ class QoderBridgeRuntime {
     } catch (err) {
       console.warn('[hooks] failed to install skein-hooks plugin:', err);
     }
+    // One long-lived hook handler for the whole app (S17): hooks.json then runs curl instead of node per event.
+    this.hooksReady = this.hooks.startServer().catch((err) => console.warn('[hooks] handler start failed:', err));
     this.attention = new AttentionHost({
       getWindow: () => this.getMainWindow(),
       getSettings: () => this.uiStore.getSettings(),
@@ -556,6 +559,11 @@ class QoderBridgeRuntime {
     return true;
   }
 
+  /** Resolves once hooks.json points at this run's hook handler; Goose must not start sessions before that. */
+  public whenHooksReady(): Promise<void> {
+    return this.hooksReady;
+  }
+
   public async shutdown(): Promise<void> {
     this.terminals.killAll();
     for (const w of this.pluginUiWindows.values()) if (!w.isDestroyed()) w.destroy();
@@ -567,6 +575,7 @@ class QoderBridgeRuntime {
     this.activeRuns.clear();
     this.elicitationAdapters.clear();
     await this.askUserServer.close().catch(() => undefined);
+    await this.hooks.close().catch(() => undefined);
     this.overlayHooks?.closeAll();
     if (this.acpHost) {
       this.acpHost.close();
@@ -941,6 +950,7 @@ class QoderBridgeRuntime {
   }
 
   private async ensureAcp(): Promise<AcpHostClient> {
+    await this.hooksReady;
     if (!this.acpHost) {
       if (!this.lease?.acpUrl) {
         throw new Error('Goose ACP connection is not initialized');

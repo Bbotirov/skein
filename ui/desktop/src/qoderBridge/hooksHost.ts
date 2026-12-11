@@ -1,5 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import {
   GOOSE_HOOK_EVENTS,
@@ -104,12 +106,36 @@ function toShellPath(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
-export function buildHookCommand(runtime: { node: string; electronAsNode: boolean }, event: string): string {
+/** Node runtime for the fallback script (one process per event). */
+export interface NodeHookRuntime {
+  node: string;
+  electronAsNode: boolean;
+}
+
+/** Long-lived handler in the main process; each event is a `curl` POST to it over loopback. */
+export interface HttpHookRuntime {
+  kind: 'http';
+  curl: string;
+  port: number;
+  token: string;
+}
+
+export type HookRuntime = NodeHookRuntime | HttpHookRuntime;
+
+function isHttpRuntime(r: HookRuntime): r is HttpHookRuntime {
+  return (r as HttpHookRuntime).kind === 'http';
+}
+
+export function buildHookCommand(runtime: HookRuntime, event: string): string {
+  if (isHttpRuntime(runtime)) {
+    // `Expect:` off: curl would otherwise wait for 100-continue on bodies over 1 KB.
+    return `"${toShellPath(runtime.curl)}" -s -S --max-time 14 -H "Authorization: Bearer ${runtime.token}" -H "Content-Type: application/json" -H "Expect:" --data-binary @- "http://127.0.0.1:${runtime.port}/hook/${event}"`;
+  }
   const prefix = runtime.electronAsNode ? 'ELECTRON_RUN_AS_NODE=1 ' : '';
   return `${prefix}"${toShellPath(runtime.node)}" "\${PLUGIN_ROOT}/${SCRIPT_NAME}" ${event}`;
 }
 
-export function buildHooksJson(runtime: { node: string; electronAsNode: boolean } | null, enabled: boolean): string {
+export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean): string {
   const hooks: Record<string, unknown[]> = {};
   if (enabled && runtime) {
     for (const ev of GOOSE_HOOK_EVENTS) {
@@ -117,6 +143,112 @@ export function buildHooksJson(runtime: { node: string; electronAsNode: boolean 
     }
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
+}
+
+export interface HookEvalConfig {
+  enabled: boolean;
+  rulesFile: string;
+  planLockFile: string;
+}
+
+export type HookDecision = { decision: 'allow' } | { decision: 'block'; reason: string };
+
+function readJsonFile(file: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The same decision and journal lines as SKEIN_HOOK_SCRIPT, for the long-lived handler. Kept line-for-line
+ * with the script (the unit test runs both on the same inputs); `durationMs` is the handler's own time.
+ */
+export function evaluateHookEvent(
+  payloadIn: unknown,
+  eventArg: string,
+  cfg: HookEvalConfig,
+  elapsedMs: () => number,
+): { decision: HookDecision; lines: HookRunRecord[] } {
+  const payload = (payloadIn && typeof payloadIn === 'object' ? payloadIn : {}) as Record<string, unknown>;
+  const event = (payload.event as string) || eventArg || 'unknown';
+  if (cfg.enabled === false) return { decision: { decision: 'allow' }, lines: [] };
+  let status: 'ok' | 'blocked' = 'ok';
+  let reason: string | undefined;
+  if (event === 'PreToolUse' && cfg.planLockFile) {
+    const lockJson = readJsonFile(cfg.planLockFile) as { sessionIds?: unknown } | undefined;
+    const locked = Array.isArray(lockJson?.sessionIds) ? (lockJson.sessionIds as unknown[]) : [];
+    if (locked.indexOf(payload.session_id) >= 0) {
+      const tool = String(payload.tool_name || '').toLowerCase();
+      const base = tool.slice(tool.lastIndexOf('__') + (tool.indexOf('__') >= 0 ? 2 : 0));
+      const input = (payload.tool_input || {}) as Record<string, unknown>;
+      const cmd = String((input && (input.command || input.cmd)) || '');
+      const isShell = /^(shell|bash|powershell|exec|run_command|terminal)$/.test(base);
+      const readShell = /^\s*(ls|dir|cat|type|pwd|rg|grep|tree|git\s+(status|log|diff|show|ls-files)|get-childitem|get-content|select-string|get-location)\b[^>;&|\x60$]*$/i.test(cmd);
+      const mutating = /(write|edit|create|delete|remove|rename|move|patch|replace|insert|update|upsert|append|save|apply|install|commit|push|kill|launch|click|type_text|press|reindex|remember|forget|clear)/.test(base);
+      if ((isShell && !readShell) || (!isShell && mutating)) {
+        status = 'blocked';
+        reason = 'Skein plan mode: changes are blocked until the user approves the plan';
+      }
+    }
+  }
+  if (event === 'PreToolUse' && status !== 'blocked') {
+    const rules = readJsonFile(cfg.rulesFile);
+    const input = JSON.stringify(payload.tool_input == null ? '' : payload.tool_input);
+    for (const r of (Array.isArray(rules) ? rules : []) as Array<Partial<HookBlockRule> | null>) {
+      if (!r || r.enabled === false) continue;
+      try {
+        if (new RegExp(r.toolPattern || '.*', 'i').test(String(payload.tool_name || '')) && new RegExp(r.inputPattern || '.*', 'i').test(input)) {
+          status = 'blocked';
+          reason = r.reason || 'Blocked by a Skein hook rule';
+          break;
+        }
+      } catch {
+        // invalid user regex: the rule is skipped, as in the script
+      }
+    }
+  }
+  const str = (v: unknown) => (v ? String(v) : undefined);
+  const rec: HookRunRecord = {
+    id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    ts: new Date().toISOString(),
+    plugin: 'skein-hooks',
+    hook: 'skein-logger',
+    event,
+    sessionId: str(payload.session_id),
+    toolName: str(payload.tool_name),
+    toolCallId: str(payload.tool_call_id),
+    matcher: typeof payload.matcher_context === 'string' ? payload.matcher_context.slice(0, 200) : undefined,
+    status,
+    reason,
+    prompt: event === 'UserPromptSubmit' && typeof payload.message === 'string' ? payload.message.slice(0, 500) : undefined,
+    durationMs: 0,
+  };
+  const lines: HookRunRecord[] = [];
+  if (event === 'PreToolUseResult' && payload.decision === 'deny' && payload.blocked_by && payload.blocked_by !== 'skein-hooks') {
+    lines.push({
+      id: rec.id + '-x',
+      ts: rec.ts,
+      plugin: String(payload.blocked_by),
+      hook: 'policy',
+      event: 'PreToolUse',
+      sessionId: rec.sessionId,
+      toolName: rec.toolName,
+      toolCallId: rec.toolCallId,
+      durationMs: 0,
+      status: 'blocked',
+      reason: str(payload.reason),
+    });
+  }
+  rec.durationMs = Math.max(1, Math.round(elapsedMs()));
+  lines.unshift(rec);
+  return { decision: status === 'blocked' ? { decision: 'block', reason: reason ?? 'Blocked by a Skein hook rule' } : { decision: 'allow' }, lines };
+}
+
+/** JSONL text exactly as the script writes it (keys in the same order, undefined dropped). */
+export function hookLinesToJsonl(lines: HookRunRecord[]): string {
+  return lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 }
 
 export function parseHookEvents(text: string): HookRunRecord[] {
@@ -190,6 +322,8 @@ export interface HooksHostOptions {
   /** Electron binary, used as Node (ELECTRON_RUN_AS_NODE) when no `node` is on PATH. */
   electronPath?: string;
   findExecutable?: (exe: string) => string | null;
+  /** Default true: once startServer() has run, hooks call the in-process handler with curl instead of node. */
+  preferHttp?: boolean;
 }
 
 export class HooksHost {
@@ -200,8 +334,14 @@ export class HooksHost {
   private readonly planLockFile: string;
   private planLocked = new Set<string>();
   private readonly find: (exe: string) => string | null;
-  private runtimeCache: { node: string; electronAsNode: boolean } | null | undefined;
+  private runtimeCache: NodeHookRuntime | null | undefined;
   private shCache: string | null | undefined;
+  private curlCache: string | null | undefined;
+  private server: http.Server | null = null;
+  private serverPort: number | null = null;
+  private serverStart: Promise<void> | null = null;
+  private readonly token = crypto.randomBytes(24).toString('hex');
+  private readonly preferHttp: boolean;
 
   constructor(private readonly opts: HooksHostOptions) {
     this.pluginDir = opts.gooseRoot ? path.join(opts.gooseRoot, '.agents', 'plugins', SKEIN_HOOKS_PLUGIN) : null;
@@ -210,6 +350,7 @@ export class HooksHost {
     this.rulesFile = path.join(this.hooksDir, 'rules.json');
     this.planLockFile = path.join(this.hooksDir, 'plan-lock.json');
     this.find = opts.findExecutable ?? findOnPath;
+    this.preferHttp = opts.preferHttp !== false;
   }
 
   /** Second plan-mode layer: the hook blocks mutating tools for these sessions even if Goose stopped asking. */
@@ -227,7 +368,26 @@ export class HooksHost {
     return this.eventsFile;
   }
 
-  private runtime(): { node: string; electronAsNode: boolean } | null {
+  private curl(): string | null {
+    if (this.curlCache !== undefined) return this.curlCache;
+    const sys = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'curl.exe') : null;
+    this.curlCache = sys && fs.existsSync(sys) ? sys : this.find('curl');
+    return this.curlCache;
+  }
+
+  /** What hooks.json runs: the long-lived handler via curl when it is up, else the node script per event. */
+  public hookRuntime(): HookRuntime | null {
+    const curl = this.preferHttp && this.serverPort !== null ? this.curl() : null;
+    if (curl && this.serverPort !== null) return { kind: 'http', curl, port: this.serverPort, token: this.token };
+    return this.runtime();
+  }
+
+  public handlerMode(): 'http' | 'node' | 'none' {
+    const r = this.hookRuntime();
+    return !r ? 'none' : isHttpRuntime(r) ? 'http' : 'node';
+  }
+
+  private runtime(): NodeHookRuntime | null {
     if (this.runtimeCache !== undefined) return this.runtimeCache;
     const node = this.find('node');
     if (node) this.runtimeCache = { node, electronAsNode: false };
@@ -244,7 +404,7 @@ export class HooksHost {
 
   public unavailableReason(): string | undefined {
     if (!this.pluginDir) return 'Hooks need an isolated data root (GOOSE_PATH_ROOT); Skein does not write to ~/.agents/plugins.';
-    if (!this.runtime()) return 'No Node runtime for the hook script (node not on PATH and Electron binary not found).';
+    if (!this.hookRuntime()) return 'No Node runtime for the hook script (node not on PATH and Electron binary not found).';
     if (!this.shell()) return 'Goose runs hook commands with `sh -c`; no `sh` found on PATH (install Git for Windows).';
     return undefined;
   }
@@ -263,7 +423,7 @@ export class HooksHost {
   public install(): { installed: boolean; reason?: string } {
     if (!this.pluginDir) return { installed: false, reason: this.unavailableReason() };
     const enabled = this.readConfig().enabled;
-    const runtime = this.runtime();
+    const runtime = this.hookRuntime();
     fs.mkdirSync(path.join(this.pluginDir, '.plugin'), { recursive: true });
     fs.mkdirSync(path.join(this.pluginDir, 'hooks'), { recursive: true });
     fs.mkdirSync(this.hooksDir, { recursive: true });
@@ -290,8 +450,88 @@ export class HooksHost {
   public setEnabled(name: string, enabled: boolean): boolean {
     if (name !== SKEIN_HOOKS_PLUGIN || !this.pluginDir) return false;
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.runtime(), enabled));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled));
     return true;
+  }
+
+  /**
+   * Starts the one long-lived hook handler (loopback HTTP, bearer token) and points hooks.json at it.
+   * Must finish before Goose creates or loads a session: hooks.json carries this run's port.
+   */
+  public startServer(): Promise<void> {
+    if (this.serverStart) return this.serverStart;
+    if (!this.pluginDir || !this.preferHttp || !this.curl()) return Promise.resolve();
+    this.serverStart = new Promise<void>((resolve) => {
+      const server = http.createServer((req, res) => this.handleHookRequest(req, res));
+      server.on('error', (err) => {
+        if (this.serverPort === null) {
+          console.warn('[hooks] long-lived handler failed to start, staying on the node script:', err);
+          resolve();
+        }
+      });
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        if (addr && typeof addr === 'object') {
+          this.server = server;
+          this.serverPort = addr.port;
+          try {
+            this.install();
+          } catch (err) {
+            console.warn('[hooks] failed to point skein-hooks at the handler:', err);
+          }
+        }
+        resolve();
+      });
+    });
+    return this.serverStart;
+  }
+
+  public async close(): Promise<void> {
+    const srv = this.server;
+    this.server = null;
+    this.serverPort = null;
+    this.serverStart = null;
+    if (!srv) return;
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+
+  private handleHookRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const started = performance.now();
+    const m = /^\/hook\/([A-Za-z]+)$/.exec(req.url ?? '');
+    if (req.method !== 'POST' || !m) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (req.headers.authorization !== `Bearer ${this.token}`) {
+      res.writeHead(401).end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= 32 * 1024 * 1024) chunks.push(c);
+    });
+    req.on('end', () => {
+      let payload: unknown = {};
+      try {
+        payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        // same as the script: an unreadable payload is treated as {}
+      }
+      const cfg = { enabled: this.readConfig().enabled, rulesFile: this.rulesFile, planLockFile: this.planLockFile };
+      const { decision, lines } = evaluateHookEvent(payload, m[1], cfg, () => performance.now() - started);
+      if (lines.length) {
+        try {
+          fs.mkdirSync(this.hooksDir, { recursive: true });
+          fs.appendFileSync(this.eventsFile, hookLinesToJsonl(lines), 'utf8');
+        } catch {
+          // the journal is best effort, as in the script
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(decision));
+    });
   }
 
   public readRecords(): HookRunRecord[] {
@@ -402,7 +642,7 @@ export class HooksHost {
   /** Runs the installed hook script for real with a synthetic payload, exactly like Goose does (`sh -c`). */
   public async test(): Promise<HookRunRecord> {
     const reason = this.unavailableReason();
-    const runtime = this.runtime();
+    const runtime = this.hookRuntime();
     const sh = this.shell();
     if (reason || !runtime || !sh || !this.pluginDir) throw new Error(reason ?? 'Hooks are unavailable');
     if (!fs.existsSync(path.join(this.pluginDir, SCRIPT_NAME))) this.install();

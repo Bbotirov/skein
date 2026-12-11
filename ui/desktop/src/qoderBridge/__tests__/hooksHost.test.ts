@@ -1,11 +1,13 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { GOOSE_HOOK_EVENTS } from '../../shared/hooks';
 import {
+  buildHookCommand,
   buildHooksJson,
+  evaluateHookEvent,
   groupHookTurns,
   HooksHost,
   parseHookEvents,
@@ -114,6 +116,103 @@ describe('hooks host', () => {
     host.install();
     const rec = await host.test();
     expect(rec).toMatchObject({ event: 'Test', status: 'ok', plugin: SKEIN_HOOKS_PLUGIN, sessionId: 'skein-hooks-test' });
+  });
+});
+
+describe('long-lived hook handler (S17)', () => {
+  const strip = (r: Record<string, unknown>) => {
+    const { id: _id, ts: _ts, durationMs: _d, ...rest } = r;
+    return rest;
+  };
+
+  it('decides and journals exactly like the node script on the same inputs', () => {
+    const root = tmp();
+    const dataDir = path.join(root, 'data');
+    const host = new HooksHost({ gooseRoot: root, dataDir, findExecutable: (exe) => (exe === 'node' ? process.execPath : 'sh') });
+    host.install();
+    const pluginDir = path.join(root, '.agents', 'plugins', SKEIN_HOOKS_PLUGIN);
+    // A hand-edited rules.json may hold a broken regex: both paths must skip it the same way.
+    fs.writeFileSync(
+      path.join(dataDir, 'hooks', 'rules.json'),
+      JSON.stringify([
+        { id: 'r2', enabled: true, toolPattern: '(', inputPattern: '.*', reason: 'broken regex is skipped' },
+        { id: 'r1', enabled: true, toolPattern: '^shell$', inputPattern: 'rm\\s+-rf', reason: 'no rm -rf' },
+      ]),
+    );
+    host.setPlanLock('locked', true);
+    const cases: Array<[string, object]> = [
+      ['PreToolUse', { event: 'PreToolUse', session_id: 's1', tool_name: 'shell', tool_input: { command: 'echo hi' }, tool_call_id: 'c1' }],
+      ['PreToolUse', { event: 'PreToolUse', session_id: 's1', tool_name: 'shell', tool_input: { command: 'rm -rf /' } }],
+      ['PreToolUse', { event: 'PreToolUse', session_id: 'locked', tool_name: 'developer__write', tool_input: { path: 'a' } }],
+      ['PreToolUse', { event: 'PreToolUse', session_id: 'locked', tool_name: 'developer__shell', tool_input: { command: 'git status' } }],
+      ['PreToolUse', { event: 'PreToolUse', session_id: 'locked', tool_name: 'developer__shell', tool_input: { command: 'ls > out.txt' } }],
+      ['PreToolUseResult', { event: 'PreToolUseResult', session_id: 's1', tool_name: 'shell', decision: 'deny', blocked_by: 'other-plugin', reason: 'nope' }],
+      ['UserPromptSubmit', { event: 'UserPromptSubmit', session_id: 's1', message: 'hello', matcher_context: 'm' }],
+      ['Stop', {}],
+    ];
+    for (const [ev, payload] of cases) {
+      const before = host.readRecords().length;
+      const scriptOut = JSON.parse(runScript(pluginDir, ev, payload));
+      const scriptLines = host.readRecords().slice(before);
+      const cfg = { enabled: true, rulesFile: path.join(dataDir, 'hooks', 'rules.json'), planLockFile: path.join(dataDir, 'hooks', 'plan-lock.json') };
+      const mine = evaluateHookEvent(JSON.parse(JSON.stringify(payload)), ev, cfg, () => 0.2);
+      expect(mine.decision).toEqual(scriptOut);
+      expect(mine.lines.map((l) => strip(l as unknown as Record<string, unknown>))).toEqual(scriptLines.map((l) => strip(l as unknown as Record<string, unknown>)));
+      expect(mine.lines.map((l) => Object.keys(JSON.parse(JSON.stringify(l))))).toEqual(scriptLines.map((l) => Object.keys(l)));
+    }
+    expect(evaluateHookEvent({ event: 'Stop' }, 'Stop', { enabled: false, rulesFile: '', planLockFile: '' }, () => 1)).toEqual({ decision: { decision: 'allow' }, lines: [] });
+  });
+
+  it('curl command posts to the loopback handler with a bearer token', () => {
+    const cmd = buildHookCommand({ kind: 'http', curl: 'C:\\Windows\\System32\\curl.exe', port: 4567, token: 'abc' }, 'PreToolUse');
+    expect(cmd).toContain('"C:/Windows/System32/curl.exe"');
+    expect(cmd).toContain('Authorization: Bearer abc');
+    expect(cmd).toContain('--data-binary @-');
+    expect(cmd).toContain('http://127.0.0.1:4567/hook/PreToolUse');
+  });
+
+  it.runIf(process.platform === 'win32')('one handler serves every event: hooks.json runs curl through sh -c, logs, blocks, respects off', async () => {
+    const root = tmp();
+    const dataDir = path.join(root, 'data');
+    const host = new HooksHost({ gooseRoot: root, dataDir });
+    if (host.unavailableReason()) return;
+    host.install();
+    await host.startServer();
+    try {
+      expect(host.handlerMode()).toBe('http');
+      const pluginDir = path.join(root, '.agents', 'plugins', SKEIN_HOOKS_PLUGIN);
+      const hooksJson = JSON.parse(fs.readFileSync(path.join(pluginDir, 'hooks', 'hooks.json'), 'utf8'));
+      const cmdFor = (ev: string) => hooksJson.hooks[ev][0].hooks[0].command as string;
+      expect(cmdFor('PreToolUse')).toMatch(/curl\.exe/);
+      // Async spawn: the handler lives in this process, so spawnSync would block it.
+      const shRun = (command: string, input: string) =>
+        new Promise<{ status: number | null; stdout: string }>((resolve, reject) => {
+          const child = spawn('sh', ['-c', command], { windowsHide: true });
+          let stdout = '';
+          child.stdout.on('data', (d) => (stdout += String(d)));
+          child.on('error', reject);
+          child.on('close', (status) => resolve({ status, stdout }));
+          child.stdin.end(input);
+        });
+      const sh = (ev: string, payload: object) => shRun(cmdFor(ev), JSON.stringify(payload));
+      const ok = await sh('PreToolUse', { event: 'PreToolUse', session_id: 's', tool_name: 'shell', tool_input: { command: 'echo ' + 'x'.repeat(5000) } });
+      expect(ok.status).toBe(0);
+      expect(JSON.parse(ok.stdout)).toEqual({ decision: 'allow' });
+      host.saveRules([{ id: 'r', enabled: true, toolPattern: 'shell', inputPattern: 'FORBIDDEN', reason: 'nope' }]);
+      expect(JSON.parse((await sh('PreToolUse', { event: 'PreToolUse', session_id: 's', tool_name: 'shell', tool_input: { command: 'FORBIDDEN' } })).stdout)).toEqual({ decision: 'block', reason: 'nope' });
+      expect(host.readRecords().map((r) => r.status)).toEqual(['ok', 'blocked']);
+      const rec = await host.test();
+      expect(rec).toMatchObject({ event: 'Test', status: 'ok', sessionId: 'skein-hooks-test' });
+      // wrong token is refused and nothing is logged
+      const bad = await shRun(cmdFor('Stop').replace(/Bearer [0-9a-f]+/, 'Bearer wrong') + ' -w "%{http_code}"', '{}');
+      expect(bad.stdout).toContain('401');
+      host.setEnabled(SKEIN_HOOKS_PLUGIN, false);
+      expect(readPluginHooks(pluginDir).events).toEqual([]);
+      expect(JSON.parse((await sh('Stop', { event: 'Stop', session_id: 's' })).stdout)).toEqual({ decision: 'allow' });
+      expect(host.readRecords()).toHaveLength(3);
+    } finally {
+      await host.close();
+    }
   });
 });
 
