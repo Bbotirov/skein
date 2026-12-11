@@ -31,13 +31,15 @@ export interface WorkspacePathValidationResult {
 export interface IncomingAttachmentCandidate {
   id?: string;
   name: string;
-  kind?: 'file' | 'image';
+  kind?: 'file' | 'image' | 'folder';
   path?: string;
   size?: number;
   mimeType?: string;
   isDirectory?: boolean;
   previewUrl?: string;
   contextText?: string;
+  fileCount?: number;
+  truncated?: boolean;
 }
 
 export interface MergeAttachmentLimits {
@@ -158,6 +160,27 @@ export function mergeAttachmentsWithLimits(
     const dedupKey = getAttachmentDedupKey({ name: cleanName, path: cand.path, size: cand.size });
     if (seen.has(dedupKey)) {
       skippedDuplicates.push(cleanName);
+      continue;
+    }
+
+    if (cand.kind === 'folder') {
+      // Read-only folder (S18-J): only its manifest travels with the prompt, so size limits do not apply.
+      if (next.length >= maxCount) {
+        skippedCountLimit.push(cleanName);
+        continue;
+      }
+      const folder: MessageAttachment = {
+        id: cand.id?.trim() || `folder-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        name: cleanName,
+        kind: 'folder',
+        ...(cand.path?.trim() ? { path: cand.path.trim() } : {}),
+        ...(cand.contextText ? { contextText: cand.contextText } : {}),
+        ...(typeof cand.fileCount === 'number' ? { fileCount: cand.fileCount } : {}),
+        ...(cand.truncated ? { truncated: true } : {}),
+      };
+      seen.add(dedupKey);
+      next.push(folder);
+      added.push(folder);
       continue;
     }
 

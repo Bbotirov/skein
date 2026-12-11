@@ -26,6 +26,8 @@ import {
   Minimize2,
   Bot,
   Users,
+  FolderPlus,
+  FolderLock,
 } from 'lucide-react';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
@@ -126,6 +128,19 @@ export const Composer: React.FC<ComposerProps> = ({
   const navigate = useAppStore((s) => s.navigate);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const pushToast = useAppStore((s) => s.pushToast);
+  const addComposerAttachments = useSessionStore((s) => s.addComposerAttachments);
+  const attachFromDialog = async (kind: 'file' | 'folder') => {
+    setOpenMenu(null);
+    try {
+      const picked = await window.qoder.attach.pick(kind);
+      if (picked.length === 0) return;
+      const merged = addComposerAttachments(picked);
+      const skipped = [...merged.skippedDuplicates, ...merged.skippedOversize, ...merged.skippedCountLimit, ...merged.skippedTotalSize];
+      if (skipped.length > 0) pushToast(t('attachPlus.skipped', { names: skipped.join(', ') }), 'error');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
+    }
+  };
 
   const settings = useSettingsStore((s) => s.settings);
   const tasks = useSessionStore((s) => s.tasks);
@@ -613,16 +628,24 @@ export const Composer: React.FC<ComposerProps> = ({
                     draggable={false}
                     style={{ width: 20, height: 15, objectFit: 'cover', borderRadius: 3 }}
                   />
+                ) : att.kind === 'folder' ? (
+                  <FolderLock size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 ) : (
                   <FileIcon size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 )}
-                <span>{att.name}</span>
-                {att.size !== undefined && (
+                <span title={att.kind === 'folder' ? t('attachPlus.folderChipHint', { path: att.path ?? att.name }) : att.path}>{att.name}</span>
+                {att.kind === 'folder' && (
+                  <span data-testid="composer-attachment-folder-count" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                    {t('attachPlus.files', { count: att.fileCount ?? 0 })}
+                    {att.truncated ? '+' : ''} · {t('attachPlus.readOnly')}
+                  </span>
+                )}
+                {att.size !== undefined && att.kind !== 'folder' && (
                   <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
                     {formatFileSize(att.size)}
                   </span>
                 )}
-                {att.contextText && (
+                {att.contextText && att.kind !== 'folder' && (
                   <span
                     style={{
                       fontSize: 9.5,
@@ -974,6 +997,25 @@ export const Composer: React.FC<ComposerProps> = ({
           className="menu-popup"
           style={{ position: 'absolute', left: 10, bottom: 72, minWidth: 200 }}
         >
+          <button type="button" className="menu-item" data-testid="composer-plus-add-file" onClick={() => void attachFromDialog('file')}>
+            <span className="menu-item-left">
+              <FileIcon size={14} />
+              <span>{t('attachPlus.addFile')}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="composer-plus-add-folder"
+            title={t('attachPlus.addFolderHint')}
+            onClick={() => void attachFromDialog('folder')}
+          >
+            <span className="menu-item-left">
+              <FolderPlus size={14} />
+              <span>{t('attachPlus.addFolder')}</span>
+            </span>
+          </button>
+          <div className="menu-separator" />
           <button
             type="button"
             className="menu-item"

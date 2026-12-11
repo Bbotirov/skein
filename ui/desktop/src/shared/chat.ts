@@ -76,12 +76,16 @@ export type NoticeKind = 'compaction' | 'retry' | 'attachment' | 'plan' | 'goal'
 export interface MessageAttachment {
   id: string;
   name: string;
-  kind: 'file' | 'image';
+  /** 'folder' (S18-J): attached read-only; contextText holds its manifest. */
+  kind: 'file' | 'image' | 'folder';
   path?: string;
   size?: number;
   mimeType?: string;
   previewUrl?: string;
   contextText?: string;
+  /** Folder attachments: files listed in the manifest, and whether the listing hit its limit. */
+  fileCount?: number;
+  truncated?: boolean;
 }
 
 export interface TokenUsage {

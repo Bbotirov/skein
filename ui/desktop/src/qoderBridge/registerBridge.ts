@@ -147,6 +147,8 @@ import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { ActionsHost } from './actionsHost';
+import { folderAttachment } from './folderAttach';
+import { isImageFile, type IncomingAttachmentCandidate } from '../shared/dnd';
 import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
@@ -685,6 +687,33 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SESSIONS_BRANCH, (_ev, sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) =>
       this.branchSession(sessionId, uiIndex, uiRoles),
     );
+    const fromPaths = (paths: unknown, kind: unknown): IncomingAttachmentCandidate[] => {
+      if (!Array.isArray(paths)) throw new Error('Expected a list of paths');
+      const out: IncomingAttachmentCandidate[] = [];
+      for (const raw of paths.slice(0, 20)) {
+        const abs = path.resolve(String(raw ?? ''));
+        if (!path.isAbsolute(String(raw ?? ''))) throw new Error(`Not an absolute path: ${String(raw)}`);
+        if (kind === 'folder') {
+          out.push(folderAttachment(abs));
+          continue;
+        }
+        const st = fs.statSync(abs);
+        if (!st.isFile()) throw new Error(`${abs} is not a file`);
+        const name = path.basename(abs);
+        out.push({ name, path: abs, size: st.size, kind: isImageFile(name) ? 'image' : 'file' });
+      }
+      return out;
+    };
+    ipcMain.handle(IPC_CHANNELS.ATTACH_FROM_PATHS, (_ev, paths: unknown, kind: unknown) => fromPaths(paths, kind));
+    ipcMain.handle(IPC_CHANNELS.ATTACH_PICK, async (_ev, kind: unknown) => {
+      const win = this.getMainWindow();
+      const opts: Electron.OpenDialogOptions = {
+        properties: kind === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
+      };
+      const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      if (res.canceled || res.filePaths.length === 0) return [];
+      return fromPaths(res.filePaths, kind === 'folder' ? 'folder' : 'file');
+    });
     const actions = () => (this.actionsHost ??= new ActionsHost(this.getDataDir()));
     ipcMain.handle(IPC_CHANNELS.ACTIONS_LIST, (_ev, workspace: string) => actions().list(String(workspace ?? '')));
     ipcMain.handle(IPC_CHANNELS.ACTIONS_SAVE, (_ev, workspace: string, list: unknown) => actions().save(String(workspace ?? ''), list));
@@ -1604,6 +1633,11 @@ class QoderBridgeRuntime {
           }
         }
 
+        const folderRoots = (req.attachments ?? []).filter((a) => a.kind === 'folder' && a.path).map((a) => path.resolve(a.path!));
+        if (folderRoots.length > 0) {
+          const prev = this.uiStore.getSessionMeta(req.sessionId)?.readOnlyRoots ?? [];
+          this.uiStore.upsertSessionMeta(req.sessionId, { readOnlyRoots: [...new Set([...prev, ...folderRoots])] });
+        }
         const { blocks: promptBlocks, skipped } = buildAttachmentPromptBlocks(req.prompt, req.attachments ?? []);
         if (skipped.length > 0) {
           this.emitNotice(req.sessionId, run, 'attachment', `Attachments skipped: ${skipped.join('; ')}`);

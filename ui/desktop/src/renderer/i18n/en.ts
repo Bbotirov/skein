@@ -750,6 +750,16 @@ export const en = {
     projectProfilesHint: 'Subagent profiles from .agents/agents in the current workspace. Skein lists them read-only; edit the files to change them.',
     noProfiles: 'No profiles in this workspace.',
   },
+  attachPlus: {
+    addFile: 'Add file',
+    addFolder: 'Add folder',
+    addFolderHint: 'Attach a folder read-only: the agent can read its files but never write inside it.',
+    files_one: '{{count}} file',
+    files_other: '{{count}} files',
+    readOnly: 'read-only',
+    folderChipHint: '{{path}}: attached read-only. .git and node_modules are skipped; up to 500 files are listed.',
+    skipped: 'Not attached: {{names}}',
+  },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
     confirmDeleteMemory: 'Delete memory "{{name}}"?',

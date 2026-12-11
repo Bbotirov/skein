@@ -619,6 +619,10 @@ const qoderAPI: QoderApi = {
     onData: (cb) => subscribeQoder<TerminalDataEvent>(IPC_CHANNELS.TERMINAL_DATA, cb),
     onExit: (cb) => subscribeQoder<TerminalExitEvent>(IPC_CHANNELS.TERMINAL_EXIT, cb),
   },
+  attach: {
+    pick: (kind) => ipcRenderer.invoke(IPC_CHANNELS.ATTACH_PICK, kind),
+    fromPaths: (paths, kind) => ipcRenderer.invoke(IPC_CHANNELS.ATTACH_FROM_PATHS, paths, kind),
+  },
   actions: {
     list: (workspace) => ipcRenderer.invoke(IPC_CHANNELS.ACTIONS_LIST, workspace),
     save: (workspace, actions) => ipcRenderer.invoke(IPC_CHANNELS.ACTIONS_SAVE, workspace, actions),

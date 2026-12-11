@@ -51,9 +51,18 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
   const notes: string[] = [];
   const skipped: string[] = [];
   const documents: string[] = [];
+  const folders: string[] = [];
 
   for (const att of attachments) {
     const abs = att.path?.trim() ? path.resolve(att.path.trim()) : '';
+    if (att.kind === 'folder') {
+      if (!abs) {
+        skipped.push(`${att.name} (no folder path)`);
+        continue;
+      }
+      folders.push(att.contextText?.trim() || `Folder ${abs}`);
+      continue;
+    }
     if (att.kind === 'image') {
       const dataUrl = att.previewUrl?.startsWith('data:') ? /^data:([^;]+);base64,(.+)$/.exec(att.previewUrl) : null;
       if (dataUrl) {
@@ -113,6 +122,11 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
   const parts: string[] = [];
   if (prompt.trim()) parts.push(prompt.trim());
   if (notes.length > 0) parts.push(`Attached files (absolute paths):\n${notes.join('\n')}`);
+  if (folders.length > 0) {
+    parts.push(
+      `Attached folders (read-only: read files from them as needed; never write, create, move or delete anything inside them):\n${folders.join('\n\n')}`,
+    );
+  }
   if (documents.length > 0) {
     parts.push(
       `Attached documents — read them with the docs-reader__read_document tool:\n${documents.map((d) => `- ${d}`).join('\n')}`,

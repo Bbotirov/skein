@@ -10,6 +10,7 @@ import type { CheckpointRecord, CheckpointRestoreResult, TurnChanges, TurnFileDi
 import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type { WorkspaceAction } from './actions';
+import type { IncomingAttachmentCandidate } from './dnd';
 import type { ShareDoc, ShareFormat, SharePreview, ShareSaveRequest, ShareSaveResult } from './shareExport';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
 import type { TaskRecap } from './recap';
@@ -98,6 +99,8 @@ export const IPC_CHANNELS = {
   SESSIONS_BRANCH: 'sessions:branch',
   SESSIONS_SET_FILE_ACCESS: 'sessions:set-file-access',
   ACTIONS_LIST: 'actions:list',
+  ATTACH_PICK: 'attach:pick',
+  ATTACH_FROM_PATHS: 'attach:from-paths',
   ACTIONS_SAVE: 'actions:save',
   SESSIONS_FILE_ACCESS_ACK: 'sessions:file-access-ack',
   SESSIONS_SEND: 'sessions:send',
@@ -624,6 +627,12 @@ export interface ActionsApi {
   save: (workspace: string, actions: WorkspaceAction[]) => Promise<WorkspaceAction[]>;
 }
 
+/** S18-J: "+" menu Add file / Add folder. Folders come back as read-only `folder` attachments with a manifest. */
+export interface AttachApi {
+  pick: (kind: 'file' | 'folder') => Promise<IncomingAttachmentCandidate[]>;
+  fromPaths: (paths: string[], kind: 'file' | 'folder') => Promise<IncomingAttachmentCandidate[]>;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -650,6 +659,7 @@ export interface QoderApi {
   files: FilesApi;
   terminal: TerminalApi;
   actions: ActionsApi;
+  attach: AttachApi;
   plugins: PluginsApi;
   dnd: DndApi;
   app: AppApi;

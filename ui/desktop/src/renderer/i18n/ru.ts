@@ -758,6 +758,18 @@ export const ru = {
     projectProfilesHint: 'Профили субагентов из .agents/agents текущего проекта. Skein показывает их только для чтения; чтобы изменить, правьте файлы.',
     noProfiles: 'В этом проекте нет профилей.',
   },
+  attachPlus: {
+    addFile: 'Добавить файл',
+    addFolder: 'Добавить папку',
+    addFolderHint: 'Прикрепить папку только для чтения: агент может читать её файлы, но не может ничего в ней менять.',
+    files_one: '{{count}} файл',
+    files_few: '{{count}} файла',
+    files_many: '{{count}} файлов',
+    files_other: '{{count}} файла',
+    readOnly: 'только чтение',
+    folderChipHint: '{{path}}: прикреплена только для чтения. .git и node_modules пропускаются; в списке до 500 файлов.',
+    skipped: 'Не прикреплено: {{names}}',
+  },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',
     confirmDeleteMemory: 'Удалить запись памяти «{{name}}»?',
