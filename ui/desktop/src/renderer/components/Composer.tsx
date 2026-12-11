@@ -466,6 +466,8 @@ export const Composer: React.FC<ComposerProps> = ({
             )}
             {planMode && (
               <span
+                data-testid="composer-plan-state"
+                title={t('planCard.chipOn')}
                 style={{
                   fontSize: 11.5,
                   padding: '2px 8px',
@@ -477,8 +479,8 @@ export const Composer: React.FC<ComposerProps> = ({
                   gap: 4,
                 }}
               >
-                <ListTodo size={12} /> {t('composer.plan')}
-                <button type="button" onClick={togglePlanMode}><X size={11} /></button>
+                <ListTodo size={12} /> {t('planCard.composerState')}
+                <button type="button" aria-label={t('planCard.chipOff')} onClick={togglePlanMode}><X size={11} /></button>
               </span>
             )}
             {allAttachments.map((att) => (

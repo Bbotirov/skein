@@ -55,7 +55,8 @@
     "i18n:compile": "node scripts/i18n-compile.js",
     "i18n:validate-es": "node scripts/i18n-validate-locale.js es",
     "i18n:validate-ja": "node scripts/i18n-validate-locale.js ja",
-    "i18n:validate-locale": "node scripts/i18n-validate-locale.js"
+    "i18n:validate-locale": "node scripts/i18n-validate-locale.js",
+    "test:s16-4-e2e": "node ../../scripts/e2e-s16-4.mjs"
   },
   "dependencies": {
     "@aaif/goose-acp-client": "workspace:*",

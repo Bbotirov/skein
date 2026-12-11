@@ -46,6 +46,15 @@ export function useGlobalShortcuts(): void {
         return eventMatchesCombo(e, activeCombo);
       };
 
+      if (e.key === 'Escape' && !e.defaultPrevented && store.openModal === 'none' && store.activeView === 'chat') {
+        const taskId = session.activeTaskId;
+        const task = taskId ? session.tasks.find((t) => t.id === taskId) : undefined;
+        if (task && taskId && session.planByTask[taskId]?.status === 'drafting' && (task.status === 'running' || task.status === 'waiting')) {
+          e.preventDefault();
+          session.stopTask(taskId);
+          return;
+        }
+      }
       if (matches('nav.settings', 'Ctrl+,')) {
         e.preventDefault();
         store.navigate('settings', { settingsTab: 'general' });

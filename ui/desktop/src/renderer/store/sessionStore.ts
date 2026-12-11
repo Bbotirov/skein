@@ -21,6 +21,12 @@ import {
   type MergeAttachmentsResult,
 } from '../../shared/dnd';
 import { useAppStore } from './appStore';
+import {
+  PLAN_APPROVED_PROMPT,
+  buildPlanRevisionPrompt,
+  nextPlanStatus,
+  type PlanState,
+} from '../../shared/planMode';
 import { useSettingsStore } from './settingsStore';
 
 export type PermissionMode = 'askEveryTime' | 'autoApprove' | 'fullAccess';
@@ -82,6 +88,11 @@ interface SessionState {
   permissionMode: PermissionMode;
   goalMode: boolean;
   planMode: boolean;
+  planByTask: Record<string, PlanState>;
+  approvePlan: (taskId: string) => Promise<void>;
+  rejectPlan: (taskId: string, feedback: string) => void;
+  revisePlan: (taskId: string) => Promise<void>;
+  dismissPlan: (taskId: string) => void;
   selectedModelId: string;
   selectedEffort: ThinkingEffort;
   activeAvailableEfforts: ThinkingEffort[] | null | undefined;
@@ -122,7 +133,12 @@ interface SessionState {
       allowedTools?: string[];
     },
   ) => Promise<TaskItem>;
-  sendMessageToTask: (taskId: string, prompt: string, attachments?: MessageAttachment[]) => Promise<void>;
+  sendMessageToTask: (
+    taskId: string,
+    prompt: string,
+    attachments?: MessageAttachment[],
+    opts?: { approvedPlan?: string },
+  ) => Promise<void>;
   stopTask: (taskId: string) => void;
   compactTask: (taskId: string) => Promise<void>;
   /** `/clear`: a new Goose session with the same workspace, model and effort; the old one stays in history. */
@@ -192,7 +208,7 @@ export function reduceStreamEventOnMessages(
   messages: TranscriptMessage[],
   ev: StreamEvent,
 ): TranscriptMessage[] {
-  if (ev.type === 'session_title' || ev.type === 'config_options') return messages;
+  if (ev.type === 'session_title' || ev.type === 'config_options' || ev.type === 'plan_ready') return messages;
   const next = [...messages];
   const idx = next.findIndex((m) => m.id === ev.messageId);
 
@@ -359,6 +375,41 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   setComposerPrefill: (text) => set({ composerPrefill: text === null ? null : { text, nonce: Date.now() } }),
   goalMode: false,
   planMode: false,
+  planByTask: {},
+  approvePlan: async (taskId) => {
+    const plan = get().planByTask[taskId];
+    if (!plan || (plan.status !== 'ready' && plan.status !== 'rejected')) return;
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!task || isTaskBusy(task)) return;
+    set((s) => ({
+      planMode: false,
+      planByTask: { ...s.planByTask, [taskId]: { ...plan, status: 'approved', updatedAt: new Date().toISOString() } },
+    }));
+    await get().sendMessageToTask(taskId, PLAN_APPROVED_PROMPT, undefined, { approvedPlan: plan.text });
+  },
+  rejectPlan: (taskId, feedback) =>
+    set((s) => {
+      const plan = s.planByTask[taskId];
+      const status = nextPlanStatus(plan?.status, 'reject');
+      if (!plan || !status) return s;
+      return {
+        planMode: true,
+        planByTask: { ...s.planByTask, [taskId]: { ...plan, status, feedback: feedback.trim() || undefined, updatedAt: new Date().toISOString() } },
+      };
+    }),
+  revisePlan: async (taskId) => {
+    const plan = get().planByTask[taskId];
+    const task = get().tasks.find((t) => t.id === taskId);
+    if (!plan || !task || isTaskBusy(task)) return;
+    set({ planMode: true });
+    await get().sendMessageToTask(taskId, buildPlanRevisionPrompt(plan.feedback ?? ''));
+  },
+  dismissPlan: (taskId) =>
+    set((s) => {
+      const next = { ...s.planByTask };
+      delete next[taskId];
+      return { planByTask: next };
+    }),
   selectedModelId: 'local-deepseek-flash',
   selectedEffort: 'medium',
   activeAvailableEfforts: undefined,
@@ -622,7 +673,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     return task;
   },
 
-  sendMessageToTask: async (taskId, prompt, attachments) => {
+  sendMessageToTask: async (taskId, prompt, attachments, opts) => {
     const trimmed = prompt.trim();
     if (!trimmed && (!attachments || attachments.length === 0)) return;
     const state = get();
@@ -676,6 +727,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             }
           : t,
       ),
+      ...(s.planMode
+        ? {
+            planByTask: {
+              ...s.planByTask,
+              [taskId]: {
+                status: 'drafting' as const,
+                text: '',
+                feedback: s.planByTask[taskId]?.feedback,
+                updatedAt: new Date().toISOString(),
+                blockedTools: [],
+              },
+            },
+          }
+        : {}),
     }));
 
     const req = {
@@ -685,7 +750,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       effort: task.effort || state.selectedEffort,
       cwd: task.cwd,
       permissionMode: state.permissionMode,
-      planMode: state.planMode,
+      planMode: get().planMode,
+      ...(opts?.approvedPlan ? { approvedPlan: opts.approvedPlan } : {}),
       goalMode: state.goalMode,
       ...(task.systemPrompt ? { systemPrompt: task.systemPrompt } : {}),
             ...(task.allowedTools?.length ? { allowedTools: task.allowedTools } : {}),
@@ -769,6 +835,31 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         ),
       }));
       return;
+    }
+    if (ev.type === 'plan_ready') {
+      set((s) => {
+        const prev = s.planByTask[ev.sessionId];
+        return {
+          planByTask: {
+            ...s.planByTask,
+            [ev.sessionId]: {
+              status: 'ready',
+              text: ev.text || '(The agent returned an empty plan.)',
+              feedback: prev?.feedback,
+              blockedTools: ev.blockedTools,
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        };
+      });
+      return;
+    }
+    if (ev.type === 'aborted' || ev.type === 'error') {
+      const prev = get().planByTask[ev.sessionId];
+      const status = nextPlanStatus(prev?.status, 'turn_aborted');
+      if (prev && status && status !== prev.status) {
+        set((s) => ({ planByTask: { ...s.planByTask, [ev.sessionId]: { ...prev, status, updatedAt: new Date().toISOString() } } }));
+      }
     }
     let nextQueuedToRun: { prompt: string; attachments?: MessageAttachment[] } | null = null;
     const isFocused = get().activeTaskId === ev.sessionId;

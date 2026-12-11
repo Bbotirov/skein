@@ -71,7 +71,7 @@ export type ContentBlock =
       text: string;
     };
 
-export type NoticeKind = 'compaction' | 'retry' | 'attachment';
+export type NoticeKind = 'compaction' | 'retry' | 'attachment' | 'plan' | 'goal';
 
 export interface MessageAttachment {
   id: string;
@@ -110,6 +110,8 @@ export interface SendChatRequest {
   cwd?: string;
   permissionMode: 'askEveryTime' | 'autoApprove' | 'fullAccess';
   planMode?: boolean;
+  /** Set once when the user approves a plan: kept as a system note for the rest of the task. */
+  approvedPlan?: string;
   goalMode?: boolean;
   systemPrompt?: string;
   allowedTools?: string[];
@@ -149,5 +151,6 @@ export type StreamEvent =
   | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage }
   | { type: 'notice'; sessionId: string; runId: string; messageId: string; kind: NoticeKind; text: string }
   | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
+  | { type: 'plan_ready'; sessionId: string; runId: string; messageId: string; text: string; blockedTools: string[] }
   | { type: 'aborted'; sessionId: string; runId: string; messageId: string }
   | { type: 'error'; sessionId: string; runId: string; messageId: string; error: string };

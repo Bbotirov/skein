@@ -5,6 +5,7 @@ import {
   GitBranch,
   PanelRight,
   Columns2,
+  ListTodo,
 } from 'lucide-react';
 import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
@@ -29,6 +30,8 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   const pushToast = useAppStore((s) => s.pushToast);
   const navigate = useAppStore((s) => s.navigate);
 
+  const planMode = useSessionStore((s) => s.planMode);
+  const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
   const isRunning = task.status === 'running';
 
   return (
@@ -92,6 +95,19 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <button
+          type="button"
+          className="header-mode-chip"
+          data-testid="header-plan-chip"
+          data-kind="plan"
+          data-active={planMode ? 'true' : 'false'}
+          aria-pressed={planMode}
+          title={planMode ? t('planCard.chipOn') : t('planCard.chipOff')}
+          onClick={togglePlanMode}
+        >
+          <ListTodo size={12} />
+          {t('planCard.chip')}
+        </button>
         <span
           title={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
           aria-label={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}

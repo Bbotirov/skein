@@ -100,6 +100,12 @@ import { QoderUiStore } from './uiStore';
 import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost } from './hooksHost';
+import {
+  PLAN_MODE_SYSTEM_NOTE,
+  approvedPlanSystemNote,
+  decidePlanModeTool,
+  toolNameFromPermissionTitle,
+} from '../shared/planMode';
 import { listWorkspaceDir, previewWorkspaceFile, resolveInside, searchWorkspaceFiles } from './workspaceFiles';
 import { TerminalHost } from './terminalHost';
 import { PluginsHost } from './pluginsHost';
@@ -146,6 +152,7 @@ interface ActiveRun {
   compactions: { total: number; manual: number };
   retry?: { attempt: number; max: number; reason: string };
   recap: { prompt: string; text: string; tools: string[]; toolById: Map<string, string>; files: Set<string>; provider?: string; model?: string };
+  plan?: { blocked: string[] };
 }
 
 const FILE_WRITE_TOOLS = new Set(['Write', 'Edit']);
@@ -195,6 +202,7 @@ class QoderBridgeRuntime {
     isParentTurnActive: (sessionId) => this.activeRuns.has(sessionId),
   });
   private textCollectors = new Map<string, string[]>();
+  private planNoteSessions = new Set<string>();
   private recaps!: RecapStore;
   private hooks!: HooksHost;
   private plugins!: PluginsHost;
@@ -614,6 +622,17 @@ class QoderBridgeRuntime {
   ): void {
     const sessionId = String(request.sessionId);
     const run = this.activeRuns.get(sessionId);
+    if (run?.plan) {
+      const toolCall = request.toolCall as unknown as { title?: string; rawInput?: unknown };
+      const toolName = toolNameFromPermissionTitle(toolCall.title) || 'tool';
+      const decision = decidePlanModeTool(toolName, toolCall.rawInput);
+      this.acpHost?.respondPermission(approvalId, decision.allow ? 'allow_once' : 'reject_once');
+      if (!decision.allow) {
+        run.plan.blocked.push(toolName);
+        this.emitNotice(sessionId, run, 'plan', `Plan mode: blocked ${toolCall.title?.trim() || toolName} — ${decision.reason}`);
+      }
+      return;
+    }
     const translated = translatePermissionRequest(
       sessionId,
       approvalId,
@@ -801,6 +820,19 @@ class QoderBridgeRuntime {
     } else {
       this.sessionsWithRules.delete(sessionId);
     }
+  }
+
+  /** Plan mode note while drafting; the approved plan afterwards (persisted per task); nothing otherwise. */
+  private async applyPlanNote(host: AcpHostClient, req: SendChatRequest): Promise<void> {
+    if (req.approvedPlan?.trim()) {
+      this.uiStore.upsertSessionMeta(req.sessionId, { approvedPlan: req.approvedPlan.trim() });
+    }
+    const approved = this.uiStore.getSessionMeta(req.sessionId)?.approvedPlan;
+    const text = req.planMode ? PLAN_MODE_SYSTEM_NOTE : approved ? approvedPlanSystemNote(approved) : '';
+    if (!text && !this.planNoteSessions.has(req.sessionId)) return;
+    await host.setSessionSystemPrompt(req.sessionId, text, 'append', 'skein_plan').catch(() => undefined);
+    if (text) this.planNoteSessions.add(req.sessionId);
+    else this.planNoteSessions.delete(req.sessionId);
   }
 
   private resolveEffectiveCwd(cwd?: string | null): string {
@@ -1075,10 +1107,15 @@ class QoderBridgeRuntime {
     };
     void (async () => {
       try {
+        if (req.planMode) {
+          run.plan = { blocked: [] };
+          this.hooks?.setPlanLock(req.sessionId, true);
+        }
         await host.setSessionMode(
           req.sessionId,
-          mapPermissionModeToGooseMode(req.permissionMode),
+          req.planMode ? 'approve' : mapPermissionModeToGooseMode(req.permissionMode),
         );
+        await this.applyPlanNote(host, req);
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
@@ -1128,6 +1165,7 @@ class QoderBridgeRuntime {
         usageTurn.status = 'done';
         if (run.aborted || response.stopReason === 'cancelled') {
           usageTurn.status = 'aborted';
+          if (run.plan) this.emitNotice(req.sessionId, run, 'plan', 'Plan discarded');
           this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
@@ -1155,6 +1193,16 @@ class QoderBridgeRuntime {
           );
         }
         this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+        if (run.plan) {
+          this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+            type: 'plan_ready',
+            sessionId: req.sessionId,
+            runId,
+            messageId,
+            text: run.recap.text.trim(),
+            blockedTools: run.plan.blocked,
+          } satisfies StreamEvent);
+        }
         this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
           type: 'done',
           sessionId: req.sessionId,
@@ -1165,6 +1213,7 @@ class QoderBridgeRuntime {
       } catch (err) {
         if (run.aborted) {
           usageTurn.status = 'aborted';
+          if (run.plan) this.emitNotice(req.sessionId, run, 'plan', 'Plan discarded');
           this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
@@ -1193,6 +1242,7 @@ class QoderBridgeRuntime {
           } satisfies StreamEvent);
         }
       } finally {
+        if (run.plan) this.hooks?.setPlanLock(req.sessionId, false);
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.activeRuns.delete(req.sessionId);
         }

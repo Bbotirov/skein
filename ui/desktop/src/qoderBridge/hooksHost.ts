@@ -40,7 +40,24 @@ process.stdin.on('end', () => {
   if (cfg.enabled === false) { process.stdout.write(JSON.stringify({ decision: 'allow' })); return; }
   let status = 'ok';
   let reason;
-  if (event === 'PreToolUse') {
+  if (event === 'PreToolUse' && cfg.planLockFile) {
+    let locked = [];
+    try { locked = JSON.parse(fs.readFileSync(cfg.planLockFile, 'utf8')).sessionIds || []; } catch (e) {}
+    if (locked.indexOf(payload.session_id) >= 0) {
+      const tool = String(payload.tool_name || '').toLowerCase();
+      const base = tool.slice(tool.lastIndexOf('__') + (tool.indexOf('__') >= 0 ? 2 : 0));
+      const input = payload.tool_input || {};
+      const cmd = String((input && (input.command || input.cmd)) || '');
+      const isShell = /^(shell|bash|powershell|exec|run_command|terminal)$/.test(base);
+      const readShell = /^\s*(ls|dir|cat|type|pwd|rg|grep|tree|git\s+(status|log|diff|show|ls-files)|get-childitem|get-content|select-string|get-location)\b[^>;&|\x60$]*$/i.test(cmd);
+      const mutating = /(write|edit|create|delete|remove|rename|move|patch|replace|insert|update|upsert|append|save|apply|install|commit|push|kill|launch|click|type_text|press|reindex|remember|forget|clear)/.test(base);
+      if ((isShell && !readShell) || (!isShell && mutating)) {
+        status = 'blocked';
+        reason = 'Skein plan mode: changes are blocked until the user approves the plan';
+      }
+    }
+  }
+  if (event === 'PreToolUse' && status !== 'blocked') {
     let rules = [];
     try { rules = JSON.parse(fs.readFileSync(cfg.rulesFile, 'utf8')); } catch (e) {}
     const input = JSON.stringify(payload.tool_input == null ? '' : payload.tool_input);
@@ -180,6 +197,8 @@ export class HooksHost {
   private readonly hooksDir: string;
   private readonly eventsFile: string;
   private readonly rulesFile: string;
+  private readonly planLockFile: string;
+  private planLocked = new Set<string>();
   private readonly find: (exe: string) => string | null;
   private runtimeCache: { node: string; electronAsNode: boolean } | null | undefined;
   private shCache: string | null | undefined;
@@ -189,7 +208,19 @@ export class HooksHost {
     this.hooksDir = path.join(opts.dataDir, 'hooks');
     this.eventsFile = path.join(this.hooksDir, 'events.jsonl');
     this.rulesFile = path.join(this.hooksDir, 'rules.json');
+    this.planLockFile = path.join(this.hooksDir, 'plan-lock.json');
     this.find = opts.findExecutable ?? findOnPath;
+  }
+
+  /** Second plan-mode layer: the hook blocks mutating tools for these sessions even if Goose stopped asking. */
+  public setPlanLock(sessionId: string, locked: boolean): void {
+    if (locked) this.planLocked.add(sessionId);
+    else this.planLocked.delete(sessionId);
+    try {
+      writeUtf8NoBom(this.planLockFile, `${JSON.stringify({ sessionIds: [...this.planLocked] })}\n`);
+    } catch {
+      // The approval-level lock still applies.
+    }
   }
 
   public getEventsFile(): string {
@@ -251,7 +282,7 @@ export class HooksHost {
     if (!this.pluginDir) return;
     writeUtf8NoBom(
       path.join(this.pluginDir, CONFIG_NAME),
-      `${JSON.stringify({ enabled, eventsFile: this.eventsFile, rulesFile: this.rulesFile }, null, 2)}\n`,
+      `${JSON.stringify({ enabled, eventsFile: this.eventsFile, rulesFile: this.rulesFile, planLockFile: this.planLockFile }, null, 2)}\n`,
     );
   }
 

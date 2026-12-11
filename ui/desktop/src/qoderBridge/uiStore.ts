@@ -36,6 +36,7 @@ export interface SessionUiMeta {
   reasoningEffort: ThinkingEffort;
   contextWindow: number;
   contextPercent: number;
+  approvedPlan?: string;
 }
 
 export class QoderUiStore {
