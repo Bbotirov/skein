@@ -2493,9 +2493,7 @@ async function appMain() {
     callback({ cancel: false, requestHeaders: details.requestHeaders });
   });
 
-  if (settings.showMenuBarIcon && process.env.QODER_E2E !== '1') {
-    createTray();
-  }
+  // Skein owns the tray (qoderBridge/attentionHost.ts: Show/Hide, New Task, Quit, close-to-tray).
 
   if (process.platform === 'darwin' && !settings.showDockIcon && settings.showMenuBarIcon) {
     app.dock?.hide();

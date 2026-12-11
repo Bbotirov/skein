@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAppStore, type MainView } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { useAttentionBadge } from '../hooks/useAttentionBadge';
 
 export const LeftRail: React.FC = () => {
   const { t } = useTranslation();
@@ -18,6 +19,7 @@ export const LeftRail: React.FC = () => {
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const displayName = useSettingsStore((s) => s.settings.profile.displayName || 'Bbotirov');
 
+  const badge = useAttentionBadge();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -61,8 +63,15 @@ export const LeftRail: React.FC = () => {
             title={label}
             aria-label={label}
             onClick={() => navigate(id)}
+            data-testid={`left-rail-${id}`}
+            style={{ position: 'relative' }}
           >
             <Icon size={16} />
+            {id === 'my-attention' && badge.label && (
+              <span className="left-rail-badge" data-testid="attention-badge" aria-label={`${badge.count} waiting`}>
+                {badge.label}
+              </span>
+            )}
           </button>
         );
       })}

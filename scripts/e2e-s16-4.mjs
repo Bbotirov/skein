@@ -475,7 +475,7 @@ async function waitTurnIdle(page, timeoutMs = 45000) {
 }
 
 async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
-  await electronApp.close();
+  await electronApp.close().catch(() => undefined);
   await poll(
     () => getNewGoosePids(baselinePids).length === 0,
     { timeoutMs: 10000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
@@ -866,10 +866,138 @@ async function scenarioDiffReview(ctx) {
   log('Scenario diff-review PASS');
 }
 
+// ---------- D: notifications & tray ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  const m = userText.match(/S16_4_NOTIFY_(\w+)/);
+  if (!m) return false;
+  setTimeout(() => { try { reply.text(`Background result S16_4_NOTIFY_DONE_${m[1]}`); } catch { /* aborted */ } }, 2500);
+  return true;
+});
+
+async function mockNotifications(electronApp) {
+  await electronApp.evaluate(({ Notification }) => {
+    globalThis.__s164Notifs = [];
+    Notification.prototype.show = function show() {
+      globalThis.__s164Notifs.push(this);
+    };
+  });
+}
+
+const notifCount = (app) => app.evaluate(() => globalThis.__s164Notifs.length);
+
+async function blurMainWindow(electronApp) {
+  return electronApp.evaluate(({ BrowserWindow }) => {
+    const win = globalThis.__skeinAttention.deps.getWindow();
+    win.blur();
+    const other = BrowserWindow.getAllWindows().find((w) => w !== win && !w.isDestroyed() && w.isVisible());
+    other?.focus();
+    if (win.isFocused()) win.minimize();
+    return { focused: win.isFocused() && !win.isMinimized(), minimized: win.isMinimized() };
+  });
+}
+
+async function sendInBackground(ctx, tag) {
+  const { mainPage: page, electronApp } = ctx;
+  await sendPromptFromComposer(page, `Long job S16_4_NOTIFY_${tag}`);
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 10000 });
+  const state = await blurMainWindow(electronApp);
+  assert.equal(state.focused, false, 'main window lost focus');
+  await poll(async () => (await page.getByText(`S16_4_NOTIFY_DONE_${tag}`).count()) > 0, { timeoutMs: 30000, label: `reply ${tag}` });
+  await waitTurnIdle(page);
+  return state;
+}
+
+async function scenarioNotificationsTray(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario notifications-tray: blur -> turn end notification, badge, click focuses; close-to-tray; tray Quit');
+  await mockNotifications(electronApp);
+  await page.evaluate(() => window.qoder.settings.update({ general: { notifications: { turnCompletion: 'onlyWhenUnfocused' } } }));
+  await startNewMockTask(page);
+  const state = await sendInBackground(ctx, 'ONE');
+  await poll(async () => (await notifCount(electronApp)) === 1, { timeoutMs: 5000, label: 'turn-end notification shown' });
+  const n = await electronApp.evaluate(() => {
+    const x = globalThis.__s164Notifs[0];
+    return { title: x.title, body: x.body };
+  });
+  assert.ok(n.body.includes('S16_4_NOTIFY_DONE_ONE'), `notification body carries the reply: ${n.body}`);
+  assert.ok(n.title.length > 0, 'notification has the task title');
+  const badge = page.locator('[data-testid="attention-badge"]');
+  await badge.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await badge.innerText(), '1');
+  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.getBadge()), 1, 'tray badge mirrors the count');
+  if (!state.minimized) {
+    await shot(page, 'S16-4-04-notifications.png');
+    ctx.shots.push('S16-4-04-notifications.png');
+  }
+
+  const otherTask = await activeTaskId(page);
+  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await electronApp.evaluate(() => globalThis.__s164Notifs[0].emit('click'));
+  const focused = await poll(
+    () => electronApp.evaluate(() => {
+      const w = globalThis.__skeinAttention.deps.getWindow();
+      return w.isVisible() && !w.isMinimized() && w.isFocused();
+    }),
+    { timeoutMs: 5000, label: 'notification click focuses the window' },
+  );
+  assert.ok(focused);
+  await poll(async () => (await activeTaskId(page)) === otherTask, { timeoutMs: 5000, label: 'notification click opens its task' });
+  await badge.waitFor({ state: 'detached', timeout: 5000 });
+  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.getBadge()), 0);
+  if (state.minimized) {
+    log('note: blur fell back to minimize; screenshot taken after restore');
+  }
+
+  await page.evaluate(() => window.qoder.settings.update({ general: { notifications: { turnCompletion: 'never' } } }));
+  await sendInBackground(ctx, 'TWO');
+  await sleep(500);
+  assert.equal(await notifCount(electronApp), 1, 'turnCompletion=never: no new notification');
+  const logEntry = await electronApp.evaluate(() => globalThis.__skeinAttention.log.at(-1));
+  assert.equal(logEntry.reason, 'turn');
+  assert.equal(logEntry.shown, false);
+  await electronApp.evaluate(() => {
+    const w = globalThis.__skeinAttention.deps.getWindow();
+    if (w.isMinimized()) w.restore();
+    w.show();
+    w.focus();
+  });
+  await page.evaluate(() => window.qoder.settings.update({ general: { notifications: { turnCompletion: 'onlyWhenUnfocused' } } }));
+
+  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.hasTray()), true, 'Skein tray exists');
+  const items = await electronApp.evaluate(() => globalThis.__skeinAttention.trayItems().map((i) => i.label));
+  assert.deepEqual(items, ['Hide', 'New Task', 'Quit']);
+
+  await page.evaluate(() => window.qoder.settings.update({ general: { tray: { onWindowClose: 'minimizeToTray' } } }));
+  await page.evaluate(() => window.qoder.window.close());
+  await poll(() => electronApp.evaluate(() => !globalThis.__skeinAttention.deps.getWindow().isVisible()), { timeoutMs: 5000, label: 'close hides to tray' });
+  assert.equal(await electronApp.evaluate(() => globalThis.__skeinAttention.deps.getWindow() !== null), true, 'window still alive');
+  assert.deepEqual(await electronApp.evaluate(() => globalThis.__skeinAttention.trayItems()[0].label), 'Show');
+  await electronApp.evaluate(() => globalThis.__skeinAttention.runTrayAction('new-task'));
+  await poll(() => electronApp.evaluate(() => globalThis.__skeinAttention.deps.getWindow().isVisible()), { timeoutMs: 5000, label: 'tray New Task shows the window' });
+  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
+  await electronApp.evaluate(() => globalThis.__skeinAttention.runTrayAction('toggle'));
+  await poll(() => electronApp.evaluate(() => !globalThis.__skeinAttention.deps.getWindow().isVisible()), { timeoutMs: 5000, label: 'tray Hide' });
+  await electronApp.evaluate(() => globalThis.__skeinAttention.runTrayAction('toggle'));
+  await poll(() => electronApp.evaluate(() => globalThis.__skeinAttention.deps.getWindow().isVisible()), { timeoutMs: 5000, label: 'tray Show' });
+
+  await page.evaluate(() => window.qoder.settings.update({ general: { tray: { onWindowClose: 'quit' } } }));
+  await sleep(200);
+  const proc = electronApp.process();
+  const exited = new Promise((resolve) => proc.once('exit', resolve));
+  await electronApp.evaluate(() => {
+    setTimeout(() => globalThis.__skeinAttention.runTrayAction('quit'), 50);
+  });
+  await Promise.race([exited, sleep(15000).then(() => { throw new Error('tray Quit did not exit the app'); })]);
+  ctx.appExited = true;
+  log('Scenario notifications-tray PASS');
+}
+
 const SCENARIOS = [
   { id: 'plan-mode', run: scenarioPlanMode },
   { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
   { id: 'diff-review', run: scenarioDiffReview },
+  // keep last: it quits the app through the tray
+  { id: 'notifications-tray', run: scenarioNotificationsTray },
 ];
 
 async function main() {

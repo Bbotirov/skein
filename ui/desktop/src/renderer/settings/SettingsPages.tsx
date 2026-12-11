@@ -170,11 +170,31 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               icon={<HelpCircle size={14} />}
               title={t('settings.general.waitingForAnswer')}
               desc={t('settings.general.waitingForAnswerDesc')}
-              last
             >
               <Toggle
                 checked={g.notifications.waitingForAnswer}
                 onChange={(v) => void update({ general: { notifications: { waitingForAnswer: v } } })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={<Bell size={14} />}
+              title={t('settings.general.automationResult')}
+              desc={t('settings.general.automationResultDesc')}
+            >
+              <Toggle
+                checked={g.notifications.automationResult !== false}
+                onChange={(v) => void update({ general: { notifications: { automationResult: v } } })}
+              />
+            </SettingRow>
+            <SettingRow
+              icon={<Bell size={14} />}
+              title={t('settings.general.goalLimit')}
+              desc={t('settings.general.goalLimitDesc')}
+              last
+            >
+              <Toggle
+                checked={g.notifications.goalLimit !== false}
+                onChange={(v) => void update({ general: { notifications: { goalLimit: v } } })}
               />
             </SettingRow>
           </div>

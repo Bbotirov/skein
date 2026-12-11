@@ -130,6 +130,7 @@ export const IPC_CHANNELS = {
   GOAL_SET: 'goal:set',
   GOAL_CLEAR: 'goal:clear',
   GOAL_UPDATED: 'goal:updated',
+  ATTENTION_SET_BADGE: 'attention:set-badge',
   HOOKS_SNAPSHOT: 'hooks:snapshot',
   HOOKS_TURNS: 'hooks:turns',
   HOOKS_SET_ENABLED: 'hooks:set-enabled',
@@ -267,7 +268,7 @@ export interface WindowControlApi {
   reload: () => Promise<void>;
   forceReload: () => Promise<void>;
   newWindow: (sessionId?: string) => Promise<void>;
-  onStateChanged: (cb: (state: { isMaximized: boolean; isFullScreen: boolean }) => void) => () => void;
+  onStateChanged: (cb: (state: { isMaximized: boolean; isFullScreen: boolean; isFocused?: boolean }) => void) => () => void;
 }
 
 export interface NetworkCheckItem {
@@ -580,6 +581,7 @@ export interface AppApi {
   signalCaptureDone: (ok: boolean, error?: string) => Promise<void>;
   logRenderer: (level: 'info' | 'warn' | 'error', message: string) => Promise<void>;
   onDeepLink: (cb: (payload: DeepLinkPayload) => void) => () => void;
+  setAttentionBadge: (count: number) => Promise<void>;
 }
 
 export interface QoderApi {

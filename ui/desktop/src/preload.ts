@@ -645,6 +645,7 @@ const qoderAPI: QoderApi = {
     signalCaptureDone: (ok, error) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_DONE, ok, error),
     logRenderer: (level, message) => ipcRenderer.invoke(IPC_CHANNELS.APP_RENDERER_LOG, level, message),
     onDeepLink: (cb) => subscribeQoder<DeepLinkPayload>(IPC_CHANNELS.APP_DEEP_LINK, cb),
+    setAttentionBadge: (count) => ipcRenderer.invoke(IPC_CHANNELS.ATTENTION_SET_BADGE, count),
   },
 };
 

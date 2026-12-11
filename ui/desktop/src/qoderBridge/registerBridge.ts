@@ -116,6 +116,8 @@ import { buildCreatePluginPrompt } from '../shared/plugins';
 import type { TerminalCreateRequest } from '../shared/workspaceTools';
 import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
+import { AttentionHost } from './attentionHost';
+import type { AttentionReason } from '../shared/attention';
 
 export interface OverlayBridgeHooks {
   onRunStart(sessionId: string, title: string): void;
@@ -208,7 +210,10 @@ class QoderBridgeRuntime {
   private goalNoteSessions = new Set<string>();
   private goals!: GoalStore;
   /** Set up by block D (notifications); no-op until then. */
-  private notifyAttention: ((reason: 'turn' | 'approval' | 'ask_user' | 'automation' | 'goal', sessionId: string, title: string, body: string) => void) | null = null;
+  private attention: AttentionHost;
+  private notifyAttention(reason: AttentionReason, sessionId: string, title: string, body: string): void {
+    this.attention.notify(reason, sessionId, title, body);
+  }
   private recaps!: RecapStore;
   private hooks!: HooksHost;
   private plugins!: PluginsHost;
@@ -253,10 +258,17 @@ class QoderBridgeRuntime {
     } catch (err) {
       console.warn('[hooks] failed to install skein-hooks plugin:', err);
     }
+    this.attention = new AttentionHost({
+      getWindow: () => this.getMainWindow(),
+      getSettings: () => this.uiStore.getSettings(),
+      emitDeepLink: (payload) => this.emitToRenderer(IPC_CHANNELS.APP_DEEP_LINK, payload),
+    });
+    if (process.env.QODER_E2E === '1') (globalThis as Record<string, unknown>).__skeinAttention = this.attention;
     this.askUserServer = new AskUserBridgeServer({
       getSessionId: () => this.lastActiveSessionId,
       onRequest: (req) => {
         this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, req);
+        this.notifyAttention('ask_user', req.sessionId ?? '', 'Question waiting', req.question);
       },
     });
     this.overlayManager = new ComputerUseOverlayManager({
@@ -269,7 +281,20 @@ class QoderBridgeRuntime {
     this.usage = new UsageStore(this.getDataDir());
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
-      runner: (auto, trigger, onSession) => this.runAutomation(auto, trigger, onSession),
+      runner: async (auto, trigger, onSession) => {
+        let runSession = '';
+        try {
+          const res = await this.runAutomation(auto, trigger, (sid) => {
+            runSession = sid;
+            onSession(sid);
+          });
+          this.notifyAttention('automation', res.sessionId, `Automation finished: ${auto.name}`, res.summary ?? 'Finished');
+          return res;
+        } catch (err) {
+          this.notifyAttention('automation', runSession, `Automation failed: ${auto.name}`, err instanceof Error ? err.message : String(err));
+          throw err;
+        }
+      },
       onChanged: (snapshot) => this.emitToRenderer(IPC_CHANNELS.AUTOMATIONS_CHANGED, snapshot),
       keepAwake: {
         start: () => {
@@ -455,6 +480,7 @@ class QoderBridgeRuntime {
   ): void {
     this.mainWindow = win;
     this.lease = lease;
+    this.attention.attachWindow(win);
     if (appUrlResolver) {
       this.overlayManager.setAppUrlResolver(appUrlResolver);
     }
@@ -490,9 +516,11 @@ class QoderBridgeRuntime {
         win.webContents.send(IPC_CHANNELS.WINDOW_STATE_CHANGED, {
           isMaximized: win.isMaximized(),
           isFullScreen: win.isFullScreen(),
+          isFocused: win.isFocused() && win.isVisible() && !win.isMinimized(),
         });
       }
     };
+    for (const ev of ['focus', 'blur', 'minimize', 'restore', 'show', 'hide'] as const) win.on(ev as 'focus', pushWinState);
     win.on('maximize', pushWinState);
     win.on('unmaximize', pushWinState);
     win.on('enter-full-screen', pushWinState);
@@ -503,6 +531,10 @@ class QoderBridgeRuntime {
         this.overlayManager.closeAll();
       }
     });
+  }
+
+  private sessionTitle(sessionId: string): string {
+    return this.uiStore.getSessionMeta(sessionId)?.title || 'Task';
   }
 
   public getMainWindow(): BrowserWindow | null {
@@ -648,6 +680,8 @@ class QoderBridgeRuntime {
     );
     this.overlayHooks?.onApprovalWaiting(sessionId, true);
     this.emitToRenderer(IPC_CHANNELS.APPROVAL_REQUEST, translated);
+    const permTitle = (request.toolCall as unknown as { title?: string }).title?.trim() || 'A tool';
+    this.notifyAttention('approval', sessionId, 'Approval needed', `${this.sessionTitle(sessionId)}: ${permTitle}`);
   }
 
   private handleElicitationRequest(requestId: string, request: CreateElicitationRequest): void {
@@ -680,6 +714,7 @@ class QoderBridgeRuntime {
         allowCustom: false,
       };
       this.elicitationAdapters.set(requestId, { valueByLabel });
+      this.notifyAttention('ask_user', sessionId ?? '', 'Question waiting', message);
       this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, reqPayload);
       return;
     }
@@ -734,6 +769,7 @@ class QoderBridgeRuntime {
     }
 
     this.elicitationAdapters.set(requestId, { fieldKey, isBoolean, multiSelect, valueByLabel });
+    this.notifyAttention('ask_user', sessionId ?? '', 'Question waiting', message);
     this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, {
       requestId,
       sessionId,
@@ -857,7 +893,7 @@ class QoderBridgeRuntime {
     this.emitToRenderer(IPC_CHANNELS.GOAL_UPDATED, { sessionId, goal: res.goal });
     if (res.reachedNow) {
       this.emitNotice(sessionId, run, 'goal', `Goal limit reached — ${formatGoalProgress(res.goal)}. New turns are paused until you clear the goal or raise the limit.`);
-      this.notifyAttention?.('goal', sessionId, 'Goal limit reached', `${this.uiStore.getSessionMeta(sessionId)?.title ?? 'Task'}: ${formatGoalProgress(res.goal)}`);
+      this.notifyAttention('goal', sessionId, 'Goal limit reached', `${this.uiStore.getSessionMeta(sessionId)?.title ?? 'Task'}: ${formatGoalProgress(res.goal)}`);
     }
   }
 
@@ -1242,6 +1278,7 @@ class QoderBridgeRuntime {
           messageId,
           usage,
         } satisfies StreamEvent);
+        this.notifyAttention('turn', req.sessionId, this.sessionTitle(req.sessionId), run.recap.text.trim().slice(0, 200) || 'Turn finished');
       } catch (err) {
         if (run.aborted) {
           usageTurn.status = 'aborted';
@@ -1744,6 +1781,9 @@ class QoderBridgeRuntime {
 
     // Settings
     ipcMain.handle(IPC_CHANNELS.SETTINGS_GET, () => this.uiStore.getSettings());
+    ipcMain.handle(IPC_CHANNELS.ATTENTION_SET_BADGE, (_ev, count: number) => {
+      this.attention.setBadge(Number(count) || 0);
+    });
     ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_ev, patch: Record<string, unknown>) => {
       const next = this.uiStore.updateSettings(patch);
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);

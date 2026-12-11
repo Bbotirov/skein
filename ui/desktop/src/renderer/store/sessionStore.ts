@@ -362,6 +362,12 @@ function loadInitialQuickNotes(): string {
   return '';
 }
 
+let mainWindowFocused = true;
+/** Real OS focus of the main window, pushed from the main process (document.hasFocus() is unreliable in Electron). */
+export function setMainWindowFocused(focused: boolean): void {
+  mainWindowFocused = focused;
+}
+
 export const useSessionStore = create<SessionState>((set, get) => ({
   workspaces: [],
   activeWorkspaceId: null,
@@ -531,6 +537,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setActiveTaskId: (id) => {
     set({ activeTaskId: id });
+    if (id && get().tasks.find((t) => t.id === id)?.unread) get().toggleUnreadTask(id, false);
     if (id) {
       void get().loadTask(id);
     }
@@ -866,7 +873,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       }
     }
     let nextQueuedToRun: { prompt: string; attachments?: MessageAttachment[] } | null = null;
-    const isFocused = get().activeTaskId === ev.sessionId;
+    const windowFocused = mainWindowFocused;
+    const isFocused = get().activeTaskId === ev.sessionId && windowFocused;
     const clearPending = ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error';
 
     set((s) => {

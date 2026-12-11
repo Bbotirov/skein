@@ -5,6 +5,7 @@ import { useSessionStore } from './store/sessionStore';
 import { useGoalStore } from './store/goalStore';
 import { useChangesStore } from './store/changesStore';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { useAttentionSync } from './hooks/useAttentionBadge';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { HelpButton } from './components/HelpButton';
@@ -52,6 +53,7 @@ export const App: React.FC = () => {
   const setFilesPanelOpen = useAppStore((s) => s.setFilesPanelOpen);
 
   useGlobalShortcuts();
+  useAttentionSync();
 
   useEffect(() => {
     const unsubStream = window.qoder.chat.onStreamEvent((ev) => {
