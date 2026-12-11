@@ -270,6 +270,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                   parentSessionId={sessionId as string}
                                   tool={tool}
                                   color={pickSubagentColor(subagentColors, tool).hex}
+                                  colorTo={pickSubagentColor(subagentColors, tool).to}
                                   fallbackStartedAt={block.startedAt}
                                 />
                               ))}

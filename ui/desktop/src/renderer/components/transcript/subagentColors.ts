@@ -3,22 +3,29 @@ import { collectSubagentTools } from './subagentGrouping';
 
 export interface SubagentColor {
   name: string;
+  /** Main stop (HSL lightness ~74%): dot, text accents, data attributes. */
   hex: string;
+  /** Second, lighter stop (~80%) of the soft gradient, hue shifted ~22°. */
+  to: string;
 }
 
-/** Light identity colors that read on the dark theme (contrast vs --bg-app checked in unit tests). */
+/** Soft pastel identity colors (HSL L 74-80%) that read on the dark theme; contrast checked in unit tests. */
 export const SUBAGENT_PALETTE: readonly SubagentColor[] = [
-  { name: 'mint', hex: '#73CD94' },
-  { name: 'sky', hex: '#7CC4F2' },
-  { name: 'violet', hex: '#B69CF5' },
-  { name: 'amber', hex: '#F2C06B' },
-  { name: 'rose', hex: '#F28FB4' },
-  { name: 'teal', hex: '#5FD0C8' },
-  { name: 'coral', hex: '#F59A7E' },
-  { name: 'lime', hex: '#B5DD6A' },
-  { name: 'indigo', hex: '#93A3F5' },
-  { name: 'gold', hex: '#E3CF6E' },
+  { name: 'rose', hex: '#EC8DAD', to: '#F0ABA8' },
+  { name: 'amber', hex: '#ECC98D', to: '#F0F0A8' },
+  { name: 'teal', hex: '#8DECE3', to: '#A8DDF0' },
+  { name: 'sky', hex: '#8DC6EC', to: '#A8B9F0' },
+  { name: 'violet', hex: '#B08DEC', to: '#DDA8F0' },
+  { name: 'lime', hex: '#C6EC8D', to: '#B9F0A8' },
+  { name: 'coral', hex: '#ECA38D', to: '#F0D3A8' },
+  { name: 'indigo', hex: '#8D9AEC', to: '#B9A8F0' },
+  { name: 'gold', hex: '#ECDD8D', to: '#E1F0A8' },
+  { name: 'mint', hex: '#8DECB6', to: '#A8F0E1' },
 ];
+
+export function subagentGradient(color: Pick<SubagentColor, 'hex' | 'to'>, direction = '135deg'): string {
+  return `linear-gradient(${direction}, ${color.hex}, ${color.to})`;
+}
 
 /** FNV-1a 32-bit: stable across runs and platforms, no randomness. */
 export function hashString(value: string): number {

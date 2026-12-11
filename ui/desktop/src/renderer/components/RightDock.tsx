@@ -15,7 +15,7 @@ import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../store/subagentStore';
 import { collectSubagentTools } from './transcript/subagentGrouping';
-import { pickSubagentColor, subagentColorsForMessages, type SubagentColor } from './transcript/subagentColors';
+import { pickSubagentColor, subagentColorsForMessages, subagentGradient, type SubagentColor } from './transcript/subagentColors';
 import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCard';
 import {
   ArtifactsSection,
@@ -391,20 +391,21 @@ export const RightDock: React.FC = () => {
                 const id = tool.subagent?.subagentSessionId;
                 const view = resolveSubagentView(tool, id ? subagentEntries[id] : undefined);
                 const sec = subagentDurationSec(view.activity, now, startedAt);
-                const identity = pickSubagentColor(subagentColors, tool).hex;
+                const identityColor = pickSubagentColor(subagentColors, tool);
+                const identity = identityColor.hex;
                 return (
                   <div
                     key={tool.id}
                     data-testid="right-dock-subagent"
                     data-status={view.status}
                     data-subagent-color={identity}
+                    data-subagent-gradient={`${identityColor.hex} ${identityColor.to}`}
                     title={subagentTaskTitle(tool, view.activity?.instructions)}
                     style={{
-                      padding: '5px 8px',
+                      padding: '5px 8px 5px 10px',
                       borderRadius: 8,
-                      background: 'var(--bg-raised)',
+                      background: `${subagentGradient(identityColor, 'to bottom')} left / 3px 100% no-repeat, var(--bg-raised)`,
                       border: '1px solid var(--border-subtle)',
-                      borderLeft: `2px solid ${identity}`,
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 2,
@@ -415,7 +416,7 @@ export const RightDock: React.FC = () => {
                       <span
                         data-testid="right-dock-subagent-identity"
                         aria-hidden
-                        style={{ width: 8, height: 8, borderRadius: 9999, flexShrink: 0, background: identity }}
+                        style={{ width: 8, height: 8, borderRadius: 9999, flexShrink: 0, background: subagentGradient(identityColor) }}
                       />
                       <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {subagentTaskTitle(tool, view.activity?.instructions) || subagentDisplayName(tool, t('subagents.adHoc'))}

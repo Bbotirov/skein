@@ -9,7 +9,7 @@ import {
   useSubagentStore,
 } from '../../store/subagentStore';
 import { MarkdownContent } from './MarkdownContent';
-import { colorWithAlpha, SUBAGENT_PALETTE } from './subagentColors';
+import { colorWithAlpha, SUBAGENT_PALETTE, subagentGradient } from './subagentColors';
 
 export const SUBAGENT_PAGE_SIZE = 8;
 
@@ -138,9 +138,12 @@ export interface SubagentCardProps {
   fallbackStartedAt?: number;
   /** Identity color (hex) from subagentColors; status icons stay semantic. */
   color?: string;
+  /** Second stop of the soft gradient. */
+  colorTo?: string;
 }
 
-export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color = SUBAGENT_PALETTE[0].hex }: SubagentCardProps) {
+export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color = SUBAGENT_PALETTE[0].hex, colorTo }: SubagentCardProps) {
+  const gradientTo = colorTo ?? SUBAGENT_PALETTE.find((c) => c.hex === color)?.to ?? color;
   const { t } = useTranslation();
   const subId = tool.subagent?.subagentSessionId;
   const entry = useSubagentStore((s) => (subId ? s.entries[subId] : undefined));
@@ -185,12 +188,14 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
       data-status={view.status}
       data-phase={view.phase}
       data-subagent-color={color}
+      data-subagent-gradient={`${color} ${gradientTo}`}
       style={{
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
         paddingLeft: 10,
-        borderLeft: `2px solid ${colorWithAlpha(color, 0.85)}`,
+        borderLeft: '3px solid transparent',
+        borderImage: `${subagentGradient({ hex: color, to: gradientTo }, 'to bottom')} 1`,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -212,7 +217,8 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
               flexShrink: 0,
               display: 'grid',
               placeItems: 'center',
-              background: `radial-gradient(circle at 35% 30%, ${colorWithAlpha(color, 0.55)}, ${color} 70%)`,
+              background: subagentGradient({ hex: color, to: gradientTo }),
+              boxShadow: `0 0 0 1px rgba(255, 255, 255, 0.08) inset`,
             }}
           >
             {view.status === 'running' && <Loader2 size={11} className="qv-spin" style={{ color: 'rgba(16, 17, 14, 0.75)' }} />}

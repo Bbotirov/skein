@@ -9,6 +9,7 @@ import {
   SUBAGENT_PALETTE,
   subagentColorKey,
   subagentColorsForMessages,
+  subagentGradient,
 } from '../components/transcript/subagentColors';
 
 const BG_APP = '#10110e';
@@ -36,6 +37,22 @@ describe('subagent identity colors', () => {
     expect(SUBAGENT_PALETTE.length).toBe(10);
     expect(new Set(SUBAGENT_PALETTE.map((c) => c.hex.toLowerCase())).size).toBe(10);
     for (const c of SUBAGENT_PALETTE) expect(contrastRatio(c.hex, BG_APP)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('S18: soft pastel gradients, L 70-80%, both stops readable, fixed name order', () => {
+    expect(SUBAGENT_PALETTE.map((c) => c.name)).toEqual(['rose', 'amber', 'teal', 'sky', 'violet', 'lime', 'coral', 'indigo', 'gold', 'mint']);
+    const lightness = (hex: string) => {
+      const n = parseInt(hex.slice(1), 16);
+      const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      return (Math.max(...ch) + Math.min(...ch)) / 2 / 255;
+    };
+    for (const c of SUBAGENT_PALETTE) {
+      expect(lightness(c.hex)).toBeGreaterThanOrEqual(0.7);
+      expect(lightness(c.hex)).toBeLessThanOrEqual(0.8);
+      expect(lightness(c.to)).toBeLessThanOrEqual(0.82);
+      expect(contrastRatio(c.to, BG_APP)).toBeGreaterThanOrEqual(4.5);
+      expect(subagentGradient(c)).toBe(`linear-gradient(135deg, ${c.hex}, ${c.to})`);
+    }
   });
 
   it('hash is deterministic (no randomness)', () => {
