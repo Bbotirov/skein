@@ -288,6 +288,7 @@ export const Sidebar: React.FC = () => {
                   <div
                     key={task.id}
                     data-testid={`sidebar-task-${task.id}`}
+                    data-status={task.status}
                     className="task-row"
                     data-active={isActive}
                     onClick={() => {

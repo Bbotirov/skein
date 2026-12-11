@@ -1315,6 +1315,85 @@ async function scenarioNotificationsTray(ctx) {
   log('Scenario notifications-tray PASS');
 }
 
+// ---------- H: parallel tasks ----------
+const PAR_DELAYS = { A: 9000, B: 1500, LONGA: 25000, LONGB: 6000 };
+MOCK_ROUTES.push(({ userText, stats, reply }) => {
+  const m = userText.match(/S16_4_PAR_(LONGA|LONGB|A|B)\b/);
+  if (!m) return false;
+  const tag = m[1];
+  stats.par = stats.par ?? {};
+  stats.par[tag] = { start: Date.now() };
+  setTimeout(() => {
+    try {
+      reply.text(`Parallel reply S16_4_PAR_DONE_${tag}`);
+      stats.par[tag].end = Date.now();
+    } catch { stats.par[tag].aborted = true; }
+  }, PAR_DELAYS[tag]);
+  return true;
+});
+
+const taskRow = (page, id) => page.locator(`[data-testid="sidebar-task-${id}"]`);
+async function openTask(page, id) {
+  await taskRow(page, id).click();
+  await poll(async () => (await activeTaskId(page)) === id, { timeoutMs: 5000, label: `open task ${id}` });
+}
+
+async function scenarioParallel(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario parallel: two tasks stream at once, Stop one keeps the other, switching keeps state');
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'Parallel task A S16_4_PAR_A');
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 10000 });
+  const taskA = await activeTaskId(page);
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'Parallel task B S16_4_PAR_B');
+  await poll(async () => (await activeTaskId(page)) && (await activeTaskId(page)) !== taskA, { timeoutMs: 10000, label: 'task B opened' });
+  const taskB = await activeTaskId(page);
+  await poll(async () => (await page.getByText('S16_4_PAR_DONE_B').count()) > 0, { timeoutMs: 30000, label: 'B finished first' });
+  const par = mock.stats.par;
+  assert.ok(par.A && par.B, 'both requests reached the provider');
+  assert.ok(par.B.start < (par.A.end ?? Infinity), `B started (${par.B.start}) before A finished (${par.A.end})`);
+  assert.equal(await taskRow(page, taskA).getAttribute('data-status'), 'running', 'A still running while B is done');
+  assert.ok(!par.A.end, 'A had not finished yet');
+  ctx.parallelFacts = { overlapMs: (par.A.end ?? Date.now()) - par.B.start };
+  await waitTurnIdle(page);
+
+  await openTask(page, taskA);
+  assert.ok((await page.getByText('Parallel task A S16_4_PAR_A').count()) > 0, 'A transcript kept on switch');
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => (await page.getByText('S16_4_PAR_DONE_A').count()) > 0, { timeoutMs: 30000, label: 'A finished' });
+  await waitTurnIdle(page);
+  await openTask(page, taskB);
+  assert.ok((await page.getByText('S16_4_PAR_DONE_B').count()) > 0, 'B transcript kept on switch back');
+
+  // Stop one, the other keeps going.
+  await page.locator('[data-testid="composer-drop-zone"] textarea').fill('draft kept in B');
+  await openTask(page, taskA);
+  await sendPromptFromComposer(page, 'Long A S16_4_PAR_LONGA');
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 10000 });
+  await openTask(page, taskB);
+  const draft = await page.locator('[data-testid="composer-drop-zone"] textarea').inputValue();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').fill('');
+  await sendPromptFromComposer(page, 'Long B S16_4_PAR_LONGB');
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 10000 });
+  await poll(async () => (await taskRow(page, taskA).getAttribute('data-status')) === 'running' && (await taskRow(page, taskB).getAttribute('data-status')) === 'running', { timeoutMs: 10000, label: 'both running' });
+  await shot(page, 'S16-4-11-parallel.png');
+  ctx.shots.push('S16-4-11-parallel.png');
+  await openTask(page, taskA);
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').click();
+  await poll(async () => (await taskRow(page, taskA).getAttribute('data-status')) !== 'running', { timeoutMs: 15000, label: 'A stopped' });
+  assert.equal(await taskRow(page, taskB).getAttribute('data-status'), 'running', 'B unaffected by stopping A');
+  await openTask(page, taskB);
+  await poll(async () => (await page.getByText('S16_4_PAR_DONE_LONGB').count()) > 0, { timeoutMs: 30000, label: 'B finished after A was stopped' });
+  await waitTurnIdle(page);
+  assert.ok(mock.stats.par.LONGB.end, 'B reply delivered');
+  assert.ok(!mock.stats.par.LONGA?.end, 'stopped A never delivered a reply');
+  assert.equal(await page.getByText('S16_4_PAR_DONE_LONGA').count(), 0);
+  assert.equal(draft, 'draft kept in B', 'composer draft survives a task switch');
+  log(`parallel facts: overlap ${ctx.parallelFacts.overlapMs} ms`);
+  log('Scenario parallel PASS');
+}
+
 const SCENARIOS = [
   { id: 'plan-mode', run: scenarioPlanMode },
   { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
@@ -1322,6 +1401,7 @@ const SCENARIOS = [
   { id: 'palette', run: scenarioPalette },
   { id: 'search-actions', run: scenarioSearchActions },
   { id: 'images', run: scenarioImages, prepare: prepareImages },
+  { id: 'parallel', run: scenarioParallel },
   // keep last: it quits the app through the tray
   { id: 'notifications-tray', run: scenarioNotificationsTray },
 ];

@@ -160,6 +160,7 @@ export const ChatView: React.FC = () => {
             <ApprovalBanner taskId={task.id} />
             <Composer
               mode="chat"
+              draftKey={task.id}
               isStreaming={task.status === 'running' || task.status === 'waiting'}
               contextPercent={task.contextPercent}
               onSend={(prompt, attachments) => sendMessageToTask(task.id, prompt, attachments)}

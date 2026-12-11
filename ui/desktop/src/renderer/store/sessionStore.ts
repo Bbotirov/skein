@@ -371,6 +371,12 @@ export function setMainWindowFocused(focused: boolean): void {
   mainWindowFocused = focused;
 }
 
+export function messagesAddedSince(before: TranscriptMessage[], now: TranscriptMessage[]): TranscriptMessage[] {
+  if (now === before || now.length <= before.length) return [];
+  const known = new Set(before.map((m) => m.id));
+  return now.slice(before.length).filter((m) => !known.has(m.id));
+}
+
 export const useSessionStore = create<SessionState>((set, get) => ({
   workspaces: [],
   activeWorkspaceId: null,
@@ -561,6 +567,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       return;
     }
     if (typeof window === 'undefined' || !window.qoder?.sessions) return;
+    const messagesAtLoad = current?.messages ?? [];
     let detail: Awaited<ReturnType<typeof window.qoder.sessions.load>>;
     try {
       detail = await window.qoder.sessions.load(taskId);
@@ -583,10 +590,12 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         t.id === taskId
           ? {
               ...summaryToTaskItem(detail),
-              messages:
-                detail.messages.length > 0 || !t.loaded
-                  ? detail.messages
-                  : t.messages,
+              // A turn sent while the replay was in flight keeps its messages,
+              // otherwise its stream events would target messages that no longer exist.
+              messages: [
+                ...(detail.messages.length > 0 || !t.loaded ? detail.messages : messagesAtLoad),
+                ...messagesAddedSince(messagesAtLoad, t.messages),
+              ],
               loaded: true,
               status: t.status === 'running' ? 'running' : 'idle',
               queuedPrompts: t.queuedPrompts,

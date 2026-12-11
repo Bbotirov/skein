@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useAppStore } from '../store/appStore';
-import { useSessionStore } from '../store/sessionStore';
+import { messagesAddedSince, useSessionStore } from '../store/sessionStore';
 
 describe('appStore & sessionStore', () => {
   beforeEach(() => {
@@ -68,5 +68,21 @@ describe('appStore & sessionStore', () => {
     const ids = useSessionStore.getState().tasks.map((t) => t.id);
     expect(ids).toContain(original.id);
     expect(useSessionStore.getState().activeTaskId).toBe(cleared.id);
+  });
+});
+
+describe('messagesAddedSince (replay racing a new turn)', () => {
+  const msg = (id: string) => ({ id, role: 'user' as const, timestamp: '', blocks: [] });
+  it('returns messages appended after the snapshot', () => {
+    const before = [msg('a'), msg('b')];
+    expect(messagesAddedSince(before, [...before, msg('u1'), msg('r1')]).map((m) => m.id)).toEqual(['u1', 'r1']);
+  });
+  it('returns nothing when the list did not grow', () => {
+    const before = [msg('a')];
+    expect(messagesAddedSince(before, before)).toEqual([]);
+    expect(messagesAddedSince(before, [msg('a')])).toEqual([]);
+  });
+  it('skips ids already in the snapshot', () => {
+    expect(messagesAddedSince([msg('a')], [msg('x'), msg('a')]).map((m) => m.id)).toEqual([]);
   });
 });

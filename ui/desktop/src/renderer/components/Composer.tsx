@@ -72,7 +72,11 @@ export interface ComposerProps {
   onCompact?: () => Promise<boolean> | void;
   /** New Goose session in the same workspace, old one kept in history (`/clear`). */
   onClear?: () => void;
+  /** Unsent text is kept per key (the task id) across task switches. */
+  draftKey?: string;
 }
+
+const composerDrafts = new Map<string, string>();
 
 export const Composer: React.FC<ComposerProps> = ({
   mode,
@@ -83,9 +87,22 @@ export const Composer: React.FC<ComposerProps> = ({
   onScrollToBottom,
   onCompact,
   onClear,
+  draftKey,
 }) => {
   const { t } = useTranslation();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => (draftKey && composerDrafts.get(draftKey)) || '');
+  const draftKeyRef = useRef(draftKey);
+  useEffect(() => {
+    if (draftKeyRef.current === draftKey) return;
+    draftKeyRef.current = draftKey;
+    setText((draftKey && composerDrafts.get(draftKey)) || '');
+  }, [draftKey]);
+  useEffect(() => {
+    const key = draftKeyRef.current;
+    if (!key) return;
+    if (text) composerDrafts.set(key, text);
+    else composerDrafts.delete(key);
+  }, [text]);
   const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
   const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | null>(null);
   const [historyFilter, setHistoryFilter] = useState('');
