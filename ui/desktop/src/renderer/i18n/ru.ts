@@ -719,6 +719,14 @@ export const ru = {
     riskWrites: 'Запись по-прежнему разрешена только в {{cwd}}. Режим можно вернуть в любой момент; это предупреждение показывается один раз.',
     riskConfirm: 'Разрешить все файлы',
   },
+  sources: {
+    label_one: '{{count}} источник',
+    label_few: '{{count}} источника',
+    label_many: '{{count}} источников',
+    label_other: '{{count}} источника',
+    more: 'ещё {{count}}',
+    less: 'Свернуть',
+  },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',
     confirmDeleteMemory: 'Удалить запись памяти «{{name}}»?',

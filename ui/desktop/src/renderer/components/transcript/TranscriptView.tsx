@@ -15,6 +15,7 @@ import { matchHookTurn, useHooksStore } from '../../store/hooksStore';
 import { SKEIN_HOOKS_PLUGIN_NAME } from '../../../shared/hooks';
 import { MessageActions } from './MessageActions';
 import { MessageContextMenu } from './MessageContextMenu';
+import { InlineSources } from './InlineSources';
 import { useSessionStore } from '../../store/sessionStore';
 
 export interface TranscriptViewHandle {
@@ -299,6 +300,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                       return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} />;
                     })}
 
+                    <InlineSources message={msg} />
                     {hookTurnByMessage.has(msg.id) && (
                       <TurnHooks
                         turn={hookTurnByMessage.get(msg.id) ?? null}

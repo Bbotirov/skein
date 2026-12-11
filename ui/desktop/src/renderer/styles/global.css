@@ -1354,3 +1354,12 @@ body:has(.terminal-panel) .help-fab {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
   border-radius: 8px;
 }
+
+/* S18-F: inline Sources under an answer */
+.inline-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 11.5px; }
+.inline-sources-label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); margin-right: 2px; }
+.inline-sources-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 9999px; border: 1px solid var(--border-subtle); background: var(--bg-raised); }
+.inline-sources-domain { color: var(--text-secondary); font-weight: 600; }
+.inline-source-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: none; border-radius: 9999px; padding: 1px 8px; background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; }
+.inline-source-chip:hover, .inline-source-chip:focus-visible { background: var(--bg-hover, var(--bg-elevated)); color: var(--text-primary); }
+.inline-source-more { border: none; background: transparent; color: var(--accent); font: inherit; cursor: pointer; padding: 1px 4px; }

@@ -713,6 +713,12 @@ export const en = {
     riskWrites: 'Writes stay limited to {{cwd}}. You can switch back at any time; this note is shown only once.',
     riskConfirm: 'Allow all files',
   },
+  sources: {
+    label_one: '{{count}} source',
+    label_other: '{{count}} sources',
+    more: '+{{count}} more',
+    less: 'Show less',
+  },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
     confirmDeleteMemory: 'Delete memory "{{name}}"?',
