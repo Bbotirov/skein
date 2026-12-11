@@ -143,6 +143,7 @@ import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
 import { AttentionHost } from './attentionHost';
 import { ShareHost } from './shareHost';
+import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
@@ -569,6 +570,25 @@ class QoderBridgeRuntime {
 
   private sessionTitle(sessionId: string): string {
     return this.uiStore.getSessionMeta(sessionId)?.title || 'Task';
+  }
+
+  /** Goose messages, checkpoints, recap, goal and UI metadata of one task. */
+  private async deleteSessionCompletely(sessionId: string, strict: boolean): Promise<void> {
+    if (this.activeRuns.has(sessionId)) {
+      await this.abortSession(sessionId).catch(() => undefined);
+    }
+    await this.pendingLoads.get(sessionId)?.catch(() => undefined);
+    const host = await this.ensureAcp();
+    if (strict) await host.deleteSession(sessionId);
+    else await host.deleteSession(sessionId).catch(() => undefined);
+    await this.checkpoints.forget(sessionId).catch(() => undefined);
+    this.sessionsWithRules.delete(sessionId);
+    this.uiStore.deleteSessionMeta(sessionId);
+    this.recaps.delete(sessionId);
+    this.goals.clear(sessionId);
+    if (this.lastActiveSessionId === sessionId) {
+      this.lastActiveSessionId = null;
+    }
   }
 
   private shareHost: ShareHost | null = null;
@@ -2374,30 +2394,15 @@ class QoderBridgeRuntime {
       },
     );
     ipcMain.handle(IPC_CHANNELS.SESSIONS_DELETE, async (_ev, sessionId: string) => {
-      if (this.activeRuns.has(sessionId)) {
-        await this.abortSession(sessionId).catch(() => undefined);
-      }
-      await this.pendingLoads.get(sessionId)?.catch(() => undefined);
-      const host = await this.ensureAcp();
-      await host.deleteSession(sessionId);
-      await this.checkpoints.forget(sessionId);
-      this.sessionsWithRules.delete(sessionId);
-      this.uiStore.deleteSessionMeta(sessionId);
-      this.recaps.delete(sessionId);
-      if (this.lastActiveSessionId === sessionId) {
-        this.lastActiveSessionId = null;
-      }
+      await this.deleteSessionCompletely(sessionId, true);
       return true;
     });
     ipcMain.handle(IPC_CHANNELS.SESSIONS_CLEAR_ARCHIVED, async () => {
       const list = await this.listSessionsSummary();
+      const ids = archivedIdsToDelete(list.map((s) => ({ id: s.sessionId, title: s.title, archived: s.archived, updatedAt: s.updatedAt })));
       let deleted = 0;
-      for (const s of list) {
-        if (s.archived) {
-          await this.acpHost?.deleteSession(s.sessionId).catch(() => undefined);
-          this.uiStore.deleteSessionMeta(s.sessionId);
-          deleted += 1;
-        }
+      for (const id of ids) {
+        if (await this.deleteSessionCompletely(id, false).then(() => true, () => false)) deleted += 1;
       }
       return deleted;
     });
@@ -2491,7 +2496,10 @@ class QoderBridgeRuntime {
         searchFiles(cwd, query, limit),
         Promise.resolve(searchMessages(gooseSessionsDb(this.gooseRoot), query, req.sessionId ?? null, limit)),
       ]);
-      const titled = messages.hits.map((h) => ({ ...h, sessionTitle: this.uiStore.getSessionMeta(h.sessionId)?.title || h.sessionTitle }));
+      const titled = withoutArchivedHits(messages.hits, (id) => this.uiStore.getSessionMeta(id)?.archived === true).map((h) => ({
+        ...h,
+        sessionTitle: this.uiStore.getSessionMeta(h.sessionId)?.title || h.sessionTitle,
+      }));
       return { files: files.hits, messages: titled, recent: [], fileEngine: files.engine, truncated: files.truncated || messages.truncated };
     });
     ipcMain.handle(IPC_CHANNELS.MEDIA_FETCH_IMAGE, async (_ev, url: string) => {

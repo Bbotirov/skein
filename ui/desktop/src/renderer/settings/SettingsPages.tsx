@@ -29,6 +29,7 @@ import { ComputerUseSettingsPanel } from './ComputerUseSettingsPanel';
 import { AgentsSettingsPanel, MemoryAndRulesPanel } from './KnowledgeSettingsPanels';
 import { cardStyle, SettingRow } from './SettingsPrimitives';
 import { TaskRuntimeSettingsPanel } from './TaskRuntimeSettingsPanel';
+import { ArchivedSettingsPanel } from './ArchivedSettingsPanel';
 import { UsageSettingsPanel } from './UsageSettingsPanel';
 import {
   KeyboardShortcutsPanel,
@@ -118,9 +119,6 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const tasks = useSessionStore((s) => s.tasks);
-  const unarchiveTask = useSessionStore((s) => s.unarchiveTask);
-  const clearArchivedTasks = useSessionStore((s) => s.clearArchivedTasks);
 
   const [safeProviders, setSafeProviders] = useState<SafeProviderView[]>([]);
 
@@ -645,38 +643,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
   }
 
   if (page === 'archived') {
-    const archived = tasks.filter((x) => x.archived);
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.archived')}</h1>
-          {archived.length > 0 && (
-            <button
-              type="button"
-              className="qv-btn"
-              onClick={() => {
-                if (window.confirm(t('common.confirmClearArchived', { count: archived.length }))) clearArchivedTasks();
-              }}
-            >
-              <Trash2 size={14} /> {t('common.clearAll')}
-            </button>
-          )}
-        </div>
-        <div style={cardStyle}>
-          {archived.length === 0 ? (
-            <div style={{ padding: 28, textAlign: 'center', color: 'var(--text-muted)' }}>No archived tasks</div>
-          ) : (
-            archived.map((item, idx) => (
-              <SettingRow key={item.id} title={item.title} desc={item.updatedAt} last={idx === archived.length - 1}>
-                <button type="button" className="qv-btn" onClick={() => unarchiveTask(item.id)}>
-                  {t('common.unarchive')}
-                </button>
-              </SettingRow>
-            ))
-          )}
-        </div>
-      </div>
-    );
+    return <ArchivedSettingsPanel />;
   }
 
   if (page === 'taskRuntime') {

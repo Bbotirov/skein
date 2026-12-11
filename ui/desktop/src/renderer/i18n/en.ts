@@ -680,6 +680,17 @@ export const en = {
     showFile: 'Show',
     empty: 'The task has no messages yet',
   },
+  archive: {
+    tabTasks: 'Tasks',
+    search: 'Search archived tasks',
+    empty: 'No archived tasks',
+    noMatches: 'No archived tasks match the search',
+    deleteAll: 'Delete all',
+    deleteOne: 'Delete task',
+    confirmDeleteAll: 'Delete all {{count}} archived tasks with their messages? Active tasks are not touched. This cannot be undone.',
+    confirmDeleteOne: 'Delete \"{{title}}\" with its messages? This cannot be undone.',
+    deletedAll: 'Deleted {{count}} archived tasks',
+  },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
     confirmDeleteMemory: 'Delete memory "{{name}}"?',
