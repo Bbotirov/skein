@@ -50,11 +50,16 @@ export function resolveGooseEndpoint(
 }
 
 export function resolveResourcePath(...segments: string[]): string {
+  const bundled = process.resourcesPath ? [path.join(process.resourcesPath, ...segments)] : [];
+  // A packaged app reads its own resources first; the cwd fallbacks only serve dev runs, and in a packaged
+  // app started from a source checkout they would pick up that checkout's files.
+  const packaged = __dirname.includes('app.asar');
   const candidates = [
+    ...(packaged ? bundled : []),
     path.resolve(__dirname, '..', '..', 'resources', ...segments),
     path.resolve(process.cwd(), 'resources', ...segments),
     path.resolve(process.cwd(), 'ui', 'desktop', 'resources', ...segments),
-    ...(process.resourcesPath ? [path.join(process.resourcesPath, ...segments)] : []),
+    ...(packaged ? [] : bundled),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {

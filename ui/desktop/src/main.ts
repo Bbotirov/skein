@@ -327,8 +327,17 @@ if (started) app.quit();
 
 // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
 // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
+// Dev runs get their own ID: Electron gives an unpackaged app a Start-menu "Electron.lnk" (electron.exe's
+// atom icon) carrying the current ID, and Windows takes the taskbar icon of an ID from its shortcut.
+const APP_USER_MODEL_ID = app.isPackaged ? 'com.bbotirov.skein' : 'com.bbotirov.skein.dev';
 if (process.platform === 'win32') {
-  app.setAppUserModelId('com.bbotirov.skein');
+  app.setAppUserModelId(APP_USER_MODEL_ID);
+}
+
+/** Pins the taskbar ID and icon on the window itself, so no Start-menu shortcut can swap the icon. */
+function applyTaskbarIdentity(win: BrowserWindow): void {
+  if (process.platform !== 'win32') return;
+  win.setAppDetails({ appId: APP_USER_MODEL_ID, appIconPath: windowIconPath, appIconIndex: 0, relaunchDisplayName: 'Skein' });
 }
 
 // Certificate trust for active backend leases. Renderer requests and
@@ -1305,6 +1314,7 @@ const createChat = async (
     await cleanupUnregisteredGooseServeLease();
     throw error;
   }
+  applyTaskbarIdentity(mainWindow);
 
   if (gooseServeLease) {
     const lease = gooseServeLease;
@@ -3023,6 +3033,7 @@ async function appMain() {
           partition: 'persist:goose',
         },
       });
+      applyTaskbarIdentity(appWindow);
 
       gooseServeLeases.attachWindow(appWindow.id, launchingGooseServeLease);
 

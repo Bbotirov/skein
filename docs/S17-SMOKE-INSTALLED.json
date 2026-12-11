@@ -1,17 +1,17 @@
 {
  "setup": "Skein-1.0.0-win32-x64-setup.exe",
- "setupBytes": 169821122,
+ "setupBytes": 169807312,
  "freshUserData": true,
  "runs": [
   {
    "run": 1,
-   "coldStartMs": 3091,
+   "coldStartMs": 2225,
    "dataRoot": "C:\\Users\\user\\AppData\\Roaming\\Skein\\goose-root",
    "idle": {
-    "mainMB": 113,
-    "rendererMB": 92,
-    "mainRendererMB": 205,
-    "allSkeinMB": 334,
+    "mainMB": 115,
+    "rendererMB": 89,
+    "mainRendererMB": 203,
+    "allSkeinMB": 338,
     "nodeHelpersMB": 0,
     "gooseMB": 42,
     "cpuPercentOfOneCore": 0,
@@ -27,10 +27,10 @@
     "id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     "listed": 33
    },
-   "taskReplyMs": 6438,
+   "taskReplyMs": 5578,
    "taskProvider": "integrate.api.nvidia.com",
    "terminal": {
-    "pid": 27916,
+    "pid": 29220,
     "pty": true,
     "echo": "SKEIN_PTY_42"
    },
@@ -41,19 +41,23 @@
     "hooksTest": "ok",
     "hookHandler": "n/a"
    },
+   "bundledMcp": {
+    "running": 6,
+    "fromInstallDir": true
+   },
    "cleanExit": true
   },
   {
    "run": 2,
-   "coldStartMs": 1462,
+   "coldStartMs": 1227,
    "dataRoot": "C:\\Users\\user\\AppData\\Roaming\\Skein\\goose-root",
    "idle": {
-    "mainMB": 148,
-    "rendererMB": 122,
-    "mainRendererMB": 271,
-    "allSkeinMB": 463,
-    "nodeHelpersMB": 458,
-    "gooseMB": 59,
+    "mainMB": 150,
+    "rendererMB": 124,
+    "mainRendererMB": 275,
+    "allSkeinMB": 462,
+    "nodeHelpersMB": 671,
+    "gooseMB": 58,
     "cpuPercentOfOneCore": 0,
     "cpuPercentOfMachine": 0,
     "processes": "Skein.exe:browser,Skein.exe:gpu-process,Skein.exe:utility,goose.exe:goose,Skein.exe:renderer,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node"
@@ -62,15 +66,15 @@
   },
   {
    "run": 3,
-   "coldStartMs": 1212,
+   "coldStartMs": 1158,
    "dataRoot": "C:\\Users\\user\\AppData\\Roaming\\Skein\\goose-root",
    "idle": {
-    "mainMB": 125,
-    "rendererMB": 112,
-    "mainRendererMB": 238,
-    "allSkeinMB": 394,
-    "nodeHelpersMB": 585,
-    "gooseMB": 57,
+    "mainMB": 149,
+    "rendererMB": 122,
+    "mainRendererMB": 271,
+    "allSkeinMB": 459,
+    "nodeHelpersMB": 663,
+    "gooseMB": 59,
     "cpuPercentOfOneCore": 0,
     "cpuPercentOfMachine": 0,
     "processes": "Skein.exe:browser,Skein.exe:gpu-process,Skein.exe:utility,goose.exe:goose,Skein.exe:renderer,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node,Skein.exe:node"
@@ -82,7 +86,7 @@
    "cleanExit": true
   }
  ],
- "installMs": 37602,
+ "installMs": 28998,
  "files": {
   "ok": 10,
   "nodePtyBinaries": [
@@ -99,12 +103,12 @@
  },
  "budgets": {
   "coldStartMs": {
-   "max": 3091,
+   "max": 2225,
    "budget": 3500,
    "ok": true
   },
   "idleMainRendererMB": {
-   "max": 271,
+   "max": 275,
    "budget": 400,
    "ok": true
   },

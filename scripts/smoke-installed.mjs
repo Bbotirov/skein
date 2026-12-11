@@ -264,6 +264,16 @@ async function main() {
       const hooksSnap = await page.evaluate(() => window.qoder.hooks.snapshot());
       row.plugin = { id: plug.id, enabled: plug.enabled, uiWindow: true, hooksTest: 'ok', hookHandler: hooksSnap?.handler ?? hooksSnap?.mode ?? 'n/a' };
       log(`plugin-template enabled, UI window opened, hooks Test ok`);
+
+      // Bundled MCP scripts must come from the install, never from a source checkout (the smoke runs from one).
+      const scripts = ps(
+        `Get-CimInstance Win32_Process -Filter "Name='Skein.exe'" | Where-Object { $_.CommandLine -match 'mcp-servers' } | ForEach-Object { $_.CommandLine }`,
+      ).split(/\r?\n/).filter(Boolean);
+      const outside = scripts.filter((c) => !c.toLowerCase().includes(path.join(INSTALL_DIR, 'resources').toLowerCase()));
+      assert.ok(scripts.length > 0, 'bundled MCP servers are running');
+      assert.deepEqual(outside, [], 'bundled MCP servers run from the install dir');
+      row.bundledMcp = { running: scripts.length, fromInstallDir: true };
+      log(`bundled MCP servers: ${scripts.length}, all from ${path.join(INSTALL_DIR, 'resources')}`);
     }
 
     if (run === RUNS) {
