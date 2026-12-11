@@ -55,6 +55,7 @@ import {
   type SlashItem,
 } from './composer/slashItems';
 import { ModelBrandIcon } from './ModelBrandIcon';
+import { activePlugins, startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
 
 export type ComposerAttachment = MessageAttachment;
 
@@ -207,6 +208,31 @@ export const Composer: React.FC<ComposerProps> = ({
   useEffect(() => {
     setSlashIndex(0);
   }, [query, slashCategory]);
+
+  const composerPrefill = useSessionStore((s) => s.composerPrefill);
+  useEffect(() => {
+    if (!composerPrefill) return;
+    setText(composerPrefill.text);
+    useSessionStore.getState().setComposerPrefill(null);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [composerPrefill]);
+
+  const { snapshot: pluginsSnapshot } = usePluginsSnapshot(plusSubmenu === 'plugin');
+  const pluginChatItems = useMemo(
+    () =>
+      activePlugins(pluginsSnapshot).flatMap((p) => [
+        ...p.entrypoints
+          .filter((e) => e.kind === 'chat' && e.action === 'prompt' && e.prompt)
+          .map((e) => ({ key: `${p.id}:ep:${e.label}`, plugin: p.id, label: e.label, prompt: e.prompt as string })),
+        ...p.commands.map((c) => ({ key: `${p.id}:cmd:${c.name}`, plugin: p.id, label: `/${c.name}`, prompt: c.prompt })),
+      ]),
+    [pluginsSnapshot],
+  );
 
   const pickSlashItem = (item: SlashItem) => {
     if (isSlashItemDisabled(item, isStreaming)) return;
@@ -1003,13 +1029,37 @@ export const Composer: React.FC<ComposerProps> = ({
           )}
 
           {plusSubmenu === 'plugin' && (
-            <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 220 }}>
+            <div
+              className="menu-popup"
+              data-testid="composer-plugin-submenu"
+              style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 260 }}
+            >
+              {pluginChatItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="menu-item"
+                  title={item.prompt}
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setText(item.prompt);
+                    requestAnimationFrame(() => textareaRef.current?.focus());
+                  }}
+                >
+                  <span className="menu-item-left" style={{ minWidth: 0 }}>
+                    <Puzzle size={14} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+                  </span>
+                  <span className="menu-shortcut">{item.plugin}</span>
+                </button>
+              ))}
+              {pluginChatItems.length > 0 && <div className="menu-separator" />}
               <button
                 type="button"
                 className="menu-item"
                 onClick={() => {
                   setOpenMenu(null);
-                  navigate('settings', { settingsTab: 'extensionManagement' });
+                  navigate('extensions', { extensionsTab: 'plugins' });
                 }}
               >
                 <span>{t('composer.managePlugins')}</span>
@@ -1019,10 +1069,10 @@ export const Composer: React.FC<ComposerProps> = ({
                 className="menu-item"
                 onClick={() => {
                   setOpenMenu(null);
-                  navigate('extensions');
+                  void startCreatePluginTask().catch((err) => pushToast(String(err), 'error'));
                 }}
               >
-                <span>{t('composer.explorePlugins')}</span>
+                <span>{t('tools.createPlugin')}</span>
               </button>
             </div>
           )}

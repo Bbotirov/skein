@@ -92,6 +92,9 @@ interface SessionState {
   quickNotesText: string;
   automations: AutomationItem[];
   pendingComposerAttachments: MessageAttachment[];
+  /** Text to put into the next mounted composer (not sent); consumed once. */
+  composerPrefill: { text: string; nonce: number } | null;
+  setComposerPrefill: (text: string | null) => void;
 
   initFromMain: (preferredSessionId?: string | null) => Promise<void>;
   enqueueComposerAttachment: (att: MessageAttachment) => void;
@@ -352,6 +355,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   hydrated: false,
   dailyCounts: {},
   permissionMode: 'fullAccess',
+  composerPrefill: null,
+  setComposerPrefill: (text) => set({ composerPrefill: text === null ? null : { text, nonce: Date.now() } }),
   goalMode: false,
   planMode: false,
   selectedModelId: 'local-deepseek-flash',
