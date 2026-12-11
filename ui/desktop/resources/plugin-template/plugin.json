@@ -1,0 +1,15 @@
+{
+  "name": "plugin-template",
+  "version": "1.0.0",
+  "description": "Example Skein plugin: one skill, an echo MCP server and a small UI.",
+  "entrypoints": [
+    { "kind": "global", "label": "Open echo panel", "action": "open-ui", "description": "Opens the plugin UI" },
+    { "kind": "chat", "label": "Echo a message", "action": "prompt", "prompt": "Use the plugin-template echo tool to echo: hello from the plugin" }
+  ],
+  "skills": ["echo-helper"],
+  "commands": [
+    { "name": "echo-check", "description": "Check that the echo tool answers", "prompt": "Call the echo tool of plugin-template with the text ECHO_CHECK and report its answer." }
+  ],
+  "mcp": { "command": "node", "args": ["mcp/server.mjs"] },
+  "ui": "ui/index.html"
+}

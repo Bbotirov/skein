@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Echo panel</title>
+  <style>
+    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: #17181a; color: #e8e8e6; }
+    main { padding: 24px; display: grid; gap: 12px; max-width: 520px; }
+    h1 { font-size: 18px; margin: 0; }
+    input, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #34363a; background: #1f2023; color: inherit; }
+    button { cursor: pointer; }
+    output { font-family: ui-monospace, monospace; color: #73cd94; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Echo panel</h1>
+    <p>Local UI of the example plugin. It runs sandboxed, without Node or network access.</p>
+    <input id="text" value="hello" aria-label="Text to echo" />
+    <button id="go" type="button">Echo</button>
+    <output id="out" data-testid="plugin-ui-output"></output>
+  </main>
+  <script>
+    document.getElementById('go').addEventListener('click', () => {
+      document.getElementById('out').textContent = 'PLUGIN_UI_ECHO:' + document.getElementById('text').value;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,522 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  PLUGIN_COMMAND_RE,
+  PLUGIN_ID_RE,
+  pluginMcpName,
+  pluginSkillSlug,
+  type PluginCommand,
+  type PluginEntrypoint,
+  type PluginInfo,
+  type PluginManifest,
+  type PluginsSnapshot,
+  type PluginValidationIssue,
+} from '../shared/plugins';
+import { writeUtf8NoBom } from './providerConfig';
+
+export const REGISTRY_FILE = 'installed_plugins.json';
+export const SETTINGS_FILE = 'settings.json';
+const MIRROR_PREFIX = 'skein-plugin-';
+const SECRET_ENV_RE = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)/i;
+
+export interface RegistryEntry {
+  path: string;
+  installedAt: string;
+  source: 'local' | 'created';
+}
+
+export interface PluginStdioServer {
+  name: string;
+  command: string;
+  args: string[];
+  env: Array<{ name: string; value: string }>;
+}
+
+function readJson(file: string): unknown {
+  try {
+    let raw = fs.readFileSync(file, 'utf8');
+    if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** `rel` resolved inside `root`, or null when it escapes it. */
+function insideDir(root: string, rel: string): string | null {
+  const abs = path.resolve(root, rel);
+  const back = path.relative(path.resolve(root), abs);
+  if (back.startsWith('..') || path.isAbsolute(back)) return null;
+  return abs;
+}
+
+/**
+ * Lenient reader: the agent may write `plugins` as an object keyed by id, an array of ids or an array of
+ * `{ id | name, path }`. Everything is normalized to `{ [id]: RegistryEntry }`.
+ */
+export function normalizeRegistry(raw: unknown, pluginsDir: string): Record<string, RegistryEntry> {
+  const out: Record<string, RegistryEntry> = {};
+  const list = isPlainObject(raw) ? raw.plugins : undefined;
+  const add = (id: unknown, entry?: Record<string, unknown>) => {
+    if (typeof id !== 'string' || !PLUGIN_ID_RE.test(id)) return;
+    out[id] = {
+      path: typeof entry?.path === 'string' && entry.path.trim() ? entry.path : path.join(pluginsDir, id),
+      installedAt: typeof entry?.installedAt === 'string' ? entry.installedAt : new Date(0).toISOString(),
+      source: entry?.source === 'created' ? 'created' : 'local',
+    };
+  };
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (typeof item === 'string') add(item);
+      else if (isPlainObject(item)) add(item.id ?? item.name, item);
+    }
+  } else if (isPlainObject(list)) {
+    for (const [id, entry] of Object.entries(list)) add(id, isPlainObject(entry) ? entry : undefined);
+  }
+  return out;
+}
+
+/** `enabledPlugins` as a map (`{ id: true }`) or an array of ids. */
+export function normalizeEnabled(raw: unknown): Set<string> {
+  const out = new Set<string>();
+  const val = isPlainObject(raw) ? raw.enabledPlugins : undefined;
+  if (Array.isArray(val)) {
+    for (const v of val) if (typeof v === 'string') out.add(v);
+  } else if (isPlainObject(val)) {
+    for (const [k, v] of Object.entries(val)) if (v === true) out.add(k);
+  }
+  return out;
+}
+
+export function discoverSkills(dir: string): string[] {
+  const root = path.join(dir, 'skills');
+  try {
+    return fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, 'SKILL.md')))
+      .map((d) => d.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+export interface ValidationResult {
+  manifest: PluginManifest | null;
+  issues: PluginValidationIssue[];
+  skills: string[];
+  commands: PluginCommand[];
+  entrypoints: PluginEntrypoint[];
+  hooksFile?: string;
+  uiPath?: string;
+}
+
+export function validatePluginDir(dir: string, expectedId: string): ValidationResult {
+  const issues: PluginValidationIssue[] = [];
+  const err = (field: string, message: string): void => {
+    issues.push({ level: 'error', field, message });
+  };
+  const warn = (field: string, message: string): void => {
+    issues.push({ level: 'warning', field, message });
+  };
+  const empty: ValidationResult = { manifest: null, issues, skills: [], commands: [], entrypoints: [] };
+
+  if (!PLUGIN_ID_RE.test(expectedId)) {
+    err('id', `Folder name "${expectedId}" is not a valid plugin id (lowercase letters, digits and "-", 2–48 chars).`);
+  }
+  const manifestPath = path.join(dir, 'plugin.json');
+  if (!fs.existsSync(manifestPath)) {
+    err('plugin.json', 'plugin.json is missing in the plugin folder.');
+    return empty;
+  }
+  const raw = readJson(manifestPath);
+  if (!isPlainObject(raw)) {
+    err('plugin.json', 'plugin.json is not a valid JSON object.');
+    return empty;
+  }
+
+  const name = raw.name;
+  if (typeof name !== 'string' || !name.trim()) err('name', '"name" is required.');
+  else if (name !== expectedId) err('name', `"name" must equal the folder name "${expectedId}" (got "${name}").`);
+  const version = raw.version;
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(version)) {
+    err('version', '"version" must be a semver string like "1.0.0".');
+  }
+  const description = raw.description;
+  if (typeof description !== 'string' || !description.trim()) err('description', '"description" is required.');
+
+  let uiPath: string | undefined;
+  if (raw.ui !== undefined) {
+    if (typeof raw.ui !== 'string' || !raw.ui.trim()) err('ui', '"ui" must be a relative path such as "ui/index.html".');
+    else {
+      const abs = insideDir(dir, raw.ui);
+      if (!abs) err('ui', '"ui" must stay inside the plugin folder.');
+      else if (!fs.existsSync(abs)) err('ui', `UI file not found: ${raw.ui}`);
+      else if (!/\.html?$/i.test(abs)) err('ui', '"ui" must point to an .html file.');
+      else uiPath = abs;
+    }
+  }
+
+  const entrypoints: PluginEntrypoint[] = [];
+  if (raw.entrypoints !== undefined) {
+    if (!Array.isArray(raw.entrypoints)) err('entrypoints', '"entrypoints" must be an array.');
+    else {
+      raw.entrypoints.forEach((ep, i): void => {
+        const f = `entrypoints[${i}]`;
+        if (!isPlainObject(ep)) return err(f, 'must be an object.');
+        if (ep.kind !== 'global' && ep.kind !== 'chat') return err(`${f}.kind`, 'must be "global" or "chat".');
+        if (typeof ep.label !== 'string' || !ep.label.trim()) return err(`${f}.label`, 'is required.');
+        if (ep.action !== 'open-ui' && ep.action !== 'prompt') return err(`${f}.action`, 'must be "open-ui" or "prompt".');
+        if (ep.action === 'open-ui' && !uiPath) return err(`${f}.action`, '"open-ui" needs a valid "ui" file.');
+        if (ep.action === 'prompt' && (typeof ep.prompt !== 'string' || !ep.prompt.trim())) {
+          return err(`${f}.prompt`, '"prompt" is required for action "prompt".');
+        }
+        entrypoints.push({
+          kind: ep.kind,
+          label: ep.label.trim(),
+          action: ep.action,
+          ...(typeof ep.prompt === 'string' ? { prompt: ep.prompt } : {}),
+          ...(typeof ep.description === 'string' ? { description: ep.description } : {}),
+        });
+      });
+    }
+  }
+
+  const discovered = discoverSkills(dir);
+  let skills = discovered;
+  if (raw.skills !== undefined) {
+    if (!Array.isArray(raw.skills) || raw.skills.some((s) => typeof s !== 'string')) {
+      err('skills', '"skills" must be an array of skill folder names under skills/.');
+      skills = [];
+    } else {
+      skills = [];
+      for (const s of raw.skills as string[]) {
+        const slug = s.replace(/^skills[\\/]/, '').replace(/[\\/]+$/, '');
+        if (!PLUGIN_COMMAND_RE.test(slug)) err('skills', `Skill name "${s}" must be lowercase letters, digits and "-".`);
+        else if (!discovered.includes(slug)) err('skills', `skills/${slug}/SKILL.md not found.`);
+        else skills.push(slug);
+      }
+    }
+  }
+  for (const s of skills) {
+    const md = fs.readFileSync(path.join(dir, 'skills', s, 'SKILL.md'), 'utf8');
+    if (!/^\uFEFF?---\s*[\r\n]/.test(md)) warn(`skills/${s}`, 'SKILL.md has no YAML front matter (name, description).');
+  }
+
+  const commands: PluginCommand[] = [];
+  if (raw.commands !== undefined) {
+    if (!Array.isArray(raw.commands)) err('commands', '"commands" must be an array.');
+    else {
+      raw.commands.forEach((c, i): void => {
+        const f = `commands[${i}]`;
+        if (!isPlainObject(c)) return err(f, 'must be an object.');
+        if (typeof c.name !== 'string' || !PLUGIN_COMMAND_RE.test(c.name)) return err(`${f}.name`, 'must be lowercase letters, digits and "-".');
+        if (typeof c.prompt !== 'string' || !c.prompt.trim()) return err(`${f}.prompt`, 'is required.');
+        commands.push({ name: c.name, prompt: c.prompt, ...(typeof c.description === 'string' ? { description: c.description } : {}) });
+      });
+    }
+  }
+
+  let hooksFile: string | undefined;
+  const hooksRel =
+    raw.hooks !== undefined ? raw.hooks : fs.existsSync(path.join(dir, 'hooks', 'hooks.json')) ? 'hooks/hooks.json' : undefined;
+  if (hooksRel !== undefined) {
+    if (typeof hooksRel !== 'string') err('hooks', '"hooks" must be a relative path such as "hooks/hooks.json".');
+    else {
+      const abs = insideDir(dir, hooksRel);
+      if (!abs) err('hooks', '"hooks" must stay inside the plugin folder.');
+      else if (path.relative(dir, abs).split(path.sep).join('/') !== 'hooks/hooks.json') {
+        err('hooks', 'Goose reads hooks only from hooks/hooks.json.');
+      } else if (!fs.existsSync(abs)) err('hooks', 'hooks/hooks.json not found.');
+      else {
+        const hj = readJson(abs);
+        if (!isPlainObject(hj) || !isPlainObject(hj.hooks)) err('hooks', 'hooks/hooks.json must be {"hooks": {"<Event>": [...]}}.');
+        else hooksFile = abs;
+      }
+    }
+  }
+
+  if (raw.mcp !== undefined) {
+    const m = raw.mcp;
+    if (!isPlainObject(m)) err('mcp', '"mcp" must be an object {command, args, env}.');
+    else {
+      if (typeof m.command !== 'string' || !m.command.trim()) err('mcp.command', 'is required.');
+      if (m.args !== undefined && (!Array.isArray(m.args) || m.args.some((a) => typeof a !== 'string'))) {
+        err('mcp.args', 'must be an array of strings.');
+      } else if (Array.isArray(m.args)) {
+        for (const a of m.args as string[]) {
+          if (/\.(m?js|cjs|py|ps1)$/i.test(a) && !path.isAbsolute(a)) {
+            const abs = insideDir(dir, a.replace('${PLUGIN_ROOT}/', ''));
+            if (!abs) err('mcp.args', `"${a}" must stay inside the plugin folder.`);
+            else if (!fs.existsSync(abs)) err('mcp.args', `Server script not found: ${a}`);
+          }
+        }
+      }
+      if (m.env !== undefined) {
+        if (!isPlainObject(m.env)) err('mcp.env', 'must be an object of strings.');
+        else {
+          for (const [k, v] of Object.entries(m.env)) {
+            if (typeof v !== 'string') err('mcp.env', `${k} must be a string.`);
+            else if (SECRET_ENV_RE.test(k)) {
+              err('mcp.env', `${k} looks like a secret. Keys come from the environment or the vault, never from plugin.json.`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const hasErrors = issues.some((i) => i.level === 'error');
+  const manifest: PluginManifest | null = hasErrors
+    ? null
+    : {
+        name: name as string,
+        version: version as string,
+        description: description as string,
+        ...(entrypoints.length ? { entrypoints } : {}),
+        skills,
+        ...(commands.length ? { commands } : {}),
+        ...(hooksFile ? { hooks: 'hooks/hooks.json' } : {}),
+        ...(isPlainObject(raw.mcp) ? { mcp: raw.mcp as unknown as PluginManifest['mcp'] } : {}),
+        ...(uiPath ? { ui: raw.ui as string } : {}),
+      };
+  return { manifest, issues, skills, commands, entrypoints, hooksFile, uiPath };
+}
+
+function copyDir(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    if (ent.name === 'node_modules' || ent.name === '.git') continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dest, ent.name);
+    if (ent.isDirectory()) copyDir(s, d);
+    else if (ent.isFile()) fs.copyFileSync(s, d);
+  }
+}
+
+export interface PluginsHostOptions {
+  dataDir: string;
+  /** GOOSE_PATH_ROOT; hooks are mirrored into `<root>/.agents/plugins` only when it is set. */
+  gooseRoot?: string;
+  templateDir: string;
+  /** Electron binary used as Node for `"command": "node"` MCP servers. */
+  nodeRuntime: string;
+  trash?: (dir: string) => Promise<void>;
+}
+
+export class PluginsHost {
+  readonly pluginsDir: string;
+  readonly registryPath: string;
+  readonly settingsPath: string;
+
+  constructor(private readonly opts: PluginsHostOptions) {
+    this.pluginsDir = path.join(opts.dataDir, 'plugins');
+    this.registryPath = path.join(this.pluginsDir, REGISTRY_FILE);
+    this.settingsPath = path.join(opts.dataDir, SETTINGS_FILE);
+    fs.mkdirSync(this.pluginsDir, { recursive: true });
+    if (!fs.existsSync(this.registryPath)) this.writeRegistry({});
+    if (!fs.existsSync(this.settingsPath)) writeUtf8NoBom(this.settingsPath, `${JSON.stringify({ enabledPlugins: {} }, null, 2)}\n`);
+  }
+
+  public hooksUnsupportedReason(): string | undefined {
+    return this.opts.gooseRoot ? undefined : 'Plugin hooks need the isolated Goose data root (GOOSE_PATH_ROOT); Skein never writes to ~/.agents.';
+  }
+
+  private mirrorRoot(): string | null {
+    return this.opts.gooseRoot ? path.join(this.opts.gooseRoot, '.agents', 'plugins') : null;
+  }
+
+  public readRegistry(): Record<string, RegistryEntry> {
+    return normalizeRegistry(readJson(this.registryPath), this.pluginsDir);
+  }
+
+  private writeRegistry(plugins: Record<string, RegistryEntry>): void {
+    writeUtf8NoBom(this.registryPath, `${JSON.stringify({ version: 1, plugins }, null, 2)}\n`);
+  }
+
+  public readEnabled(): Set<string> {
+    return normalizeEnabled(readJson(this.settingsPath));
+  }
+
+  private writeEnabled(enabled: Set<string>): void {
+    const raw = readJson(this.settingsPath);
+    const base = isPlainObject(raw) ? raw : {};
+    const map: Record<string, boolean> = {};
+    for (const id of [...enabled].sort()) map[id] = true;
+    writeUtf8NoBom(this.settingsPath, `${JSON.stringify({ ...base, enabledPlugins: map }, null, 2)}\n`);
+  }
+
+  private pluginDirFor(id: string, entry?: RegistryEntry): string {
+    const candidate = entry?.path ? path.resolve(entry.path) : path.join(this.pluginsDir, id);
+    return insideDir(this.pluginsDir, path.relative(this.pluginsDir, candidate)) ?? path.join(this.pluginsDir, id);
+  }
+
+  public list(): PluginInfo[] {
+    const registry = this.readRegistry();
+    const enabled = this.readEnabled();
+    const ids = new Set<string>(Object.keys(registry));
+    try {
+      for (const d of fs.readdirSync(this.pluginsDir, { withFileTypes: true })) {
+        if (d.isDirectory() && fs.existsSync(path.join(this.pluginsDir, d.name, 'plugin.json'))) ids.add(d.name);
+      }
+    } catch {
+      // plugins dir removed under us; registry entries still listed
+    }
+    const mirror = this.mirrorRoot();
+    return [...ids].sort().map((id) => {
+      const registered = Boolean(registry[id]);
+      const dir = this.pluginDirFor(id, registry[id]);
+      const v = fs.existsSync(dir)
+        ? validatePluginDir(dir, id)
+        : {
+            manifest: null,
+            issues: [{ level: 'error' as const, field: 'path', message: `Plugin folder not found: ${dir}` }],
+            skills: [],
+            commands: [],
+            entrypoints: [],
+          };
+      const valid = v.manifest !== null;
+      const isOn = registered && enabled.has(id);
+      const hasHooks = Boolean(v.hooksFile);
+      return {
+        id,
+        dir,
+        registered,
+        enabled: isOn,
+        valid,
+        manifest: v.manifest,
+        issues: v.issues,
+        skills: v.skills,
+        commands: v.commands,
+        entrypoints: v.entrypoints,
+        hasMcp: Boolean(v.manifest?.mcp),
+        hasHooks,
+        hooksActive: Boolean(isOn && valid && hasHooks && mirror && fs.existsSync(path.join(mirror, MIRROR_PREFIX + id))),
+        hasUi: Boolean(v.uiPath),
+        ...(v.uiPath ? { uiPath: v.uiPath } : {}),
+      };
+    });
+  }
+
+  /** Plugins that are registered, enabled and pass validation. */
+  public active(): PluginInfo[] {
+    return this.list().filter((p) => p.enabled && p.valid);
+  }
+
+  public snapshot(): PluginsSnapshot {
+    const plugins = this.apply();
+    const reason = this.hooksUnsupportedReason();
+    return {
+      pluginsDir: this.pluginsDir,
+      registryPath: this.registryPath,
+      settingsPath: this.settingsPath,
+      templateDir: this.opts.templateDir,
+      hooksSupported: !reason,
+      ...(reason ? { hooksUnsupportedReason: reason } : {}),
+      plugins,
+    };
+  }
+
+  public register(id: string): PluginInfo[] {
+    if (!PLUGIN_ID_RE.test(id)) throw new Error(`Invalid plugin id: ${id}`);
+    const dir = path.join(this.pluginsDir, id);
+    if (!fs.existsSync(path.join(dir, 'plugin.json'))) throw new Error(`No plugin.json in ${dir}`);
+    const reg = this.readRegistry();
+    reg[id] = { path: dir, installedAt: new Date().toISOString(), source: 'local' };
+    this.writeRegistry(reg);
+    return this.apply();
+  }
+
+  public setEnabled(id: string, on: boolean): PluginInfo[] {
+    const info = this.list().find((p) => p.id === id);
+    if (!info) throw new Error(`Unknown plugin: ${id}`);
+    if (on && !info.registered) throw new Error(`Plugin ${id} is not in installed_plugins.json; register it first.`);
+    if (on && !info.valid) throw new Error(`Plugin ${id} has manifest errors: ${info.issues.filter((i) => i.level === 'error').map((i) => i.message).join(' ')}`);
+    const enabled = this.readEnabled();
+    if (on) enabled.add(id);
+    else enabled.delete(id);
+    this.writeEnabled(enabled);
+    return this.apply();
+  }
+
+  public async remove(id: string): Promise<PluginInfo[]> {
+    const reg = this.readRegistry();
+    const dir = this.pluginDirFor(id, reg[id]);
+    delete reg[id];
+    this.writeRegistry(reg);
+    const enabled = this.readEnabled();
+    enabled.delete(id);
+    this.writeEnabled(enabled);
+    if (fs.existsSync(dir) && path.dirname(dir) === path.resolve(this.pluginsDir)) {
+      if (this.opts.trash) await this.opts.trash(dir);
+      else fs.rmSync(dir, { recursive: true, force: true });
+    }
+    return this.apply();
+  }
+
+  /** Brings Goose in line with the registry: plugin skills (via skillsHost) and hook mirrors. */
+  public apply(): PluginInfo[] {
+    const plugins = this.list();
+    const mirror = this.mirrorRoot();
+    if (mirror) {
+      const want = new Set<string>();
+      for (const p of plugins) {
+        if (!(p.enabled && p.valid && p.hasHooks)) continue;
+        const dest = path.join(mirror, MIRROR_PREFIX + p.id);
+        want.add(MIRROR_PREFIX + p.id);
+        fs.rmSync(dest, { recursive: true, force: true });
+        copyDir(p.dir, dest);
+        fs.mkdirSync(path.join(dest, '.plugin'), { recursive: true });
+        writeUtf8NoBom(
+          path.join(dest, '.plugin', 'plugin.json'),
+          `${JSON.stringify({ name: MIRROR_PREFIX + p.id, version: p.manifest?.version ?? '0.0.0', description: p.manifest?.description ?? '' }, null, 2)}\n`,
+        );
+      }
+      try {
+        for (const d of fs.readdirSync(mirror, { withFileTypes: true })) {
+          if (d.isDirectory() && d.name.startsWith(MIRROR_PREFIX) && !want.has(d.name)) {
+            fs.rmSync(path.join(mirror, d.name), { recursive: true, force: true });
+          }
+        }
+      } catch {
+        // no mirror dir yet
+      }
+    }
+    return this.list();
+  }
+
+  /** Skill folders of active plugins, for skillsHost to sync into Goose as `<id>-<skill>`. */
+  public activeSkillSources(): Array<{ slug: string; dirPath: string }> {
+    return this.active().flatMap((p) =>
+      p.skills.map((s) => ({ slug: pluginSkillSlug(p.id, s), dirPath: path.join(p.dir, 'skills', s) })),
+    );
+  }
+
+  public activeMcpServers(): PluginStdioServer[] {
+    const out: PluginStdioServer[] = [];
+    for (const p of this.active()) {
+      const m = p.manifest?.mcp;
+      if (!m) continue;
+      const args = (m.args ?? []).map((a) => {
+        const sub = a.replace('${PLUGIN_ROOT}', p.dir);
+        return !path.isAbsolute(sub) && /[\\/]|\.(m?js|cjs|py|ps1)$/i.test(sub) ? path.join(p.dir, sub) : sub;
+      });
+      const isNode = m.command === 'node';
+      const env = [
+        ...(isNode ? [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }] : []),
+        { name: 'SKEIN_PLUGIN_ROOT', value: p.dir },
+        ...Object.entries(m.env ?? {}).map(([name, value]) => ({ name, value })),
+      ];
+      out.push({ name: pluginMcpName(p.id), command: isNode ? this.opts.nodeRuntime : m.command, args, env });
+    }
+    return out;
+  }
+
+  public uiPathFor(id: string): string | null {
+    return this.list().find((x) => x.id === id && x.valid)?.uiPath ?? null;
+  }
+}

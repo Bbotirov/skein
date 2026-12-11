@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
@@ -100,6 +100,13 @@ import { QoderUiStore } from './uiStore';
 import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost } from './hooksHost';
+import { listWorkspaceDir, previewWorkspaceFile, resolveInside, searchWorkspaceFiles } from './workspaceFiles';
+import { TerminalHost } from './terminalHost';
+import { PluginsHost } from './pluginsHost';
+import { setExtraSkillSources } from './skillsHost';
+import { buildCreatePluginPrompt } from '../shared/plugins';
+import type { TerminalCreateRequest } from '../shared/workspaceTools';
+import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
 
 export interface OverlayBridgeHooks {
@@ -190,6 +197,12 @@ class QoderBridgeRuntime {
   private textCollectors = new Map<string, string[]>();
   private recaps!: RecapStore;
   private hooks!: HooksHost;
+  private plugins!: PluginsHost;
+  private pluginUiWindows = new Map<string, BrowserWindow>();
+  private terminals = new TerminalHost({
+    onData: (id, data, seq) => this.emitToRenderer(IPC_CHANNELS.TERMINAL_DATA, { id, data, seq }),
+    onExit: (id, exitCode) => this.emitToRenderer(IPC_CHANNELS.TERMINAL_EXIT, { id, exitCode }),
+  });
   private readOnlyToolsTrusted = false;
   private elicitationAdapters = new Map<
     string,
@@ -208,6 +221,15 @@ class QoderBridgeRuntime {
       : os.homedir();
     fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
     ensureStarterSkills(this.getDataDir());
+    this.plugins = new PluginsHost({
+      dataDir: this.getDataDir(),
+      gooseRoot: this.gooseRoot,
+      templateDir: resolveResourcePath('plugin-template'),
+      nodeRuntime: process.execPath,
+      trash: (dir) => shell.trashItem(dir),
+    });
+    setExtraSkillSources(() => this.plugins.activeSkillSources());
+    this.plugins.apply();
     syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
     this.hooks = new HooksHost({ gooseRoot: this.gooseRoot, dataDir: this.getDataDir(), electronPath: process.execPath });
     try {
@@ -485,6 +507,9 @@ class QoderBridgeRuntime {
   }
 
   public async shutdown(): Promise<void> {
+    this.terminals.killAll();
+    for (const w of this.pluginUiWindows.values()) if (!w.isDestroyed()) w.destroy();
+    this.pluginUiWindows.clear();
     this.automations.stop();
     for (const sessionId of [...this.activeRuns.keys()]) {
       await this.abortSession(sessionId).catch(() => undefined);
@@ -701,7 +726,9 @@ class QoderBridgeRuntime {
     for (const def of SESSION_MCP_SERVERS) {
       if (this.isSessionMcpEnabled(def.name)) servers.push(this.buildSessionMcpServer(def.name, cwd));
     }
-    return [...servers, ...parseE2eMcpServers()];
+    this.applyPlugins();
+    const pluginServers: McpServer[] = this.plugins.activeMcpServers();
+    return [...servers, ...pluginServers, ...parseE2eMcpServers()];
   }
 
   private isSessionMcpEnabled(name: SessionMcpName): boolean {
@@ -1444,9 +1471,151 @@ class QoderBridgeRuntime {
     return path.join(this.getShotsDirectory(), path.basename(filename));
   }
 
+  /** Registry → Goose: plugin skills into the skills dir, hook mirrors into the isolated data root. */
+  private applyPlugins() {
+    const list = this.plugins.apply();
+    syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+    return list;
+  }
+
+  private pluginsSnapshotChanged() {
+    const snap = this.plugins.snapshot();
+    syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+    this.emitToRenderer(IPC_CHANNELS.PLUGINS_CHANGED, {});
+    return snap;
+  }
+
+  private openPluginUi(id: string): { ok: boolean; error?: string } {
+    const uiPath = this.plugins.uiPathFor(id);
+    if (!uiPath) return { ok: false, error: `Plugin ${id} has no valid UI` };
+    const existing = this.pluginUiWindows.get(id);
+    if (existing && !existing.isDestroyed()) {
+      existing.show();
+      existing.focus();
+      return { ok: true };
+    }
+    const pluginDir = path.dirname(path.dirname(uiPath)) === this.plugins.pluginsDir ? path.dirname(uiPath) : path.join(this.plugins.pluginsDir, id);
+    const win = new BrowserWindow({
+      width: 760,
+      height: 560,
+      title: `${id} — Skein plugin`,
+      backgroundColor: '#17181a',
+      autoHideMenuBar: true,
+      parent: this.getMainWindow() ?? undefined,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webviewTag: false,
+        partition: `plugin-${id}`,
+      },
+    });
+    const allowed = path.resolve(pluginDir).toLowerCase();
+    const isInside = (url: string) => {
+      try {
+        const u = new URL(url);
+        if (u.protocol !== 'file:') return false;
+        const p = path.resolve(decodeURIComponent(u.pathname).replace(/^\/([a-zA-Z]:)/, '$1')).toLowerCase();
+        return p === allowed || p.startsWith(allowed + path.sep);
+      } catch {
+        return false;
+      }
+    };
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', (e, url) => {
+      if (!isInside(url)) e.preventDefault();
+    });
+    win.webContents.session.webRequest.onBeforeRequest((details, cb) => {
+      cb({ cancel: !(details.url.startsWith('devtools:') || details.url.startsWith('data:') || isInside(details.url)) });
+    });
+    win.on('closed', () => this.pluginUiWindows.delete(id));
+    this.pluginUiWindows.set(id, win);
+    void win.loadFile(uiPath);
+    return { ok: true };
+  }
+
+  private registerWorkspaceToolsIpc(): void {
+    const root = (cwd?: string | null) => this.resolveEffectiveCwd(cwd);
+    ipcMain.handle(IPC_CHANNELS.FILES_ROOT, (_ev, cwd?: string | null) => root(cwd));
+    ipcMain.handle(IPC_CHANNELS.FILES_LIST, (_ev, cwd: string | null, rel?: string) => listWorkspaceDir(root(cwd), rel ?? ''));
+    ipcMain.handle(IPC_CHANNELS.FILES_SEARCH, (_ev, cwd: string | null, query: string) =>
+      searchWorkspaceFiles(root(cwd), String(query ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.FILES_PREVIEW, (_ev, cwd: string | null, rel: string) => previewWorkspaceFile(root(cwd), rel));
+    ipcMain.handle(IPC_CHANNELS.FILES_OPEN_DEFAULT, async (_ev, cwd: string | null, rel: string) => {
+      const abs = resolveInside(root(cwd), rel);
+      const error = await shell.openPath(abs);
+      return error ? { ok: false, error } : { ok: true };
+    });
+    ipcMain.handle(IPC_CHANNELS.FILES_REVEAL, (_ev, cwd: string | null, rel: string) => {
+      const abs = resolveInside(root(cwd), rel);
+      if (!fs.existsSync(abs)) return false;
+      shell.showItemInFolder(abs);
+      return true;
+    });
+    ipcMain.handle(IPC_CHANNELS.FILES_COPY_PATH, (_ev, cwd: string | null, rel: string) => {
+      const abs = resolveInside(root(cwd), rel);
+      clipboard.writeText(abs);
+      return abs;
+    });
+
+    ipcMain.handle(IPC_CHANNELS.TERMINAL_CREATE, (_ev, req: TerminalCreateRequest) =>
+      this.terminals.create(root(req?.cwd), Number(req?.cols) || 80, Number(req?.rows) || 24),
+    );
+    ipcMain.handle(IPC_CHANNELS.TERMINAL_WRITE, (_ev, id: string, data: string) => this.terminals.write(id, data));
+    ipcMain.handle(IPC_CHANNELS.TERMINAL_RESIZE, (_ev, id: string, cols: number, rows: number) =>
+      this.terminals.resize(id, cols, rows),
+    );
+    ipcMain.handle(IPC_CHANNELS.TERMINAL_KILL, (_ev, id: string) => this.terminals.kill(id));
+    ipcMain.handle(IPC_CHANNELS.TERMINAL_LIST, () => this.terminals.list());
+    ipcMain.handle(IPC_CHANNELS.TERMINAL_SCROLLBACK, (_ev, id: string) => this.terminals.scrollback(id));
+
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_SNAPSHOT, () => {
+      const snap = this.plugins.snapshot();
+      syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+      return snap;
+    });
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_SET_ENABLED, (_ev, id: string, enabled: boolean) => {
+      this.plugins.setEnabled(id, Boolean(enabled));
+      return this.pluginsSnapshotChanged();
+    });
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_REGISTER, (_ev, id: string) => {
+      this.plugins.register(id);
+      return this.pluginsSnapshotChanged();
+    });
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_REMOVE, async (_ev, id: string) => {
+      const win = this.pluginUiWindows.get(id);
+      if (win && !win.isDestroyed()) win.destroy();
+      await this.plugins.remove(id);
+      return this.pluginsSnapshotChanged();
+    });
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_OPEN_DIR, async (_ev, id?: string) => {
+      const info = id ? this.plugins.list().find((p) => p.id === id) : undefined;
+      const dir = info && fs.existsSync(info.dir) ? info.dir : this.plugins.pluginsDir;
+      await shell.openPath(dir);
+    });
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_OPEN_UI, (_ev, id: string) => this.openPluginUi(id));
+    ipcMain.handle(IPC_CHANNELS.PLUGINS_CREATE_CONTEXT, (): PluginCreateContext => {
+      const dataDir = this.getDataDir();
+      const specPath = path.join(resolveResourcePath('plugin-template'), 'PLUGIN-SPEC.md');
+      return {
+        dataDir,
+        pluginsDir: this.plugins.pluginsDir,
+        prompt: buildCreatePluginPrompt(dataDir),
+        systemPrompt: [
+          'You are creating a local Skein plugin.',
+          `The Skein plugin specification is at ${specPath}; the example plugin is ${resolveResourcePath('plugin-template')}. Read them before writing files.`,
+          `You have full access to ${this.plugins.pluginsDir}, ${this.plugins.registryPath} and ${this.plugins.settingsPath}.`,
+          'Never read or write ~/.agents, %APPDATA%\\Block\\goose, ~/.config/goose, the key vault, provider config or any API keys; secrets are never put into plugin files.',
+        ].join('\n'),
+      };
+    });
+  }
+
   public registerIpc(): void {
     if (this.ipcRegistered) return;
     this.ipcRegistered = true;
+    this.registerWorkspaceToolsIpc();
 
     // Window controls
     ipcMain.handle(IPC_CHANNELS.WINDOW_MINIMIZE, () => {

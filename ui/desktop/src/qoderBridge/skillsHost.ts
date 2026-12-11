@@ -295,6 +295,30 @@ export function getSkill(
  * Syncs enabled global skills into the isolated GOOSE_PATH_ROOT/config/skills/<slug>/ directory
  * so Goose's native load_skill tool discovers only enabled skills without touching user home dirs.
  */
+export interface ExtraSkillSource {
+  slug: string;
+  dirPath: string;
+}
+
+/** Goose addresses a skill by its front-matter name; plugin skills are renamed to their `<id>-<skill>` slug. */
+export function withSkillName(md: string, slug: string): string {
+  const body = md.replace(/^\uFEFF/, '');
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(body);
+  if (!fm) return `---\nname: ${slug}\ndescription: ${slug}\n---\n\n${body}`;
+  const lines = fm[1].split(/\r?\n/);
+  const idx = lines.findIndex((l) => /^name\s*:/.test(l));
+  if (idx >= 0) lines[idx] = `name: ${slug}`;
+  else lines.unshift(`name: ${slug}`);
+  return `---\n${lines.join('\n')}\n---${body.slice(fm[0].length)}`;
+}
+
+let extraSkillSources: () => ExtraSkillSource[] = () => [];
+
+/** Plugins register their skill folders here so every sync keeps them next to the pack skills. */
+export function setExtraSkillSources(provider: () => ExtraSkillSource[]): void {
+  extraSkillSources = provider;
+}
+
 export function syncSkillsToGooseRoot(dataDir: string, gooseRoot?: string): void {
   if (!gooseRoot || !gooseRoot.trim()) return;
   const targetRoot = getGooseConfigSkillsDir(gooseRoot.trim());
@@ -302,6 +326,21 @@ export function syncSkillsToGooseRoot(dataDir: string, gooseRoot?: string): void
 
   const globalSkills = listSkills(dataDir).filter((s) => s.source === 'global');
   const enabledSlugs = new Set<string>();
+
+  for (const extra of extraSkillSources()) {
+    const srcMd = path.join(extra.dirPath, 'SKILL.md');
+    if (!fs.existsSync(srcMd)) continue;
+    enabledSlugs.add(extra.slug);
+    const destDir = path.join(targetRoot, extra.slug);
+    const destMd = path.join(destDir, 'SKILL.md');
+    const srcContent = withSkillName(fs.readFileSync(srcMd, 'utf8'), extra.slug);
+    const existing = fs.existsSync(destMd) ? fs.readFileSync(destMd, 'utf8') : null;
+    if (existing !== srcContent) {
+      fs.rmSync(destDir, { recursive: true, force: true });
+      copyDirRecursive(extra.dirPath, destDir);
+      writeUtf8NoBom(destMd, srcContent);
+    }
+  }
 
   for (const skill of globalSkills) {
     if (!skill.enabled) continue;

@@ -11,6 +11,9 @@ import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { HooksOverview, useHooksCounter } from '../components/HooksPanels';
 import { Toggle } from '../components/Toggle';
+import { PluginsPanel } from '../components/PluginsPanel';
+import { startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
+import type { PluginsSnapshot } from '../../shared/plugins';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 
@@ -171,6 +174,7 @@ export const MyAttentionView: React.FC = () => {
 };
 
 export const ExtensionsView: React.FC = () => {
+  const plugins = usePluginsSnapshot();
   const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const tab = useAppStore((s) => s.extensionsTab);
@@ -179,6 +183,14 @@ export const ExtensionsView: React.FC = () => {
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const activeCwd = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
 
+  const [pluginsOverride, setPluginsOverride] = useState<PluginsSnapshot | null>(null);
+  const pluginsSnapshot = pluginsOverride ?? plugins.snapshot;
+  useEffect(() => {
+    setPluginsOverride(null);
+  }, [plugins.snapshot]);
+  useEffect(() => {
+    if (tab === 'plugins') void plugins.reload();
+  }, [tab, plugins.reload]);
   const [query, setQuery] = useState('');
   const [packFilter, setPackFilter] = useState<string>('all');
   const [realSkills, setRealSkills] = useState<SkillDescriptor[]>([]);
@@ -245,7 +257,7 @@ export const ExtensionsView: React.FC = () => {
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '14px 28px', overflowY: 'auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 18 }}>
-          {(['connectors', 'skills', 'hooks'] as const).map((k) => (
+          {(['connectors', 'skills', 'plugins', 'hooks'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -257,7 +269,13 @@ export const ExtensionsView: React.FC = () => {
                 color: tab === k ? 'var(--text-primary)' : 'var(--text-muted)',
               }}
             >
-              {k === 'connectors' ? t('views.extensionsConnectors') : k === 'skills' ? t('views.extensionsSkills') : t('hooks.tab')}
+              {k === 'connectors'
+                ? t('views.extensionsConnectors')
+                : k === 'skills'
+                  ? t('views.extensionsSkills')
+                  : k === 'plugins'
+                    ? `${t('tools.pluginsSection')}${pluginsSnapshot ? ` ${pluginsSnapshot.plugins.length}` : ''}`
+                    : t('hooks.tab')}
             </button>
           ))}
         </div>
@@ -312,7 +330,29 @@ export const ExtensionsView: React.FC = () => {
               </button>
             </>
           )}
-          {tab !== 'hooks' && (
+          {tab === 'plugins' && (
+            <>
+              <span className="qv-btn" data-testid="plugins-counter" style={{ height: 32 }}>
+                {pluginsSnapshot ? `${pluginsSnapshot.plugins.filter((p) => p.enabled).length} / ${pluginsSnapshot.plugins.length}` : '…'}
+              </span>
+              <button type="button" className="qv-btn" data-testid="plugins-refresh" style={{ height: 32 }} onClick={() => void plugins.reload()}>
+                {t('tools.refresh')}
+              </button>
+              <button type="button" className="qv-btn" data-testid="plugins-open-dir" style={{ height: 32 }} onClick={() => void window.qoder.plugins.openDir()}>
+                Open folder
+              </button>
+              <button
+                type="button"
+                className="qv-btn qv-btn-accent"
+                data-testid="plugins-create-btn"
+                style={{ height: 32 }}
+                onClick={() => void startCreatePluginTask().catch((err) => pushToast(String(err), 'error'))}
+              >
+                {t('tools.createPlugin')}
+              </button>
+            </>
+          )}
+          {tab !== 'hooks' && tab !== 'plugins' && (
           <button
             type="button"
             data-testid={tab === 'skills' ? 'skills-create-btn' : 'connectors-add-btn'}
@@ -396,7 +436,9 @@ export const ExtensionsView: React.FC = () => {
           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('views.extensionsBannerSub')}</div>
         </div>
 
-        {tab === 'hooks' ? (
+        {tab === 'plugins' ? (
+          <PluginsPanel snapshot={pluginsSnapshot} error={plugins.error} onChanged={setPluginsOverride} />
+        ) : tab === 'hooks' ? (
           <HooksOverview activeCwd={activeCwd} />
         ) : tab === 'connectors' ? (
           <McpConnectorsPanel
