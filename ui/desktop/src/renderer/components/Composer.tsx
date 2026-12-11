@@ -747,6 +747,7 @@ export const Composer: React.FC<ComposerProps> = ({
             <button
               type="button"
               aria-label="Composer options"
+              data-testid="composer-plus-btn"
               onClick={() => {
                 setPlusSubmenu(null);
                 setOpenMenu(openMenu === 'plus' ? null : 'plus');

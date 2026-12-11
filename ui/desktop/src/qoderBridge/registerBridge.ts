@@ -2334,6 +2334,7 @@ class QoderBridgeRuntime {
           unread: false,
           archived: false,
           isSideTask: meta.isSideTask,
+          ...s18MetaFields(meta),
           systemPrompt: meta.systemPrompt,
           allowedTools: meta.allowedTools,
           modelId: meta.modelId,
