@@ -168,3 +168,17 @@
 
 Новых кнопок без действия нет. На экране New Task `/compact` и `/clear` в палитре не показываются: там нечего сжимать и очищать.
 
+## S16-3.3 — Workspace tools и плагины
+
+| Экран / Компонент | Добавлено | Что делает | Проверка |
+|---|---|---|---|
+| Заголовок окна | Files, Terminal, More tools | Открывают Workspace files, терминал, поповер Tools | E2E `tools` |
+| Поповер Tools | Open workspace files, Open terminal, More tools, Create plugin, точки входа плагинов | Панель файлов; терминал; раскрытие списка; новая задача Create plugin; UI плагина | E2E `tools`, `create-plugin`, `plugin-host` |
+| Workspace files | Строка папки/файла, поиск, Refresh, Close | Раскрытие папки, превью файла, фильтр по имени, перечитать дерево, закрыть панель | E2E `files` |
+| Превью файла | Open with default app, Reveal in Explorer, Copy path, × | `shell.openPath`, `shell.showItemInFolder`, путь в буфер, закрыть превью | E2E `files` (вызовы `shell` перехвачены) |
+| Терминал | Вкладка, × вкладки, +, корзина, свернуть/развернуть, закрыть, ручка высоты | Переключить; завершить дерево процессов; новый PowerShell; завершить активный; свернуть; завершить все и закрыть; изменить высоту | E2E `terminal` |
+| `Extensions → Plugins` | Счётчик, Refresh, Open folder, Create plugin | Число включённых и всех; перечитать; открыть папку плагинов; новая задача Create plugin | E2E `plugin-host` |
+| Строка плагина | Тумблер, Open UI, папка, удалить (с подтверждением), Register | Вкл/выкл навыков, MCP и хуков; окно UI в песочнице; открыть папку; в корзину и из реестра; добавить в реестр | E2E `plugin-host`, unit `pluginsHost` |
+| Composer → «+» → Plugin | Точки входа и команды плагинов, Manage plugins, Create plugin | Вставить промпт; открыть вкладку Plugins; новая задача Create plugin | unit `pluginsHost` (данные), вручную |
+
+Новых кнопок без действия нет. Карточек Open built-in browser и Open Side task нет: в Skein их нечем открыть. Open UI показывается, только если у плагина есть `ui/index.html`. У невалидного выключенного плагина тумблер неактивен, причина выводится под строкой.

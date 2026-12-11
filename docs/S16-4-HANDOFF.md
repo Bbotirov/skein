@@ -1,4 +1,4 @@
-# Handoff: S16-3 / S16-3.1 / S16-3.2 → S16-4 (Skein на Goose Desktop v1.62.0)
+# Handoff: S16-3 / S16-3.1 / S16-3.2 / S16-3.3 → S16-4 (Skein на Goose Desktop v1.62.0)
 
 Дата: 2026-12-10
 Автор: Bbotirov
@@ -37,6 +37,17 @@
   - Хуки: `SubagentStart/Stop` Goose не эмитит; для параллельных задач (п. 5) журнал хуков общий, разделение по `session_id` уже есть.
   - `contextPercent` в store только растёт (максимум из `usage_update`). После компакции индикатор не уменьшается — кандидат на исправление вместе с plan mode.
   - Пустые сессии Goose не попадают в `sessions.list()` до первого сообщения.
+
+## 1.3 Состояние после S16-3.3 (Workspace tools и плагины)
+
+- Сделано: кнопки Files/Terminal/More tools и поповер Tools, панель Workspace files, терминал на `node-pty`, Create plugin, плагин-хост (`<dataDir>/plugins`, `installed_plugins.json`, `enabledPlugins`) с вкладкой `Extensions → Plugins`, шаблоном и UI в песочнице. Подробности: `docs/S16-REPORT.md` §13.
+- Новые проверки: `pnpm run test:s16-3-3-e2e` (сценарии `tools`, `files`, `terminal`, `create-plugin`, `plugin-host`; фильтр `S16_33_ONLY`, `S16_33_KEEP_TMP=1`). Unit: `workspaceTools.test.ts`, `pluginsHost.test.ts`.
+- Что учесть в S16-4:
+  - Перезапустить на разблокированном экране три desktop-сценария, которые в S16-3.3 не прошли из-за заблокированной станции: `S16_3_ONLY=notepad`, `S16_31_ONLY=frames`, `S16_32_ONLY=diffuse-frame`.
+  - Нет моста MCP Apps для UI плагина (KNOWN-EXCLUSIONS п. 14). Если он нужен, нужен preload окна плагина с узким API: вызов инструмента своего MCP и отправка промпта в задачу.
+  - MCP плагина подключается при создании сессии. Чтобы тумблер действовал на открытую задачу, нужен перезапуск её сессии.
+  - `node-pty` — нативный модуль вне бандла. При упаковке (`electron-forge make`) проверить, что `node_modules/node-pty` с prebuild попадает в asar-unpacked.
+  - Песочницы путей в Goose нет: границы задачи Create plugin держатся на системной инструкции.
 
 ## 2. Скоуп S16-4 (из `Qoder-vibe/prompts/S16-AGENT-PARITY.md` §4, §7.4)
 

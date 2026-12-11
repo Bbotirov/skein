@@ -1,6 +1,6 @@
-# Отчёт S16-1 / S16-2 / S16-3 / S16-3.1 / S16-3.2: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
+# Отчёт S16-1 / S16-2 / S16-3 / S16-3.1 / S16-3.2 / S16-3.3: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
 
-Дата: 2026-12-10  
+Дата: 2026-12-11  
 Автор: `Bbotirov`  
 Репозиторий: `C:\Users\user\Desktop\Agent-Workspace\qoder-goose-shell`  
 Базовый проект (upstream): `aaif-goose/goose` (тег `v1.62.0`, лицензия **Apache-2.0**)
@@ -371,3 +371,67 @@ Hygiene во всех E2E:
 - **Заголовок задачи брался из всего текста запроса**, включая инструкции чипов. Теперь берётся первая строка.
 - **Процент контекста от Goose (`usage_update`) только растёт.** Store берёт максимум, поэтому после `/compact` индикатор не уменьшается до следующего большего значения. Поповер показывает не меньше суммы своих оценок.
 - **Flaky unit `githubUpdater.install.test.ts`** (исходный тест Goose): один раз упал при параллельном прогоне всего vitest, отдельно проходит 3/3. К S16-3.2 не относится.
+
+## 13. S16-3.3: Workspace tools и плагины (блоки A–E)
+
+Коммиты (без push): `315d1b1` (A), `b9bc7e0` (B), `82b9b5b` (C), `d8ff00c` (D), `d5ab88c` (E), затем коммит документации. Работа делалась одним проходом, и коммиты разложены по файлам блоков. Общие файлы (`ipc.ts`, `preload.ts`, `App.tsx`, `appStore.ts`, i18n, CSS) вошли в коммит A, мост `registerBridge.ts` — в E. Поэтому промежуточные коммиты A–D по отдельности не собираются. Все проверки ниже выполнены на финальном дереве.
+
+### 13.1 Что сделано
+
+- **A. Кнопки в заголовке и поповер Tools.** Справа в заголовке три кнопки: Files (Ctrl+Alt+E), Terminal (Ctrl+Shift+J) и More tools. Поповер повторяет карточки Qoder: иконка, название, сочетание клавиш. Карточек три: Open workspace files, Open terminal, More tools. More tools раскрывает Create plugin и глобальные точки входа включённых плагинов. Поповер закрывается по Esc и клику мимо. Карточек Open built-in browser и Open Side task нет: в Skein их нечем открыть. Заглушки «No apps are available» тоже нет. Сочетания добавлены в `Settings → Shortcuts`.
+- **B. Workspace files.** Панель слева от чата внутри основной области. Открыта она или нет, запоминается для каждой задачи (`localStorage`, ключ `skein.filesPanelByTask`). Дерево строится по cwd задачи, а без задачи — по папке выбранного workspace или `default-cwd`. Папки загружаются по раскрытию. Есть поиск по имени (до 200 совпадений) и обновление. Скрыты `.git`, `node_modules`, `out`, `dist`, `.vite`, `.next`, `.turbo`, `.cache`, `__pycache__`, `.venv`, `target` и бинарные файлы по расширению, внизу показано число скрытых. Папки идут первыми. Текст до 512 КБ открывается только для чтения с подсветкой Shiki, картинка до 8 МБ — превью, бинарный файл — пометка. Кнопки: Open with default app, Reveal in Explorer, Copy path. Путь за пределы корня отклоняется в main, записи из дерева нет.
+- **C. Терминал.** Нижняя панель с вкладками, изменением высоты (120–720 px), сворачиванием и закрытием. Работает на `node-pty` 1.1.0 (N-API prebuild, ConPTY) и `@xterm/xterm` 6 + `@xterm/addon-fit`. На Windows запускается `powershell.exe -NoLogo` в cwd активной задачи. Ctrl+C копирует выделение, Ctrl+V вставляет, история команд работает в пределах сессии PowerShell. Закрыть вкладку, закрыть панель или выйти из приложения — это `taskkill /PID <pid> /T /F` для всего дерева процессов. Запасной вариант на `child_process` с пометкой «limited terminal» включается, только если `node-pty` не загрузился. Агент терминалом не управляет. После перезагрузки окна вкладки живых терминалов подхватываются из main без дублей вывода: у каждого куска вывода есть номер.
+- **D. Create plugin.** Кнопка есть в `Extensions → Plugins` и в More tools. Создаётся новая задача, старая остаётся. cwd задачи — `<dataDir>/plugins`, режим Full access. Команда из спецификации подставлена в композер, фокус в нём, сама она не отправляется. Задача получает системную инструкцию: путь к `PLUGIN-SPEC.md` и шаблону, полный доступ к `<dataDir>/plugins/**`, реестру и `settings.json`. Запрещено трогать `~/.agents`, `%APPDATA%\Block\goose`, `~/.config/goose`, хранилище ключей и конфиг провайдеров.
+- **E. Плагин-хост.** Плагин лежит в `<dataDir>/plugins/<id>/`: `plugin.json` (name, version, description, entrypoints, skills, commands, hooks, mcp, ui), `skills/<skill>/SKILL.md`, `hooks/hooks.json`, `mcp/` (stdio), `ui/index.html`. Реестр — `<dataDir>/plugins/installed_plugins.json`, включённые — `enabledPlugins` в `<dataDir>/settings.json`. Оба файла UTF-8 без BOM, чужие ключи `settings.json` сохраняются.
+  - **Проверка манифеста.** id и имя совпадают с папкой, версия semver, есть описание. Точки входа: `global`/`chat`, `open-ui`/`prompt`. Указанные навыки, команды, путь UI и скрипт MCP существуют внутри плагина. Ключи в `mcp.env` запрещены: «Keys come from the environment or the vault, never from plugin.json». Невалидный плагин включить нельзя, ошибки видны в строке плагина.
+  - **Вкладка `Extensions → Plugins`.** Счётчик, список, тумблер, Open UI (только если у плагина есть UI), открыть папку, удалить (папка уходит в корзину, запись — из реестра), Register для папки вне реестра, Create plugin. Discover и маркетплейса нет.
+  - **Навыки** включённого плагина копируются в изолированный `<GOOSE_PATH_ROOT>/config/skills/<id>-<skill>/` с переименованием `name:` и удаляются при выключении.
+  - **MCP** плагина добавляется к каждой новой сессии как `plugin-<id>`. Команда `node` запускается через Node внутри Electron, `${PLUGIN_ROOT}` и относительные пути раскрываются.
+  - **Hooks** копируются в `<GOOSE_PATH_ROOT>/.agents/plugins/skein-plugin-<id>/`, только если задан изолированный `GOOSE_PATH_ROOT`. Иначе вкладка показывает причину и ничего не пишет.
+  - **UI** открывается в отдельном окне: `sandbox`, `contextIsolation`, без `nodeIntegration`, свой partition. Запросы за пределы папки плагина блокируются, `window.open` запрещён.
+  - **Шаблон** `resources/plugin-template/`: навык `echo-helper`, MCP-сервер без зависимостей с инструментом `echo`, UI-панель и `PLUGIN-SPEC.md`.
+  - **Точки входа в чате и команды** плагина — в Composer: «+» → Plugin. Пункт «Explore more plugins» заменён на Manage plugins и Create plugin.
+
+### 13.2 Проверки (финальный код)
+
+| Проверка | Результат |
+|---|---|
+| `pnpm run typecheck` | 0 ошибок |
+| `pnpm run build` | ok, `node-pty` вынесен в external main-бандла |
+| `vitest run` | 48 файлов passed, 2 skipped; 295 passed / 19 skipped (314) |
+| Новые unit | `workspaceTools.test.ts`: сортировка, скрытые каталоги, выход за корень, поиск, виды превью, PTY-хост на фейковом модуле (cwd, ввод, resize, seq, scrollback, exit, killAll, запасной режим). `pluginsHost.test.ts`: шаблон валиден, разбор каждого битого поля, нормализация реестра и `enabledPlugins`, без BOM, полный цикл register → enable (hooks, MCP, синхронизация и переименование навыка) → disable → remove, хуки без `GOOSE_PATH_ROOT`, текст команды Create plugin, `withSkillName` |
+| `test:s16-3-3-e2e` | 5/5 (`tools`, `files`, `terminal`, `create-plugin`, `plugin-host`) + Phase B + hygiene PASS |
+| `test:s16-e2e` | 5/5 + hygiene PASS |
+| `test:s16-2-e2e` | 8/8 + Phase B + hygiene PASS |
+| `test:s16-3-e2e` | 7/8 + Phase B + hygiene PASS; `notepad` не прошёл, причина ниже |
+| `test:s16-31-e2e` | `subagents` + Phase B + hygiene PASS; `frames` не прошёл, причина ниже |
+| `test:s16-3-2-e2e` | 7/8 + Phase B + hygiene PASS; `diffuse-frame` не прошёл, причина ниже |
+
+**Три сценария, которым нужен живой рабочий стол, не прошли:** `notepad` (UIA читает Блокнот), `frames` (пиксель рамки с экрана) и `diffuse-frame` (Esc через `SendKeys`). Во время прогона станция была заблокирована: запущен `LogonUI.exe`, снимок экрана возвращал 0,0,0, ввод в сессию не доходил. Эти сценарии не трогают код S16-3.3. Их нужно перезапустить на разблокированном экране: `S16_3_ONLY=notepad`, `S16_31_ONLY=frames`, `S16_32_ONLY=diffuse-frame`.
+
+Что проверяет E2E S16-3.3 (mock OpenAI-совместимого сервера, настоящий `goose.exe`, изолированный `GOOSE_PATH_ROOT`):
+- **tools:** три кнопки, ровно три карточки с сочетаниями клавиш, нет «No apps are available». Поповер закрывается по Esc и клику мимо. Каждая карточка и каждая кнопка открывают свою панель.
+- **files:** Ctrl+Alt+E. Папки первыми, `node_modules`, `dist`, `tool.exe` скрыты. Раскрытие `src` и поиск `math` находят вложенный файл. Превью `app.ts` подсвечено Shiki, `pixel.png` показан как картинка. Copy path кладёт абсолютный путь в буфер, Reveal и Open default вызывают `shell` (в тесте вызовы перехвачены). Открытая панель возвращается вместе с задачей, а экран New Task её не показывает.
+- **terminal:** терминал на `node-pty`, cwd равен папке задачи. Видны приглашение PowerShell и `echo SKEIN_TERM_OK`. `cd term-sub` меняет `Get-Location`, ↑ возвращает прошлую команду. Вторая вкладка, сворачивание, повторное открытие по Ctrl+Shift+J. После закрытия оба PID и их дочерние процессы завершены, `terminal.list()` пуст.
+- **create-plugin:** More tools → Create plugin открывает новую задачу. Команда в композере совпадает со спецификацией, пути подставлены, фокус в композере, mock ничего не получил до Send. После Send cwd новой задачи равен `<dataDir>/plugins`, старая задача на месте.
+- **plugin-host:** агент (mock) по подтверждению пишет плагин `notes-echo`, реестр и `settings.json` через инструмент `write` Goose. Вкладка Plugins показывает плагин включённым и валидным. В новой задаче модели предложен инструмент `plugin-notes-echo__echo`, он вернул `PLUGIN_ECHO:S16_33_PING`. `load_skill` загрузил `notes-echo-notes-helper` с нашим текстом. После выключения пропали инструмент и копия навыка, `enabledPlugins` пуст. Open UI открывает окно `file:…/ui/index.html` без `require` и `window.qoder`, кнопка в нём работает. Глобальная точка входа в More tools открывает тот же UI. Битый плагин показывает ошибки имени и ключей в env, предлагает Register и удаляется. **Phase B:** после перезапуска плагин зарегистрирован и включён.
+- **hygiene:** 0 ошибок консоли и страницы. Не осталось `goose.exe`, терминальных процессов и процессов `server.mjs` плагина. JSON плагинов, `settings.json` и `config.yaml` без BOM. `%APPDATA%\Block\goose`, `~/.config/goose`, `~/.agents` и `qoder-vibe-app` не изменились.
+
+### 13.3 Скриншоты
+
+| Файл | Что на нём |
+|---|---|
+| [S16-33-01-tools-popover.png](./shots/S16-33-01-tools-popover.png) | Кнопки в заголовке и поповер: три карточки, раскрытый More tools с Create plugin |
+| [S16-33-02-workspace-files.png](./shots/S16-33-02-workspace-files.png) | Workspace files: дерево задачи и превью `app.ts` с подсветкой |
+| [S16-33-03-terminal.png](./shots/S16-33-03-terminal.png) | Терминал PowerShell: `echo SKEIN_TERM_OK`, `cd term-sub`, новый cwd |
+| [S16-33-04-create-plugin-chat.png](./shots/S16-33-04-create-plugin-chat.png) | Новая задача Create plugin, команда в композере |
+| [S16-33-05-plugins-list.png](./shots/S16-33-05-plugins-list.png) | `Extensions → Plugins`: `notes-echo` включён, чипы skill/MCP/command/UI |
+| [S16-33-06-plugin-ui.png](./shots/S16-33-06-plugin-ui.png) | UI плагина в изолированном окне после нажатия Echo |
+| [S16-33-07-plugin-validation.png](./shots/S16-33-07-plugin-validation.png) | Битый плагин с ошибками манифеста и кнопкой Register |
+
+### 13.4 Найдено по ходу
+
+- **`node-pty` 1.1.0 ставится без сборки.** В пакете есть N-API prebuild для win32-x64 с ConPTY, он работает в Electron 45 без `electron-rebuild`. pnpm без разрешения не запускает install-скрипт, поэтому `node-pty` добавлен в `allowBuilds` (`ui/pnpm-workspace.yaml`). Модуль вынесен из бандла main (`vite.main.config.mts`, `scripts/build-all.mjs`).
+- **Новая задача без сообщений не видна в `sessions.list()`**, как и после `/clear` (S16-3.2). E2E берёт id задачи из Sidebar и сверяет cwd после первого хода.
+- **Длинная строка в xterm переносится по ширине панели.** Проверки вывода в E2E склеивают последние строки.
+- **В шаблоне UI был лишний закрывающий `</output>`.** Найден при проверке E2E и исправлен.

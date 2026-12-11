@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
-Последнее обновление: 2026-12-10  
-Текущий этап: **S16-3.1 завершён (субагенты + рамка мониторов, все проверки зелёные); следующий — S16-3.2 / S16-4**  
+Последнее обновление: 2026-12-11  
+Текущий этап: **S16-3.3 завершён (Workspace tools, терминал, плагины; E2E S16-3.3 5/5); следующий — S16-4**  
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -99,6 +99,14 @@
 - `f8bdd03`, `f181964` — `S16-3 H: computer-use UIA MCP, global Esc for HUD, computercontroller on by default, Notepad E2E; settle and restore Notepad session state`
 - `9c857db` — `fix(sessions): make delete safe against in-flight snapshot and load`
 - Коммит отчётов S16-3 и handoff S16-4.
+
+### S16-3.3
+- `315d1b1` — блок A: кнопки Files / Terminal / More tools и поповер Tools, Ctrl+Alt+E / Ctrl+Shift+J
+- `b9bc7e0` — блок B: панель Workspace files (только чтение)
+- `82b9b5b` — блок C: терминал на `node-pty` + xterm
+- `d8ff00c` — блок D: Create plugin
+- `d5ab88c` — блок E: плагин-хост, вкладка Plugins, шаблон, E2E `test:s16-3-3-e2e`
+- Коммит отчётов S16-3.3.
 
 ## Следующий этап (S16-4)
 
