@@ -78,6 +78,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
             type="button"
             className="qv-btn"
             disabled={!activePath || checking}
+            title={activePath ? undefined : 'Open a task in a workspace first'}
             onClick={() => void runCheck()}
           >
             <RefreshCw size={13} /> {checking ? 'Checking…' : 'Check active repo'}
@@ -89,7 +90,9 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
             desc={
               scan
                 ? `Branch: ${scan.gitBranch || '(non-git)'} • Modified entries: ${scan.gitDirtyCount}`
-                : 'Click "Check active repo" to inspect current branch and working tree status'
+                : !activePath
+                  ? 'Open a task in a workspace to check its repository'
+                  : 'Click "Check active repo" to inspect current branch and working tree status'
             }
             last
           >
@@ -243,6 +246,7 @@ export const WorkspaceIndexSettingsPanel: React.FC<SettingsPanelProps> = ({ sett
             type="button"
             className="qv-btn qv-btn-accent"
             disabled={!activePath || scanning || !settings.workspaceIndex.enabled}
+            title={!activePath ? 'Open a task in a workspace first' : !settings.workspaceIndex.enabled ? 'Workspace indexing is turned off' : undefined}
             onClick={() => void handleReindex()}
           >
             <Database size={13} /> {scanning ? 'Indexing…' : 'Re-index now'}
@@ -255,7 +259,9 @@ export const WorkspaceIndexSettingsPanel: React.FC<SettingsPanelProps> = ({ sett
             desc={
               scan
                 ? `Indexed ${scan.indexedFiles} file(s) (${Math.round(scan.totalBytes / 1024)} KB) • Scanned ${new Date(scan.scannedAt).toLocaleTimeString()}`
-                : settings.workspaceIndex.enabled
+                : !activePath
+                  ? 'Open a task in a workspace to index it'
+                  : settings.workspaceIndex.enabled
                   ? 'Click "Re-index now" to count local files and refresh index stats'
                   : 'Workspace indexing is currently disabled'
             }

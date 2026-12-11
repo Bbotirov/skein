@@ -445,7 +445,10 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                     <button
                       type="button"
                       className="qv-btn"
+                      aria-label={t('settings.models.deleteProvider', { name: p.label })}
+                      title={t('settings.models.deleteProvider', { name: p.label })}
                       onClick={async () => {
+                        if (!window.confirm(t('settings.models.deleteProviderConfirm', { name: p.label }))) return;
                         await window.qoder.models.deleteProvider(p.id);
                         const next = await window.qoder.models.list();
                         setSafeProviders(next.providers);
@@ -566,7 +569,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               onChange={(e) => void update({ profile: { displayName: e.target.value } })}
             />
           </SettingRow>
-          <SettingRow title="Reset all settings" desc="Restore factory defaults for local Qoder (vibe)" last>
+          <SettingRow title="Reset all settings" desc="Restore factory defaults for this Skein install" last>
             <button type="button" className="qv-btn" onClick={() => void reset()}>
               {t('common.resetDefaults')}
             </button>
@@ -615,7 +618,13 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.archived')}</h1>
           {archived.length > 0 && (
-            <button type="button" className="qv-btn" onClick={clearArchivedTasks}>
+            <button
+              type="button"
+              className="qv-btn"
+              onClick={() => {
+                if (window.confirm(t('common.confirmClearArchived', { count: archived.length }))) clearArchivedTasks();
+              }}
+            >
               <Trash2 size={14} /> {t('common.clearAll')}
             </button>
           )}

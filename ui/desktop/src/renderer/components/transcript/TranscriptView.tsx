@@ -23,10 +23,12 @@ export interface TranscriptViewHandle {
 export interface TranscriptViewProps {
   messages: TranscriptMessage[];
   sessionId?: string;
+  /** Called when the reader scrolls away from the newest message or comes back to it. */
+  onAwayFromBottomChange?: (away: boolean) => void;
 }
 
 export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptViewProps>(
-  ({ messages, sessionId }, ref) => {
+  ({ messages, sessionId, onAwayFromBottomChange }, ref) => {
     const parentRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
     const layoutWideSplit = useAppStore((s) => s.layoutWideSplit);
@@ -82,6 +84,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
     const scrollToBottom = () => {
       if (messages.length === 0) return;
       stickToBottomRef.current = true;
+      onAwayFromBottomChange?.(false);
       virtualizer.scrollToIndex(messages.length - 1, { align: 'end' });
       const el = parentRef.current;
       if (el) {
@@ -155,7 +158,9 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
       const el = parentRef.current;
       if (!el) return;
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      stickToBottomRef.current = distanceFromBottom < 80;
+      const atBottom = distanceFromBottom < 80;
+      if (atBottom !== stickToBottomRef.current) onAwayFromBottomChange?.(!atBottom);
+      stickToBottomRef.current = atBottom;
     };
 
     return (

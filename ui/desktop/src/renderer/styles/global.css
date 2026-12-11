@@ -571,6 +571,12 @@ a:hover {
   transform: scale(1.06);
 }
 
+/* The terminal panel's bar sits in the bottom-right corner, under the floating "?".
+   While the panel is shown, Help stays reachable from the title-bar Help menu. */
+body:has(.terminal-panel) .help-fab {
+  display: none;
+}
+
 /* Matrix Thinking Indicator */
 @keyframes matrix-blink {
   0%,

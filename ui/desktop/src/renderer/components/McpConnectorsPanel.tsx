@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu } from 'lucide-react';
 import type { McpServerStatus } from '../../shared/mcp';
 import { Toggle } from './Toggle';
@@ -17,6 +18,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   onToggleAdd,
   showHeaderBar = true,
 }) => {
+  const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const [servers, setServers] = useState<McpServerStatus[]>([]);
   const [internalShowAdd, setInternalShowAdd] = useState(false);
@@ -314,7 +316,10 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                       className="qv-btn"
                       style={{ height: 28, padding: '0 8px', color: 'var(--danger-soft)' }}
                       title={`Remove ${srv.name}`}
-                      onClick={async () => setServers(await window.qoder.mcp.removeServer(srv.name))}
+                      onClick={async () => {
+                        if (!window.confirm(t('common.confirmRemoveServer', { name: srv.name }))) return;
+                        setServers(await window.qoder.mcp.removeServer(srv.name));
+                      }}
                     >
                       <Trash2 size={13} />
                     </button>

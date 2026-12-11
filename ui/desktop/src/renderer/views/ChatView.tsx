@@ -18,12 +18,14 @@ import { TranscriptView, type TranscriptViewHandle } from '../components/transcr
 export const ChatView: React.FC = () => {
   const { t } = useTranslation();
   const transcriptRef = useRef<TranscriptViewHandle>(null);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
   const chatDropDepthRef = useRef(0);
   const [chatDragOver, setChatDragOver] = useState(false);
 
   const navigate = useAppStore((s) => s.navigate);
   const tasks = useSessionStore((s) => s.tasks);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
+  useEffect(() => setAwayFromBottom(false), [activeTaskId]);
   const createTask = useSessionStore((s) => s.createTask);
   const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
   const stopTask = useSessionStore((s) => s.stopTask);
@@ -144,7 +146,7 @@ export const ChatView: React.FC = () => {
               position: 'relative',
             }}
           >
-            <TranscriptView ref={transcriptRef} messages={task.messages} sessionId={task.id} />
+            <TranscriptView ref={transcriptRef} messages={task.messages} sessionId={task.id} onAwayFromBottomChange={setAwayFromBottom} />
             {chatDragOver && (
               <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
                 <Upload size={22} style={{ color: 'var(--accent)' }} />
@@ -165,7 +167,7 @@ export const ChatView: React.FC = () => {
               contextPercent={task.contextPercent}
               onSend={(prompt, attachments) => sendMessageToTask(task.id, prompt, attachments)}
               onStop={() => stopTask(task.id)}
-              onScrollToBottom={() => transcriptRef.current?.scrollToBottom()}
+              onScrollToBottom={awayFromBottom ? () => transcriptRef.current?.scrollToBottom() : undefined}
               onCompact={() => contextActions.compact()}
               onClear={() => void contextActions.clear()}
             />

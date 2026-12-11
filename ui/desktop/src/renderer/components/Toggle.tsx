@@ -1,4 +1,7 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
+
+/** Id of the visible title of the row a toggle sits in, so the switch has an accessible name. */
+export const ToggleLabelContext = createContext<string | undefined>(undefined);
 
 export interface ToggleProps {
   checked: boolean;
@@ -15,12 +18,14 @@ export const Toggle: React.FC<ToggleProps> = ({
   ariaLabel,
   testId,
 }) => {
+  const labelledBy = useContext(ToggleLabelContext);
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel}
+      aria-labelledby={ariaLabel ? undefined : labelledBy}
       data-testid={testId}
       disabled={disabled}
       className="qv-toggle"

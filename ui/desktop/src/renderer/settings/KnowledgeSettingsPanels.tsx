@@ -87,6 +87,7 @@ export const MemoryAndRulesPanel: React.FC<{
 
   const handleDeleteMemory = async (m: MemoryEntry) => {
     if (!window.qoder?.knowledge) return;
+    if (!window.confirm(t('common.confirmDeleteMemory', { name: m.slug }))) return;
     await window.qoder.knowledge.deleteMemory(m.slug, m.scope, activeCwd);
     pushToast(`Deleted memory "${m.slug}"`, 'info');
     await reloadKnowledge();
@@ -157,6 +158,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 key={sc}
                 type="button"
                 data-testid={`memory-scope-${sc}`}
+                aria-pressed={scopeFilter === sc}
                 className="qv-btn"
                 style={{
                   height: 28,

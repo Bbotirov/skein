@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PanelRight, Columns2, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import qoduckSticker from '../../../resources/branding/Qoduck01-Dwn546pz.webp';
 import { hasExternalFileTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
@@ -13,8 +13,6 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const NewTaskView: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useAppStore((s) => s.navigate);
-  const toggleRightDock = useAppStore((s) => s.toggleRightDock);
-  const toggleLayoutWideSplit = useAppStore((s) => s.toggleLayoutWideSplit);
 
   const tasks = useSessionStore((s) => s.tasks);
   const dailyCounts = useSessionStore((s) => s.dailyCounts);
@@ -69,14 +67,8 @@ export const NewTaskView: React.FC = () => {
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '10px 18px 18px' }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, height: 28 }}>
-        <button type="button" className="titlebar-icon-btn" onClick={toggleRightDock} aria-label="Toggle dock">
-          <PanelRight size={15} />
-        </button>
-        <button type="button" className="titlebar-icon-btn" onClick={toggleLayoutWideSplit} aria-label="Toggle layout">
-          <Columns2 size={15} />
-        </button>
-      </div>
+      {/* Dock and layout toggles live in the task header: the home view has neither a dock nor a transcript. */}
+      <div style={{ height: 28 }} />
 
       <div
         data-testid="new-task-drop-zone"

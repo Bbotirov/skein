@@ -224,6 +224,7 @@ export const ExtensionManagementPanel: React.FC<
               key={k}
               type="button"
               className={tab === k ? 'qv-btn qv-btn-accent' : 'qv-btn'}
+              aria-pressed={tab === k}
               onClick={() => setTab(k)}
             >
               {k.charAt(0).toUpperCase() + k.slice(1)}

@@ -100,6 +100,7 @@ export const MyAttentionView: React.FC = () => {
             <button
               key={k}
               type="button"
+              aria-pressed={tab === k}
               onClick={() => setTab(k)}
               style={{
                 fontSize: 13.5,
@@ -262,6 +263,7 @@ export const ExtensionsView: React.FC = () => {
               key={k}
               type="button"
               data-testid={`extensions-tab-${k}`}
+              aria-pressed={tab === k}
               onClick={() => setTab(k)}
               style={{
                 fontSize: 14,

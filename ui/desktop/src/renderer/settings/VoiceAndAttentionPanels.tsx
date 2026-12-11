@@ -69,6 +69,7 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               className="qv-btn"
               disabled={archivedCount === 0}
               onClick={() => {
+                if (!window.confirm(t('common.confirmClearArchived', { count: archivedCount }))) return;
                 clearArchivedTasks();
                 pushToast('Archived tasks cleared', 'info');
               }}

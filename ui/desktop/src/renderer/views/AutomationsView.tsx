@@ -184,6 +184,7 @@ export const AutomationsView: React.FC = () => {
                 key={id}
                 type="button"
                 data-testid={`automations-tab-${id}`}
+                aria-pressed={tab === id}
                 onClick={() => setTab(id)}
                 style={{
                   fontSize: 13.5,
@@ -198,17 +199,23 @@ export const AutomationsView: React.FC = () => {
             ))}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <select
-              className="qv-select"
-              style={{ height: 28, fontSize: 12 }}
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'newest' | 'name')}
-            >
-              <option value="newest">{t('views.newestFirst')}</option>
-              <option value="name">Name (A–Z)</option>
-            </select>
-          </div>
+          {/* Sorting applies to the automations list only, and only matters with two or more. */}
+          {tab === 'automations' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <select
+                className="qv-select"
+                style={{ height: 28, fontSize: 12 }}
+                value={sortBy}
+                aria-label="Sort automations"
+                disabled={snapshot.automations.length < 2}
+                title={snapshot.automations.length < 2 ? 'Nothing to sort yet' : undefined}
+                onChange={(e) => setSortBy(e.target.value as 'newest' | 'name')}
+              >
+                <option value="newest">{t('views.newestFirst')}</option>
+                <option value="name">Name (A–Z)</option>
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Content */}

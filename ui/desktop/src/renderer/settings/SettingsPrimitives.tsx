@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { ToggleLabelContext } from '../components/Toggle';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { AppSettings } from '../../shared/settings';
 
@@ -41,18 +42,25 @@ export const SettingRow: React.FC<{
   icon?: React.ReactNode;
   last?: boolean;
   children: React.ReactNode;
-}> = ({ title, desc, icon, last, children }) => (
-  <div style={last ? lastRowStyle : rowStyle}>
-    <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
-      {icon && <span className="settings-icon-box">{icon}</span>}
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>{title}</div>
-        {desc && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{desc}</div>}
+}> = ({ title, desc, icon, last, children }) => {
+  const titleId = useId();
+  return (
+    <div style={last ? lastRowStyle : rowStyle}>
+      <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
+        {icon && <span className="settings-icon-box">{icon}</span>}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div id={titleId} style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>
+            {title}
+          </div>
+          {desc && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{desc}</div>}
+        </div>
+      </div>
+      <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+        <ToggleLabelContext.Provider value={titleId}>{children}</ToggleLabelContext.Provider>
       </div>
     </div>
-    <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>{children}</div>
-  </div>
-);
+  );
+};
 
 export const ExpanderCard: React.FC<{
   title: string;

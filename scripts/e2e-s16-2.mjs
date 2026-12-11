@@ -840,6 +840,8 @@ async function main() {
       const shot3 = await mainPage.evaluate(() => window.qoder.app.capturePage('S16-2-03-mcp-manager.png'));
       assert.ok(fs.existsSync(shot3), 'S16-2-03 screenshot should exist');
 
+      // S17: removing a server asks for confirmation; accept it like a user would.
+      mainPage.once('dialog', (d) => void d.accept());
       await mainPage.locator('button[title="Remove echo"]').click();
       await poll(
         async () => (await mainPage.locator('button[title="Remove echo"]').count()) === 0,
@@ -938,6 +940,7 @@ async function main() {
         hasText: 'temp-delete-me',
       });
       await tempProjItem.waitFor({ state: 'visible', timeout: 5000 });
+      mainPage.once('dialog', (d) => void d.accept());
       await tempProjItem.locator('[data-testid^="memory-delete-"]').click();
       await poll(
         async () => (await tempProjItem.count()) === 0,
