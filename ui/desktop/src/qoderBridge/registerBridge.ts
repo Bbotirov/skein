@@ -512,11 +512,7 @@ class QoderBridgeRuntime {
       void this.acpHost.getClient().catch(() => undefined);
     }
 
-    win.webContents.once('did-finish-load', () => {
-      if (!win.isDestroyed()) {
-        this.overlayManager.warmUp();
-      }
-    });
+    // S17: the HUD and Companion windows are created on first show, not at startup (~115 MB of renderer each).
 
     const pushWinState = () => {
       if (!win.isDestroyed()) {

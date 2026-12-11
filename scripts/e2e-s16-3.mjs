@@ -470,6 +470,7 @@ const MOCK_HANDLERS = {
   },
   S16_3_STRESS: ({ body, reply, stats }) => {
     stats.stressCalls = (stats.stressCalls ?? 0) + 1;
+    (stats.stressTimes ??= []).push(Date.now());
     if (stats.stressCalls <= 210) {
       const spec = pickToolSpec(body.tools, ['code-index__index_status']);
       return reply.tool(spec?.name ?? 'code-index__index_status', {});
@@ -905,6 +906,9 @@ async function scenarioCompactionRetry(ctx) {
   const { mainPage, mock } = ctx;
   log('Scenario D: auto-compaction under 200+ messages, manual /compact, retry 429x2 -> 200');
   await startNewMockTask(mainPage);
+  // S17 perf floor: the same turn with skein-hooks off (hooks.json emptied for sessions created after this).
+  if (process.env.S17_HOOKS_OFF === '1') await mainPage.evaluate(() => window.qoder.hooks.setEnabled('skein-hooks', false));
+  const stressStarted = Date.now();
   await sendPromptFromComposer(mainPage, 'S16_3_STRESS loop index_status');
   await poll(async () => (await mainPage.locator('main').innerText()).includes('STRESS_DONE'), {
     timeoutMs: 600000, // 210 tool calls x 3 hook spawns; ~2 s per call under memory pressure
@@ -918,6 +922,37 @@ async function scenarioCompactionRetry(ctx) {
   const dbPath = path.join(ctx.gooseRoot, 'data', 'sessions', 'sessions.db');
   const counts = countSessionMessages(dbPath, sess.sessionId);
   log('stress session', JSON.stringify(counts), 'compactionRequests', mock.stats.compactionRequests);
+  {
+    // S17 perf: gap between consecutive model requests = one tool call incl. hooks and Goose overhead.
+    const times = mock.stats.stressTimes ?? [];
+    const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
+    const q = (f) => (gaps.length ? gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * f))] : null);
+    const hookEvents = (() => {
+      try {
+        const txt = fs.readFileSync(path.join(ctx.gooseRoot, 'data', 'hooks', 'events.jsonl'), 'utf8');
+        return txt.split(/\r?\n/).filter((l) => l.includes(sess.sessionId)).length;
+      } catch {
+        return null;
+      }
+    })();
+    const hooksJson = (() => {
+      try {
+        return fs.readFileSync(path.join(ctx.gooseRoot, '.agents', 'plugins', 'skein-hooks', 'hooks', 'hooks.json'), 'utf8');
+      } catch {
+        return '';
+      }
+    })();
+    const perf = {
+      handler: process.env.S17_HOOKS_OFF === '1' ? 'off' : /curl/.test(hooksJson) ? 'http' : /skein-hook\.cjs/.test(hooksJson) ? 'node' : 'none',
+      turnMs: Date.now() - stressStarted,
+      modelRequests: times.length,
+      gapMedianMs: q(0.5),
+      gapP90Ms: q(0.9),
+      hookEvents,
+    };
+    log('stress perf', JSON.stringify(perf));
+    if (process.env.S17_PERF_OUT) fs.appendFileSync(process.env.S17_PERF_OUT, `${JSON.stringify({ at: new Date().toISOString(), ...perf })}\n`);
+  }
   assert.ok(Number(counts.messages) >= 200, `expected 200+ messages, got ${counts.messages}`);
   assert.ok(Number(counts.auto) >= 1, 'goose must auto-compact under the context limit');
   const autoNotice = mainPage.locator('[data-testid="notice-compaction"]').first();

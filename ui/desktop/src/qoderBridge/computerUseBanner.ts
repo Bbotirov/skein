@@ -105,10 +105,45 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     this.appUrlResolver = resolver;
   }
 
-  public warmUp(): void {
-    if (!this.appUrlResolver) return;
-    this.ensureBannerWindow();
-    this.ensureCompanionWindow();
+  /** Hidden overlay windows are destroyed after this long, so an idle app keeps one renderer. */
+  private static readonly RELEASE_AFTER_MS = 60_000;
+  private releaseTimers = new Map<'banner' | 'companion', ReturnType<typeof setTimeout>>();
+
+  private cancelRelease(which: 'banner' | 'companion'): void {
+    const t = this.releaseTimers.get(which);
+    if (t) clearTimeout(t);
+    this.releaseTimers.delete(which);
+  }
+
+  private hideAndRelease(which: 'banner' | 'companion'): void {
+    const win = which === 'banner' ? this.bannerWin : this.companionWin;
+    if (!win || win.isDestroyed()) return;
+    if (win.isVisible()) win.hide();
+    this.cancelRelease(which);
+    this.releaseTimers.set(
+      which,
+      setTimeout(() => {
+        this.releaseTimers.delete(which);
+        if (!win.isDestroyed() && !win.isVisible()) win.destroy();
+      }, ComputerUseOverlayManager.RELEASE_AFTER_MS),
+    );
+  }
+
+  private showOverlay(which: 'banner' | 'companion'): void {
+    this.cancelRelease(which);
+    const win = which === 'banner' ? this.ensureBannerWindow() : this.ensureCompanionWindow();
+    if (!win || win.isDestroyed()) return;
+    win.setAlwaysOnTop(true, 'screen-saver');
+    if (!win.isVisible()) win.showInactive();
+  }
+
+  private async whenLoaded(win: BrowserWindow): Promise<void> {
+    if (!win.webContents.isLoading()) return;
+    await new Promise<void>((resolve) => {
+      win.webContents.once('did-finish-load', () => resolve());
+      setTimeout(resolve, 10_000);
+    });
+    await new Promise((r) => setTimeout(r, 300));
   }
 
   private buildSurfaceUrl(surface: 'computer-use-banner' | 'companion'): string {
@@ -246,13 +281,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         sessionId: latest.sessionId,
         toolName: latest.toolName,
       };
-      const win = this.ensureBannerWindow();
-      if (win && !win.isDestroyed()) {
-        win.setAlwaysOnTop(true, 'screen-saver');
-        if (!win.isVisible()) {
-          win.showInactive();
-        }
-      }
+      this.showOverlay('banner');
       this.setEscapeShortcut(true);
       this.getScreenFrames().show();
     } else {
@@ -263,9 +292,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         sessionId: null,
         toolName: null,
       };
-      if (this.bannerWin && !this.bannerWin.isDestroyed() && this.bannerWin.isVisible()) {
-        this.bannerWin.hide();
-      }
+      this.hideAndRelease('banner');
     }
     this.broadcastBannerState();
   }
@@ -281,13 +308,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       activeTaskTitle: title || 'Qoder (vibe)',
       activeDetail: 'Running · Thinking',
     };
-    const comp = this.ensureCompanionWindow();
-    if (comp && !comp.isDestroyed()) {
-      comp.setAlwaysOnTop(true, 'screen-saver');
-      if (!comp.isVisible()) {
-        comp.showInactive();
-      }
-    }
+    this.showOverlay('companion');
     this.broadcastPetState();
   }
 
@@ -307,13 +328,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       activeTaskTitle: title || this.petState.activeTaskTitle,
       activeDetail: 'Running · Tool call',
     };
-    const comp = this.ensureCompanionWindow();
-    if (comp && !comp.isDestroyed()) {
-      comp.setAlwaysOnTop(true, 'screen-saver');
-      if (!comp.isVisible()) {
-        comp.showInactive();
-      }
-    }
+    this.showOverlay('companion');
     this.broadcastPetState();
 
     if (isComputerControl) {
@@ -366,14 +381,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     };
     this.broadcastPetState();
 
-    if (
-      !this.demoMode &&
-      this.companionWin &&
-      !this.companionWin.isDestroyed() &&
-      this.companionWin.isVisible()
-    ) {
-      this.companionWin.hide();
-    }
+    if (!this.demoMode) this.hideAndRelease('companion');
   }
 
   private getScreenFrames(): ScreenFramesManager {
@@ -440,15 +448,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       activeDetail: demo.detail,
       activityOpen: open,
     };
-    const comp = this.ensureCompanionWindow();
-    if (comp && !comp.isDestroyed()) {
-      if (open) {
-        comp.setAlwaysOnTop(true, 'screen-saver');
-        comp.showInactive();
-      } else {
-        comp.hide();
-      }
-    }
+    if (open) this.showOverlay('companion');
+    else this.hideAndRelease('companion');
     this.broadcastPetState();
     return this.getPetState();
   }
@@ -458,12 +459,14 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     let companionShot = '';
 
     if (this.bannerWin && !this.bannerWin.isDestroyed()) {
+      await this.whenLoaded(this.bannerWin);
       const img = await this.bannerWin.webContents.capturePage();
       bannerShot = this.resolveShotPath('S16-05-computer-use-banner.png');
       fs.writeFileSync(bannerShot, img.toPNG());
     }
 
     if (this.companionWin && !this.companionWin.isDestroyed()) {
+      await this.whenLoaded(this.companionWin);
       const img = await this.companionWin.webContents.capturePage();
       companionShot = this.resolveShotPath('S16-06-companion-activity.png');
       fs.writeFileSync(companionShot, img.toPNG());
@@ -473,6 +476,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   public closeAll(): void {
+    for (const t of this.releaseTimers.values()) clearTimeout(t);
+    this.releaseTimers.clear();
     this.activeComputerTools.clear();
     this.setEscapeShortcut(false);
     this.screenFrames?.destroyAll();

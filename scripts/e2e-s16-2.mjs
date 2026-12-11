@@ -537,6 +537,16 @@ async function sendPromptFromComposer(page, text) {
   await ta.fill(text);
   const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
   await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
+  // The composer keeps a draft per task: if the active task changes between fill and click, the typed
+  // text stays with the previous task and Send is disabled. Fail with that reason instead of a click timeout.
+  await poll(
+    async () => {
+      const value = await ta.inputValue().catch(() => '');
+      if (value !== text) throw new Error(`composer text changed after fill (now ${JSON.stringify(value)}): the active task switched under the test`);
+      return sendBtn.isEnabled();
+    },
+    { timeoutMs: 5000, intervalMs: 50, label: 'Send enabled with the typed text' },
+  );
   await sendBtn.click();
 }
 
@@ -650,6 +660,20 @@ async function main() {
         },
         { timeoutMs: 15000, label: 'forked session in list' },
       );
+
+      // The fork becomes the active task only after session/fork returns; the parent shows the same history,
+      // so wait for the fork row to be active before typing (S17 flake: text went to the parent's draft).
+      const forkRow = await poll(
+        async () => {
+          const list = await mainPage.evaluate(() => window.qoder.sessions.list());
+          const fork = list.find((s) => s.title.includes('Fork:'));
+          if (!fork) return null;
+          const active = await mainPage.locator(`[data-testid="sidebar-task-${fork.sessionId}"]`).getAttribute('data-active');
+          return active === 'true' ? fork : null;
+        },
+        { timeoutMs: 15000, label: 'forked task is the active task' },
+      );
+      assert.ok(forkRow, 'fork row must be active');
 
       // Verify forked session retains prior messages in transcript
       await poll(
