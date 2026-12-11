@@ -261,6 +261,7 @@ export const en = {
     planTitle: 'Task plan',
     recap: 'Recap',
     recapUpdated: 'Updated at {{time}}',
+    recapShow: 'Show recap',
     usedInTask: 'Used in this task',
     available: 'Available',
     lastUsed: 'Last used at {{time}}',

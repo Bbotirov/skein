@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, FileText, Globe, Paperclip, Sparkles, Wrench } from 'lucide-react';
+import { ChevronDown, ChevronRight, Feather, FileText, Globe, Paperclip, Sparkles, Wrench } from 'lucide-react';
 import type { TranscriptMessage } from '../../../shared/chat';
 import type { McpServerStatus } from '../../../shared/mcp';
-import type { TaskRecap } from '../../../shared/recap';
+import { recapSummaryLines, type TaskRecap } from '../../../shared/recap';
 import { formatGoalProgress, type TaskGoal } from '../../../shared/goal';
 import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
 import {
@@ -102,28 +102,34 @@ export function GoalDockRow({ goal, onOpen }: { goal: TaskGoal; onOpen: () => vo
 
 export function RecapSection({ recap, goal, collapsed, onToggle }: SectionProps & { recap: TaskRecap; goal?: TaskGoal | null }) {
   const { t } = useTranslation();
+  const summary = recapSummaryLines(recap);
   return (
     <section data-testid="right-dock-recap" data-recap-source={recap.source}>
       <DockSectionHeader title={t('dock.recap')} collapsed={collapsed} onToggle={onToggle} />
-      {!collapsed && (
-        <div style={{ ...rowStyle, flexDirection: 'column', alignItems: 'stretch', gap: 4, padding: '8px 10px', fontSize: 12 }}>
-          <span data-testid="right-dock-recap-time" style={{ fontSize: 11, color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <Sparkles size={11} />
-            {t('dock.recapUpdated', { time: formatClock(recap.updatedAt) })}
-          </span>
-          {goal && (
-            <span data-testid="right-dock-recap-goal" style={{ lineHeight: 1.45, color: 'var(--text-primary)' }}>
-              {t('goal.row', { text: goal.text.split('\n')[0] })} ({formatGoalProgress(goal)})
-            </span>
-          )}
-          {recap.lines.map((line, i) => (
-            <span key={i} data-testid="right-dock-recap-line" style={{ lineHeight: 1.45, color: 'var(--text-secondary)' }}>
-              {line}
-            </span>
-          ))}
-        </div>
-      )}
+      {!collapsed && <RecapCard recap={recap} goal={goal} summary={summary} />}
     </section>
+  );
+}
+
+export function RecapCard({ recap, goal, summary }: { recap: TaskRecap; goal?: TaskGoal | null; summary: string[] }) {
+  const { t } = useTranslation();
+  return (
+    <div className="recap-card" title={recap.lines.join('\n')}>
+      <span data-testid="right-dock-recap-time" style={{ fontSize: 11, color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: 5 }}>
+        <Feather size={11} style={{ color: 'var(--accent)' }} />
+        {t('dock.recapUpdated', { time: formatClock(recap.updatedAt) })}
+      </span>
+      {goal && (
+        <span data-testid="right-dock-recap-goal" style={{ lineHeight: 1.45, color: 'var(--text-primary)' }}>
+          {t('goal.row', { text: goal.text.split('\n')[0] })} ({formatGoalProgress(goal)})
+        </span>
+      )}
+      {summary.map((line, i) => (
+        <span key={i} data-testid="right-dock-recap-line" style={{ lineHeight: 1.45, color: i === 0 ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+          {line}
+        </span>
+      ))}
+    </div>
   );
 }
 

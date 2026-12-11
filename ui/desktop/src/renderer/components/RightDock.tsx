@@ -4,6 +4,7 @@ import {
   Terminal,
   ArrowUpRight,
   CircleX,
+  Feather,
   X,
 } from 'lucide-react';
 import type { McpServerStatus } from '../../shared/mcp';
@@ -18,7 +19,9 @@ import { pickSubagentColor, subagentColorsForMessages, type SubagentColor } from
 import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCard';
 import {
   ArtifactsSection,
+  RecapCard,
   RecapSection,
+  formatClock,
   SkillsMcpSection,
   SourcesSection,
   useTaskRecap,
@@ -26,6 +29,8 @@ import {
   GoalDockRow,
 } from './dock/DockSections';
 import { useGoalStore, useTaskGoal } from '../store/goalStore';
+import { recapSummaryLines, type TaskRecap } from '../../shared/recap';
+import type { TaskGoal } from '../../shared/goal';
 
 const EMPTY_MESSAGES: TranscriptMessage[] = [];
 
@@ -44,6 +49,36 @@ function useNow(active: boolean): number {
     return () => window.clearInterval(id);
   }, [active]);
   return now;
+}
+
+export const RIGHT_DOCK_MIN_WIDTH = 1400;
+
+/** Narrow window: the dock is hidden, the recap stays reachable as an icon with the summary as its tooltip. */
+function CollapsedRecap({ recap, goal }: { recap: TaskRecap; goal: TaskGoal | null }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const summary = recapSummaryLines(recap);
+  const tooltip = `${t('dock.recapUpdated', { time: formatClock(recap.updatedAt) })}\n${summary.join('\n')}`;
+  return (
+    <div className="recap-collapsed" data-testid="recap-collapsed">
+      <button
+        type="button"
+        className="titlebar-icon-btn"
+        data-testid="recap-collapsed-btn"
+        aria-expanded={open}
+        aria-label={t('dock.recapShow')}
+        title={tooltip}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Feather size={15} />
+      </button>
+      {open && (
+        <div className="recap-collapsed-pop" data-testid="right-dock-recap" data-recap-source={recap.source}>
+          <RecapCard recap={recap} goal={goal} summary={summary} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 export const RightDock: React.FC = () => {
@@ -104,12 +139,16 @@ export const RightDock: React.FC = () => {
       }),
   );
 
-  if (!rightDockOpen || windowWidth < 1400 || taskRuntime.taskMonitor.mode === 'off') {
-    return null;
-  }
-
   const isSectionVisible = (key: FeedSectionKey): boolean =>
     taskRuntime.feed?.[key]?.visibility !== 'hidden';
+  const recapShown = isSectionVisible('recap') && recap && taskMessages.length > 0;
+
+  if (!rightDockOpen || taskRuntime.taskMonitor.mode === 'off') {
+    return null;
+  }
+  if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
+    return recapShown && recap ? <CollapsedRecap recap={recap} goal={goal ?? null} /> : null;
+  }
 
   const toggleSection = (key: string) => {
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -241,12 +280,11 @@ export const RightDock: React.FC = () => {
         flexShrink: 0,
       }}
     >
-      {isSectionVisible('taskGoal') && goal && activeTaskId && <GoalDockRow goal={goal} onOpen={() => openGoalEditor(activeTaskId)} />}
-
-      {/* Recap */}
-      {isSectionVisible('recap') && recap && taskMessages.length > 0 && (
+      {recapShown && recap && (
         <RecapSection recap={recap} goal={goal} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />
       )}
+
+      {isSectionVisible('taskGoal') && goal && activeTaskId && <GoalDockRow goal={goal} onOpen={() => openGoalEditor(activeTaskId)} />}
 
       {/* Background processes */}
       {isSectionVisible('backgroundProcesses') && (

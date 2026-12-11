@@ -263,6 +263,7 @@ export const ru = {
     planTitle: 'План задач',
     recap: 'Сводка',
     recapUpdated: 'Обновлено в {{time}}',
+    recapShow: 'Показать резюме',
     usedInTask: 'Использовано в задаче',
     available: 'Доступно',
     lastUsed: 'Последний вызов в {{time}}',

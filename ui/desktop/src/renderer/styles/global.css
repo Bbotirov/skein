@@ -1325,3 +1325,32 @@ body:has(.terminal-panel) .help-fab {
 .generated-image img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; background: #0c0d0b; }
 .generated-image figcaption { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 11.5px; color: var(--text-muted); }
 .generated-image-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); }
+
+/* S18-B: Recap card (top of the right dock) and its collapsed icon in narrow windows */
+.recap-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.recap-collapsed {
+  position: relative;
+  width: 36px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  padding-top: 8px;
+}
+.recap-collapsed-pop {
+  position: absolute;
+  top: 40px;
+  right: 8px;
+  width: 260px;
+  z-index: 40;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+}
