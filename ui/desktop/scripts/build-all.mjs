@@ -14,26 +14,31 @@ const nodeBuiltins = new Set([
   ...builtinModules.map((m) => `node:${m}`),
 ]);
 
-// docs-reader MCP has its own package.json (pdf-parse + mammoth): install at build time so the
-// app never needs the network at runtime.
-function ensureDocsReaderDeps() {
-  const dir = path.join(desktopDir, 'resources', 'mcp-servers', 'docs-reader');
-  const ready = ['pdf-parse', 'mammoth'].every((dep) =>
-    fs.existsSync(path.join(dir, 'node_modules', dep, 'package.json')),
-  );
-  if (ready) return;
-  console.log('[build-all] Installing docs-reader MCP dependencies (npm ci)');
-  // A private cache keeps the build independent of the state of the user's global npm cache.
-  const cache = path.join(desktopDir, 'node_modules', '.cache', 'docs-reader-npm');
-  execFileSync('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', '--cache', cache], {
-    cwd: dir,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-  });
+// docs-reader (pdf-parse + mammoth) and ppt (pptxgenjs) MCPs have their own package.json: install them at
+// build time so the app never needs the network at runtime.
+const BUNDLED_MCP_DEPS = [
+  { name: 'docs-reader', deps: ['pdf-parse', 'mammoth'] },
+  { name: 'ppt', deps: ['pptxgenjs'] },
+];
+
+function ensureBundledMcpDeps() {
+  for (const { name, deps } of BUNDLED_MCP_DEPS) {
+    const dir = path.join(desktopDir, 'resources', 'mcp-servers', name);
+    const ready = deps.every((dep) => fs.existsSync(path.join(dir, 'node_modules', dep, 'package.json')));
+    if (ready) continue;
+    console.log(`[build-all] Installing ${name} MCP dependencies (npm ci)`);
+    // A private cache keeps the build independent of the state of the user's global npm cache.
+    const cache = path.join(desktopDir, 'node_modules', '.cache', `${name}-npm`);
+    execFileSync('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund', '--cache', cache], {
+      cwd: dir,
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+    });
+  }
 }
 
 async function buildAll() {
-  ensureDocsReaderDeps();
+  ensureBundledMcpDeps();
   const outBuildDir = path.join(desktopDir, '.vite', 'build');
   const outRendererDir = path.join(desktopDir, '.vite', 'renderer', 'main_window');
 

@@ -28,6 +28,7 @@ import {
   Users,
   FolderPlus,
   FolderLock,
+  Presentation,
 } from 'lucide-react';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
@@ -1013,6 +1014,24 @@ export const Composer: React.FC<ComposerProps> = ({
             <span className="menu-item-left">
               <FolderPlus size={14} />
               <span>{t('attachPlus.addFolder')}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="composer-plus-ppt"
+            title={t('ppt.menuHint')}
+            onClick={() => {
+              setOpenMenu(null);
+              const sess = useSessionStore.getState();
+              sess.setActiveTaskId(null);
+              navigate('new-task');
+              sess.setComposerPrefill(t('ppt.prefill'));
+            }}
+          >
+            <span className="menu-item-left">
+              <Presentation size={14} />
+              <span>{t('ppt.menu')}</span>
             </span>
           </button>
           <div className="menu-separator" />

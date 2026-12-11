@@ -1,0 +1,11 @@
+{
+  "name": "skein-ppt-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local stdio MCP server: builds .pptx presentations in the task folder with pptxgenjs (MIT). No network access at runtime.",
+  "type": "module",
+  "main": "ppt-mcp.mjs",
+  "dependencies": {
+    "pptxgenjs": "4.0.1"
+  }
+}

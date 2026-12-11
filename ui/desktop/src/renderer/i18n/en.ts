@@ -760,6 +760,17 @@ export const en = {
     folderChipHint: '{{path}}: attached read-only. .git and node_modules are skipped; up to 500 files are listed.',
     skipped: 'Not attached: {{names}}',
   },
+  ppt: {
+    menu: 'Presentation (PPT)',
+    menuHint: 'Start a new task that builds a .pptx deck in the task folder (skein-ppt skill).',
+    prefill: 'Use the skein-ppt skill (load it with load_skill) to create a presentation about: ',
+    slides_one: '{{count}} slide',
+    slides_other: '{{count}} slides',
+    open: 'Open',
+    showInFolder: 'Show in folder',
+    openFailed: 'Could not open the presentation',
+    missing: 'The presentation file is no longer in the task folder',
+  },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
     confirmDeleteMemory: 'Delete memory "{{name}}"?',

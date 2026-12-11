@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash 
 import type { ToolCallItem } from '../../../shared/chat';
 import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
+import { PptArtifacts } from './PptArtifact';
 
 export interface ToolGroupProps {
   status: 'running' | 'done';
@@ -242,6 +243,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
         </div>
       )}
       <ToolMedia tools={tools} />
+      <PptArtifacts tools={tools} />
     </div>
   );
 };

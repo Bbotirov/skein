@@ -3568,7 +3568,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen';
+type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -3606,6 +3606,12 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     script: 'image-gen-mcp.mjs',
     description:
       'Image generation via an OpenAI-compatible /images/generations endpoint, NVIDIA NIM SDXL or a local SD WebUI / ComfyUI; files saved to <dataDir>/generated',
+    readOnlyTools: [],
+  },
+  {
+    name: 'ppt',
+    script: 'ppt/ppt-mcp.mjs',
+    description: 'PowerPoint (.pptx) decks built locally with pptxgenjs (MIT), saved in the task folder; used by the skein-ppt skill',
     readOnlyTools: [],
   },
   ...(process.platform === 'win32'
