@@ -15,6 +15,8 @@ import {
   type WorkspaceScanResult,
 } from '../shared/ipc';
 import type { NoticeKind, SendChatRequest, StreamEvent } from '../shared/chat';
+import { contextPercentFromUsage } from '../shared/chat';
+import type { AppSettings } from '../shared/settings';
 import type { ComputerUseBannerState } from '../shared/computerUse';
 import type { AddMcpServerInput, McpServerStatus } from '../shared/mcp';
 import type {
@@ -102,6 +104,7 @@ import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost } from './hooksHost';
 import { GoalStore } from './goalStore';
 import { formatGoalProgress, goalSystemNote, type GoalInput } from '../shared/goal';
+import { gitPreferencesNote } from '../shared/gitNote';
 import {
   PLAN_MODE_SYSTEM_NOTE,
   approvedPlanSystemNote,
@@ -117,7 +120,7 @@ import type { TerminalCreateRequest } from '../shared/workspaceTools';
 import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
 import { AttentionHost } from './attentionHost';
-import { gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
+import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
 import type { AttentionReason } from '../shared/attention';
@@ -211,6 +214,7 @@ class QoderBridgeRuntime {
   private textCollectors = new Map<string, string[]>();
   private planNoteSessions = new Set<string>();
   private goalNoteSessions = new Set<string>();
+  private gitNoteSessions = new Set<string>();
   private goals!: GoalStore;
   /** Set up by block D (notifications); no-op until then. */
   private attention: AttentionHost;
@@ -377,7 +381,7 @@ class QoderBridgeRuntime {
         uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
       contextWindow: uiMeta?.contextWindow ?? 200000,
       generation: 1,
-      contextPercent: uiMeta?.contextPercent ?? 1,
+      contextPercent: uiMeta?.contextPercent ?? 0,
       messageCount: messages.length,
       messages,
       sidechainCount: 0,
@@ -618,6 +622,10 @@ class QoderBridgeRuntime {
       this.overlayHooks?.onToolEnd(sessionId, ended.toolId, ended.isComputerControl);
     }
     for (const ev of outcome.events) {
+      if (ev.type === 'usage') {
+        const pct = contextPercentFromUsage(ev.context);
+        if (pct !== null) this.uiStore.upsertSessionMeta(sessionId, { contextPercent: pct });
+      }
       if (ev.type === 'tool_start') {
         run.recap.tools.push(ev.tool.name);
         run.recap.toolById.set(ev.tool.id, ev.tool.name);
@@ -898,6 +906,14 @@ class QoderBridgeRuntime {
     else this.planNoteSessions.delete(req.sessionId);
   }
 
+  private async applyGitNote(host: AcpHostClient, sessionId: string): Promise<void> {
+    const text = gitPreferencesNote(this.uiStore.getSettings().git);
+    if (!text && !this.gitNoteSessions.has(sessionId)) return;
+    await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_git').catch(() => undefined);
+    if (text) this.gitNoteSessions.add(sessionId);
+    else this.gitNoteSessions.delete(sessionId);
+  }
+
   private async applyGoalNote(host: AcpHostClient, sessionId: string): Promise<void> {
     const goal = this.goals.get(sessionId);
     const text = goal ? goalSystemNote(goal) : '';
@@ -1141,14 +1157,51 @@ class QoderBridgeRuntime {
           uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
         contextWindow: uiMeta?.contextWindow ?? 200000,
         generation: 1,
-        contextPercent: uiMeta?.contextPercent ?? 1,
+        contextPercent: uiMeta?.contextPercent ?? 0,
         messageCount: typeof meta.messageCount === 'number' ? meta.messageCount : 0,
       });
     }
+    out.push(...this.emptyClearedSessions(new Set(out.map((s) => s.sessionId)), settings));
 
     return out.sort(
       (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
     );
+  }
+
+  /**
+   * Sessions made by /clear that have no messages yet: goose's session/list skips them,
+   * so they are added from Skein's meta, but only when goose's own store still has them.
+   */
+  private emptyClearedSessions(listed: Set<string>, settings: AppSettings): SessionSummary[] {
+    const pending = this.uiStore.listSessionMetaEntries().filter(([id, m]) => m.clearedFrom && !listed.has(id));
+    if (pending.length === 0) return [];
+    const existing = existingGooseSessions(gooseSessionsDb(this.gooseRoot), pending.map(([id]) => id));
+    return pending
+      .filter(([id]) => existing.has(id))
+      .map(([id, m]) => {
+        const cwd = m.cwd || this.defaultWorkingDir;
+        const at = m.createdAt || new Date().toISOString();
+        return {
+          sessionId: id,
+          title: m.title || 'New task',
+          workspaceId: m.workspaceId ?? null,
+          cwd,
+          slug: slugifyPath(cwd),
+          createdAt: at,
+          updatedAt: at,
+          pinned: m.pinned ?? false,
+          unread: m.unread ?? false,
+          archived: m.archived ?? false,
+          systemPrompt: m.systemPrompt,
+          allowedTools: m.allowedTools,
+          modelId: m.modelId || settings.model.defaultModelId,
+          reasoningEffort: m.reasoningEffort || settings.model.defaultReasoningEffort,
+          contextWindow: m.contextWindow ?? 200000,
+          generation: 1,
+          contextPercent: 0,
+          messageCount: 0,
+        };
+      });
   }
 
   private async sendChatViaAcp(req: SendChatRequest): Promise<{ runId: string; messageId: string }> {
@@ -1203,6 +1256,7 @@ class QoderBridgeRuntime {
           throw new Error(`Goal limit reached (${formatGoalProgress(goal)}). Clear the goal or raise its limit to continue.`);
         }
         await this.applyGoalNote(host, req.sessionId);
+        await this.applyGitNote(host, req.sessionId);
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
@@ -1864,6 +1918,7 @@ class QoderBridgeRuntime {
           isSideTask?: boolean;
           systemPrompt?: string;
           allowedTools?: string[];
+          clearedFrom?: string;
         },
       ): Promise<SessionSummary> => {
         const host = await this.ensureAcp();
@@ -1902,6 +1957,8 @@ class QoderBridgeRuntime {
           isSideTask: input.isSideTask,
           systemPrompt: input.systemPrompt,
           allowedTools: input.allowedTools,
+          createdAt: new Date().toISOString(),
+          ...(input.clearedFrom ? { clearedFrom: input.clearedFrom } : {}),
         });
 
         const now = new Date().toISOString();
@@ -1923,7 +1980,7 @@ class QoderBridgeRuntime {
           reasoningEffort: meta.reasoningEffort,
           contextWindow: meta.contextWindow,
           generation: 1,
-          contextPercent: 1,
+          contextPercent: 0,
           messageCount: 0,
           ...(availableEfforts !== undefined ? { availableEfforts } : {}),
         };
@@ -1991,7 +2048,7 @@ class QoderBridgeRuntime {
           reasoningEffort:
             uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
           contextWindow: uiMeta?.contextWindow ?? 200000,
-          contextPercent: uiMeta?.contextPercent ?? 1,
+          contextPercent: uiMeta?.contextPercent ?? 0,
           isSideTask: true,
           parentSessionId: sessionId,
           systemPrompt: uiMeta?.systemPrompt,

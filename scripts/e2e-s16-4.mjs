@@ -1394,6 +1394,137 @@ async function scenarioParallel(ctx) {
   log('Scenario parallel PASS');
 }
 
+// ---------- I: settings truth ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, stats, reply }) => {
+  if (userText.includes('S16_4_GITNOTE')) {
+    const system = JSON.stringify(stats.lastMessages.find((m) => m.role === 'system')?.content ?? '');
+    stats.gitNote = { prefix: system.includes('s164/'), rule: system.includes('S16_4_COMMIT_RULE') };
+    reply.text('Git note seen S16_4_GITNOTE_OK');
+    return true;
+  }
+  if (userText.includes('S16_4_TOOLS')) {
+    if (toolTurns.length === 0) {
+      shellToolCall(body, reply, 'echo S16_4_TOOL_OUT');
+      return true;
+    }
+    reply.text('Tools done S16_4_TOOLS_OK');
+    return true;
+  }
+  return false;
+});
+
+const setSettings = (page, patch) => page.evaluate((p) => window.qoder.settings.update(p), patch);
+
+async function scenarioSettingsTruth(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario settings-truth: hidden stubs, Git note reaches the agent, conversation display toggles');
+  await openPalette(page, 'Control+Shift+P');
+  await page.locator('[data-testid="command-palette-input"]').fill('settings');
+  await page.locator('[data-testid="command-palette-item"][data-id="cmd:settings"]').click();
+  await page.locator('[data-testid="settings-nav-git"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="settings-nav-worktrees"]').count(), 0, 'Worktrees page is hidden');
+  await page.locator('[data-testid="settings-nav-git"]').click();
+  await page.locator('[data-testid="settings-git-branch-prefix"]').fill('s164/');
+  await page.locator('[data-testid="settings-git-commit-instructions"]').fill('Start every commit subject with S16_4_COMMIT_RULE');
+  assert.equal(await page.getByText('Always force push').count(), 0, 'force-push stub removed');
+  await page.locator('[data-testid="settings-nav-taskRuntime"]').click();
+  const runtime = page.locator('[data-testid="settings-page-taskRuntime"]');
+  await runtime.waitFor({ state: 'visible', timeout: 5000 });
+  const runtimeText = await runtime.innerText();
+  for (const dead of ['Prompt suggestions', 'Home screen mini game', 'Skill evolution', 'Default artifact location', 'Slash command display', 'Goal-driven execution limit', 'Side chats', 'Default visibility']) {
+    assert.ok(!runtimeText.includes(dead), `dead control removed: ${dead}`);
+  }
+  assert.equal(await page.locator('[data-testid^="feed-toggle-"]').count(), 10, 'only rendered feed sections have toggles');
+  await shot(page, 'S16-4-10-settings-truth.png');
+  ctx.shots.push('S16-4-10-settings-truth.png');
+
+  await setSettings(page, { taskRuntime: { conversationDisplay: { compactTools: true, showTimestamps: false, showTokenUsage: false } } });
+  await openPalette(page, 'Control+Shift+P');
+  await page.locator('[data-testid="command-palette-input"]').fill('new task');
+  await page.locator('[data-testid="command-palette-item"][data-id="cmd:new-task"]').click();
+  await page.locator('aside button', { hasText: 'New Task' }).waitFor({ state: 'visible', timeout: 5000 });
+  await startNewMockTask(page);
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Composer options"]').click();
+  await page.locator('.menu-popup').first().waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await page.locator('.menu-popup').getByText('AppShot').count(), 0, 'AppShot stub hidden from the composer menu');
+  await page.keyboard.press('Escape');
+  await sendAndWait(page, 'Check git prefs S16_4_GITNOTE', /S16_4_GITNOTE_OK/);
+  assert.deepEqual(mock.stats.gitNote, { prefix: true, rule: true }, 'Settings → Git reached the system prompt');
+
+  assert.equal(await page.locator('[data-testid="message-time"]').count(), 0, 'no timestamps by default');
+  assert.equal(await page.locator('[data-testid="message-tokens"]').count(), 0, 'token usage off');
+  await setSettings(page, { taskRuntime: { conversationDisplay: { showTimestamps: true, showTokenUsage: true } } });
+  await poll(async () => (await page.locator('[data-testid="message-time"]').count()) >= 2, { timeoutMs: 5000, label: 'timestamps shown' });
+  assert.match(await page.locator('[data-testid="message-time"]').first().innerText(), /^\d{2}:\d{2}$/);
+  await poll(async () => (await page.locator('[data-testid="message-tokens"]').count()) >= 1, { timeoutMs: 5000, label: 'token usage shown' });
+  assert.match(await page.locator('[data-testid="message-tokens"]').first().innerText(), /\d+(\.\d)?k? in · \d+(\.\d)?k? out/);
+
+  await sendAndWait(page, 'Run a tool S16_4_TOOLS', /S16_4_TOOLS_OK/);
+  const group = page.locator('[data-testid="tool-group"]').last();
+  await poll(async () => (await group.getAttribute('data-expanded')) !== null, { timeoutMs: 5000, label: 'tool group rendered' });
+  await setSettings(page, { taskRuntime: { conversationDisplay: { compactTools: false } } });
+  await poll(async () => (await group.getAttribute('data-expanded')) === 'true', { timeoutMs: 5000, label: 'expanded tool cards' });
+  await setSettings(page, { taskRuntime: { conversationDisplay: { compactTools: true } } });
+  await poll(async () => (await group.getAttribute('data-expanded')) === 'false', { timeoutMs: 5000, label: 'compact tool cards' });
+  await setSettings(page, { git: { branchPrefix: '', commitInstructions: '' }, taskRuntime: { conversationDisplay: { showTimestamps: false, showTokenUsage: true } } });
+  log('Scenario settings-truth PASS');
+}
+
+// ---------- J: context meter, More submenu, /clear ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S16_4_CTX')) return false;
+  reply.text('Context grown S16_4_CTX_OK');
+  return true;
+});
+
+const meterPercent = async (page) => Number(await page.locator('[data-testid="context-meter"]').getAttribute('data-percent'));
+
+async function openMoreMenu(page) {
+  await page.locator('[data-testid="task-header-menu"]').click();
+  const more = page.locator('[data-testid="task-context-more"]');
+  await more.waitFor({ state: 'visible', timeout: 5000 });
+  await more.click();
+  await page.mouse.move(5, 5);
+  await sleep(250);
+  assert.equal(await more.getAttribute('data-open'), 'true', 'More submenu stays open after click and hover-out');
+}
+
+async function scenarioContextSession(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario context-session: meter drops after compaction, More submenu by click, /clear task survives restart');
+  await startNewMockTask(page);
+  await sendAndWait(page, `S16_4_CTX ${'grow the context window '.repeat(1600)}`, /S16_4_CTX_OK/);
+  await poll(async () => (await meterPercent(page)) >= 3, { timeoutMs: 10000, label: 'meter grows' });
+  const before = await meterPercent(page);
+  const notices = async () => (await page.locator('main').innerText()).split('manual /compact').length - 1;
+  const n0 = await notices();
+  await openMoreMenu(page);
+  await page.locator('[data-testid="task-context-compact"]').click();
+  await poll(async () => (await notices()) === n0 + 1, { timeoutMs: 45000, label: 'compaction finished' });
+  await waitTurnIdle(page);
+  await poll(async () => (await meterPercent(page)) < before, { timeoutMs: 10000, label: `meter drops below ${before}% after compaction` });
+  const after = await meterPercent(page);
+  log(`context meter: ${before}% -> ${after}% after compaction`);
+
+  const oldId = await activeTaskId(page);
+  await openMoreMenu(page);
+  await page.locator('[data-testid="task-context-clear"]').click();
+  await poll(async () => (await activeTaskId(page)) && (await activeTaskId(page)) !== oldId, { timeoutMs: 15000, label: 'cleared task opened' });
+  const clearedId = await activeTaskId(page);
+  assert.equal(await page.locator('[data-testid="transcript-message"]').count(), 0, 'cleared task starts empty');
+  await taskRow(page, clearedId).waitFor({ state: 'visible', timeout: 5000 });
+  ctx.clearedTaskId = clearedId;
+  ctx.clearedFromId = oldId;
+}
+
+async function verifyClearedAfterRestart(ctx, page) {
+  await taskRow(page, ctx.clearedTaskId).waitFor({ state: 'visible', timeout: 15000 });
+  await taskRow(page, ctx.clearedFromId).waitFor({ state: 'visible', timeout: 5000 });
+  await openTask(page, ctx.clearedTaskId);
+  assert.equal(await page.locator('[data-testid="transcript-message"]').count(), 0, 'empty cleared task reopens empty');
+  log('Phase B: empty cleared task kept in the list');
+}
+
 const SCENARIOS = [
   { id: 'plan-mode', run: scenarioPlanMode },
   { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
@@ -1402,6 +1533,8 @@ const SCENARIOS = [
   { id: 'search-actions', run: scenarioSearchActions },
   { id: 'images', run: scenarioImages, prepare: prepareImages },
   { id: 'parallel', run: scenarioParallel },
+  { id: 'settings-truth', run: scenarioSettingsTruth },
+  { id: 'context-session', run: scenarioContextSession, verifyAfterRestart: verifyClearedAfterRestart },
   // keep last: it quits the app through the tray
   { id: 'notifications-tray', run: scenarioNotificationsTray },
 ];

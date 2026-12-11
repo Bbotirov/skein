@@ -18,7 +18,6 @@ import {
   LayoutGrid,
   Bot,
   GitBranch,
-  FolderGit2,
   Database,
   ShieldCheck,
   Archive,
@@ -73,7 +72,6 @@ const GROUPS: SettingsGroup[] = [
     groupKey: 'coding',
     items: [
       { id: 'git', Icon: GitBranch },
-      { id: 'worktrees', Icon: FolderGit2 },
       { id: 'workspaceIndex', Icon: Database },
       { id: 'codeSecurity', Icon: ShieldCheck },
     ],
@@ -159,6 +157,7 @@ export const SettingsLayout: React.FC = () => {
                     key={id}
                     type="button"
                     className="sidebar-nav-row"
+                    data-testid={`settings-nav-${id}`}
                     data-active={active}
                     style={{ justifyContent: 'space-between', paddingRight: 8 }}
                     onClick={() => setSettingsTab(id)}

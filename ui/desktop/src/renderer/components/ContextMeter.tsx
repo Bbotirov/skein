@@ -24,6 +24,7 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
       <button
         type="button"
         data-testid="context-meter"
+        data-percent={clamped}
         aria-label={`Context usage ${clamped}%`}
         aria-expanded={isOpen}
         title={`Context usage ${clamped}%`}

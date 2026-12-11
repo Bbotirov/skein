@@ -90,6 +90,18 @@ export interface TokenUsage {
   costUsd?: number;
 }
 
+/** Current context occupancy as goose reports it in ACP usage_update (drops after compaction). */
+export interface ContextUsage {
+  used: number;
+  size: number;
+}
+
+/** Whole percent of the context window in use; null when goose did not report a window size. */
+export function contextPercentFromUsage(ctx: ContextUsage | undefined): number | null {
+  if (!ctx || !(ctx.size > 0) || !(ctx.used >= 0)) return null;
+  return Math.min(100, Math.round((ctx.used / ctx.size) * 100));
+}
+
 export interface TranscriptMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -147,7 +159,7 @@ export type StreamEvent =
       availableEfforts: ThinkingEffort[] | null;
       currentEffort?: ThinkingEffort;
     }
-  | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage }
+  | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage; context?: ContextUsage }
   | { type: 'notice'; sessionId: string; runId: string; messageId: string; kind: NoticeKind; text: string }
   | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
   | { type: 'plan_ready'; sessionId: string; runId: string; messageId: string; text: string; blockedTools: string[] }

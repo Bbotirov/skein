@@ -151,6 +151,27 @@ function loadSqlite(): SqliteModule | null {
   }
 }
 
+/** Ids from `ids` that exist as user sessions in Goose's store (read-only). */
+export function existingGooseSessions(dbFile: string, ids: string[]): Set<string> {
+  const found = new Set<string>();
+  if (ids.length === 0 || !fs.existsSync(dbFile)) return found;
+  const sqlite = loadSqlite();
+  if (!sqlite) return found;
+  let db: SqliteDb | null = null;
+  try {
+    db = new sqlite.DatabaseSync(dbFile, { readOnly: true });
+    const rows = db
+      .prepare(`SELECT id FROM sessions WHERE session_type = 'user' AND id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids);
+    for (const row of rows) found.add(String(row.id));
+  } catch {
+    // An unreadable store means nothing can be confirmed; show nothing extra.
+  } finally {
+    db?.close();
+  }
+  return found;
+}
+
 /** Read-only scan of Goose's own message store; newest messages first. */
 export function searchMessages(
   dbFile: string,

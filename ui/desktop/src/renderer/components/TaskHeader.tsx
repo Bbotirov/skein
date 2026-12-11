@@ -86,6 +86,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           type="button"
           className="titlebar-icon-btn"
           aria-label="Task actions"
+          data-testid="task-header-menu"
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             setMenuPos({ left: rect.left, top: rect.bottom + 4 });

@@ -422,6 +422,7 @@ export function translateSessionUpdateToStreamEvents(
       const used = typeof update.used === 'number' ? update.used : 0;
       const inputTokens = typeof update.inputTokens === 'number' ? update.inputTokens : used;
       const outputTokens = typeof update.outputTokens === 'number' ? update.outputTokens : 0;
+      const size = typeof update.size === 'number' ? update.size : 0;
       events.push({
         type: 'usage',
         sessionId,
@@ -431,6 +432,7 @@ export function translateSessionUpdateToStreamEvents(
           inputTokens,
           outputTokens,
         },
+        ...(typeof update.used === 'number' && size > 0 ? { context: { used: update.used, size } } : {}),
       });
       break;
     }

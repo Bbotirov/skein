@@ -37,6 +37,9 @@ export interface SessionUiMeta {
   contextWindow: number;
   contextPercent: number;
   approvedPlan?: string;
+  /** Set on the new session /clear creates: goose does not list sessions without messages. */
+  clearedFrom?: string;
+  createdAt?: string;
 }
 
 export class QoderUiStore {
@@ -305,12 +308,16 @@ export class QoderUiStore {
       modelId: this.settings.model.defaultModelId,
       reasoningEffort: this.settings.model.defaultReasoningEffort,
       contextWindow: 200000,
-      contextPercent: 1,
+      contextPercent: 0,
     };
     const next: SessionUiMeta = { ...prev, ...patch };
     this.sessionMeta[sessionId] = next;
     this.saveSessionMeta();
     return next;
+  }
+
+  public listSessionMetaEntries(): Array<[string, SessionUiMeta]> {
+    return Object.entries(this.sessionMeta);
   }
 
   public deleteSessionMeta(sessionId: string): void {

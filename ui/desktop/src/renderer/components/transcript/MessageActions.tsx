@@ -5,6 +5,8 @@ import type { TranscriptMessage } from '../../../shared/chat';
 import { markdownToPlainText, messageMarkdown, retrySourceIndex } from '../../../shared/messageText';
 import { isTaskBusy, useSessionStore } from '../../store/sessionStore';
 import { useAppStore } from '../../store/appStore';
+import { useSettingsStore } from '../../store/settingsStore';
+import { formatMessageTime, formatTurnTokens } from '../../../shared/messageText';
 
 type Props = {
   messages: TranscriptMessage[];
@@ -20,8 +22,12 @@ export function MessageActions({ messages, index, sessionId }: Props) {
   const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
   const pushToast = useAppStore((s) => s.pushToast);
   const [copied, setCopied] = useState<'md' | 'text' | null>(null);
+  const display = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay);
   const markdown = messageMarkdown(msg.blocks as Array<{ type: string; text?: string }>);
-  if (!markdown || msg.status === 'streaming') return null;
+  if (msg.status === 'streaming') return null;
+  const time = display.showTimestamps ? formatMessageTime(msg.timestamp) : '';
+  const tokens = display.showTokenUsage && msg.role === 'assistant' ? formatTurnTokens(msg.usage) : '';
+  if (!markdown && !time && !tokens) return null;
 
   const copy = async (kind: 'md' | 'text') => {
     await navigator.clipboard.writeText(kind === 'md' ? markdown : markdownToPlainText(markdown));
@@ -42,6 +48,7 @@ export function MessageActions({ messages, index, sessionId }: Props) {
 
   return (
     <div className="message-actions" data-testid="message-actions" data-role={msg.role}>
+      {markdown && (<>
       <button type="button" className="message-action" data-testid="message-copy-md" title={t('messageActions.copyMarkdown')} aria-label={t('messageActions.copyMarkdown')} onClick={() => void copy('md')}>
         {copied === 'md' ? <Check size={13} /> : <Copy size={13} />}
       </button>
@@ -61,6 +68,9 @@ export function MessageActions({ messages, index, sessionId }: Props) {
           <RotateCcw size={13} />
         </button>
       )}
+      </>)}
+      {time && <span className="message-meta" data-testid="message-time">{time}</span>}
+      {tokens && <span className="message-meta" data-testid="message-tokens">{tokens}</span>}
     </div>
   );
 }

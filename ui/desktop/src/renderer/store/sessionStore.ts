@@ -5,6 +5,7 @@ import type {
   StreamEvent,
   TranscriptMessage,
 } from '../../shared/chat';
+import { contextPercentFromUsage } from '../../shared/chat';
 import type { SessionSummary } from '../../shared/session';
 import type {
   ApprovalDecision,
@@ -134,6 +135,7 @@ interface SessionState {
       effort?: ThinkingEffort;
       systemPrompt?: string;
       allowedTools?: string[];
+      clearedFrom?: string;
     },
   ) => Promise<TaskItem>;
   sendMessageToTask: (
@@ -650,6 +652,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         isSideTask: opts?.isSideTask,
         systemPrompt: opts?.systemPrompt,
         allowedTools: opts?.allowedTools,
+        ...(opts?.clearedFrom ? { clearedFrom: opts.clearedFrom } : {}),
       });
       task = { ...summaryToTaskItem(summary), loaded: true };
     } else {
@@ -668,7 +671,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         modelId: effectiveModelId,
         effort: effectiveEffort,
         contextWindow: 200000,
-        contextPercent: 1,
+        contextPercent: 0,
         status: 'idle',
         messages: [],
         loaded: true,
@@ -822,6 +825,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       effort: task.effort,
       systemPrompt: task.systemPrompt,
       allowedTools: task.allowedTools,
+      clearedFrom: task.id,
     });
     get().renameTask(created.id, task.title);
     return get().tasks.find((t) => t.id === created.id) ?? created;
@@ -906,10 +910,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           let nextQueue = t.queuedPrompts;
           let nextUnread = t.unread;
 
-          if (ev.type === 'usage' || (ev.type === 'done' && ev.usage)) {
-            const u = ev.usage!;
-            const total = u.inputTokens + u.outputTokens;
-            nextPct = Math.max(nextPct, Math.min(99, Math.round((total / Math.max(t.contextWindow, 10000)) * 100) || 1));
+          // Turn totals sum every model call of the turn, so only goose's own context
+          // report (used / size) moves the meter, down as well as up after compaction.
+          if (ev.type === 'usage') {
+            const pct = contextPercentFromUsage(ev.context);
+            if (pct !== null) nextPct = pct;
           }
           if (ev.type === 'done') {
             nextStatus = 'idle';

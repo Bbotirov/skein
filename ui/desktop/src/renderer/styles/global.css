@@ -1299,6 +1299,7 @@ a:hover {
 .message-action { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; }
 .message-action:hover:not(:disabled) { background: var(--bg-active); color: var(--text-primary); }
 .message-action:disabled { opacity: 0.4; cursor: not-allowed; }
+.message-meta { align-self: center; margin-left: 6px; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .search-flash { animation: search-flash 2.2s ease-out; border-radius: 10px; }
 @keyframes search-flash { 0%, 40% { background: color-mix(in srgb, var(--accent, #d6a740) 18%, transparent); } 100% { background: transparent; } }
 

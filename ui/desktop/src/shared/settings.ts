@@ -143,6 +143,20 @@ export const FEED_SECTIONS = [
 
 export type FeedSectionKey = (typeof FEED_SECTIONS)[number];
 
+/** Feed sections the Right Dock actually renders; the rest stay in the schema for old settings files. */
+export const DOCK_FEED_SECTIONS: readonly FeedSectionKey[] = [
+  'recap',
+  'taskGoal',
+  'plan',
+  'subagents',
+  'backgroundProcesses',
+  'skillsAndMcp',
+  'artifacts',
+  'browsedPages',
+  'sources',
+  'quickNotes',
+];
+
 const defaultFeedVisibility = (): Record<FeedSectionKey, { visibility: 'visible' | 'hidden' }> => ({
   recap: { visibility: 'visible' },
   taskGoal: { visibility: 'visible' },

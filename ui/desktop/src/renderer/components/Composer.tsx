@@ -19,7 +19,6 @@ import {
   Folder,
   Check,
   Settings,
-  Camera,
   X,
   File as FileIcon,
   GripVertical,
@@ -952,22 +951,6 @@ export const Composer: React.FC<ComposerProps> = ({
               <span>{t('composer.plan')}</span>
             </span>
             {planMode ? <Check size={14} style={{ color: 'var(--info)' }} /> : <span className="menu-shortcut">Shift+Tab</span>}
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              setOpenMenu(null);
-              void window.qoder.computerUse
-                ?.captureAppShot({ allowSelf: false, emitEvent: true })
-                .catch((err) => pushToast(err instanceof Error ? err.message : String(err), 'error'));
-            }}
-          >
-            <span className="menu-item-left">
-              <Camera size={14} />
-              <span>AppShot</span>
-            </span>
-            <span className="menu-shortcut">Shift+Shift</span>
           </button>
           {onCompact && (
             <button

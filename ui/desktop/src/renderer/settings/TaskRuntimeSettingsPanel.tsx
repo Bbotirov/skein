@@ -1,31 +1,27 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileText, HelpCircle, MessageSquare, Send, Terminal } from 'lucide-react';
-import { FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
+import { Send } from 'lucide-react';
+import { DOCK_FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 
-const FEED_SECTION_META: Record<FeedSectionKey, { label: string; desc: string }> = {
+const FEED_SECTION_META: Partial<Record<FeedSectionKey, { label: string; desc: string }>> = {
   recap: { label: 'Recap', desc: 'Condensed end-of-turn summary card' },
   taskGoal: { label: 'Task goal', desc: 'Pinned goal header in task monitor' },
   plan: { label: 'Plan & Todos', desc: 'Ordered checklist synced from agent steps' },
   subagents: { label: 'Subagents', desc: 'Delegated worker transcripts & progress' },
   backgroundProcesses: { label: 'Background processes', desc: 'Running terminals and helper jobs' },
-  sideChats: { label: 'Side chats', desc: 'Temporary side-thread conversations' },
   skillsAndMcp: { label: 'Skills & MCP', desc: 'Active skills and connected MCP tools' },
   artifacts: { label: 'Artifacts', desc: 'Generated reports, diffs, and screenshots' },
   browsedPages: { label: 'Browsed pages', desc: 'Visited URLs during research runs' },
   sources: { label: 'Sources', desc: 'Referenced codebase files and docs' },
-  knowledge: { label: 'Knowledge', desc: 'Loaded rules and memory context' },
   quickNotes: { label: 'Quick notes', desc: 'Scratchpad notes attached to the session' },
-  memoryUpdates: { label: 'Memory updates', desc: 'Recorded facts written to memory store' },
-  presentation: { label: 'Presentation', desc: 'Structured summary / slides view' },
 };
 
 export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, update }) => {
   const { t } = useTranslation();
   const tr = settings.taskRuntime;
-  const hiddenCount = FEED_SECTIONS.filter((k) => tr.feed[k]?.visibility === 'hidden').length;
+  const hiddenCount = DOCK_FEED_SECTIONS.filter((k) => tr.feed[k]?.visibility === 'hidden').length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="settings-page-taskRuntime">
@@ -38,6 +34,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           <SettingRow
             icon={<Send size={14} />}
             title="Input while running"
+            last
             desc="Control what happens when submitting a message while a turn is active"
           >
             <select
@@ -52,86 +49,6 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             </select>
           </SettingRow>
 
-          <SettingRow
-            icon={<Terminal size={14} />}
-            title="Slash command display"
-            desc="Choose how slash command suggestions are grouped in the composer"
-          >
-            <select
-              className="qv-select"
-              value={tr.slashCommandDisplay}
-              onChange={(e) => void update({ taskRuntime: { slashCommandDisplay: e.target.value } })}
-            >
-              <option value="recentAndCategories">Recent &amp; Categories</option>
-              <option value="flat">Flat list</option>
-              <option value="categoriesOnly">Categories only</option>
-            </select>
-          </SettingRow>
-
-          <SettingRow
-            icon={<HelpCircle size={14} />}
-            title="Automatically skip waiting questions"
-            desc="Auto-continue with default choice after timeout when user input is idle"
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {tr.silentSkipQuestions.enabled && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
-                  <input
-                    type="number"
-                    min={10}
-                    max={900}
-                    className="qv-input"
-                    style={{ width: 68 }}
-                    value={tr.silentSkipQuestions.timeoutSec}
-                    onChange={(e) =>
-                      void update({
-                        taskRuntime: {
-                          silentSkipQuestions: {
-                            timeoutSec: Math.max(10, Number(e.target.value) || 150),
-                          },
-                        },
-                      })
-                    }
-                  />
-                  <span>sec</span>
-                </label>
-              )}
-              <Toggle
-                checked={tr.silentSkipQuestions.enabled}
-                onChange={(v) =>
-                  void update({ taskRuntime: { silentSkipQuestions: { enabled: v } } })
-                }
-              />
-            </div>
-          </SettingRow>
-
-          <SettingRow
-            icon={<MessageSquare size={14} />}
-            title="Prompt suggestions"
-            desc="Display contextual next-step suggestions in composer"
-          >
-            <Toggle
-              checked={tr.promptSuggestions}
-              onChange={(v) => void update({ taskRuntime: { promptSuggestions: v } })}
-            />
-          </SettingRow>
-
-          <SettingRow
-            icon={<FileText size={14} />}
-            title="Default artifact location"
-            desc="Where generated markdown plans and artifact files open by default"
-            last
-          >
-            <select
-              className="qv-select"
-              value={tr.defaultArtifactLocation}
-              onChange={(e) => void update({ taskRuntime: { defaultArtifactLocation: e.target.value } })}
-            >
-              <option value="rightSidebar">Right sidebar</option>
-              <option value="inline">Inline card</option>
-              <option value="modal">Modal overlay</option>
-            </select>
-          </SettingRow>
         </div>
       </div>
 
@@ -176,6 +93,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             desc="Visual indicator shown while the agent is reasoning or executing tools"
             summary={tr.thinkingStatus.animation}
             defaultOpen
+            last
           >
             <SettingRow title="Animation style" desc="Matrix grid, soft pulse, classic dots, or hidden" last>
               <select
@@ -194,45 +112,6 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             </SettingRow>
           </ExpanderCard>
 
-          <SettingRow
-            title="Goal-driven execution limit"
-            desc="Maximum autonomous agent turns before pausing for confirmation (1–100)"
-          >
-            <input
-              type="number"
-              min={1}
-              max={100}
-              className="qv-input"
-              style={{ width: 84 }}
-              value={tr.goalDrivenExecutionLimit}
-              onChange={(e) => {
-                const clamped = Math.min(100, Math.max(1, Number(e.target.value) || 20));
-                void update({ taskRuntime: { goalDrivenExecutionLimit: clamped } });
-              }}
-            />
-          </SettingRow>
-
-          <SettingRow title="Home screen mini game" desc="Display a lightweight interactive widget when chat is empty">
-            <select
-              className="qv-select"
-              value={tr.homeScreenGame}
-              onChange={(e) => void update({ taskRuntime: { homeScreenGame: e.target.value } })}
-            >
-              <option value="random">Random</option>
-              <option value="off">Off</option>
-            </select>
-          </SettingRow>
-
-          <SettingRow
-            title="Skill evolution suggestions"
-            desc="Suggest saving reusable skills after repetitive multi-step workflows"
-            last
-          >
-            <Toggle
-              checked={tr.skillEvolutionSuggestions}
-              onChange={(v) => void update({ taskRuntime: { skillEvolutionSuggestions: v } })}
-            />
-          </SettingRow>
         </div>
       </div>
 
@@ -241,7 +120,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
           <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Task monitor &amp; feed sections</span>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {FEED_SECTIONS.length - hiddenCount} / {FEED_SECTIONS.length} visible
+            {DOCK_FEED_SECTIONS.length - hiddenCount} / {DOCK_FEED_SECTIONS.length} visible
           </span>
         </div>
         <div style={cardStyle}>
@@ -260,35 +139,22 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             </select>
           </SettingRow>
 
-          <SettingRow title="Default visibility" desc="Initial state when starting a new session">
-            <select
-              className="qv-select"
-              value={tr.taskMonitor.defaultVisibility}
-              onChange={(e) =>
-                void update({ taskRuntime: { taskMonitor: { defaultVisibility: e.target.value } } })
-              }
-            >
-              <option value="visible">Visible</option>
-              <option value="hidden">Hidden</option>
-            </select>
-          </SettingRow>
-
           <ExpanderCard
             title="Feed sections visibility"
             desc="Show or hide each section in the Right Dock and session feed"
-            summary={`${FEED_SECTIONS.length} sections`}
+            summary={`${DOCK_FEED_SECTIONS.length} sections`}
             defaultOpen
             last
           >
-            {FEED_SECTIONS.map((sectionKey, idx) => {
-              const meta = FEED_SECTION_META[sectionKey];
+            {DOCK_FEED_SECTIONS.map((sectionKey, idx) => {
+              const meta = FEED_SECTION_META[sectionKey] ?? { label: sectionKey, desc: '' };
               const visible = tr.feed[sectionKey]?.visibility !== 'hidden';
               return (
                 <SettingRow
                   key={sectionKey}
                   title={meta.label}
                   desc={meta.desc}
-                  last={idx === FEED_SECTIONS.length - 1}
+                  last={idx === DOCK_FEED_SECTIONS.length - 1}
                 >
                   <Toggle
                     checked={visible}

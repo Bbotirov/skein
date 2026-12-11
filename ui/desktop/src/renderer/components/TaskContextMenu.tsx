@@ -35,7 +35,10 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   onStartRename,
 }) => {
   const { t } = useTranslation();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreHover, setMoreHover] = useState(false);
+  // A click pins the submenu so hover-out (or a re-render under the pointer) does not close it.
+  const [morePinned, setMorePinned] = useState(false);
+  const moreOpen = moreHover || morePinned;
   const ref = useRef<HTMLDivElement>(null);
 
   const togglePinTask = useSessionStore((s) => s.togglePinTask);
@@ -162,13 +165,16 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
 
       <div
         style={{ position: 'relative' }}
-        onMouseEnter={() => setMoreOpen(true)}
-        onMouseLeave={() => setMoreOpen(false)}
+        onMouseEnter={() => setMoreHover(true)}
+        onMouseLeave={() => setMoreHover(false)}
       >
         <button
           type="button"
           className="menu-item"
-          onClick={() => setMoreOpen((v) => !v)}
+          data-testid="task-context-more"
+          data-open={moreOpen}
+          aria-expanded={moreOpen}
+          onClick={() => setMorePinned((v) => !v)}
         >
           <span className="menu-item-left">
             <MoreHorizontal size={14} />

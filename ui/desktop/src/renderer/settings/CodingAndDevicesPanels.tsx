@@ -44,34 +44,27 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
       <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.git')}</h1>
 
       <div style={cardStyle}>
-        <SettingRow title="Branch prefix" desc="Prefix prepended to agent-created branches">
+        <SettingRow title="Branch prefix" desc="Sent to the agent with every turn: branches it creates start with this prefix">
           <input
             className="qv-input"
             style={{ width: 200 }}
             placeholder="qoder/"
+            data-testid="settings-git-branch-prefix"
             value={settings.git.branchPrefix}
             onChange={(e) => void update({ git: { branchPrefix: e.target.value } })}
-          />
-        </SettingRow>
-        <SettingRow
-          title="Always force push"
-          desc="Keep disabled unless explicitly needed (blocked on protected branches)"
-        >
-          <Toggle
-            checked={settings.git.alwaysForcePush}
-            onChange={(v) => void update({ git: { alwaysForcePush: v } })}
           />
         </SettingRow>
         <div style={{ padding: '14px 18px' }}>
           <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>Custom commit instructions</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-            Appended to commit-message prompts (e.g. Conventional Commits format, ticket prefix rules)
+            Sent to the agent with every turn and used when it writes commit messages
           </div>
           <textarea
             className="qv-textarea"
             rows={3}
             style={{ width: '100%' }}
             placeholder="Use Conventional Commits (feat:, fix:, chore:) with concise imperative summary."
+            data-testid="settings-git-commit-instructions"
             value={settings.git.commitInstructions}
             onChange={(e) => void update({ git: { commitInstructions: e.target.value } })}
           />

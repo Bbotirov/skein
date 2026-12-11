@@ -182,3 +182,30 @@
 | Composer → «+» → Plugin | Точки входа и команды плагинов, Manage plugins, Create plugin | Вставить промпт; открыть вкладку Plugins; новая задача Create plugin | unit `pluginsHost` (данные), вручную |
 
 Новых кнопок без действия нет. Карточек Open built-in browser и Open Side task нет: в Skein их нечем открыть. Open UI показывается, только если у плагина есть `ui/index.html`. У невалидного выключенного плагина тумблер неактивен, причина выводится под строкой.
+
+## S16-4 — правда настроек (блок I) и мелкие исправления (блок J)
+
+| Экран / контрол | Решение | Почему / что делает теперь | Проверка |
+|---|---|---|---|
+| `Settings → Git` → Branch prefix | починено | Уходит агенту системной заметкой `skein_git` на каждом ходе: «ветки начинай с префикса» | E2E `settings-truth` (мок видит префикс в system), unit `settingsTruth` |
+| `Settings → Git` → Custom commit instructions | починено | Та же заметка: правила для commit-сообщений | E2E `settings-truth`, unit `settingsTruth` |
+| `Settings → Git` → Always force push | удалено | Skein сам не пушит; честно исполнить нечем | E2E `settings-truth` |
+| `Settings → Git` → Check active repo | оставлено | Реально читает ветку и число изменений через скан воркспейса | вручную |
+| `Settings → Worktrees` | скрыто (страница не в навигации) | Управление worktree инертно; менеджер — S18 | E2E `settings-truth` (`settings-nav-worktrees` отсутствует) |
+| `Task runtime` → Conversation display: Compact tool cards | починено | Вкл — группа инструментов свёрнута после хода; выкл — раскрыта; переключение сразу применяется к уже показанным группам | E2E `settings-truth` (`tool-group[data-expanded]`) |
+| `Task runtime` → Show timestamps | починено | Время HH:MM в строке действий под сообщением | E2E `settings-truth` (`message-time`) |
+| `Task runtime` → Show token usage | починено | «N in · M out» под ответом из usage провайдера; без usage ничего не выводится | E2E `settings-truth` (`message-tokens`) |
+| `Task runtime` → Slash command display, Automatically skip waiting questions, Prompt suggestions, Default artifact location | удалено | Нигде не читались | E2E `settings-truth` |
+| `Task runtime` → Goal-driven execution limit | удалено | Дублировал лимиты цели из блока B (Goal → лимит ходов/токенов/времени), сам не читался | E2E `settings-truth` |
+| `Task runtime` → Home screen mini game, Skill evolution suggestions | удалено | Не читались; skill evolution — S18 | E2E `settings-truth` |
+| `Task runtime` → Task monitor → Default visibility | удалено | Не читался | E2E `settings-truth` |
+| `Task runtime` → Feed sections: Side chats, Knowledge, Memory updates, Presentation | удалено (тумблеры) | Таких секций в правой панели нет; ключи остались в схеме ради старых файлов настроек | E2E `settings-truth` (10 тумблеров) |
+| `Task runtime` → Feed sections: Task goal | починено | Строка цели в правой панели теперь скрывается этим тумблером | вручную |
+| `Task runtime` → Input while running, Thinking status, Task monitor mode, остальные 9 feed-тумблеров | оставлено | Работали и раньше | E2E S16-3.x |
+| Composer → «+» → AppShot | скрыто | API возвращал ошибку «not enabled»; реализация — S18 | E2E `settings-truth` |
+| `Settings → Computer use` → секция AppShot (Capture now, клавиатура, шорткат, фоновый слушатель) | скрыто | Та же заглушка | вручную |
+| Side chats (входы) | скрыто | Видимый вход был только feed-тумблер; убран вместе с ним | E2E `settings-truth` |
+| Меню задачи → More (подменю) | починено | Клик закрепляет подменю (раньше клик закрывал открытое наведением); hover сохранён | E2E `context-session` |
+| Индикатор контекста | починено | Процент = `used / size` из ACP `usage_update`; падает после компакции; новая задача — 0%, не «1%» | E2E `context-session` (8% → 0%), unit `settingsTruth` |
+
+Пустых `onClick` и тост-заглушек на затронутых экранах нет.

@@ -241,7 +241,7 @@ export const RightDock: React.FC = () => {
         flexShrink: 0,
       }}
     >
-      {goal && activeTaskId && <GoalDockRow goal={goal} onOpen={() => openGoalEditor(activeTaskId)} />}
+      {isSectionVisible('taskGoal') && goal && activeTaskId && <GoalDockRow goal={goal} onOpen={() => openGoalEditor(activeTaskId)} />}
 
       {/* Recap */}
       {isSectionVisible('recap') && recap && taskMessages.length > 0 && (

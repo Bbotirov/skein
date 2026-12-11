@@ -46,3 +46,18 @@ export function retrySourceIndex(messages: Array<{ role: string }>, index: numbe
   for (let i = index - 1; i >= 0; i--) if (messages[i].role === 'user') return i;
   return -1;
 }
+
+/** HH:MM in local time; empty for a missing or invalid timestamp. */
+export function formatMessageTime(iso: string | undefined): string {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const compactCount = (n: number): string => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** "1.2k in · 85 out" from the provider-reported usage of a turn; empty when nothing was reported. */
+export function formatTurnTokens(usage: { inputTokens: number; outputTokens: number } | undefined): string {
+  if (!usage || (usage.inputTokens <= 0 && usage.outputTokens <= 0)) return '';
+  return `${compactCount(usage.inputTokens)} in · ${compactCount(usage.outputTokens)} out`;
+}

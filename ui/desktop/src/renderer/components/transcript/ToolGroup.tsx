@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSettingsStore } from '../../store/settingsStore';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
@@ -14,7 +15,14 @@ export interface ToolGroupProps {
 export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }) => {
   const { t } = useTranslation();
   const hasImages = tools.some((x) => Boolean(x.images?.length));
-  const [expanded, setExpanded] = useState(status === 'running' || hasImages);
+  const compactTools = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay.compactTools);
+  const [expanded, setExpanded] = useState(status === 'running' || hasImages || !compactTools);
+  const compactRef = useRef(compactTools);
+  useEffect(() => {
+    if (compactRef.current === compactTools) return;
+    compactRef.current = compactTools;
+    if (status !== 'running' && !hasImages) setExpanded(!compactTools);
+  }, [compactTools, status, hasImages]);
   const [expandedToolIds, setExpandedToolIds] = useState<Record<string, boolean>>({});
   const [elapsedSec, setElapsedSec] = useState(1);
 
@@ -50,7 +58,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div data-testid="tool-group" data-expanded={expanded} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
