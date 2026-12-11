@@ -888,6 +888,8 @@ async function main() {
     // The title-bar Close button ends the app, so it is clicked last: the app must exit and leave no goose.exe.
     const closeRows = results.filter((r) => r.outcome === 'deferred-close');
     if (closeRows.length) {
+      // The crawl picks the other option of "On window close" (Minimize to tray); Close must quit, so restore the default.
+      await page.evaluate(() => window.qoder.settings.update({ general: { tray: { onWindowClose: 'quit' } } }));
       const closed = new Promise((resolve) => inst.electronApp.once('close', () => resolve(true)));
       await page.locator('.titlebar .window-controls button[aria-label="Close"]').click();
       const ok = await Promise.race([closed, sleep(15000).then(() => false)]);
