@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, FileText, Globe, Paperclip, Sparkles, Wrench
 import type { TranscriptMessage } from '../../../shared/chat';
 import type { McpServerStatus } from '../../../shared/mcp';
 import type { TaskRecap } from '../../../shared/recap';
+import { formatGoalProgress, type TaskGoal } from '../../../shared/goal';
 import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
 import {
   collectArtifacts,
@@ -84,7 +85,22 @@ export function useTaskRecap(taskId: string | null): TaskRecap | null {
   return recap;
 }
 
-export function RecapSection({ recap, collapsed, onToggle }: SectionProps & { recap: TaskRecap }) {
+export function GoalDockRow({ goal, onOpen }: { goal: TaskGoal; onOpen: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" className="dock-goal-row" data-testid="right-dock-goal" data-status={goal.status} title={goal.text} onClick={onOpen}>
+      <span style={{ color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {t('goal.row', { text: goal.text.split('\n')[0] })}
+      </span>
+      <span data-testid="right-dock-goal-progress" style={{ fontSize: 11, color: goal.status === 'limit_reached' ? 'var(--warn, #e8b04a)' : 'var(--text-faint)' }}>
+        {formatGoalProgress(goal)}
+        {goal.status === 'limit_reached' ? ` · ${t('goal.limitReached')}` : ''}
+      </span>
+    </button>
+  );
+}
+
+export function RecapSection({ recap, goal, collapsed, onToggle }: SectionProps & { recap: TaskRecap; goal?: TaskGoal | null }) {
   const { t } = useTranslation();
   return (
     <section data-testid="right-dock-recap" data-recap-source={recap.source}>
@@ -95,6 +111,11 @@ export function RecapSection({ recap, collapsed, onToggle }: SectionProps & { re
             <Sparkles size={11} />
             {t('dock.recapUpdated', { time: formatClock(recap.updatedAt) })}
           </span>
+          {goal && (
+            <span data-testid="right-dock-recap-goal" style={{ lineHeight: 1.45, color: 'var(--text-primary)' }}>
+              {t('goal.row', { text: goal.text.split('\n')[0] })} ({formatGoalProgress(goal)})
+            </span>
+          )}
           {recap.lines.map((line, i) => (
             <span key={i} data-testid="right-dock-recap-line" style={{ lineHeight: 1.45, color: 'var(--text-secondary)' }}>
               {line}

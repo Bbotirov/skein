@@ -13,6 +13,7 @@ import { defaultSettings } from './utils/settings';
 import type { OpenExternalUrlResult } from './utils/urlSecurity';
 import { IPC_CHANNELS, type DeepLinkPayload, type QoderApi } from './shared/ipc';
 import type { AutomationsSnapshot } from './shared/automations';
+import type { TaskGoal } from './shared/goal';
 import type { TaskRecap } from './shared/recap';
 import type { StreamEvent } from './shared/chat';
 import type { TerminalDataEvent, TerminalExitEvent } from './shared/workspaceTools';
@@ -488,6 +489,12 @@ const qoderAPI: QoderApi = {
   recap: {
     get: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.RECAP_GET, sessionId),
     onUpdated: (cb) => subscribeQoder<TaskRecap>(IPC_CHANNELS.RECAP_UPDATED, cb),
+  },
+  goal: {
+    get: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.GOAL_GET, sessionId),
+    set: (sessionId, input) => ipcRenderer.invoke(IPC_CHANNELS.GOAL_SET, sessionId, input),
+    clear: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.GOAL_CLEAR, sessionId),
+    onUpdated: (cb) => subscribeQoder<{ sessionId: string; goal: TaskGoal | null }>(IPC_CHANNELS.GOAL_UPDATED, cb),
   },
   hooks: {
     snapshot: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.HOOKS_SNAPSHOT, cwd),

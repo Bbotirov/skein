@@ -39,6 +39,8 @@ import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settin
 import { useAppStore } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore, type PermissionMode } from '../store/sessionStore';
+import { useGoalStore, useTaskGoal } from '../store/goalStore';
+import { formatGoalProgress } from '../../shared/goal';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { ContextMeter } from './ContextMeter';
 import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
@@ -114,9 +116,10 @@ export const Composer: React.FC<ComposerProps> = ({
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
   const permissionMode = useSessionStore((s) => s.permissionMode);
   const setPermissionMode = useSessionStore((s) => s.setPermissionMode);
-  const goalMode = useSessionStore((s) => s.goalMode);
   const planMode = useSessionStore((s) => s.planMode);
-  const toggleGoalMode = useSessionStore((s) => s.toggleGoalMode);
+  const goalTaskId = mode === 'chat' ? activeTaskId : null;
+  const taskGoal = useTaskGoal(goalTaskId);
+  const openGoalEditor = useGoalStore((s) => s.openEditor);
   const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
   const selectedModelId = useSessionStore((s) => s.selectedModelId);
   const selectedEffort = useSessionStore((s) => s.selectedEffort);
@@ -416,7 +419,7 @@ export const Composer: React.FC<ComposerProps> = ({
             onPick={pickSlashItem}
           />
         )}
-        {(goalMode || planMode || allAttachments.length > 0 || chips.length > 0) && (
+        {(taskGoal || planMode || allAttachments.length > 0 || chips.length > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {chips.map((chip) => (
               <span
@@ -447,22 +450,30 @@ export const Composer: React.FC<ComposerProps> = ({
                 </button>
               </span>
             ))}
-            {goalMode && (
-              <span
+            {taskGoal && goalTaskId && (
+              <button
+                type="button"
+                data-testid="composer-goal-state"
+                data-goal-status={taskGoal.status}
+                title={taskGoal.text}
+                onClick={() => openGoalEditor(goalTaskId)}
                 style={{
                   fontSize: 11.5,
                   padding: '2px 8px',
                   borderRadius: 6,
-                  background: 'var(--accent-dim)',
+                  background: taskGoal.status === 'limit_reached' ? 'var(--warn-dim, var(--accent-dim))' : 'var(--accent-dim)',
                   color: 'var(--accent)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 4,
+                  maxWidth: 320,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                <Target size={12} /> {t('composer.goal')}
-                <button type="button" onClick={toggleGoalMode}><X size={11} /></button>
-              </span>
+                <Target size={12} /> {t('goal.chip')}: {taskGoal.text.split('\n')[0].slice(0, 48)} · {formatGoalProgress(taskGoal)}
+              </button>
             )}
             {planMode && (
               <span
@@ -897,8 +908,11 @@ export const Composer: React.FC<ComposerProps> = ({
           <button
             type="button"
             className="menu-item"
+            data-testid="composer-plus-goal"
+            disabled={!goalTaskId}
+            title={goalTaskId ? undefined : t('goal.needsTask')}
             onClick={() => {
-              toggleGoalMode();
+              if (goalTaskId) openGoalEditor(goalTaskId);
               setOpenMenu(null);
             }}
           >
@@ -906,7 +920,7 @@ export const Composer: React.FC<ComposerProps> = ({
               <Target size={14} />
               <span>{t('composer.goal')}</span>
             </span>
-            {goalMode && <Check size={14} style={{ color: 'var(--accent)' }} />}
+            {taskGoal && <Check size={14} style={{ color: 'var(--accent)' }} />}
           </button>
           <button
             type="button"
@@ -920,7 +934,7 @@ export const Composer: React.FC<ComposerProps> = ({
               <ListTodo size={14} />
               <span>{t('composer.plan')}</span>
             </span>
-            <span className="menu-shortcut">Shift+Tab</span>
+            {planMode ? <Check size={14} style={{ color: 'var(--info)' }} /> : <span className="menu-shortcut">Shift+Tab</span>}
           </button>
           <button
             type="button"

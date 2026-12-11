@@ -112,7 +112,6 @@ export interface SendChatRequest {
   planMode?: boolean;
   /** Set once when the user approves a plan: kept as a system note for the rest of the task. */
   approvedPlan?: string;
-  goalMode?: boolean;
   systemPrompt?: string;
   allowedTools?: string[];
   attachments?: MessageAttachment[];

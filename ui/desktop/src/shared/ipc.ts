@@ -10,6 +10,7 @@ import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
 import type { TaskRecap } from './recap';
+import type { GoalInput, TaskGoal } from './goal';
 import type { HookBlockRule, HookRunRecord, HooksSnapshot, HookTurn } from './hooks';
 import type {
   AddProviderInput,
@@ -125,6 +126,10 @@ export const IPC_CHANNELS = {
   SUBAGENTS_LIST_LOCAL: 'subagents:list-local',
   RECAP_GET: 'recap:get',
   RECAP_UPDATED: 'recap:updated',
+  GOAL_GET: 'goal:get',
+  GOAL_SET: 'goal:set',
+  GOAL_CLEAR: 'goal:clear',
+  GOAL_UPDATED: 'goal:updated',
   HOOKS_SNAPSHOT: 'hooks:snapshot',
   HOOKS_TURNS: 'hooks:turns',
   HOOKS_SET_ENABLED: 'hooks:set-enabled',
@@ -387,6 +392,13 @@ export interface RecapApi {
   onUpdated: (cb: (recap: TaskRecap) => void) => () => void;
 }
 
+export interface GoalApi {
+  get: (sessionId: string) => Promise<TaskGoal | null>;
+  set: (sessionId: string, input: GoalInput) => Promise<TaskGoal>;
+  clear: (sessionId: string) => Promise<boolean>;
+  onUpdated: (cb: (ev: { sessionId: string; goal: TaskGoal | null }) => void) => () => void;
+}
+
 export interface HooksApi {
   snapshot: (cwd?: string) => Promise<HooksSnapshot>;
   turns: (sessionId: string) => Promise<HookTurn[]>;
@@ -574,6 +586,7 @@ export interface QoderApi {
   todos: TodosApi;
   subagents: SubagentsApi;
   recap: RecapApi;
+  goal: GoalApi;
   hooks: HooksApi;
   knowledge: KnowledgeApi;
   mcp: McpApi;

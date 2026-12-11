@@ -572,6 +572,14 @@ function seedWorkspace(dir) {
   }
 }
 
+/** Send a prompt and wait until the assistant reply containing `expect` is in the transcript and the turn is idle. */
+async function sendAndWait(page, text, expect, timeoutMs = 60000) {
+  const before = await page.getByText(expect).count();
+  await sendPromptFromComposer(page, text);
+  await poll(async () => (await page.getByText(expect).count()) > before, { timeoutMs, label: `reply ${expect}` });
+  await waitTurnIdle(page, timeoutMs);
+}
+
 const activeTaskId = async (page) =>
   (await page.locator('[data-testid^="sidebar-task-"][data-active="true"]').first().getAttribute('data-testid'))?.slice('sidebar-task-'.length);
 
@@ -632,8 +640,7 @@ async function scenarioPlanMode(ctx) {
   const target = path.join(ctx.defaultCwd, 'plan-target.txt');
   log('Scenario plan-mode: plan blocks writes, Reject keeps plan mode, Approve applies the plan');
   await startNewMockTask(page);
-  await sendPromptFromComposer(page, 'Warm up S16_4_WARMUP');
-  await waitTurnIdle(page);
+  await sendAndWait(page, 'Warm up S16_4_WARMUP', /S16_3_MOCK_OK/);
 
   const chip = page.locator('[data-testid="header-plan-chip"]');
   await chip.waitFor({ state: 'visible', timeout: 5000 });
@@ -691,8 +698,116 @@ async function scenarioPlanMode(ctx) {
   log('Scenario plan-mode PASS');
 }
 
+// ---------- B: goal mode ----------
+MOCK_ROUTES.push(({ userText, stats, reply }) => {
+  if (!userText.includes('S16_4_GOAL_TURN')) return false;
+  const system = JSON.stringify(stats.lastMessages.find((m) => m.role === 'system')?.content ?? '');
+  stats.goalTurns = (stats.goalTurns ?? 0) + 1;
+  stats.goalNoteSeen = (stats.goalNoteSeen ?? 0) + (system.includes('S16_4_GOAL_TEXT') ? 1 : 0);
+  stats.goalNoteAfterClear = system.includes('S16_4_GOAL_TEXT');
+  reply.text(`goal turn ${stats.goalTurns}`);
+  return true;
+});
+
+async function setGoal(page, text, kind, value) {
+  const chip = page.locator('[data-testid="header-goal-chip"]');
+  await chip.click();
+  const editor = page.locator('[data-testid="goal-editor"]');
+  await editor.waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="goal-editor-text"]').fill(text);
+  await page.locator('[data-testid="goal-editor-kind"]').selectOption(kind);
+  if (kind !== 'none') await page.locator('[data-testid="goal-editor-value"]').fill(String(value));
+  await page.locator('[data-testid="goal-editor-save"]').click();
+  await editor.waitFor({ state: 'detached', timeout: 3000 });
+}
+
+async function scenarioGoalMode(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario goal-mode: goal with and without limits, limit stops new turns, Clear goal');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'Goal warm up S16_4_GOAL_TURN', /goal turn \d+/);
+  const taskId = await activeTaskId(page);
+  ctx.goalTaskId = taskId;
+  const chip = page.locator('[data-testid="header-goal-chip"]');
+  assert.equal(await chip.getAttribute('data-active'), 'false');
+  assert.equal(await page.locator('[data-testid="right-dock-goal"]').count(), 0, 'no goal row without a goal');
+
+  // validation: empty text shows an error, nothing saved
+  await chip.click();
+  await page.locator('[data-testid="goal-editor-save"]').click();
+  await page.locator('[data-testid="goal-editor-error"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="goal-editor"]').waitFor({ state: 'detached', timeout: 3000 });
+
+  // no limit
+  await setGoal(page, 'Draft the release notes S16_4_GOAL_TEXT', 'none');
+  await poll(async () => (await chip.getAttribute('data-active')) === 'true', { timeoutMs: 3000, label: 'goal chip active' });
+  const row = page.locator('[data-testid="right-dock-goal"]');
+  await row.waitFor({ state: 'visible', timeout: 3000 });
+  assert.match(await row.innerText(), /Goal: Draft the release notes S16_4_GOAL_TEXT/);
+  assert.match(await row.innerText(), /0 turns/);
+  const before = mock.stats.goalNoteSeen ?? 0;
+  await sendAndWait(page, 'Continue S16_4_GOAL_TURN', /goal turn \d+/);
+  assert.equal((mock.stats.goalNoteSeen ?? 0) - before, 1, 'goal note reached the model');
+  await poll(async () => /1 turn/.test(await row.innerText()), { timeoutMs: 5000, label: 'goal progress 1 turn' });
+  assert.match(await page.locator('[data-testid="right-dock-recap-goal"]').innerText(), /Goal: Draft the release notes/);
+
+  // turn limit
+  await setGoal(page, 'Draft the release notes S16_4_GOAL_TEXT', 'turns', 2);
+  assert.match(await chip.innerText(), /1\/2 turns/);
+  await sendAndWait(page, 'Next step S16_4_GOAL_TURN', /goal turn \d+/);
+  await poll(async () => (await chip.getAttribute('data-goal-status')) === 'limit_reached', { timeoutMs: 5000, label: 'turn limit reached' });
+  assert.match(await chip.innerText(), /2\/2 turns/);
+  await page.getByText(/Goal limit reached — 2\/2 turns/).first().waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await row.innerText(), /Goal limit reached/);
+  await shot(page, 'S16-4-02-goal.png');
+  ctx.shots.push('S16-4-02-goal.png');
+  const hits = mock.stats.goalTurns;
+  await sendPromptFromComposer(page, 'One more S16_4_GOAL_TURN');
+  await page.locator('[data-testid="goal-editor"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="goal-limit-reached"]').waitFor({ state: 'visible', timeout: 3000 });
+  await sleep(1500);
+  assert.equal(mock.stats.goalTurns, hits, 'no new turn while the goal limit is reached');
+  await page.keyboard.press('Escape');
+
+  // token limit (each mock turn reports > 50 tokens)
+  await setGoal(page, 'Token budget S16_4_GOAL_TEXT', 'tokens', 50);
+  assert.equal(await chip.getAttribute('data-goal-status'), 'limit_reached', 'existing usage already counts tokens');
+  await setGoal(page, 'Token budget S16_4_GOAL_TEXT', 'tokens', 100000);
+  assert.equal(await chip.getAttribute('data-goal-status'), 'active');
+  const goalFile = JSON.parse(fs.readFileSync(path.join(ctx.dataDir, 'goals.json'), 'utf8'));
+  assert.equal(goalFile.goals[taskId].limit.kind, 'tokens');
+  assert.ok(goalFile.goals[taskId].tokensUsed > 50, 'tokens come from Goose usage');
+  assert.equal(hasUtf8Bom(path.join(ctx.dataDir, 'goals.json')), false);
+
+  // clear
+  await chip.click();
+  await page.locator('[data-testid="goal-editor-clear"]').click();
+  await page.locator('[data-testid="goal-editor"]').waitFor({ state: 'detached', timeout: 3000 });
+  await poll(async () => (await chip.getAttribute('data-active')) === 'false', { timeoutMs: 3000, label: 'goal cleared' });
+  assert.equal(await row.count(), 0, 'goal row gone after Clear goal');
+  await sendAndWait(page, 'After clear S16_4_GOAL_TURN', /goal turn \d+/);
+  assert.equal(mock.stats.goalNoteAfterClear, false, 'cleared goal no longer reaches the model');
+
+  // goal kept for Phase B
+  await setGoal(page, 'Persisted goal S16_4_GOAL_TEXT', 'turns', 1);
+  assert.match(await chip.innerText(), /0\/1 turns/, 'a new goal after Clear starts from zero');
+  await sendAndWait(page, 'Last S16_4_GOAL_TURN', /goal turn \d+/);
+  await poll(async () => (await chip.getAttribute('data-goal-status')) === 'limit_reached', { timeoutMs: 3000, label: 'persisted goal limit' });
+  log('Scenario goal-mode PASS');
+}
+
+async function verifyGoalAfterRestart(ctx, page) {
+  await page.locator(`[data-testid="sidebar-task-${ctx.goalTaskId}"]`).click();
+  const chip = page.locator('[data-testid="header-goal-chip"]');
+  await poll(async () => (await chip.getAttribute('data-goal-status')) === 'limit_reached', { timeoutMs: 15000, label: 'goal survives restart' });
+  assert.match(await page.locator('[data-testid="right-dock-goal"]').innerText(), /Persisted goal S16_4_GOAL_TEXT/);
+  log('Phase B: goal persisted');
+}
+
 const SCENARIOS = [
   { id: 'plan-mode', run: scenarioPlanMode },
+  { id: 'goal-mode', run: scenarioGoalMode, verifyAfterRestart: verifyGoalAfterRestart },
 ];
 
 async function main() {

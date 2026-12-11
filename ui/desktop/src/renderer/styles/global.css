@@ -1163,3 +1163,32 @@ a:hover {
 .header-mode-chip:hover { color: var(--text-primary); border-color: var(--border-strong, var(--border-subtle)); }
 .header-mode-chip[data-active='true'] { color: var(--info); background: var(--info-dim); border-color: color-mix(in srgb, var(--info) 40%, transparent); }
 .header-mode-chip[data-kind='goal'][data-active='true'] { color: var(--accent); background: var(--accent-dim); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* S16-4 block B: goal editor */
+.goal-editor {
+  position: absolute;
+  top: 30px;
+  right: 0;
+  z-index: 40;
+  width: 340px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated, var(--bg-raised));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.goal-editor-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-primary); }
+.goal-editor textarea { resize: vertical; min-height: 60px; font-size: 12.5px; }
+.goal-editor-row { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.goal-editor-row select { height: 28px; flex: 1; }
+.goal-editor-row input { height: 28px; width: 96px; }
+.goal-editor-progress { font-size: 11.5px; color: var(--text-muted); }
+.goal-editor-progress strong { color: var(--warn, #e8b04a); }
+.goal-editor-error { font-size: 11.5px; color: var(--danger, #ef6b6b); }
+.dock-goal-row { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); font-size: 12px; cursor: pointer; text-align: left; background: transparent; color: var(--text-secondary); }
+.dock-goal-row:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--border-subtle)); }
+.dock-goal-row[data-status='limit_reached'] { border-color: color-mix(in srgb, var(--warn, #e8b04a) 55%, transparent); }

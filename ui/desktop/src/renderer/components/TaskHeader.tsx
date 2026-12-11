@@ -11,6 +11,7 @@ import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
 import { TaskContextMenu } from './TaskContextMenu';
+import { GoalChip } from './GoalEditor';
 
 export interface TaskHeaderProps {
   task: TaskItem;
@@ -95,6 +96,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <GoalChip taskId={task.id} />
         <button
           type="button"
           className="header-mode-chip"

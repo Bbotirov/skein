@@ -100,6 +100,8 @@ import { QoderUiStore } from './uiStore';
 import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost } from './hooksHost';
+import { GoalStore } from './goalStore';
+import { formatGoalProgress, goalSystemNote, type GoalInput } from '../shared/goal';
 import {
   PLAN_MODE_SYSTEM_NOTE,
   approvedPlanSystemNote,
@@ -203,6 +205,10 @@ class QoderBridgeRuntime {
   });
   private textCollectors = new Map<string, string[]>();
   private planNoteSessions = new Set<string>();
+  private goalNoteSessions = new Set<string>();
+  private goals!: GoalStore;
+  /** Set up by block D (notifications); no-op until then. */
+  private notifyAttention: ((reason: 'turn' | 'approval' | 'ask_user' | 'automation' | 'goal', sessionId: string, title: string, body: string) => void) | null = null;
   private recaps!: RecapStore;
   private hooks!: HooksHost;
   private plugins!: PluginsHost;
@@ -224,6 +230,7 @@ class QoderBridgeRuntime {
       : path.join(app.getPath('userData'), 'qoder-ui');
     this.uiStore = new QoderUiStore(uiDir);
     this.recaps = new RecapStore(uiDir);
+    this.goals = new GoalStore(this.getDataDir());
     this.defaultWorkingDir = this.gooseRoot
       ? path.join(this.gooseRoot, 'default-cwd')
       : os.homedir();
@@ -835,6 +842,25 @@ class QoderBridgeRuntime {
     else this.planNoteSessions.delete(req.sessionId);
   }
 
+  private async applyGoalNote(host: AcpHostClient, sessionId: string): Promise<void> {
+    const goal = this.goals.get(sessionId);
+    const text = goal ? goalSystemNote(goal) : '';
+    if (!text && !this.goalNoteSessions.has(sessionId)) return;
+    await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_goal').catch(() => undefined);
+    if (text) this.goalNoteSessions.add(sessionId);
+    else this.goalNoteSessions.delete(sessionId);
+  }
+
+  private recordGoalTurn(sessionId: string, run: ActiveRun, usage: { inputTokens: number; outputTokens: number }): void {
+    const res = this.goals.recordTurn(sessionId, usage);
+    if (!res) return;
+    this.emitToRenderer(IPC_CHANNELS.GOAL_UPDATED, { sessionId, goal: res.goal });
+    if (res.reachedNow) {
+      this.emitNotice(sessionId, run, 'goal', `Goal limit reached — ${formatGoalProgress(res.goal)}. New turns are paused until you clear the goal or raise the limit.`);
+      this.notifyAttention?.('goal', sessionId, 'Goal limit reached', `${this.uiStore.getSessionMeta(sessionId)?.title ?? 'Task'}: ${formatGoalProgress(res.goal)}`);
+    }
+  }
+
   private resolveEffectiveCwd(cwd?: string | null): string {
     const candidate = cwd?.trim();
     if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
@@ -1116,6 +1142,11 @@ class QoderBridgeRuntime {
           req.planMode ? 'approve' : mapPermissionModeToGooseMode(req.permissionMode),
         );
         await this.applyPlanNote(host, req);
+        const goal = this.goals.get(req.sessionId);
+        if (goal?.status === 'limit_reached' && req.prompt.trim() !== '/compact') {
+          throw new Error(`Goal limit reached (${formatGoalProgress(goal)}). Clear the goal or raise its limit to continue.`);
+        }
+        await this.applyGoalNote(host, req.sessionId);
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
@@ -1193,6 +1224,7 @@ class QoderBridgeRuntime {
           );
         }
         this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+        if (req.prompt.trim() !== '/compact') this.recordGoalTurn(req.sessionId, run, usageTurn);
         if (run.plan) {
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'plan_ready',
@@ -3006,6 +3038,17 @@ class QoderBridgeRuntime {
       }
     });
     ipcMain.handle(IPC_CHANNELS.RECAP_GET, (_ev, sessionId: string) => this.recaps.get(sessionId));
+    ipcMain.handle(IPC_CHANNELS.GOAL_GET, (_ev, sessionId: string) => this.goals.get(sessionId));
+    ipcMain.handle(IPC_CHANNELS.GOAL_SET, (_ev, sessionId: string, input: GoalInput) => {
+      const goal = this.goals.set(sessionId, input);
+      this.emitToRenderer(IPC_CHANNELS.GOAL_UPDATED, { sessionId, goal });
+      return goal;
+    });
+    ipcMain.handle(IPC_CHANNELS.GOAL_CLEAR, (_ev, sessionId: string) => {
+      const cleared = this.goals.clear(sessionId);
+      this.emitToRenderer(IPC_CHANNELS.GOAL_UPDATED, { sessionId, goal: null });
+      return cleared;
+    });
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, (_ev, cwd?: string) =>
       listLocalSubagentProfiles(this.resolveEffectiveCwd(cwd)),
     );

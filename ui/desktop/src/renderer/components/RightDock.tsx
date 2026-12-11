@@ -23,7 +23,9 @@ import {
   SourcesSection,
   useTaskRecap,
   WebReadingSection,
+  GoalDockRow,
 } from './dock/DockSections';
+import { useGoalStore, useTaskGoal } from '../store/goalStore';
 
 const EMPTY_MESSAGES: TranscriptMessage[] = [];
 
@@ -66,6 +68,8 @@ export const RightDock: React.FC = () => {
   const activeTaskCwd = useSessionStore((s) => s.tasks.find((task) => task.id === activeTaskId)?.cwd) || activeCwd;
   const taskMessages = activeMessages ?? EMPTY_MESSAGES;
   const recap = useTaskRecap(activeTaskId);
+  const goal = useTaskGoal(activeTaskId);
+  const openGoalEditor = useGoalStore((st) => st.openEditor);
   const subagentEntries = useSubagentStore((s) => s.entries);
   const subagentTools = activeMessages ? collectSubagentTools(activeMessages) : [];
   const subagentColors = activeMessages ? subagentColorsForMessages(activeMessages) : new Map<string, SubagentColor>();
@@ -237,9 +241,11 @@ export const RightDock: React.FC = () => {
         flexShrink: 0,
       }}
     >
+      {goal && activeTaskId && <GoalDockRow goal={goal} onOpen={() => openGoalEditor(activeTaskId)} />}
+
       {/* Recap */}
       {isSectionVisible('recap') && recap && taskMessages.length > 0 && (
-        <RecapSection recap={recap} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />
+        <RecapSection recap={recap} goal={goal} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />
       )}
 
       {/* Background processes */}

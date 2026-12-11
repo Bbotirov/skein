@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useAppStore, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
+import { useGoalStore } from './store/goalStore';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -64,6 +65,9 @@ export const App: React.FC = () => {
     const unsubProcs = window.qoder.processes?.onUpdate
       ? window.qoder.processes.onUpdate((list) => setProcessesSnapshot(list))
       : undefined;
+    const unsubGoal = window.qoder.goal?.onUpdated
+      ? window.qoder.goal.onUpdated(({ sessionId, goal }) => useGoalStore.getState().applyUpdate(sessionId, goal))
+      : undefined;
     const unsubTodos = window.qoder.todos?.onUpdate
       ? window.qoder.todos.onUpdate(({ sessionId, todos }) => setSessionTodos(sessionId, todos))
       : undefined;
@@ -104,6 +108,7 @@ export const App: React.FC = () => {
       unsubAskUser?.();
       unsubProcs?.();
       unsubTodos?.();
+      unsubGoal?.();
       unsubAppShot?.();
       unsubDeepLink?.();
     };

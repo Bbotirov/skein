@@ -21,6 +21,7 @@ import {
   type MergeAttachmentsResult,
 } from '../../shared/dnd';
 import { useAppStore } from './appStore';
+import { useGoalStore } from './goalStore';
 import {
   PLAN_APPROVED_PROMPT,
   buildPlanRevisionPrompt,
@@ -86,7 +87,6 @@ interface SessionState {
   hydrated: boolean;
   dailyCounts: Record<string, number>;
   permissionMode: PermissionMode;
-  goalMode: boolean;
   planMode: boolean;
   planByTask: Record<string, PlanState>;
   approvePlan: (taskId: string) => Promise<void>;
@@ -154,7 +154,6 @@ interface SessionState {
   deleteTask: (taskId: string) => void;
   clearArchivedTasks: () => void;
   setPermissionMode: (mode: PermissionMode) => void;
-  toggleGoalMode: () => void;
   togglePlanMode: () => void;
   setSelectedModel: (modelId: string) => void;
   setSelectedEffort: (effort: ThinkingEffort) => void;
@@ -373,7 +372,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   permissionMode: 'fullAccess',
   composerPrefill: null,
   setComposerPrefill: (text) => set({ composerPrefill: text === null ? null : { text, nonce: Date.now() } }),
-  goalMode: false,
   planMode: false,
   planByTask: {},
   approvePlan: async (taskId) => {
@@ -680,6 +678,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const task = state.tasks.find((t) => t.id === taskId);
     if (!task) return;
 
+    const goal = useGoalStore.getState().goals[taskId];
+    if (goal?.status === 'limit_reached' && trimmed !== '/compact') {
+      useAppStore.getState().pushToast('Goal limit reached — clear the goal or raise its limit to continue', 'error');
+      useGoalStore.getState().openEditor(taskId);
+      return;
+    }
+
     const inputPolicy = useSettingsStore.getState().settings.taskRuntime.inputWhileRunning;
     if (task.status === 'running') {
       if (inputPolicy === 'block') {
@@ -752,7 +757,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       permissionMode: state.permissionMode,
       planMode: get().planMode,
       ...(opts?.approvedPlan ? { approvedPlan: opts.approvedPlan } : {}),
-      goalMode: state.goalMode,
       ...(task.systemPrompt ? { systemPrompt: task.systemPrompt } : {}),
             ...(task.allowedTools?.length ? { allowedTools: task.allowedTools } : {}),
       attachments,
@@ -1011,7 +1015,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   setPermissionMode: (mode) => set({ permissionMode: mode }),
-  toggleGoalMode: () => set((s) => ({ goalMode: !s.goalMode })),
   togglePlanMode: () => set((s) => ({ planMode: !s.planMode })),
 
   setSelectedModel: (modelId) => {
