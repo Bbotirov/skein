@@ -81,7 +81,7 @@ export const ComputerUseBannerSurface: React.FC = () => {
         }}
       >
         <Monitor size={15} style={{ flexShrink: 0, opacity: 0.95 }} />
-        <span>Qoder (vibe) is using your computer · Esc to cancel</span>
+        <span>Skein is using your computer · Esc to cancel</span>
         <button
           type="button"
           data-testid="computer-use-banner-cancel"

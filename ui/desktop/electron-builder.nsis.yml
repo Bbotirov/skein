@@ -2,15 +2,15 @@
 # electron-forge packaged (pnpm run make:win32-installer <dir>), so the ZIP output and the
 # swap updater that ZIP copies use are unchanged. electron-builder never packs or signs the app.
 
-# Also the shortcut AppUserModelID and the registry key the install is recorded under. Matches
-# the macOS bundle identifier electron-packager derives from the product name. Updates and
-# uninstalls find the existing install through it, so it must never change.
-appId: com.electron.goose
+# Skein: own appId so the install never collides with an upstream Goose Desktop install. Also the
+# shortcut AppUserModelID and the registry key the install is recorded under; uninstall finds
+# the existing install through it, so it must not change again.
+appId: com.bbotirov.skein
 # Publisher shown by Apps & features, the same as the deb and rpm maintainer. Injected here so
 # package.json and the forge build stay unchanged.
 extraMetadata:
   author:
-    name: AAIF (Agentic AI Foundation)
+    name: Bbotirov
 directories:
   output: out/make/nsis/win32/x64
 # release.yml generates installer.yml from the published setup executable instead.
@@ -33,8 +33,14 @@ nsis:
   # Both bitmaps are scaled from the docs site logo assets (documentation/static/img) on the
   # site's light background: the 164x314 welcome and finish sidebar stacks the glyph over the
   # wordmark, the 150x57 page header is the horizontal lockup.
-  installerSidebar: electron-builder.nsis.sidebar.bmp
-  installerHeader: electron-builder.nsis.header.bmp
+  installerSidebar: resources/branding/skein/sidebar.bmp
+  installerHeader: resources/branding/skein/header.bmp
+  installerIcon: src/images/icon.ico
+  uninstallerIcon: src/images/icon.ico
+  shortcutName: Skein
+  uninstallDisplayName: Skein
+  # Shown on the wizard's license page: Goose's Apache-2.0 notice and Skein's own MIT.
+  license: out/LICENSE-INSTALLER.txt
   artifactName: ${productName}-win32-x64-setup.${ext}
   differentialPackage: false
   # Per-user updates never elevate, and packing the helper would write into the packaged directory.

@@ -1,9 +1,9 @@
 {
   "name": "goose-app",
-  "productName": "Goose",
-  "desktopName": "Goose.desktop",
-  "version": "1.62.0",
-  "description": "Goose App",
+  "productName": "Skein",
+  "desktopName": "Skein.desktop",
+  "version": "1.0.0",
+  "description": "Skein: local desktop agent workbench on the Goose engine",
   "engines": {
     "node": "^24.22.3",
     "pnpm": ">=10.30.0"

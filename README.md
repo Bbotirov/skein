@@ -1,14 +1,14 @@
-# Qoder (vibe) · Goose Desktop Shell
+# Skein
 
-Настольный клиент **Qoder (vibe)** на базе **Goose Desktop v1.62.0** (`aaif-goose/goose`, лицензия Apache-2.0). Весь агентский цикл, управление сессиями, подтверждения инструментов и подключения MCP выполняются процессом `goose` по протоколу ACP; слой `ui/desktop/src/qoderBridge` лишь транслирует ACP/расширения Goose в интерфейс `window.qoder` для React-рендерера Qoder (vibe).
+Личный настольный агент для Windows: интерфейс Skein поверх движка **goose** (Goose Desktop v1.62.0, `aaif-goose/goose`, Apache-2.0). Весь агентский цикл, сессии, подтверждения инструментов и MCP выполняет процесс `goose.exe` по протоколу ACP. Слой `ui/desktop/src/qoderBridge` переводит ACP в API `window.qoder` для React-интерфейса.
 
-Автор интеграции: **Bbotirov** (`Botirov Baxtiyor`).
+Автор: **Bbotirov** (`Botirov Baxtiyor`). Сборка для себя, не для публикации.
 
----
+## Что умеет
 
 ## Быстрый старт (Windows)
 
-### Требования
+## Установка
 
 - Node.js `>= 24` и `pnpm` (`>= 10`)
 - Бинарник `goose.exe` v1.62.0 (например, `C:\Users\user\.local\bin\goose.exe` или `ui/desktop/src/bin/goose.exe`)
@@ -18,20 +18,22 @@
 
 ```powershell
 cd ui/desktop
-pnpm install --no-frozen-lockfile
+pnpm install
 pnpm run build
 pnpm run start-gui
 ```
 
-## Проверки и тесты
+Релиз (установщик, portable, суммы):
+
+```powershell
+node scripts/package-skein.mjs
+```
+
+## Проверки
 
 ```powershell
 cd ui/desktop
-
-# Проверка типов TypeScript
 pnpm run typecheck
-
-# Unit-тесты (Vitest)
 pnpm run test:run
 
 # Сборка main / preload / renderer
@@ -41,10 +43,17 @@ pnpm run build
 pnpm run test:s16-e2e
 ```
 
-Актуальное состояние работ и подробный отчёт по вертикальному срезу S16-1:
-- [STATUS.md](./STATUS.md)
-- [docs/S16-REPORT.md](./docs/S16-REPORT.md)
+Состояние и отчёты: [STATUS.md](./STATUS.md), [docs/S17-REPORT.md](./docs/S17-REPORT.md), [docs/PERF.md](./docs/PERF.md).
 
-## Лицензия и атрибуция
+## Лицензии
 
-Основано на **Goose Desktop v1.62.0** ([aaif-goose/goose](https://github.com/aaif-goose/goose)) по лицензии **Apache License, Version 2.0**. Полный текст лицензии находится в файле [LICENSE](./LICENSE), уведомление о сторонних компонентах — в [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+- goose и все взятые из него файлы — Apache License 2.0, см. [LICENSE](./LICENSE) и [NOTICE](./NOTICE); сторонние компоненты — [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+- Собственный код Skein — MIT, см. [LICENSE-MIT](./LICENSE-MIT).
+- Установщик показывает NOTICE и обе лицензии на странице лицензии и кладёт их рядом с `Skein.exe`. Окно About показывает «Powered by Goose Desktop v1.62.0 (Apache-2.0)».
+pnpm run test:s16-2-e2e
+pnpm run test:s16-3-e2e
+pnpm run test:s16-31-e2e
+pnpm run test:s16-3-2-e2e
+pnpm run test:s16-3-3-e2e
+pnpm run test:s16-4-e2e
+pnpm run test:s17-e2e

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,9 +68,36 @@ export function resolveResourcePath(...segments: string[]): string {
   return candidates[0];
 }
 
-function resolveBundledMcpLaunch(filename: string): { cmd: string; args: string[] } {
+interface McpLaunch {
+  cmd: string;
+  args: string[];
+  envs?: Record<string, string>;
+}
+
+let nodeOnPathCache: boolean | undefined;
+/** Whether a system Node.js is on PATH. A clean Windows has none; Skein then runs its own MCP scripts with itself. */
+export function hasNodeOnPath(): boolean {
+  if (nodeOnPathCache !== undefined) return nodeOnPathCache;
+  try {
+    execFileSync(process.platform === 'win32' ? 'where' : 'which', ['node'], { stdio: 'ignore', windowsHide: true, timeout: 4000 });
+    nodeOnPathCache = true;
+  } catch {
+    nodeOnPathCache = false;
+  }
+  return nodeOnPathCache;
+}
+
+function resolveBundledMcpLaunch(filename: string, nodeAvailable = hasNodeOnPath()): McpLaunch {
   const scriptPath = resolveResourcePath('mcp-servers', filename).replace(/\\/g, '/');
-  return { cmd: 'node', args: [scriptPath] };
+  if (nodeAvailable || !process.versions.electron) return { cmd: 'node', args: [scriptPath] };
+  // Packaged Skein keeps the RunAsNode fuse on for exactly this: the Electron binary runs the .mjs as Node.
+  return { cmd: process.execPath.replace(/\\/g, '/'), args: [scriptPath], envs: { ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+function yamlEnvs(launch: McpLaunch): string[] {
+  const entries = Object.entries(launch.envs ?? {});
+  if (!entries.length) return ['    envs: {}'];
+  return ['    envs:', ...entries.map(([k, v]) => `      ${k}: ${formatYamlQuoted(v)}`)];
 }
 
 function resolveNpmMcpLaunch(
@@ -139,9 +167,9 @@ export function addSummonExtensionOnce(configDir: string, configPath: string): b
   return next !== yaml;
 }
 
-export function buildDefaultConfigYaml(): string {
-  const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs');
-  const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs');
+export function buildDefaultConfigYaml(nodeAvailable = hasNodeOnPath()): string {
+  const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs', nodeAvailable);
+  const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs', nodeAvailable);
   const playwright = resolveNpmMcpLaunch(['@playwright', 'mcp', 'cli.js'], '@playwright/mcp@latest');
   const context7 = resolveNpmMcpLaunch(
     ['@upstash', 'context7-mcp', 'dist', 'index.js'],
@@ -201,7 +229,7 @@ export function buildDefaultConfigYaml(): string {
     `    cmd: ${formatYamlQuoted(webSearch.cmd)}`,
     '    args:',
     ...webSearch.args.map((a) => `      - ${formatYamlQuoted(a)}`),
-    '    envs: {}',
+    ...yamlEnvs(webSearch),
     '    env_keys: []',
     '    timeout: 300',
     '  fetch:',
@@ -213,11 +241,11 @@ export function buildDefaultConfigYaml(): string {
     `    cmd: ${formatYamlQuoted(fetchMcp.cmd)}`,
     '    args:',
     ...fetchMcp.args.map((a) => `      - ${formatYamlQuoted(a)}`),
-    '    envs: {}',
+    ...yamlEnvs(fetchMcp),
     '    env_keys: []',
     '    timeout: 300',
     '  playwright:',
-    '    enabled: true',
+    `    enabled: ${nodeAvailable}`,
     '    type: stdio',
     '    name: playwright',
     '    display_name: Playwright',
@@ -229,7 +257,7 @@ export function buildDefaultConfigYaml(): string {
     '    env_keys: []',
     '    timeout: 300',
     '  context7:',
-    '    enabled: true',
+    `    enabled: ${nodeAvailable}`,
     '    type: stdio',
     '    name: context7',
     '    display_name: Context7',

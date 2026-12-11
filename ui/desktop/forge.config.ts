@@ -1,12 +1,29 @@
 const { FusesPlugin } = require('@electron-forge/plugin-fuses');
 const { FuseV1Options, FuseVersion } = require('@electron/fuses');
-const { resolve } = require('path');
+const { resolve, dirname, join } = require('path');
+const fs = require('fs');
+
+// Skein: node-pty is external to the main bundle (native ConPTY addon) and must ship next to it.
+function nodePtyDir() {
+  return dirname(require.resolve('node-pty/package.json', { paths: [__dirname] }));
+}
 
 const isLinuxVulkanBuild = process.env.GOOSE_DESKTOP_LINUX_VARIANT === 'vulkan';
 
 let cfg = {
-  asar: true,
-  extraResource: ['src/bin', 'src/images', 'src/app-update.yml'],
+  // The .node addon cannot load from inside app.asar.
+  asar: { unpack: '**/node_modules/node-pty/**' },
+  // Skein MCP servers, starter skills and the plugin template are run or copied from process.resourcesPath.
+  extraResource: [
+    'src/bin',
+    'src/images',
+    'src/app-update.yml',
+    'resources/mcp-servers',
+    'resources/starter-skills',
+    'resources/plugin-template',
+  ],
+  // The Vite plugin keeps only .vite; Skein also needs node-pty (copied in packageAfterCopy).
+  ignore: (file) => !!file && !file.startsWith('/.vite'),
   icon: 'src/images/icon',
   // Windows specific configuration
   win32: {
@@ -61,6 +78,23 @@ module.exports = {
   packagerConfig: cfg,
   rebuildConfig: {},
   hooks: {
+    packageAfterCopy: async (_forgeConfig, buildPath) => {
+      const src = nodePtyDir();
+      const dest = join(buildPath, 'node_modules', 'node-pty');
+      fs.cpSync(src, dest, {
+        recursive: true,
+        dereference: true,
+        // Only the runtime: lib + the prebuild for this platform; no sources, deps or other platforms.
+        filter: (p) => {
+          const rel = p.slice(src.length).replace(/\\/g, '/');
+          if (rel === '' || rel === '/package.json' || rel === '/LICENSE') return true;
+          if (rel.startsWith('/lib')) return !rel.includes('.test.');
+          if (rel === '/prebuilds') return true;
+          if (rel.startsWith('/prebuilds/')) return rel.startsWith(`/prebuilds/${process.platform}-${process.arch}`);
+          return false;
+        },
+      });
+    },
     // Workaround for electron/forge#4444 (q leaves Electron running); remove once Forge releases #4437.
     postStart: async (_forgeConfig, appProcess) => {
       const forwardSigint = () => appProcess.kill('SIGINT');
@@ -205,7 +239,9 @@ module.exports = {
     // at package time, before code signing the application
     new FusesPlugin({
       version: FuseVersion.V1,
-      [FuseV1Options.RunAsNode]: false,
+      // Skein runs its bundled MCP servers, hooks and plugin MCPs with the app binary as Node
+      // (ELECTRON_RUN_AS_NODE=1) so a machine without Node.js still has them.
+      [FuseV1Options.RunAsNode]: true,
       [FuseV1Options.EnableCookieEncryption]: true,
       [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
       [FuseV1Options.EnableNodeCliInspectArguments]: false,

@@ -1,4 +1,5 @@
-export const UPDATES_ENABLED = true;
+// Skein is a personal build with no update channel; the upstream updater would point at Goose releases.
+export const UPDATES_ENABLED = false;
 export const COST_TRACKING_ENABLED = true;
 export const ANNOUNCEMENTS_ENABLED = false;
 export const CONFIGURATION_ENABLED = true;

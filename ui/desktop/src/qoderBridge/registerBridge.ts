@@ -3081,7 +3081,7 @@ class QoderBridgeRuntime {
           activityWidth: 380,
           activityOpen: false,
           activeTaskId: null,
-          activeTaskTitle: 'Qoder (vibe)',
+          activeTaskTitle: 'Skein',
           activeDetail: 'Ready',
         },
     );
@@ -3146,7 +3146,7 @@ class QoderBridgeRuntime {
     ipcMain.handle(
       IPC_CHANNELS.APP_GET_INFO,
       (): AppInfo => ({
-        name: 'Qoder (vibe) · Goose Shell',
+        name: 'Skein',
         version: `${app.getVersion()} (Goose v1.62.0 Apache-2.0)`,
         electronVersion: process.versions.electron,
         chromeVersion: process.versions.chrome,

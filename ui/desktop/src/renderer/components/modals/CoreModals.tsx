@@ -616,6 +616,9 @@ export const CoreModals: React.FC = () => {
           <p style={{ margin: 0, fontSize: 12, color: 'var(--accent)', fontWeight: 500 }}>
             Powered by Goose Desktop v1.62.0 (Apache-2.0)
           </p>
+          <p data-testid="about-licenses" style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+            Skein © 2026 Bbotirov · Skein code: MIT · goose: Apache License 2.0, attribution in NOTICE next to Skein.exe
+          </p>
           {appInfo && (
             <div
               style={{

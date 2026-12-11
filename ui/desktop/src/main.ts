@@ -432,28 +432,9 @@ if (process.env.ENABLE_PLAYWRIGHT) {
   app.commandLine.appendSwitch('remote-debugging-port', debugPort);
 }
 
-// In development mode, force registration as the default protocol client
-// In production, register normally
-if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-  // Development mode - force registration
-  console.log('[Main] Development mode: Forcing protocol registration for goose://');
-  app.setAsDefaultProtocolClient('goose');
-
-  if (process.platform === 'darwin') {
-    try {
-      // Reset the default handler to ensure dev version takes precedence
-      spawn('open', ['-a', process.execPath, '--args', '--reset-protocol-handler', 'goose'], {
-        detached: true,
-        stdio: 'ignore',
-      });
-    } catch {
-      console.warn('[Main] Could not reset protocol handler');
-    }
-  }
-} else {
-  // Production mode - normal registration
-  app.setAsDefaultProtocolClient('goose');
-}
+// Skein does not register itself as the goose:// handler: that link belongs to an installed
+// Goose Desktop, and Skein's own notifications open tasks through IPC, not URLs. (Upstream did
+// setAsDefaultProtocolClient('goose') on every start, writing HKCU\Software\Classes\goose.)
 
 // Apply single instance lock on Windows and Linux where it's needed for deep links
 // macOS uses the 'open-url' event instead
@@ -791,7 +772,7 @@ async function handleFileOpen(filePath: string) {
 
     // Show user-friendly error notification
     new Notification({
-      title: 'Goose',
+      title: 'Skein',
       body: `Could not open directory: ${path.basename(filePath)}`,
     }).show();
   }
@@ -939,6 +920,13 @@ const getExternalBackendForCsp = (settings: Settings) => {
     url: envUrl,
   };
 };
+
+// Installed Skein keeps Goose's config, sessions and plugins under its own userData, never in the
+// user's %APPDATA%\Block\goose or ~/.config/goose. An explicit GOOSE_PATH_ROOT still wins.
+if (app.isPackaged && !process.env.GOOSE_PATH_ROOT?.trim()) {
+  process.env.GOOSE_PATH_ROOT = path.join(app.getPath('userData'), 'goose-root');
+  fsSync.mkdirSync(process.env.GOOSE_PATH_ROOT, { recursive: true });
+}
 
 let appConfig = {
   GOOSE_DEFAULT_PROVIDER: defaultProvider,
@@ -1214,7 +1202,7 @@ const createChat = async (
       if (process.env.QODER_E2E !== '1') {
         dialog.showMessageBoxSync({
           type: 'error',
-          title: 'Goose Failed to Start',
+          title: 'Skein: the Goose engine failed to start',
           message: 'The backend server failed to start.',
           detail: [
             'Backend: goose serve',
@@ -1270,7 +1258,7 @@ const createChat = async (
       minWidth: 900,
       minHeight: 620,
       resizable: true,
-      title: 'Qoder (vibe)',
+      title: 'Skein',
       icon: windowIconPath,
       webPreferences: {
         spellcheck: settings.spellcheckEnabled ?? true,
@@ -3095,7 +3083,7 @@ app.whenReady().then(async () => {
   try {
     await appMain();
   } catch (error) {
-    dialog.showErrorBox('Goose Error', `Failed to create main window: ${error}`);
+    dialog.showErrorBox('Skein error', `Failed to create main window: ${error}`);
     app.quit();
   }
 });

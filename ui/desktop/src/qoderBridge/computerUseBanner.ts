@@ -87,7 +87,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     activityWidth: 380,
     activityOpen: false,
     activeTaskId: null,
-    activeTaskTitle: 'Qoder (vibe)',
+    activeTaskTitle: 'Skein',
     activeDetail: 'Ready',
   };
 
@@ -305,7 +305,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       phase: 'running',
       activityOpen: true,
       activeTaskId: sessionId,
-      activeTaskTitle: title || 'Qoder (vibe)',
+      activeTaskTitle: title || 'Skein',
       activeDetail: 'Running · Thinking',
     };
     this.showOverlay('companion');

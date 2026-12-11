@@ -15,7 +15,7 @@ export const PetSurface: React.FC = () => {
     activityWidth: 380,
     activityOpen: true,
     activeTaskId: null,
-    activeTaskTitle: 'Qoder (vibe)',
+    activeTaskTitle: 'Skein',
     activeDetail: 'Ready',
   });
   const [pointer, setPointer] = useState<PetPointerSample>({

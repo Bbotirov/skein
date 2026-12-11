@@ -531,7 +531,7 @@ async function main() {
     assert.match(appInfo.version, /Apache-2\.0/i);
 
     await mainPage.locator('.menubar-btn', { hasText: 'Help' }).click();
-    await mainPage.locator('.menu-item', { hasText: 'About Qoder' }).click();
+    await mainPage.locator('.menu-item', { hasText: 'About Skein' }).click();
     const aboutCard = mainPage.locator('.modal-card');
     await aboutCard.waitFor({ state: 'visible', timeout: 5000 });
     const aboutText = await aboutCard.innerText();
@@ -706,7 +706,7 @@ async function main() {
 
     await bannerPage.locator('[data-testid="computer-use-banner"]').waitFor({ state: 'visible', timeout: 5000 });
     const bannerText = await bannerPage.locator('[data-testid="computer-use-banner"]').innerText();
-    assert.match(bannerText, /Qoder \(vibe\) is using your computer · Esc to cancel/);
+    assert.match(bannerText, /Skein is using your computer · Esc to cancel/);
 
     const companionText = await companionPage.locator('body').innerText();
     assert.match(companionText, /Running · Tool call/);

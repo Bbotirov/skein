@@ -11,7 +11,7 @@ export const CompanionActivitySurface: React.FC = () => {
     activityWidth: 380,
     activityOpen: true,
     activeTaskId: null,
-    activeTaskTitle: 'Qoder (vibe)',
+    activeTaskTitle: 'Skein',
     activeDetail: 'Running · Tool call',
   });
 
@@ -66,7 +66,7 @@ export const CompanionActivitySurface: React.FC = () => {
               whiteSpace: 'nowrap',
             }}
           >
-            {petState.activeTaskTitle || 'Qoder (vibe)'}
+            {petState.activeTaskTitle || 'Skein'}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#999A94' }}>

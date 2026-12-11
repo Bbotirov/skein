@@ -603,7 +603,7 @@ export const App: React.FC = () => {
         await window.qoder.app.capturePage('S8-settings-pet.png');
 
         await window.qoder.pet.captureShots();
-        await window.qoder.pet.setDemoActivity({ phase: 'idle', title: 'Qoder (vibe)', detail: 'Ready', activityOpen: false });
+        await window.qoder.pet.setDemoActivity({ phase: 'idle', title: 'Skein', detail: 'Ready', activityOpen: false });
         return;
       }
 
@@ -991,7 +991,7 @@ export const App: React.FC = () => {
         });
         await waitMs(650);
         await window.qoder.pet.captureShots();
-        await window.qoder.pet.setDemoActivity({ phase: 'idle', title: 'Qoder (vibe)', detail: 'Ready', activityOpen: false });
+        await window.qoder.pet.setDemoActivity({ phase: 'idle', title: 'Skein', detail: 'Ready', activityOpen: false });
         await window.qoder.pet.setEnabled(false);
         await useSettingsStore.getState().update({ desktopPet: { enabled: false } });
         return;
