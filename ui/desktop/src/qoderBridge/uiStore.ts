@@ -85,6 +85,25 @@ export class QoderUiStore {
     this.inMemorySecrets.delete(key);
   }
 
+  public getFlag(name: string): boolean {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(this.uiDir, 'ui-flags.json'), 'utf8')) as Record<string, unknown>;
+      return raw?.[name] === true;
+    } catch {
+      return false;
+    }
+  }
+
+  public setFlag(name: string, value: boolean): void {
+    let state: Record<string, unknown> = {};
+    try {
+      state = JSON.parse(fs.readFileSync(path.join(this.uiDir, 'ui-flags.json'), 'utf8')) as Record<string, unknown>;
+    } catch {
+      state = {};
+    }
+    writeUtf8NoBom(path.join(this.uiDir, 'ui-flags.json'), `${JSON.stringify({ ...state, [name]: value }, null, 2)}\n`);
+  }
+
   public getSessionMcpEnabled(name: string): boolean {
     return this.readSessionMcpState()[name] !== false;
   }

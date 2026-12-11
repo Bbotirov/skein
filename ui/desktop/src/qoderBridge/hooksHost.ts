@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import {
   GOOSE_HOOK_EVENTS,
@@ -13,6 +14,7 @@ import {
   type HookTurn,
 } from '../shared/hooks';
 import { writeUtf8NoBom } from './providerConfig';
+import { evaluateFileAccess, type FileAccessPolicy } from '../shared/fileAccess';
 
 export const SKEIN_HOOKS_PLUGIN = SKEIN_HOOKS_PLUGIN_NAME;
 export const SKEIN_HOOK_NAME = 'skein-logger';
@@ -135,12 +137,15 @@ export function buildHookCommand(runtime: HookRuntime, event: string): string {
   return `${prefix}"${toShellPath(runtime.node)}" "\${PLUGIN_ROOT}/${SCRIPT_NAME}" ${event}`;
 }
 
-export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean): string {
+export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean, enforceFileAccess = false): string {
   const hooks: Record<string, unknown[]> = {};
   if (enabled && runtime) {
     for (const ev of GOOSE_HOOK_EVENTS) {
       hooks[ev] = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, ev), timeout: 15 }] }];
     }
+  } else if (enforceFileAccess && runtime && isHttpRuntime(runtime)) {
+    // Logger off: the handler still answers PreToolUse so per-task file access keeps being enforced (S18-E).
+    hooks.PreToolUse = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, 'PreToolUse'), timeout: 15 }] }];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
@@ -246,6 +251,35 @@ export function evaluateHookEvent(
   return { decision: status === 'blocked' ? { decision: 'block', reason: reason ?? 'Blocked by a Skein hook rule' } : { decision: 'allow' }, lines };
 }
 
+/** A PreToolUse call refused by the task's file access policy; journaled only while the logger is on. */
+export function fileAccessDecision(
+  payloadIn: unknown,
+  reason: string,
+  logging: boolean,
+  elapsedMs: () => number,
+): { decision: HookDecision; lines: HookRunRecord[] } {
+  const payload = (payloadIn && typeof payloadIn === 'object' ? payloadIn : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (v ? String(v) : undefined);
+  const lines: HookRunRecord[] = logging
+    ? [
+        {
+          id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+          ts: new Date().toISOString(),
+          plugin: 'skein-hooks',
+          hook: 'file-access',
+          event: 'PreToolUse',
+          sessionId: str(payload.session_id),
+          toolName: str(payload.tool_name),
+          toolCallId: str(payload.tool_call_id),
+          status: 'blocked',
+          reason,
+          durationMs: Math.max(1, Math.round(elapsedMs())),
+        },
+      ]
+    : [];
+  return { decision: { decision: 'block', reason }, lines };
+}
+
 /** JSONL text exactly as the script writes it (keys in the same order, undefined dropped). */
 export function hookLinesToJsonl(lines: HookRunRecord[]): string {
   return lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
@@ -324,6 +358,8 @@ export interface HooksHostOptions {
   findExecutable?: (exe: string) => string | null;
   /** Default true: once startServer() has run, hooks call the in-process handler with curl instead of node. */
   preferHttp?: boolean;
+  /** S18-E: per-task file access policy, checked on PreToolUse by the long-lived handler. */
+  fileAccessFor?: (sessionId: string) => FileAccessPolicy | undefined;
 }
 
 export class HooksHost {
@@ -433,7 +469,7 @@ export class HooksHost {
     );
     writeUtf8NoBom(path.join(this.pluginDir, SCRIPT_NAME), SKEIN_HOOK_SCRIPT);
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(runtime, enabled));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(runtime, enabled, Boolean(this.opts.fileAccessFor)));
     if (!fs.existsSync(this.rulesFile)) writeUtf8NoBom(this.rulesFile, '[]\n');
     return runtime ? { installed: true } : { installed: false, reason: this.unavailableReason() };
   }
@@ -450,7 +486,7 @@ export class HooksHost {
   public setEnabled(name: string, enabled: boolean): boolean {
     if (name !== SKEIN_HOOKS_PLUGIN || !this.pluginDir) return false;
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled, Boolean(this.opts.fileAccessFor)));
     return true;
   }
 
@@ -520,7 +556,10 @@ export class HooksHost {
         // same as the script: an unreadable payload is treated as {}
       }
       const cfg = { enabled: this.readConfig().enabled, rulesFile: this.rulesFile, planLockFile: this.planLockFile };
-      const { decision, lines } = evaluateHookEvent(payload, m[1], cfg, () => performance.now() - started);
+      const access = this.checkFileAccess(payload, m[1]);
+      const { decision, lines } = access
+        ? fileAccessDecision(payload, access, cfg.enabled, () => performance.now() - started)
+        : evaluateHookEvent(payload, m[1], cfg, () => performance.now() - started);
       if (lines.length) {
         try {
           fs.mkdirSync(this.hooksDir, { recursive: true });
@@ -532,6 +571,16 @@ export class HooksHost {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(decision));
     });
+  }
+
+  private checkFileAccess(payloadIn: unknown, eventArg: string): string | null {
+    if (!this.opts.fileAccessFor) return null;
+    const payload = (payloadIn && typeof payloadIn === 'object' ? payloadIn : {}) as Record<string, unknown>;
+    if (((payload.event as string) || eventArg) !== 'PreToolUse' || typeof payload.session_id !== 'string') return null;
+    const policy = this.opts.fileAccessFor(payload.session_id);
+    if (!policy) return null;
+    const verdict = evaluateFileAccess(policy, String(payload.tool_name ?? ''), payload.tool_input, os.homedir());
+    return verdict.allowed ? null : verdict.reason;
   }
 
   public readRecords(): HookRunRecord[] {

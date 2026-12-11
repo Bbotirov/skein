@@ -289,7 +289,16 @@ class QoderBridgeRuntime {
     setExtraSkillSources(() => this.plugins.activeSkillSources());
     this.plugins.apply();
     syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
-    this.hooks = new HooksHost({ gooseRoot: this.gooseRoot, dataDir: this.getDataDir(), electronPath: process.execPath });
+    this.hooks = new HooksHost({
+      gooseRoot: this.gooseRoot,
+      dataDir: this.getDataDir(),
+      electronPath: process.execPath,
+      fileAccessFor: (sessionId) => {
+        const meta = this.uiStore.getSessionMeta(sessionId);
+        if (!meta?.cwd) return undefined;
+        return { cwd: meta.cwd, mode: meta.fileAccess === 'all' ? 'all' : 'workspace', readOnlyRoots: meta.readOnlyRoots };
+      },
+    });
     try {
       const res = this.hooks.install();
       if (!res.installed) console.warn('[hooks] skein-hooks plugin not active:', res.reason);
@@ -674,6 +683,17 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SESSIONS_BRANCH, (_ev, sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) =>
       this.branchSession(sessionId, uiIndex, uiRoles),
     );
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_FILE_ACCESS_ACK, () => this.uiStore.getFlag('fileAccessRiskAcknowledged'));
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_SET_FILE_ACCESS, (_ev, sessionId: string, mode: unknown, acknowledge?: boolean) => {
+      if (mode !== 'workspace' && mode !== 'all') throw new Error('File access must be "workspace" or "all"');
+      if (!this.uiStore.getSessionMeta(sessionId)) throw new Error(`Unknown task ${sessionId}`);
+      if (mode === 'all' && !this.uiStore.getFlag('fileAccessRiskAcknowledged')) {
+        if (!acknowledge) throw new Error('Confirm the "All files" risk note first');
+        this.uiStore.setFlag('fileAccessRiskAcknowledged', true);
+      }
+      this.uiStore.upsertSessionMeta(sessionId, { fileAccess: mode });
+      return mode;
+    });
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_DEFAULT_DIR, () => this.getShareHost().defaultDir());
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_PREVIEW, (_ev, doc: ShareDoc, format: ShareFormat, includeImages: boolean) =>
       this.getShareHost().preview(doc, format, Boolean(includeImages)),

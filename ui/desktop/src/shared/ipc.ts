@@ -95,6 +95,8 @@ export const IPC_CHANNELS = {
   SESSIONS_LOAD: 'sessions:load',
   SESSIONS_FORK: 'sessions:fork',
   SESSIONS_BRANCH: 'sessions:branch',
+  SESSIONS_SET_FILE_ACCESS: 'sessions:set-file-access',
+  SESSIONS_FILE_ACCESS_ACK: 'sessions:file-access-ack',
   SESSIONS_SEND: 'sessions:send',
   SESSIONS_STOP: 'sessions:stop',
   SESSIONS_RENAME: 'sessions:rename',
@@ -359,6 +361,9 @@ export interface SessionsApi {
   fork: (sessionId: string) => Promise<SessionDetail | null>;
   /** New task with the history up to transcript message `uiIndex` (inclusive); the source is unchanged. */
   branch: (sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) => Promise<SessionDetail>;
+  /** S18-E: per-task file access; `acknowledge` records that the one-time risk note was accepted. */
+  setFileAccess: (sessionId: string, mode: 'workspace' | 'all', acknowledge?: boolean) => Promise<'workspace' | 'all'>;
+  fileAccessAcknowledged: () => Promise<boolean>;
   send: (req: SendChatRequest) => Promise<{ runId: string; messageId: string }>;
   stop: (sessionId: string) => Promise<boolean>;
   rename: (sessionId: string, title: string) => Promise<SessionStateFile | null>;

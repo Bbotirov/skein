@@ -157,6 +157,8 @@ interface SessionState {
   applyStreamEvent: (ev: StreamEvent) => void;
   seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
   renameTask: (taskId: string, title: string) => void;
+  /** S18-E: switch the task between "Workspace only" and "All files". */
+  setTaskFileAccess: (taskId: string, mode: 'workspace' | 'all', acknowledge?: boolean) => Promise<void>;
   togglePinTask: (taskId: string) => void;
   toggleUnreadTask: (taskId: string, unread?: boolean) => void;
   archiveTask: (taskId: string) => void;
@@ -986,6 +988,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((s) => ({
       tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, messages } : t)),
     })),
+
+  setTaskFileAccess: async (taskId, mode, acknowledge) => {
+    const applied = await window.qoder.sessions.setFileAccess(taskId, mode, acknowledge);
+    set((s) => ({ tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, fileAccess: applied } : t)) }));
+  },
 
   renameTask: (taskId, title) => {
     const clean = title.trim();
