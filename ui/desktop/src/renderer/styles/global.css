@@ -1363,3 +1363,10 @@ body:has(.terminal-panel) .help-fab {
 .inline-source-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: none; border-radius: 9999px; padding: 1px 8px; background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; }
 .inline-source-chip:hover, .inline-source-chip:focus-visible { background: var(--bg-hover, var(--bg-elevated)); color: var(--text-primary); }
 .inline-source-more { border: none; background: transparent; color: var(--accent); font: inherit; cursor: pointer; padding: 1px 4px; }
+
+/* S18-G: workspace Actions */
+.actions-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border-subtle); font-size: 12.5px; }
+.actions-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.actions-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.actions-icon-btn { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-raised); color: var(--text-secondary); cursor: pointer; }
+.actions-icon-btn[data-active='true'] { border-color: var(--accent); color: var(--text-primary); background: color-mix(in srgb, var(--accent) 14%, transparent); }

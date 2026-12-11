@@ -15,6 +15,7 @@ import { useAppStore } from '../store/appStore';
 import { TaskContextMenu } from './TaskContextMenu';
 import { GoalChip } from './GoalEditor';
 import { FileAccessChip } from './FileAccessChip';
+import { WorkspaceActions } from './WorkspaceActions';
 
 export interface TaskHeaderProps {
   task: TaskItem;
@@ -142,6 +143,8 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           />
           <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>
         </span>
+
+        <WorkspaceActions task={task} />
 
         <button
           type="button"

@@ -146,6 +146,7 @@ import { ShareHost } from './shareHost';
 import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
+import { ActionsHost } from './actionsHost';
 import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
@@ -603,6 +604,7 @@ class QoderBridgeRuntime {
   }
 
   private shareHost: ShareHost | null = null;
+  private actionsHost: ActionsHost | null = null;
 
   private knownSecretValues(): string[] {
     const out = new Set<string>();
@@ -683,6 +685,9 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SESSIONS_BRANCH, (_ev, sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) =>
       this.branchSession(sessionId, uiIndex, uiRoles),
     );
+    const actions = () => (this.actionsHost ??= new ActionsHost(this.getDataDir()));
+    ipcMain.handle(IPC_CHANNELS.ACTIONS_LIST, (_ev, workspace: string) => actions().list(String(workspace ?? '')));
+    ipcMain.handle(IPC_CHANNELS.ACTIONS_SAVE, (_ev, workspace: string, list: unknown) => actions().save(String(workspace ?? ''), list));
     ipcMain.handle(IPC_CHANNELS.SESSIONS_FILE_ACCESS_ACK, () => this.uiStore.getFlag('fileAccessRiskAcknowledged'));
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SET_FILE_ACCESS, (_ev, sessionId: string, mode: unknown, acknowledge?: boolean) => {
       if (mode !== 'workspace' && mode !== 'all') throw new Error('File access must be "workspace" or "all"');

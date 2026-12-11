@@ -9,6 +9,7 @@ import type {
 import type { CheckpointRecord, CheckpointRestoreResult, TurnChanges, TurnFileDiff } from './checkpoints';
 import type { UsageFilter, UsagePrice, UsageReport } from './usage';
 import type { SendChatRequest, StreamEvent } from './chat';
+import type { WorkspaceAction } from './actions';
 import type { ShareDoc, ShareFormat, SharePreview, ShareSaveRequest, ShareSaveResult } from './shareExport';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
 import type { TaskRecap } from './recap';
@@ -96,6 +97,8 @@ export const IPC_CHANNELS = {
   SESSIONS_FORK: 'sessions:fork',
   SESSIONS_BRANCH: 'sessions:branch',
   SESSIONS_SET_FILE_ACCESS: 'sessions:set-file-access',
+  ACTIONS_LIST: 'actions:list',
+  ACTIONS_SAVE: 'actions:save',
   SESSIONS_FILE_ACCESS_ACK: 'sessions:file-access-ack',
   SESSIONS_SEND: 'sessions:send',
   SESSIONS_STOP: 'sessions:stop',
@@ -614,6 +617,12 @@ export interface MediaApi {
   revealGenerated: (file: string) => Promise<boolean>;
 }
 
+/** S18-G: one-click workspace Actions. */
+export interface ActionsApi {
+  list: (workspace: string) => Promise<WorkspaceAction[]>;
+  save: (workspace: string, actions: WorkspaceAction[]) => Promise<WorkspaceAction[]>;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -639,6 +648,7 @@ export interface QoderApi {
   engine: EngineApi;
   files: FilesApi;
   terminal: TerminalApi;
+  actions: ActionsApi;
   plugins: PluginsApi;
   dnd: DndApi;
   app: AppApi;
