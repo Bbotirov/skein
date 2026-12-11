@@ -74,7 +74,17 @@ import {
 } from './desktopFileAccess';
 import { getWindowIconFilename } from './utils/windowIcon';
 
-const windowIconPath = path.join(__dirname, '../images', getWindowIconFilename(process.platform));
+// Packaged builds ship src/images as resources/images; dev runs read ui/desktop/src/images. The bundle
+// dir (.vite/build/../images) holds no icons, and without one Windows shows electron.exe's atom on the taskbar.
+const windowIconPath = (() => {
+  const name = getWindowIconFilename(process.platform);
+  const candidates = [
+    path.join(process.resourcesPath ?? '', 'images', name),
+    path.join(app.getAppPath(), 'src', 'images', name),
+    path.join(__dirname, '../images', name),
+  ];
+  return candidates.find((p) => fsSync.existsSync(p)) ?? candidates[candidates.length - 1];
+})();
 
 function shouldSetupUpdater(): boolean {
   // Setup updater if either the flag is enabled OR dev updates are enabled
@@ -318,7 +328,7 @@ if (started) app.quit();
 // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
 // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
 if (process.platform === 'win32') {
-  app.setAppUserModelId('com.electron.goose');
+  app.setAppUserModelId('com.bbotirov.skein');
 }
 
 // Certificate trust for active backend leases. Renderer requests and
