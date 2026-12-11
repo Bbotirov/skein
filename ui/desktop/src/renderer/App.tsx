@@ -17,6 +17,10 @@ import {
   MyAttentionView,
 } from './views/SecondaryViews';
 import { SettingsLayout } from './settings/SettingsLayout';
+import { WorkspaceToolsButtons } from './components/WorkspaceToolsButtons';
+import { WorkspaceFilesPanel } from './components/WorkspaceFilesPanel';
+import { TerminalPanel } from './components/TerminalPanel';
+import { useFilesPanelKey, useWorkspaceCwd } from './hooks/useWorkspaceContext';
 
 export const App: React.FC = () => {
   const initSettings = useSettingsStore((s) => s.init);
@@ -39,6 +43,11 @@ export const App: React.FC = () => {
   const setProcessesSnapshot = useSessionStore((s) => s.setProcessesSnapshot);
   const setSessionTodos = useSessionStore((s) => s.setSessionTodos);
   const enqueueComposerAttachment = useSessionStore((s) => s.enqueueComposerAttachment);
+
+  const filesKey = useFilesPanelKey();
+  const workspaceCwd = useWorkspaceCwd();
+  const filesPanelOpen = useAppStore((s) => Boolean(s.filesPanelByTask[filesKey]));
+  const setFilesPanelOpen = useAppStore((s) => s.setFilesPanelOpen);
 
   useGlobalShortcuts();
 
@@ -1093,6 +1102,7 @@ export const App: React.FC = () => {
           }
         }}
         onNotify={(msg) => pushToast(msg)}
+        rightSlot={activeView === 'settings' ? undefined : <WorkspaceToolsButtons />}
       />
 
       <div className="app-body">
@@ -1101,7 +1111,15 @@ export const App: React.FC = () => {
         {activeView === 'settings' ? (
           <SettingsLayout />
         ) : (
-          <main className="main-surface">{renderMainContent()}</main>
+          <main className="main-surface">
+            <div className="workspace-row">
+              {filesPanelOpen && (
+                <WorkspaceFilesPanel cwd={workspaceCwd} onClose={() => setFilesPanelOpen(filesKey, false)} />
+              )}
+              <div className="workspace-main">{renderMainContent()}</div>
+            </div>
+            <TerminalPanel cwd={workspaceCwd} />
+          </main>
         )}
       </div>
 

@@ -103,6 +103,8 @@ export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'nav.cycleView', category: 'Navigation', label: 'Switch to next Dock destination', defaultCombo: 'Ctrl+Tab', editable: true },
   { id: 'nav.sidebar', category: 'Navigation', label: 'Toggle left sidebar', defaultCombo: 'Ctrl+B', editable: true },
   { id: 'nav.rightDock', category: 'Navigation', label: 'Toggle right panel', defaultCombo: 'Ctrl+Alt+B', editable: true },
+  { id: 'tools.files', category: 'Navigation', label: 'Toggle workspace files', defaultCombo: 'Ctrl+Alt+E', editable: true },
+  { id: 'tools.terminal', category: 'Navigation', label: 'Toggle terminal', defaultCombo: 'Ctrl+Shift+J', editable: true },
   { id: 'task.new', category: 'Task', label: 'New task', defaultCombo: 'Ctrl+N', editable: true },
   { id: 'task.newWindow', category: 'Task', label: 'New window', defaultCombo: 'Ctrl+Shift+N', editable: true },
   { id: 'task.switchModel', category: 'Task', label: 'Switch model / Effort', defaultCombo: 'Ctrl+/', editable: true },

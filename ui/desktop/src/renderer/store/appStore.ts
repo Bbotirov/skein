@@ -40,6 +40,30 @@ export type ModalId =
   | 'quickNotes'
   | 'about';
 
+export type ExtensionsTab = 'skills' | 'connectors' | 'hooks' | 'plugins';
+
+const FILES_PANEL_KEY = 'skein.filesPanelByTask';
+/** Key for the files panel state when no task is open (new-task screen). */
+export const FILES_PANEL_NO_TASK = '__no-task__';
+
+function loadFilesPanelState(): Record<string, boolean> {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(FILES_PANEL_KEY) : null;
+    const parsed = raw ? (JSON.parse(raw) as unknown) : {};
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFilesPanelState(state: Record<string, boolean>): void {
+  try {
+    localStorage.setItem(FILES_PANEL_KEY, JSON.stringify(state));
+  } catch {
+    // storage unavailable (tests); state stays in memory
+  }
+}
+
 export interface HistoryEntry {
   view: MainView;
   settingsTab?: SettingsPageId;
@@ -55,7 +79,7 @@ export interface ToastItem {
 interface AppState {
   activeView: MainView;
   settingsTab: SettingsPageId;
-  extensionsTab: 'skills' | 'connectors' | 'hooks';
+  extensionsTab: ExtensionsTab;
   history: HistoryEntry[];
   historyIndex: number;
   leftSidebarCollapsed: boolean;
@@ -67,17 +91,27 @@ interface AppState {
   checkpointsTaskId: string | null;
   windowWidth: number;
   toasts: ToastItem[];
+  /** Workspace files panel open state, per task id. */
+  filesPanelByTask: Record<string, boolean>;
+  terminalPanel: 'closed' | 'open' | 'minimized';
+  terminalHeight: number;
 
   navigate: (
     view: MainView,
     opts?: {
       settingsTab?: SettingsPageId;
       taskId?: string | null;
-      extensionsTab?: 'skills' | 'connectors' | 'hooks';
+      extensionsTab?: ExtensionsTab;
     },
   ) => void;
   setSettingsTab: (tab: SettingsPageId) => void;
-  setExtensionsTab: (tab: 'skills' | 'connectors' | 'hooks') => void;
+  setExtensionsTab: (tab: ExtensionsTab) => void;
+  isFilesPanelOpen: (taskKey: string) => boolean;
+  setFilesPanelOpen: (taskKey: string, open: boolean) => void;
+  toggleFilesPanel: (taskKey: string) => void;
+  setTerminalPanel: (state: 'closed' | 'open' | 'minimized') => void;
+  toggleTerminalPanel: () => void;
+  setTerminalHeight: (height: number) => void;
   goBack: () => HistoryEntry | null;
   goForward: () => HistoryEntry | null;
   toggleLeftSidebar: () => void;
@@ -108,6 +142,22 @@ export const useAppStore = create<AppState>((set, get) => ({
   checkpointsTaskId: null,
   windowWidth: 1445,
   toasts: [],
+  filesPanelByTask: loadFilesPanelState(),
+  terminalPanel: 'closed',
+  terminalHeight: 260,
+
+  isFilesPanelOpen: (taskKey) => Boolean(get().filesPanelByTask[taskKey]),
+  setFilesPanelOpen: (taskKey, open) => {
+    const next = { ...get().filesPanelByTask };
+    if (open) next[taskKey] = true;
+    else delete next[taskKey];
+    saveFilesPanelState(next);
+    set({ filesPanelByTask: next });
+  },
+  toggleFilesPanel: (taskKey) => get().setFilesPanelOpen(taskKey, !get().filesPanelByTask[taskKey]),
+  setTerminalPanel: (state) => set({ terminalPanel: state }),
+  toggleTerminalPanel: () => set((s) => ({ terminalPanel: s.terminalPanel === 'open' ? 'minimized' : 'open' })),
+  setTerminalHeight: (height) => set({ terminalHeight: Math.max(120, Math.min(720, Math.round(height))) }),
 
   navigate: (view, opts) => {
     const state = get();

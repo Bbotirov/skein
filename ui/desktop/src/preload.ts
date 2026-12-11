@@ -15,6 +15,7 @@ import { IPC_CHANNELS, type DeepLinkPayload, type QoderApi } from './shared/ipc'
 import type { AutomationsSnapshot } from './shared/automations';
 import type { TaskRecap } from './shared/recap';
 import type { StreamEvent } from './shared/chat';
+import type { TerminalDataEvent, TerminalExitEvent } from './shared/workspaceTools';
 import type { AppShotPayload, ComputerUseBannerState } from './shared/computerUse';
 import type { McpServerStatus } from './shared/mcp';
 import type { DesktopPetState, PetPointerSample } from './shared/pet';
@@ -575,6 +576,35 @@ const qoderAPI: QoderApi = {
   },
   engine: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),
+  },
+  files: {
+    root: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.FILES_ROOT, cwd),
+    list: (cwd, rel) => ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST, cwd, rel),
+    search: (cwd, query) => ipcRenderer.invoke(IPC_CHANNELS.FILES_SEARCH, cwd, query),
+    preview: (cwd, rel) => ipcRenderer.invoke(IPC_CHANNELS.FILES_PREVIEW, cwd, rel),
+    openDefault: (cwd, rel) => ipcRenderer.invoke(IPC_CHANNELS.FILES_OPEN_DEFAULT, cwd, rel),
+    reveal: (cwd, rel) => ipcRenderer.invoke(IPC_CHANNELS.FILES_REVEAL, cwd, rel),
+    copyPath: (cwd, rel) => ipcRenderer.invoke(IPC_CHANNELS.FILES_COPY_PATH, cwd, rel),
+  },
+  terminal: {
+    create: (req) => ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_CREATE, req),
+    write: (id, data) => ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_WRITE, id, data),
+    resize: (id, cols, rows) => ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_RESIZE, id, cols, rows),
+    kill: (id) => ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_KILL, id),
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_LIST),
+    scrollback: (id) => ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_SCROLLBACK, id),
+    onData: (cb) => subscribeQoder<TerminalDataEvent>(IPC_CHANNELS.TERMINAL_DATA, cb),
+    onExit: (cb) => subscribeQoder<TerminalExitEvent>(IPC_CHANNELS.TERMINAL_EXIT, cb),
+  },
+  plugins: {
+    snapshot: () => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_SNAPSHOT),
+    setEnabled: (id, enabled) => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_SET_ENABLED, id, enabled),
+    register: (id) => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_REGISTER, id),
+    remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_REMOVE, id),
+    openDir: (id) => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_OPEN_DIR, id),
+    openUi: (id) => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_OPEN_UI, id),
+    createContext: () => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_CREATE_CONTEXT),
+    onChanged: (cb) => subscribeQoder<unknown>(IPC_CHANNELS.PLUGINS_CHANGED, () => cb()),
   },
   dnd: {
     getPathForFile: (file) => {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { DEFAULT_SHORTCUTS } from '../settings/VoiceAndAttentionPanels';
-import { useAppStore } from '../store/appStore';
+import { FILES_PANEL_NO_TASK, useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 
@@ -27,7 +27,9 @@ function eventMatchesCombo(e: KeyboardEvent, combo: string): boolean {
   if (e.altKey !== wantAlt) return false;
   if (e.shiftKey !== wantShift) return false;
 
-  return normalizeEventKey(e.key) === keyToken;
+  if (normalizeEventKey(e.key) === keyToken) return true;
+  // Ctrl+Alt is AltGr on Windows and non-Latin layouts change e.key; fall back to the physical key.
+  return /^[a-z]$/.test(keyToken) && e.code === `Key${keyToken.toUpperCase()}`;
 }
 
 const SHORTCUT_DEFAULTS = new Map(DEFAULT_SHORTCUTS.map((d) => [d.id, d.defaultCombo]));
@@ -62,6 +64,20 @@ export function useGlobalShortcuts(): void {
       if (matches('nav.sidebar', 'Ctrl+B')) {
         e.preventDefault();
         store.toggleLeftSidebar();
+        return;
+      }
+      if (matches('tools.files', 'Ctrl+Alt+E')) {
+        e.preventDefault();
+        if (store.activeView === 'settings') return;
+        const sess = useSessionStore.getState();
+        const key = store.activeView === 'chat' && sess.activeTaskId ? sess.activeTaskId : FILES_PANEL_NO_TASK;
+        store.toggleFilesPanel(key);
+        return;
+      }
+      if (matches('tools.terminal', 'Ctrl+Shift+J')) {
+        e.preventDefault();
+        if (store.activeView === 'settings') return;
+        store.toggleTerminalPanel();
         return;
       }
       if (matches('nav.rightDock', 'Ctrl+Alt+B')) {

@@ -44,6 +44,16 @@ import type {
   ComputerUseRuntimeStatus,
 } from './computerUse';
 import type { PathInspectionResult, WorkspacePathValidationResult } from './dnd';
+import type {
+  TerminalCreateRequest,
+  TerminalDataEvent,
+  TerminalExitEvent,
+  TerminalInfo,
+  WorkspaceListResult,
+  WorkspacePreview,
+  WorkspaceSearchResult,
+} from './workspaceTools';
+import type { PluginsSnapshot } from './plugins';
 
 export const IPC_CHANNELS = {
   WINDOW_MINIMIZE: 'window:minimize',
@@ -184,6 +194,32 @@ export const IPC_CHANNELS = {
 
 
   ENGINE_STATUS: 'engine:status',
+
+  FILES_ROOT: 'files:root',
+  FILES_LIST: 'files:list',
+  FILES_SEARCH: 'files:search',
+  FILES_PREVIEW: 'files:preview',
+  FILES_OPEN_DEFAULT: 'files:open-default',
+  FILES_REVEAL: 'files:reveal',
+  FILES_COPY_PATH: 'files:copy-path',
+
+  TERMINAL_CREATE: 'terminal:create',
+  TERMINAL_WRITE: 'terminal:write',
+  TERMINAL_RESIZE: 'terminal:resize',
+  TERMINAL_KILL: 'terminal:kill',
+  TERMINAL_LIST: 'terminal:list',
+  TERMINAL_SCROLLBACK: 'terminal:scrollback',
+  TERMINAL_DATA: 'terminal:data',
+  TERMINAL_EXIT: 'terminal:exit',
+
+  PLUGINS_SNAPSHOT: 'plugins:snapshot',
+  PLUGINS_SET_ENABLED: 'plugins:set-enabled',
+  PLUGINS_REGISTER: 'plugins:register',
+  PLUGINS_REMOVE: 'plugins:remove',
+  PLUGINS_OPEN_DIR: 'plugins:open-dir',
+  PLUGINS_OPEN_UI: 'plugins:open-ui',
+  PLUGINS_CREATE_CONTEXT: 'plugins:create-context',
+  PLUGINS_CHANGED: 'plugins:changed',
 
 
   APP_GET_INFO: 'app:get-info',
@@ -469,6 +505,46 @@ export interface EngineStatusDto {
   lastError?: string;
 }
 
+export interface FilesApi {
+  /** The folder the tree shows for a task cwd (empty cwd → Skein's default working folder). */
+  root: (cwd?: string | null) => Promise<string>;
+  list: (cwd: string | null | undefined, rel?: string) => Promise<WorkspaceListResult>;
+  search: (cwd: string | null | undefined, query: string) => Promise<WorkspaceSearchResult>;
+  preview: (cwd: string | null | undefined, rel: string) => Promise<WorkspacePreview>;
+  openDefault: (cwd: string | null | undefined, rel: string) => Promise<{ ok: boolean; error?: string }>;
+  reveal: (cwd: string | null | undefined, rel: string) => Promise<boolean>;
+  copyPath: (cwd: string | null | undefined, rel: string) => Promise<string>;
+}
+
+export interface TerminalApi {
+  create: (req: TerminalCreateRequest) => Promise<TerminalInfo>;
+  write: (id: string, data: string) => Promise<boolean>;
+  resize: (id: string, cols: number, rows: number) => Promise<boolean>;
+  kill: (id: string) => Promise<boolean>;
+  list: () => Promise<TerminalInfo[]>;
+  scrollback: (id: string) => Promise<{ text: string; seq: number }>;
+  onData: (cb: (ev: TerminalDataEvent) => void) => () => void;
+  onExit: (cb: (ev: TerminalExitEvent) => void) => () => void;
+}
+
+export interface PluginCreateContext {
+  dataDir: string;
+  pluginsDir: string;
+  prompt: string;
+  systemPrompt: string;
+}
+
+export interface PluginsApi {
+  snapshot: () => Promise<PluginsSnapshot>;
+  setEnabled: (id: string, enabled: boolean) => Promise<PluginsSnapshot>;
+  register: (id: string) => Promise<PluginsSnapshot>;
+  remove: (id: string) => Promise<PluginsSnapshot>;
+  openDir: (id?: string) => Promise<void>;
+  openUi: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  createContext: () => Promise<PluginCreateContext>;
+  onChanged: (cb: () => void) => () => void;
+}
+
 export interface EngineApi {
   getStatus: () => Promise<EngineStatusDto>;
 }
@@ -507,6 +583,9 @@ export interface QoderApi {
   checkpoints: CheckpointsApi;
   usage: UsageApi;
   engine: EngineApi;
+  files: FilesApi;
+  terminal: TerminalApi;
+  plugins: PluginsApi;
   dnd: DndApi;
   app: AppApi;
 }
