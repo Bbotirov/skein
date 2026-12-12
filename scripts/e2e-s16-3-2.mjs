@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
+import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -443,15 +444,7 @@ async function launchQoderApp(extraEnv = {}) {
 }
 
 async function startNewMockTask(page) {
-  await page.locator('aside button', { hasText: 'New Task' }).click();
-  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
-  await page.locator('[data-testid="composer-model-btn"]').click();
-  const mockOpt = page
-    .locator('.menu-popup button.menu-item')
-    .filter({ hasText: 'e2e-mock-model' })
-    .first();
-  await mockOpt.waitFor({ state: 'visible', timeout: 5000 });
-  await mockOpt.click();
+  await startNewMockTaskSteady(page, { log: (...a) => console.log('[menu]', ...a) });
 }
 
 async function sendPromptFromComposer(page, text) {

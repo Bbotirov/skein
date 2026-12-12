@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
+import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -444,15 +445,7 @@ async function launchQoderApp(extraEnv = {}) {
 }
 
 async function startNewMockTask(page) {
-  await page.locator('aside button', { hasText: 'New Task' }).click();
-  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
-  await page.locator('[data-testid="composer-model-btn"]').click();
-  const mockOpt = page
-    .locator('.menu-popup button.menu-item')
-    .filter({ hasText: 'e2e-mock-model' })
-    .first();
-  await mockOpt.waitFor({ state: 'visible', timeout: 5000 });
-  await mockOpt.click();
+  await startNewMockTaskSteady(page, { log: (...a) => console.log('[menu]', ...a) });
 }
 
 async function sendPromptFromComposer(page, text) {
@@ -800,7 +793,10 @@ async function scenarioGoalMode(ctx) {
 }
 
 async function verifyGoalAfterRestart(ctx, page) {
-  await page.locator(`[data-testid="sidebar-task-${ctx.goalTaskId}"]`).click();
+  // After 10 scenarios the restarted app lists many tasks; on a busy machine that can take longer than a click timeout.
+  const row = page.locator(`[data-testid="sidebar-task-${ctx.goalTaskId}"]`);
+  await row.waitFor({ state: 'visible', timeout: 60000 });
+  await row.click();
   const chip = page.locator('[data-testid="header-goal-chip"]');
   await poll(async () => (await chip.getAttribute('data-goal-status')) === 'limit_reached', { timeoutMs: 15000, label: 'goal survives restart' });
   assert.match(await page.locator('[data-testid="right-dock-goal"]').innerText(), /Persisted goal S16_4_GOAL_TEXT/);
@@ -1484,10 +1480,14 @@ MOCK_ROUTES.push(({ userText, reply }) => {
 const meterPercent = async (page) => Number(await page.locator('[data-testid="context-meter"]').getAttribute('data-percent'));
 
 async function openMoreMenu(page) {
-  await page.locator('[data-testid="task-header-menu"]').click();
   const more = page.locator('[data-testid="task-context-more"]');
-  await more.waitFor({ state: 'visible', timeout: 5000 });
-  await more.click();
+  await clickMenuItem(page, {
+    label: 'Task actions → More',
+    log,
+    open: () => page.locator('[data-testid="task-header-menu"]').click({ timeout: 10000 }),
+    item: () => more,
+    done: async () => (await more.getAttribute('data-open')) === 'true',
+  });
   await page.mouse.move(5, 5);
   await sleep(250);
   assert.equal(await more.getAttribute('data-open'), 'true', 'More submenu stays open after click and hover-out');
