@@ -86,6 +86,9 @@ export interface MessageAttachment {
   /** Folder attachments: files listed in the manifest, and whether the listing hit its limit. */
   fileCount?: number;
   truncated?: boolean;
+  /** S20-B: sent to the agent as a local path with a manifest (read-only), not as content. */
+  byPath?: boolean;
+  mtimeMs?: number;
 }
 
 export interface TokenUsage {

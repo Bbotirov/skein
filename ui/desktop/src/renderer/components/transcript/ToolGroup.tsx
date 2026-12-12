@@ -6,6 +6,31 @@ import type { ToolCallItem } from '../../../shared/chat';
 import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
 import { PptArtifacts } from './PptArtifact';
+import { filePathsOfToolInput } from '../../../shared/filePreview';
+import { fileSurfaceProps } from '../../store/previewStore';
+
+function toolFiles(tool: ToolCallItem): string[] {
+  const files = filePathsOfToolInput(tool.input);
+  if (tool.artifactPath && !files.includes(tool.artifactPath)) files.push(tool.artifactPath);
+  return files;
+}
+
+const ToolFileChips: React.FC<{ files: string[] }> = ({ files }) => (
+  <div data-testid="tool-files" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 22 }}>
+    {files.map((f) => (
+      <span
+        key={f}
+        className="tool-file-chip"
+        data-testid="tool-file-chip"
+        title={f}
+        {...fileSurfaceProps(f)}
+        style={{ fontSize: 11, fontFamily: 'var(--font-mono)', padding: '1px 7px', borderRadius: 6, border: '1px solid var(--border-subtle)', background: 'var(--bg-raised)', color: 'var(--text-secondary)', cursor: 'pointer', maxWidth: 360, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+      >
+        {f.replace(/\\/g, '/').split('/').pop()}
+      </span>
+    ))}
+  </div>
+);
 
 export interface ToolGroupProps {
   status: 'running' | 'done';
@@ -153,6 +178,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                   )}
                 </button>
 
+                {toolFiles(tool).length > 0 && <ToolFileChips files={toolFiles(tool)} />}
                 {detailOpen && (tool.output || tool.error || tool.diff || tool.input || tool.images?.length) && (
                   <div
                     style={{

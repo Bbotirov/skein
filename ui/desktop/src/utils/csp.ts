@@ -101,12 +101,12 @@ export function buildCSP(externalBackend?: ExternalBackendConfig): string {
     "default-src 'self';" +
     "style-src 'self' 'unsafe-inline';" +
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';" +
-    "img-src 'self' data: blob: https:;" +
-    `connect-src ${connectSrc};` +
+    "img-src 'self' data: blob: https: skein-preview:;" +
+    `connect-src ${connectSrc} skein-preview:;` +
     "object-src 'none';" +
-    "frame-src 'self' https: http:;" +
+    "frame-src 'self' https: http: skein-preview:;" +
     "font-src 'self' data: https:;" +
-    "media-src 'self' mediastream:;" +
+    "media-src 'self' mediastream: skein-preview:;" +
     "form-action 'none';" +
     "base-uri 'self';" +
     "manifest-src 'self';" +

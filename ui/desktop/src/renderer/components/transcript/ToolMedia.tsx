@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { fileSurfaceProps } from '../../store/previewStore';
 import { ExternalLink, FolderOpen, ImageOff } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import { parseImageToolOutput, type GeneratedImage, type ImageSearchResult } from '../../../shared/imageTools';
@@ -50,9 +51,9 @@ function GeneratedTile({ image }: { image: GeneratedImage }) {
   const { src, failed } = useProxiedImage(() => window.qoder.media.readGenerated(image.path), image.path);
   return (
     <figure className="generated-image" data-testid="generated-image" data-loaded={src ? 'true' : failed ? 'failed' : 'loading'}>
-      {src ? <img src={src} alt={image.prompt} /> : failed ? <ImageOff size={22} /> : <span className="image-tile-skeleton" />}
+      {src ? <img src={src} alt={image.prompt} style={{ cursor: 'zoom-in' }} {...fileSurfaceProps(image.path)} /> : failed ? <ImageOff size={22} /> : <span className="image-tile-skeleton" />}
       <figcaption>
-        <span className="generated-image-path" data-testid="generated-image-path" title={image.path}>
+        <span className="generated-image-path" data-testid="generated-image-path" title={image.path} {...fileSurfaceProps(image.path, undefined, undefined, { clickToPreview: false })}>
           {image.path}
         </span>
         <span className="generated-image-meta">

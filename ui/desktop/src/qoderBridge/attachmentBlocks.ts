@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 import type { MessageAttachment } from '../shared/chat';
 import { MAX_ATTACHMENT_SIZE_BYTES } from '../shared/dnd';
+import { byPathManifestLine } from '../shared/filePreview';
 
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -53,8 +54,19 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
   const documents: string[] = [];
   const folders: string[] = [];
 
+  const byPath: string[] = [];
   for (const att of attachments) {
     const abs = att.path?.trim() ? path.resolve(att.path.trim()) : '';
+    if (att.byPath && abs && att.kind !== 'folder') {
+      // S20-B: the path and a manifest, never the content: the agent reads it with its tools.
+      const st = statFile(abs);
+      if (!st) {
+        skipped.push(`${att.name} (file not found)`);
+        continue;
+      }
+      byPath.push(byPathManifestLine({ path: abs, name: att.name, size: st.size, mtimeMs: st.mtimeMs }));
+      continue;
+    }
     if (att.kind === 'folder') {
       if (!abs) {
         skipped.push(`${att.name} (no folder path)`);
@@ -125,6 +137,11 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
   if (folders.length > 0) {
     parts.push(
       `Attached folders (read-only: read files from them as needed; never write, create, move or delete anything inside them):\n${folders.join('\n\n')}`,
+    );
+  }
+  if (byPath.length > 0) {
+    parts.push(
+      `Local files by path (read-only, not inlined: read what you need with your tools; never write, move or delete them):\n${byPath.join('\n')}`,
     );
   }
   if (documents.length > 0) {

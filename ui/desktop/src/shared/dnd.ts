@@ -1,3 +1,4 @@
+import { shouldAttachByPath } from './filePreview';
 import type { MessageAttachment } from './chat';
 
 export const MAX_ATTACHMENTS = 10;
@@ -18,6 +19,7 @@ export interface PathInspectionResult {
   isFile: boolean;
   isDirectory: boolean;
   size: number;
+  mtimeMs?: number;
 }
 
 export interface WorkspacePathValidationResult {
@@ -40,6 +42,9 @@ export interface IncomingAttachmentCandidate {
   contextText?: string;
   fileCount?: number;
   truncated?: boolean;
+  /** S20-B: the agent gets the local path (manifest), not the content. */
+  byPath?: boolean;
+  mtimeMs?: number;
 }
 
 export interface MergeAttachmentLimits {
@@ -146,7 +151,7 @@ export function mergeAttachmentsWithLimits(
   const skippedFolders: string[] = [];
 
   const seen = new Set<string>(existing.map((item) => getAttachmentDedupKey(item)));
-  let totalBytes = existing.reduce((sum, item) => sum + (item.size ?? 0), 0);
+  let totalBytes = existing.reduce((sum, item) => sum + (item.byPath ? 0 : (item.size ?? 0)), 0);
 
   for (let idx = 0; idx < incoming.length; idx++) {
     const cand = incoming[idx];
@@ -185,7 +190,9 @@ export function mergeAttachmentsWithLimits(
     }
 
     const fileSize = typeof cand.size === 'number' && Number.isFinite(cand.size) ? Math.max(0, cand.size) : undefined;
-    if (fileSize !== undefined && fileSize > maxFileSizeBytes) {
+    // S20-B: big, binary or Alt-added files travel as a local path; their size does not count.
+    const byPath = shouldAttachByPath({ name: cleanName, size: fileSize, path: cand.path, mimeType: cand.mimeType }, Boolean(cand.byPath));
+    if (!byPath && fileSize !== undefined && fileSize > maxFileSizeBytes) {
       skippedOversize.push(cleanName);
       continue;
     }
@@ -195,7 +202,7 @@ export function mergeAttachmentsWithLimits(
       continue;
     }
 
-    if (fileSize !== undefined && totalBytes + fileSize > maxTotalBytes) {
+    if (!byPath && fileSize !== undefined && totalBytes + fileSize > maxTotalBytes) {
       skippedTotalSize.push(cleanName);
       continue;
     }
@@ -210,11 +217,13 @@ export function mergeAttachmentsWithLimits(
       ...(fileSize !== undefined ? { size: fileSize } : {}),
       ...(cand.mimeType?.trim() ? { mimeType: cand.mimeType.trim() } : {}),
       ...(cand.previewUrl ? { previewUrl: cand.previewUrl } : {}),
-      ...(cand.contextText ? { contextText: cand.contextText } : {}),
+      ...(cand.contextText && !byPath ? { contextText: cand.contextText } : {}),
+      ...(byPath ? { byPath: true } : {}),
+      ...(typeof cand.mtimeMs === 'number' ? { mtimeMs: cand.mtimeMs } : {}),
     };
 
     seen.add(dedupKey);
-    totalBytes += fileSize ?? 0;
+    if (!byPath) totalBytes += fileSize ?? 0;
     next.push(attachment);
     added.push(attachment);
   }

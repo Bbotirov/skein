@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
@@ -95,6 +95,8 @@ import {
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
 import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
+import { COMPOSER_SCOPE, PreviewHost, type FileActionKind } from './previewHost';
+import { PREVIEW_SCHEME } from '../shared/filePreview';
 import {
   deleteMemory,
   getMemory,
@@ -242,6 +244,34 @@ class QoderBridgeRuntime {
     },
     isParentTurnActive: (sessionId) => this.activeRuns.has(sessionId),
   });
+  /** S20-A/C: preview grants, the skein-preview:// protocol and file actions. */
+  private preview = new PreviewHost({
+    sessionRoots: (sessionId) => {
+      const meta = this.uiStore.getSessionMeta(sessionId);
+      return { cwd: meta?.cwd ? this.resolveEffectiveCwd(meta.cwd) : undefined, readOnlyRoots: meta?.readOnlyRoots ?? [] };
+    },
+    confirmOpen: async (file) => {
+      const win = this.getMainWindow();
+      const opts: Electron.MessageBoxOptions = {
+        type: 'warning',
+        buttons: ['Open', 'Show in folder', 'Cancel'],
+        defaultId: 2,
+        cancelId: 2,
+        noLink: true,
+        title: 'Open file',
+        message: `Open ${path.basename(file)}?`,
+        detail: `${file}\n\nThis type of file can run programs or change your system. Open it only if you trust it.`,
+      };
+      const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+      if (res.response === 1) shell.showItemInFolder(file);
+      return res.response === 0;
+    },
+    openPath: (file) => shell.openPath(file),
+    showItemInFolder: (file) => shell.showItemInFolder(file),
+    writeClipboard: (text) => clipboard.writeText(text),
+  });
+  /** Assistant text of the running turn, scanned for file paths when the turn ends. */
+  private previewTextBuffers = new Map<string, string>();
   private textCollectors = new Map<string, string[]>();
   private planNoteSessions = new Set<string>();
   private goalNoteSessions = new Set<string>();
@@ -394,6 +424,11 @@ class QoderBridgeRuntime {
     this.lastActiveSessionId = sessionId;
     await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
     const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
+    this.preview.registerVisibleValue(sessionId, messages);
+    this.preview.registerVisible(
+      sessionId,
+      messages.flatMap((m) => (m.attachments ?? []).map((a) => a.path ?? '')),
+    );
     const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
     if (replayedTodos !== null) {
       this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
@@ -591,6 +626,7 @@ class QoderBridgeRuntime {
   /** Goose messages, checkpoints, recap, goal and UI metadata of one task. */
   private async deleteSessionCompletely(sessionId: string, strict: boolean): Promise<void> {
     this.subagents.forgetSession(sessionId);
+    this.preview.forgetSession(sessionId);
     if (this.activeRuns.has(sessionId)) {
       await this.abortSession(sessionId).catch(() => undefined);
     }
@@ -686,6 +722,20 @@ class QoderBridgeRuntime {
     return detail;
   }
 
+  private registerPreviewIpc(): void {
+    ipcMain.handle(IPC_CHANNELS.PREVIEW_GRANT, (_ev, sessionId: string, filePath: string) =>
+      this.preview.grant(String(sessionId ?? ''), String(filePath ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.PREVIEW_REVOKE, (_ev, grantId: string) => this.preview.revoke(String(grantId ?? '')));
+    ipcMain.handle(IPC_CHANNELS.FILE_ACTION, (_ev, sessionId: string, filePath: string, action: FileActionKind) =>
+      this.preview.fileAction(String(sessionId ?? ''), String(filePath ?? ''), action),
+    );
+    const rendererSession = session.fromPartition('persist:goose');
+    if (!rendererSession.protocol.isProtocolHandled(PREVIEW_SCHEME)) {
+      rendererSession.protocol.handle(PREVIEW_SCHEME, (request) => this.preview.handleRequest(request));
+    }
+  }
+
   private registerS18Ipc(): void {
     ipcMain.handle(IPC_CHANNELS.SESSIONS_BRANCH, (_ev, sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>) =>
       this.branchSession(sessionId, uiIndex, uiRoles),
@@ -703,8 +753,9 @@ class QoderBridgeRuntime {
         const st = fs.statSync(abs);
         if (!st.isFile()) throw new Error(`${abs} is not a file`);
         const name = path.basename(abs);
-        out.push({ name, path: abs, size: st.size, kind: isImageFile(name) ? 'image' : 'file' });
+        out.push({ name, path: abs, size: st.size, mtimeMs: st.mtimeMs, kind: isImageFile(name) ? 'image' : 'file' });
       }
+      this.preview.registerVisible(COMPOSER_SCOPE, out.map((a) => a.path ?? ''));
       return out;
     };
     ipcMain.handle(IPC_CHANNELS.ATTACH_FROM_PATHS, (_ev, paths: unknown, kind: unknown) => fromPaths(paths, kind));
@@ -819,6 +870,23 @@ class QoderBridgeRuntime {
       target?.providerId,
       target?.modelName,
     );
+  }
+
+  /** S20-C: every file path the transcript shows becomes previewable for that task. */
+  private registerPreviewPaths(sessionId: string, ev: StreamEvent): void {
+    if (ev.type === 'tool_start') {
+      this.preview.registerVisibleValue(sessionId, ev.tool.input ?? {});
+    } else if (ev.type === 'tool_end') {
+      if (ev.artifactPath) this.preview.registerVisible(sessionId, [ev.artifactPath]);
+      this.preview.registerVisibleText(sessionId, `${ev.output ?? ''}\n${ev.error ?? ''}`);
+    } else if (ev.type === 'text_delta') {
+      const prev = this.previewTextBuffers.get(sessionId) ?? '';
+      if (prev.length < 200000) this.previewTextBuffers.set(sessionId, prev + ev.delta);
+    } else if (ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error') {
+      const text = this.previewTextBuffers.get(sessionId);
+      if (text) this.preview.registerVisibleText(sessionId, text);
+      this.previewTextBuffers.delete(sessionId);
+    }
   }
 
   /**
@@ -1046,6 +1114,7 @@ class QoderBridgeRuntime {
           this.uiStore.upsertSessionMeta(sessionId, { contextWindow: size });
         }
       }
+      this.registerPreviewPaths(sessionId, ev);
       if (ev.type === 'tool_start') {
         run.recap.tools.push(ev.tool.name);
         run.recap.toolById.set(ev.tool.id, ev.tool.name);
@@ -1711,10 +1780,13 @@ class QoderBridgeRuntime {
           }
         }
 
+        this.preview.registerVisibleText(req.sessionId, req.prompt ?? '');
+        this.preview.registerVisible(req.sessionId, (req.attachments ?? []).map((a) => a.path ?? ''));
         const taskCwd = this.uiStore.getSessionMeta(req.sessionId)?.cwd;
-        // attached folders are read-only; attached files outside the task folder become readable (and stay unwritable)
+        // attached folders are read-only; attached files outside the task folder and files sent by path (S20-B)
+        // become readable and stay unwritable
         const folderRoots = (req.attachments ?? [])
-          .filter((a) => a.path && (a.kind === 'folder' || !taskCwd || !isInside(path.resolve(taskCwd), path.resolve(a.path))))
+          .filter((a) => a.path && (a.kind === 'folder' || a.byPath || !taskCwd || !isInside(path.resolve(taskCwd), path.resolve(a.path))))
           .map((a) => path.resolve(a.path!));
         if (folderRoots.length > 0) {
           const prev = this.uiStore.getSessionMeta(req.sessionId)?.readOnlyRoots ?? [];
@@ -3368,12 +3440,15 @@ class QoderBridgeRuntime {
       paths.map((p) => {
         try {
           const st = fs.statSync(p);
+          // S20-A/B: a file dropped into the composer is one the user shows to this app.
+          if (st.isFile() && path.isAbsolute(p)) this.preview.registerVisible(COMPOSER_SCOPE, [p]);
           return {
             path: p,
             name: path.basename(p),
             exists: true,
             isDirectory: st.isDirectory(),
             size: st.size,
+            mtimeMs: st.mtimeMs,
             kind: st.isDirectory() ? 'directory' : 'file',
           };
         } catch {
@@ -3391,6 +3466,7 @@ class QoderBridgeRuntime {
     ipcMain.on(IPC_CHANNELS.DND_START_FILE_DRAG, () => undefined);
 
     this.registerS18Ipc();
+    this.registerPreviewIpc();
 
     // App
     ipcMain.handle(
@@ -3442,8 +3518,12 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => this.processes.list());
     ipcMain.handle(
       IPC_CHANNELS.SUBAGENTS_ACTIVITY,
-      (_ev, parentSessionId: string, subagentSessionId: string) =>
-        this.subagents.getActivity(parentSessionId, subagentSessionId),
+      async (_ev, parentSessionId: string, subagentSessionId: string) => {
+        const activity = await this.subagents.getActivity(parentSessionId, subagentSessionId);
+        // S20-E: files the subagent touched show in its card, so the parent task may preview them.
+        this.preview.registerVisibleValue(parentSessionId, activity.items ?? []);
+        return activity;
+      },
     );
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_STOP, (_ev, parentSessionId: string) =>
       this.abortSession(parentSessionId),

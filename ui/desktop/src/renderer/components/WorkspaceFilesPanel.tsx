@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { fileSurfaceProps, usePreviewStore } from '../store/previewStore';
 import {
   ChevronDown,
   ChevronRight,
@@ -149,6 +150,8 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
     setExpanded((prev) => new Set([...prev, ...chain]));
   };
 
+  const absOf = (rel: string) => `${cwd.replace(/[\\/]+$/, '')}/${rel}`;
+
   const openFile = async (rel: string) => {
     setSelected(rel);
     setPreview(await window.qoder.files.preview(cwd, rel));
@@ -181,6 +184,8 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
           style={{ paddingLeft: 8 + depth * 14 }}
           title={entry.rel}
           onClick={() => (isDir && !flat ? toggleDir(entry.rel) : isDir ? void revealDir(entry.rel) : void openFile(entry.rel))}
+          onDoubleClick={isDir ? undefined : () => void usePreviewStore.getState().openPreview(absOf(entry.rel))}
+          onContextMenu={isDir ? undefined : fileSurfaceProps(absOf(entry.rel), entry.name).onContextMenu}
         >
           <span className="files-row-chevron">
             {isDir && !flat ? isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : null}

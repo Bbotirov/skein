@@ -4,9 +4,12 @@ import {
   Terminal,
   ArrowUpRight,
   CircleX,
+  Eye,
   Feather,
   X,
 } from 'lucide-react';
+import { usePreviewStore } from '../store/previewStore';
+import { PreviewPanel } from './dock/PreviewPanel';
 import type { McpServerStatus } from '../../shared/mcp';
 import type { FeedSectionKey } from '../../shared/settings';
 import type { TranscriptMessage } from '../../shared/chat';
@@ -81,6 +84,29 @@ function CollapsedRecap({ recap, goal }: { recap: TaskRecap; goal: TaskGoal | nu
   );
 }
 
+/** S20-C: narrow window — the preview is an icon; it floats over the chat when open. */
+function CollapsedPreview() {
+  const { t } = useTranslation();
+  const floatingOpen = usePreviewStore((s) => s.floatingOpen);
+  const setFloatingOpen = usePreviewStore((s) => s.setFloatingOpen);
+  return (
+    <>
+      <button
+        type="button"
+        className="titlebar-icon-btn"
+        data-testid="preview-collapsed-btn"
+        aria-expanded={floatingOpen}
+        aria-label={t('preview.collapsed')}
+        title={t('preview.collapsed')}
+        onClick={() => setFloatingOpen(!floatingOpen)}
+      >
+        <Eye size={15} />
+      </button>
+      {floatingOpen && <PreviewPanel floating />}
+    </>
+  );
+}
+
 export const RightDock: React.FC = () => {
   const { t } = useTranslation();
   const rightDockOpen = useAppStore((s) => s.rightDockOpen);
@@ -113,6 +139,7 @@ export const RightDock: React.FC = () => {
   const [skillNames, setSkillNames] = useState<string[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([]);
   const taskRuntime = useSettingsStore((s) => s.settings.taskRuntime);
+  const previewOpen = usePreviewStore((s) => s.open);
 
   useEffect(() => {
     if (window.qoder?.knowledge) {
@@ -143,6 +170,18 @@ export const RightDock: React.FC = () => {
     taskRuntime.feed?.[key]?.visibility !== 'hidden';
   const recapShown = isSectionVisible('recap') && recap && taskMessages.length > 0;
 
+  // S20-C: an open preview takes the dock (the user asked for it, so it shows even with the monitor off).
+  if (previewOpen) {
+    if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
+      return (
+        <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+          <CollapsedPreview />
+          {recapShown && recap ? <CollapsedRecap recap={recap} goal={goal ?? null} /> : null}
+        </div>
+      );
+    }
+    return <PreviewPanel />;
+  }
   if (!rightDockOpen || taskRuntime.taskMonitor.mode === 'off') {
     return null;
   }

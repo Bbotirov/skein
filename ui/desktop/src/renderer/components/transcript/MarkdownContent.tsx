@@ -8,7 +8,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { useAppStore } from '../../store/appStore';
 import { getShikiHighlighter, normalizeLanguage } from './shikiSingleton';
 
-const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) => {
+export const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) => {
   const { t } = useTranslation();
   const themeMode = useSettingsStore((s) => s.settings.appearance.themeMode);
   const [copied, setCopied] = useState(false);

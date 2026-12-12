@@ -46,6 +46,7 @@ function resolveFilePath(file: unknown): string {
 
 export async function ingestDroppedOrPickedFiles(
   files: FileList | File[],
+  opts: { byPath?: boolean } = {},
 ): Promise<MergeAttachmentsResult> {
   const fileArr = Array.from(files ?? []);
   if (fileArr.length === 0) {
@@ -91,6 +92,8 @@ export async function ingestDroppedOrPickedFiles(
       size: effectiveSize,
       mimeType: f.type || undefined,
       isDirectory: inspected?.isDirectory ?? false,
+      ...(opts.byPath ? { byPath: true } : {}),
+      ...(typeof inspected?.mtimeMs === 'number' ? { mtimeMs: inspected.mtimeMs } : {}),
     };
   });
 
@@ -109,7 +112,9 @@ export async function ingestDroppedOrPickedFiles(
     let contextText: string | undefined;
     const size = item.size ?? file.size;
 
-    if (item.kind === 'image') {
+    if (item.byPath) {
+      // S20-B: nothing is read in the renderer; the agent gets the path.
+    } else if (item.kind === 'image') {
       if (size <= MAX_INLINE_IMAGE_DATA_URL_BYTES) {
         try {
           previewUrl = await readFileAsDataUrl(file);

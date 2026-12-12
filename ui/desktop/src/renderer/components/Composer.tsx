@@ -42,6 +42,7 @@ import { EFFORT_LABELS, type ModelDescriptor } from '../../shared/models';
 import { hostOf } from '../../shared/modelEndpoint';
 import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settings';
 import { useAppStore } from '../store/appStore';
+import { fileSurfaceProps } from '../store/previewStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore, type PermissionMode } from '../store/sessionStore';
 import { useGoalStore, useTaskGoal } from '../store/goalStore';
@@ -130,12 +131,13 @@ export const Composer: React.FC<ComposerProps> = ({
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const pushToast = useAppStore((s) => s.pushToast);
   const addComposerAttachments = useSessionStore((s) => s.addComposerAttachments);
-  const attachFromDialog = async (kind: 'file' | 'folder') => {
+  /** S20-B: Alt held on "Add file" sends every picked file by path. */
+  const attachFromDialog = async (kind: 'file' | 'folder', byPath = false) => {
     setOpenMenu(null);
     try {
       const picked = await window.qoder.attach.pick(kind);
       if (picked.length === 0) return;
-      const merged = addComposerAttachments(picked);
+      const merged = addComposerAttachments(byPath && kind === 'file' ? picked.map((p) => ({ ...p, byPath: true })) : picked);
       const skipped = [...merged.skippedDuplicates, ...merged.skippedOversize, ...merged.skippedCountLimit, ...merged.skippedTotalSize];
       if (skipped.length > 0) pushToast(t('attachPlus.skipped', { names: skipped.join(', ') }), 'error');
     } catch (err) {
@@ -353,8 +355,8 @@ export const Composer: React.FC<ComposerProps> = ({
     clearPendingAttachments();
   };
 
-  const addFiles = (files: FileList | File[]) => {
-    void ingestDroppedOrPickedFiles(files);
+  const addFiles = (files: FileList | File[], byPath = false) => {
+    void ingestDroppedOrPickedFiles(files, { byPath });
   };
 
   const permColor =
@@ -402,7 +404,8 @@ export const Composer: React.FC<ComposerProps> = ({
           dragDepthRef.current = 0;
           setIsDragOver(false);
           if (e.dataTransfer.files.length > 0) {
-            addFiles(e.dataTransfer.files);
+            // S20-B: Alt while dropping → by path for any file.
+            addFiles(e.dataTransfer.files, e.altKey);
           }
         }}
         style={{
@@ -634,7 +637,14 @@ export const Composer: React.FC<ComposerProps> = ({
                 ) : (
                   <FileIcon size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 )}
-                <span title={att.kind === 'folder' ? t('attachPlus.folderChipHint', { path: att.path ?? att.name }) : att.path}>{att.name}</span>
+                <span
+                  title={att.kind === 'folder' ? t('attachPlus.folderChipHint', { path: att.path ?? att.name }) : att.path}
+                  data-testid="composer-attachment-name"
+                  {...(att.kind !== 'folder' ? fileSurfaceProps(att.path, att.name) : {})}
+                  style={att.path && att.kind !== 'folder' ? { cursor: 'pointer' } : undefined}
+                >
+                  {att.name}
+                </span>
                 {att.kind === 'folder' && (
                   <span data-testid="composer-attachment-folder-count" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
                     {t('attachPlus.files', { count: att.fileCount ?? 0 })}
@@ -644,6 +654,15 @@ export const Composer: React.FC<ComposerProps> = ({
                 {att.size !== undefined && att.kind !== 'folder' && (
                   <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
                     {formatFileSize(att.size)}
+                  </span>
+                )}
+                {att.byPath && (
+                  <span
+                    data-testid="composer-attachment-by-path"
+                    title={t('attachPlus.byPathHint', { path: att.path ?? att.name })}
+                    style={{ fontSize: 9.5, padding: '0 4px', borderRadius: 4, background: 'var(--bg-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}
+                  >
+                    {t('attachPlus.byPath')}
                   </span>
                 )}
                 {att.contextText && att.kind !== 'folder' && (
@@ -999,7 +1018,7 @@ export const Composer: React.FC<ComposerProps> = ({
           className="menu-popup"
           style={{ position: 'absolute', left: 10, bottom: 72, minWidth: 200 }}
         >
-          <button type="button" className="menu-item" data-testid="composer-plus-add-file" onClick={() => void attachFromDialog('file')}>
+          <button type="button" className="menu-item" data-testid="composer-plus-add-file" title={t('attachPlus.addFileAltHint')} onClick={(e) => void attachFromDialog('file', e.altKey)}>
             <span className="menu-item-left">
               <FileIcon size={14} />
               <span>{t('attachPlus.addFile')}</span>

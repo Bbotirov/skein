@@ -1,7 +1,9 @@
 import type { IpcMainInvokeEvent, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
+import { PREVIEW_SCHEME } from './shared/filePreview';
 import {
   app,
   App,
+  protocol,
   BrowserWindow,
   dialog,
   globalShortcut,
@@ -429,6 +431,15 @@ app.on('certificate-error', (event, _webContents, url, _error, certificate, call
   event.preventDefault();
   callback(verifyBackendCertificate(parsed.hostname, certificate.fingerprint));
 });
+
+// S20-C: local files for the Preview panel (grant-checked, see qoderBridge/previewHost.ts).
+// Privileged schemes must be registered before the app is ready.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: PREVIEW_SCHEME,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
+  },
+]);
 
 app.whenReady().then(() => {
   appConfig.GOOSE_LOCALE = getConfiguredGooseLocale();

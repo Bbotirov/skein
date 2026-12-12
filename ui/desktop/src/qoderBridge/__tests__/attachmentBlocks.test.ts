@@ -53,4 +53,20 @@ describe('qoderBridge/attachmentBlocks', () => {
     expect(blocks).toHaveLength(1);
     expect((blocks[0] as { text: string }).text).toContain('[Attachment pasted.md]\n# pasted');
   });
+
+  it('S20-B: a by-path attachment goes as a manifest line with a fresh stat, never as content', () => {
+    const big = path.join(dir, 'huge.bin');
+    fs.writeFileSync(big, '');
+    fs.truncateSync(big, 25 * 1024 * 1024);
+    const st = fs.statSync(big);
+    const { blocks, skipped } = buildAttachmentPromptBlocks('use it', [
+      { id: 'p', name: 'huge.bin', kind: 'file', path: big, byPath: true, size: 1 },
+      { id: 'q', name: 'gone.bin', kind: 'file', path: path.join(dir, 'gone.bin'), byPath: true },
+    ]);
+    expect(skipped).toEqual(['gone.bin (file not found)']);
+    expect(blocks).toHaveLength(1);
+    const text = (blocks[0] as { text: string }).text;
+    expect(text).toContain('by path');
+    expect(text).toContain(`- ${big} · ${st.size} bytes · modified ${new Date(st.mtimeMs).toISOString()} · type application/octet-stream`);
+  });
 });

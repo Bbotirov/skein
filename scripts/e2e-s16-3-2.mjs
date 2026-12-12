@@ -715,7 +715,12 @@ async function scenarioRecapWeb(ctx) {
 
   const artifact = mainPage.locator('[data-testid="right-dock-artifact-item"]', { hasText: 'notes.md' });
   await artifact.waitFor({ state: 'visible', timeout: 5000 });
+  // S20-C: a click previews the artifact; Show in folder lives in its context menu.
   await artifact.click();
+  await poll(async () => (await mainPage.locator('[data-testid="preview-name"]').textContent().catch(() => '')) === 'notes.md', { timeoutMs: 8000, label: 'preview of notes.md' });
+  await mainPage.keyboard.press('Escape');
+  await artifact.click({ button: 'right' });
+  await mainPage.locator('[data-testid="file-menu-reveal"]').click();
   await poll(async () => (await shellCalls(electronApp)).shown.some((p) => p.endsWith('notes.md')), { timeoutMs: 5000, label: 'showItemInFolder(notes.md)' });
   log('Scenario recap/web-reading PASS');
 }

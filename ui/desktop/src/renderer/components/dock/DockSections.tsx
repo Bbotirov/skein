@@ -6,6 +6,8 @@ import type { McpServerStatus } from '../../../shared/mcp';
 import { recapSummaryLines, type TaskRecap } from '../../../shared/recap';
 import { formatGoalProgress, type TaskGoal } from '../../../shared/goal';
 import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
+import { isPreviewable } from '../../../shared/filePreview';
+import { fileSurfaceProps, usePreviewStore } from '../../store/previewStore';
 import {
   collectArtifacts,
   collectFileSources,
@@ -259,6 +261,7 @@ export function WebReadingSection({ messages, collapsed, onToggle }: SectionProp
 function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; testId: string; draggableArtifact?: boolean; icon: ReactNode }) {
   const { t } = useTranslation();
   const [missing, setMissing] = useState(false);
+  const previewable = isPreviewable(file.name);
   return (
     <button
       type="button"
@@ -267,8 +270,13 @@ function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; te
       data-path={file.path}
       data-missing={missing ? 'true' : undefined}
       draggable={draggableArtifact}
-      title={missing ? t('dock.fileMissing', { path: file.path }) : `${file.path}\n${t('dock.showInFolder')}`}
+      title={missing ? t('dock.fileMissing', { path: file.path }) : `${file.path}\n${previewable ? t('preview.preview') : t('dock.showInFolder')}`}
+      onContextMenu={fileSurfaceProps(file.path, file.name).onContextMenu}
       onClick={() => {
+        if (previewable) {
+          void usePreviewStore.getState().openPreview(file.path).then((ok) => setMissing(!ok));
+          return;
+        }
         void window.qoder.app.showInFolder(file.path).then((ok) => setMissing(!ok));
       }}
       onDragStart={

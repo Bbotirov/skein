@@ -25,11 +25,15 @@ import { SettingsLayout } from './settings/SettingsLayout';
 import { WorkspaceToolsButtons } from './components/WorkspaceToolsButtons';
 import { WorkspaceFilesPanel } from './components/WorkspaceFilesPanel';
 import { TerminalPanel } from './components/TerminalPanel';
+import { FileContextMenu } from './components/FileContextMenu';
+import { PreviewPanel } from './components/dock/PreviewPanel';
+import { usePreviewStore } from './store/previewStore';
 import { useFilesPanelKey, useWorkspaceCwd } from './hooks/useWorkspaceContext';
 
 export const App: React.FC = () => {
   const initSettings = useSettingsStore((s) => s.init);
   const activeView = useAppStore((s) => s.activeView);
+  const previewOpen = usePreviewStore((s) => s.open);
   const history = useAppStore((s) => s.history);
   const historyIndex = useAppStore((s) => s.historyIndex);
   const navigate = useAppStore((s) => s.navigate);
@@ -1095,6 +1099,8 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
+      <FileContextMenu />
+      {previewOpen && activeView !== 'chat' && <PreviewPanel floating />}
       <TitleBar
         canGoBack={historyIndex > 0}
         canGoForward={historyIndex < history.length - 1}

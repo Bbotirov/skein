@@ -13,6 +13,7 @@ import type { WorkspaceAction } from './actions';
 import type { IncomingAttachmentCandidate } from './dnd';
 import type { ShareDoc, ShareFormat, SharePreview, ShareSaveRequest, ShareSaveResult } from './shareExport';
 import type { LocalSubagentProfile, SubagentActivity } from './subagents';
+import type { FileActionKind, FileActionResult, PreviewGrant } from './filePreview';
 import type { TaskRecap } from './recap';
 import type { GoalInput, TaskGoal } from './goal';
 import type { HookBlockRule, HookRunRecord, HooksSnapshot, HookTurn } from './hooks';
@@ -123,6 +124,10 @@ export const IPC_CHANNELS = {
   MEDIA_READ_GENERATED: 'media:read-generated',
   MEDIA_REVEAL_GENERATED: 'media:reveal-generated',
   SESSIONS_DAILY_COUNTS: 'sessions:daily-counts',
+
+  PREVIEW_GRANT: 'preview:grant',
+  PREVIEW_REVOKE: 'preview:revoke',
+  FILE_ACTION: 'files:action',
 
   MODELS_LIST: 'models:list',
   MODELS_CONNECT: 'models:connect',
@@ -636,6 +641,13 @@ export interface AttachApi {
   fromPaths: (paths: string[], kind: 'file' | 'folder') => Promise<IncomingAttachmentCandidate[]>;
 }
 
+/** S20-A/C: Preview panel grants and file actions; paths must be shown in the task. */
+export interface PreviewApi {
+  grant: (sessionId: string, filePath: string) => Promise<PreviewGrant>;
+  revoke: (grantId: string) => Promise<void>;
+  fileAction: (sessionId: string, filePath: string, action: FileActionKind) => Promise<FileActionResult>;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -666,4 +678,5 @@ export interface QoderApi {
   plugins: PluginsApi;
   dnd: DndApi;
   app: AppApi;
+  preview: PreviewApi;
 }

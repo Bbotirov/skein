@@ -602,6 +602,11 @@ const qoderAPI: QoderApi = {
   engine: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),
   },
+  preview: {
+    grant: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_GRANT, sessionId, filePath),
+    revoke: (grantId) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_REVOKE, grantId),
+    fileAction: (sessionId, filePath, action) => ipcRenderer.invoke(IPC_CHANNELS.FILE_ACTION, sessionId, filePath, action),
+  },
   files: {
     root: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.FILES_ROOT, cwd),
     list: (cwd, rel) => ipcRenderer.invoke(IPC_CHANNELS.FILES_LIST, cwd, rel),

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { fileSurfaceProps } from '../../store/previewStore';
 import { ExternalLink, FolderOpen, Presentation } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import { useSessionStore } from '../../store/sessionStore';
@@ -46,7 +47,7 @@ export function PptArtifacts({ tools }: { tools: ToolCallItem[] }) {
           <div key={id} className="ppt-artifact" data-testid="ppt-artifact" data-file={deck!.file}>
             <Presentation size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} />
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-              <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+              <span data-testid="ppt-artifact-name" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} {...fileSurfaceProps(deck!.file, name, undefined, { clickToPreview: false })}>{name}</span>
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                 {deck!.slides ? t('ppt.slides', { count: deck!.slides }) : 'PowerPoint'} · {rel ?? deck!.file}
               </span>
