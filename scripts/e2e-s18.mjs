@@ -638,6 +638,18 @@ function handleSubagentCall({ body, messages, reply, stats }, first) {
     if (toolNames.includes('final_output')) return later(() => reply.tool('final_output', { summary }));
     return reply.text(JSON.stringify({ summary }));
   };
+  if (marker === 'S18_SUB_FAREAD' || marker === 'S18_SUB_FAWRITE') {
+    // S19-A: a delegate inherits the parent task's file access policy.
+    const read = marker === 'S18_SUB_FAREAD';
+    if (step === 0) {
+      return later(() =>
+        read ? shellToolCall(body, reply, `type "${stats.outsideFile}"`) : writeToolCall(body, reply, stats.fasOutsideWrite, 'must not exist\n'),
+      );
+    }
+    const toolText = contentToText(messages.filter((m) => m.role === 'tool').pop()?.content);
+    (read ? (stats.fasRead ??= []) : (stats.fasWrite ??= [])).push(toolText);
+    return finish(read ? 'read attempted' : 'write attempted');
+  }
   if (SUB_FILES[marker]) {
     const [file, content] = SUB_FILES[marker];
     if (step === 0) return later(() => writeToolCall(body, reply, path.join(stats.cwd, file), content));
@@ -691,6 +703,15 @@ Object.assign(MOCK_HANDLERS, {
     reply.text('S18_WEB_DONE pages read.');
   },
   S18_PLAIN: ({ reply }) => reply.text('S18_PLAIN_DONE no tools here.'),
+  S18_FAS: ({ body, toolTurns, reply }) => {
+    if (toolTurns.length === 0) {
+      return reply.tools([
+        delegateCall(body, 'S18_SUB_FAREAD Read the notes file outside the folder.'),
+        delegateCall(body, 'S18_SUB_FAWRITE Write a file outside the folder.'),
+      ]);
+    }
+    reply.text('S18_FAS_STARTED');
+  },
   S18_COLORS: ({ body, toolTurns, reply }) => {
     if (toolTurns.length === 0) {
       return reply.tools([
@@ -971,6 +992,105 @@ async function verifyFileAccessAfterRestart(ctx, page) {
   log('Phase B: file access kept');
 }
 
+// ---------- S19-A: file access in subagents (HTTP handler, then node fallback in Phase C) ----------
+function hookRecords(ctx) {
+  const file = path.join(ctx.dataDir, 'hooks', 'events.jsonl');
+  if (!fs.existsSync(file)) return [];
+  return fs
+    .readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l) => {
+      try {
+        return JSON.parse(l);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
+
+async function setFileAccess(page, mode) {
+  const chip = page.locator('[data-testid="file-access-chip"]');
+  if ((await chip.getAttribute('data-mode')) === mode) return;
+  await chip.click();
+  await page.locator(`[data-testid="file-access-option-${mode}"]`).click();
+  const risk = page.locator('[data-testid="file-access-risk-confirm"]');
+  if (mode === 'all' && (await risk.isVisible({ timeout: 1500 }).catch(() => false))) await risk.click();
+  await poll(async () => (await chip.getAttribute('data-mode')) === mode, { timeoutMs: 5000, label: `chip shows ${mode}` });
+}
+
+async function runDelegatesAndCollect(page, mock, round) {
+  await sendPromptFromComposer(page, `S18_FAS round ${round} delegate a read and a write`);
+  await poll(async () => (mock.stats.fasRead?.length ?? 0) >= round && (mock.stats.fasWrite?.length ?? 0) >= round, {
+    timeoutMs: 90000,
+    label: `subagent read+write results, round ${round}`,
+  });
+  await poll(
+    async () => {
+      const st = await page.locator('[data-testid="subagent-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-status')));
+      return st.length >= round * 2 && st.every((x) => x === 'completed' || x === 'failed');
+    },
+    { timeoutMs: 60000, label: `delegate cards finished, round ${round}` },
+  );
+  await waitTurnIdle(page, 60000);
+  await sleep(1500);
+  await waitTurnIdle(page, 60000);
+  return { read: mock.stats.fasRead[round - 1], write: mock.stats.fasWrite[round - 1] };
+}
+
+async function fileAccessSubagentChecks(ctx, runtime) {
+  const { mainPage: page, mock } = ctx;
+  const outside = path.join(TMP_ROOT, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  mock.stats.outsideFile = path.join(outside, 'secret-notes.txt');
+  fs.writeFileSync(mock.stats.outsideFile, 'S18_OUTSIDE_CANARY\n');
+  mock.stats.fasOutsideWrite = path.join(outside, `written-by-subagent-${runtime}.txt`);
+  mock.stats.fasRead = [];
+  mock.stats.fasWrite = [];
+  const hooksJson = fs.readFileSync(path.join(ctx.gooseRoot, '.agents', 'plugins', 'skein-hooks', 'hooks', 'hooks.json'), 'utf8');
+  const usesCurl = /127\.0\.0\.1:\d+\/hook\//.test(hooksJson);
+  assert.equal(usesCurl, runtime === 'http', `hooks.json runs the ${runtime} handler`);
+  if (runtime === 'node') assert.match(hooksJson, /skein-hook\.cjs/, 'node script in hooks.json');
+
+  await startNewMockTask(page);
+  if (runtime === 'node') {
+    // The parent task itself is covered by the node script too.
+    mock.stats.faRead = [];
+    await sendAndWait(page, 'S18_FA_READ read the notes', 'S18_FA_READ_DONE');
+    assert.match(mock.stats.faRead[0], /Skein file access/, `node fallback blocks the parent's outside read: ${mock.stats.faRead[0]}`);
+  }
+  const ws = await runDelegatesAndCollect(page, mock, 1);
+  const parentId = await activeTaskId(page);
+  assert.equal(await page.locator('[data-testid="file-access-chip"]').getAttribute('data-mode'), 'workspace');
+  assert.match(ws.read, /Skein file access is "Workspace only"/, `Workspace only: subagent read blocked: ${ws.read.slice(0, 300)}`);
+  assert.ok(!ws.read.includes('S18_OUTSIDE_CANARY'), 'content not leaked to the subagent');
+  assert.match(ws.write, /only inside the task folder/, `subagent write blocked: ${ws.write.slice(0, 300)}`);
+  const blocked = hookRecords(ctx).filter((r) => r.hook === 'file-access' && r.status === 'blocked' && r.sessionId && r.sessionId !== parentId);
+  assert.ok(blocked.length >= 2, `journal shows the refusals under the subagent session ids: ${JSON.stringify(blocked.map((b) => b.sessionId))}`);
+
+  await setFileAccess(page, 'all');
+  const all = await runDelegatesAndCollect(page, mock, 2);
+  assert.ok(all.read.includes('S18_OUTSIDE_CANARY'), `All files: subagent reads outside: ${all.read.slice(0, 300)}`);
+  assert.match(all.write, /only inside the task folder/, `All files: subagent write still blocked: ${all.write.slice(0, 300)}`);
+  assert.equal(fs.existsSync(mock.stats.fasOutsideWrite), false, 'nothing written outside by a subagent');
+  if (runtime === 'http') {
+    await shot(page, 'S19-01-file-access-subagent.png');
+    ctx.shots.push('S19-01-file-access-subagent.png');
+  }
+  log(`Scenario file-access-subagent (${runtime}) PASS`, `blocked under ${[...new Set(blocked.map((b) => b.sessionId))].join(', ')}`);
+}
+
+async function scenarioFileAccessSubagent(ctx) {
+  log('Scenario file-access-subagent: delegates follow the parent policy (HTTP handler)');
+  await fileAccessSubagentChecks(ctx, 'http');
+}
+
+async function scenarioFileAccessSubagentNode(ctx) {
+  log('Scenario file-access-subagent (Phase C): same checks with the node fallback hook script');
+  await fileAccessSubagentChecks(ctx, 'node');
+}
+
 // ---------- F: sources inline ----------
 async function scenarioSourcesInline(ctx) {
   const { mainPage: page, electronApp } = ctx;
@@ -1241,6 +1361,7 @@ const SCENARIOS = [
   { id: 'archive', run: scenarioArchive, verifyAfterRestart: verifyArchiveAfterRestart },
   { id: 'branch', run: scenarioBranch, verifyAfterRestart: verifyBranchAfterRestart },
   { id: 'file-access', run: scenarioFileAccess, verifyAfterRestart: verifyFileAccessAfterRestart },
+  { id: 'file-access-subagent', run: scenarioFileAccessSubagent, nodePhase: scenarioFileAccessSubagentNode },
   { id: 'sources-inline', run: scenarioSourcesInline },
   { id: 'actions', run: scenarioActions, verifyAfterRestart: verifyActionsAfterRestart },
   { id: 'subagent-soft-colors', run: scenarioSubagentSoftColors },
@@ -1303,6 +1424,22 @@ async function main() {
       allErrors.push(...instB.errors);
     } finally {
       await closeAndVerifyCleanExit(instB.electronApp, baselinePids, 'Instance B');
+    }
+
+    const nodeScenarios = selected.filter((s) => s.nodePhase);
+    if (nodeScenarios.length) {
+      log('=== Phase C: hooks through the node fallback script ===');
+      const instC = await launchQoderApp({ ...extraEnv, SKEIN_HOOKS_FORCE_NODE: '1' });
+      try {
+        ctx.mainPage = instC.mainPage;
+        ctx.electronApp = instC.electronApp;
+        await stubShell(instC.electronApp);
+        await widenMainWindow(instC.electronApp);
+        for (const s of nodeScenarios) await s.nodePhase(ctx);
+        allErrors.push(...instC.errors);
+      } finally {
+        await closeAndVerifyCleanExit(instC.electronApp, baselinePids, 'Instance C');
+      }
     }
   } finally {
     for (const srv of ctx.extraServers) {

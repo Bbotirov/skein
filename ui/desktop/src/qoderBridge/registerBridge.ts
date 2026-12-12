@@ -147,10 +147,10 @@ import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { ActionsHost } from './actionsHost';
-import { isInside } from '../shared/fileAccess';
+import { isInside, type FileAccessPolicy } from '../shared/fileAccess';
 import { folderAttachment } from './folderAttach';
 import { isImageFile, type IncomingAttachmentCandidate } from '../shared/dnd';
-import { existingGooseSessions, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
+import { existingGooseSessions, gooseParentSession, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
 import type { AttentionReason } from '../shared/attention';
@@ -297,18 +297,12 @@ class QoderBridgeRuntime {
       gooseRoot: this.gooseRoot,
       dataDir: this.getDataDir(),
       electronPath: process.execPath,
-      fileAccessFor: (sessionId) => {
-        const meta = this.uiStore.getSessionMeta(sessionId);
-        if (!meta?.cwd) return undefined;
-        const pluginTask = path.resolve(meta.cwd).toLowerCase() === path.resolve(this.plugins.pluginsDir).toLowerCase();
-        return {
-          cwd: meta.cwd,
-          mode: meta.fileAccess === 'all' ? 'all' : 'workspace',
-          readOnlyRoots: meta.readOnlyRoots,
-          ...(pluginTask ? { writableFiles: [this.plugins.settingsPath] } : {}),
-        };
-      },
+      // E2E only: run the per-event node script instead of the long-lived handler (S19-A node fallback scenario).
+      ...(process.env.QODER_E2E === '1' && process.env.SKEIN_HOOKS_FORCE_NODE === '1' ? { preferHttp: false } : {}),
+      fileAccessFor: (sessionId) => this.fileAccessPolicyFor(sessionId),
     });
+    this.uiStore.onSessionMetaChange = () => this.syncFileAccessPolicies();
+    this.syncFileAccessPolicies();
     try {
       const res = this.hooks.install();
       if (!res.installed) console.warn('[hooks] skein-hooks plugin not active:', res.reason);
@@ -595,6 +589,7 @@ class QoderBridgeRuntime {
 
   /** Goose messages, checkpoints, recap, goal and UI metadata of one task. */
   private async deleteSessionCompletely(sessionId: string, strict: boolean): Promise<void> {
+    this.subagents.forgetSession(sessionId);
     if (this.activeRuns.has(sessionId)) {
       await this.abortSession(sessionId).catch(() => undefined);
     }
@@ -936,6 +931,53 @@ class QoderBridgeRuntime {
     }
   }
 
+  /** The policy of a task's own meta; a subagent (summon delegate) inherits its root task's policy (S19-A). */
+  private policyFromMeta(sessionId: string): FileAccessPolicy | undefined {
+    const meta = this.uiStore.getSessionMeta(sessionId);
+    if (!meta?.cwd) return undefined;
+    const pluginTask = path.resolve(meta.cwd).toLowerCase() === path.resolve(this.plugins.pluginsDir).toLowerCase();
+    return {
+      cwd: meta.cwd,
+      mode: meta.fileAccess === 'all' ? 'all' : 'workspace',
+      readOnlyRoots: meta.readOnlyRoots,
+      ...(pluginTask ? { writableFiles: [this.plugins.settingsPath] } : {}),
+    };
+  }
+
+  private fileAccessPolicyFor(sessionId: string): FileAccessPolicy | undefined {
+    let id = sessionId;
+    for (let depth = 0; depth < 6; depth += 1) {
+      const own = this.policyFromMeta(id);
+      if (own) return own;
+      // The hook can fire before the parent's "Delegated to subagent" update arrives: ask Goose's store then.
+      let parent = this.subagents.parentOf(id);
+      if (!parent) {
+        parent = gooseParentSession(gooseSessionsDb(this.gooseRoot), id) ?? undefined;
+        if (parent && this.subagents.recordChild(parent, id)) this.syncFileAccessPolicies();
+      }
+      if (!parent) return undefined;
+      id = parent;
+    }
+    return undefined;
+  }
+
+  private syncFileAccessPolicies(): void {
+    if (!this.hooks) return;
+    const sessions: Record<string, FileAccessPolicy> = {};
+    for (const [id] of this.uiStore.listSessionMetaEntries()) {
+      const p = this.policyFromMeta(id);
+      if (p) sessions[id] = p;
+    }
+    for (const [child] of this.subagents.knownChildren()) {
+      let id: string | undefined = child;
+      for (let depth = 0; depth < 6 && id && !sessions[child]; depth += 1) {
+        id = this.subagents.parentOf(id);
+        if (id && sessions[id]) sessions[child] = sessions[id];
+      }
+    }
+    this.hooks.syncFileAccess(sessions);
+  }
+
   private handleLiveSessionUpdate(sessionId: string, update: Record<string, unknown>): void {
     const dumpFile = process.env.QODER_E2E_DUMP_UPDATES;
     if (dumpFile) fs.appendFileSync(dumpFile, `${JSON.stringify({ t: Date.now(), sessionId, update })}
@@ -986,7 +1028,11 @@ class QoderBridgeRuntime {
         if (FILE_WRITE_TOOLS.has(ev.tool.name) && typeof target === 'string' && target.trim()) run.recap.files.add(target.trim());
       } else if (ev.type === 'text_delta' && run.recap.text.length < 4000) {
         run.recap.text += ev.delta;
-      } else if (ev.type === 'tool_end' && ev.artifactPath) {
+      }
+      if (ev.type === 'tool_end' && ev.subagentSessionId && this.subagents.recordChild(sessionId, ev.subagentSessionId)) {
+        this.syncFileAccessPolicies();
+      }
+      if (ev.type === 'tool_end' && ev.artifactPath) {
         if (FILE_WRITE_TOOLS.has(run.recap.toolById.get(ev.toolId) ?? '')) run.recap.files.add(ev.artifactPath);
       }
       if (ev.type === 'tool_start') {

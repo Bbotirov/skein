@@ -210,9 +210,32 @@ const PARENT_EXPORT_TTL_MS = 1000;
 
 export class SubagentsHost {
   private stoppedParents = new Map<string, number>();
+  /** Delegate session id → the session that delegated it (from `_meta.goose.subagentSessionId`). */
+  private childParents = new Map<string, string>();
   private parentCache = new Map<string, { at: number; data: Promise<unknown> }>();
 
   constructor(private deps: SubagentsHostDeps) {}
+
+  public recordChild(parentSessionId: string, subagentSessionId: string): boolean {
+    if (!subagentSessionId || subagentSessionId === parentSessionId) return false;
+    if (this.childParents.get(subagentSessionId) === parentSessionId) return false;
+    this.childParents.set(subagentSessionId, parentSessionId);
+    return true;
+  }
+
+  public parentOf(subagentSessionId: string): string | undefined {
+    return this.childParents.get(subagentSessionId);
+  }
+
+  public knownChildren(): Array<[child: string, parent: string]> {
+    return [...this.childParents.entries()];
+  }
+
+  /** Goose reuses session ids after a delete (`YYYYMMDD_n`): forget every link that names a deleted session. */
+  public forgetSession(sessionId: string): void {
+    this.childParents.delete(sessionId);
+    for (const [child, parent] of this.childParents) if (parent === sessionId) this.childParents.delete(child);
+  }
 
   /** Records a user Stop of the parent turn; Goose cancels the parent's delegates with it. */
   public markParentStopped(parentSessionId: string): void {

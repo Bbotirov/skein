@@ -172,6 +172,23 @@ export function existingGooseSessions(dbFile: string, ids: string[]): Set<string
   return found;
 }
 
+/** `parent_session_id` of a Goose sub_agent session (read-only), or null. */
+export function gooseParentSession(dbFile: string, sessionId: string): string | null {
+  if (!sessionId || !fs.existsSync(dbFile)) return null;
+  const sqlite = loadSqlite();
+  if (!sqlite) return null;
+  let db: SqliteDb | null = null;
+  try {
+    db = new sqlite.DatabaseSync(dbFile, { readOnly: true });
+    const row = db.prepare(`SELECT parent_session_id AS p FROM sessions WHERE id = ? AND session_type = 'sub_agent'`).all(sessionId)[0];
+    return row && typeof row.p === 'string' && row.p ? row.p : null;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
 /** Read-only scan of Goose's own message store; newest messages first. */
 export function searchMessages(
   dbFile: string,

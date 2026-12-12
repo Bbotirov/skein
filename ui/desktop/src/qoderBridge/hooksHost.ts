@@ -14,12 +14,13 @@ import {
   type HookTurn,
 } from '../shared/hooks';
 import { writeUtf8NoBom } from './providerConfig';
-import { evaluateFileAccess, type FileAccessPolicy } from '../shared/fileAccess';
+import { evaluateFileAccess, FILE_ACCESS_EVALUATOR_SOURCE, type FileAccessPolicy } from '../shared/fileAccess';
 
 export const SKEIN_HOOKS_PLUGIN = SKEIN_HOOKS_PLUGIN_NAME;
 export const SKEIN_HOOK_NAME = 'skein-logger';
 const SCRIPT_NAME = 'skein-hook.cjs';
 const CONFIG_NAME = 'skein-hooks.config.json';
+const FILE_ACCESS_NAME = 'file-access.json';
 const RECENT_LIMIT = 200;
 
 /**
@@ -41,6 +42,23 @@ process.stdin.on('end', () => {
   let payload = {};
   try { payload = JSON.parse(raw || '{}'); } catch (e) {}
   const event = payload.event || eventArg;
+  if (event === 'PreToolUse' && cfg.fileAccessFile && typeof payload.session_id === 'string') {
+    let fa = null;
+    try { fa = JSON.parse(fs.readFileSync(cfg.fileAccessFile, 'utf8')); } catch (e) {}
+    const policy = fa && fa.sessions && Object.prototype.hasOwnProperty.call(fa.sessions, payload.session_id) ? fa.sessions[payload.session_id] : null;
+    if (policy) {
+      let verdict = { allowed: true };
+      try { verdict = skeinFileAccess().evaluateFileAccess(policy, String(payload.tool_name || ''), payload.tool_input, fa.home || require('os').homedir()); } catch (e) {}
+      if (!verdict.allowed) {
+        if (cfg.enabled !== false) {
+          const line = { id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), ts: new Date().toISOString(), plugin: 'skein-hooks', hook: 'file-access', event: 'PreToolUse', sessionId: payload.session_id || undefined, toolName: payload.tool_name || undefined, toolCallId: payload.tool_call_id || undefined, status: 'blocked', reason: verdict.reason, durationMs: Math.max(1, Math.round(performance.now())) };
+          try { fs.mkdirSync(path.dirname(cfg.eventsFile), { recursive: true }); fs.appendFileSync(cfg.eventsFile, JSON.stringify(line) + '\n', 'utf8'); } catch (e) {}
+        }
+        process.stdout.write(JSON.stringify({ decision: 'block', reason: verdict.reason }));
+        return;
+      }
+    }
+  }
   if (cfg.enabled === false) { process.stdout.write(JSON.stringify({ decision: 'allow' })); return; }
   let status = 'ok';
   let reason;
@@ -102,7 +120,8 @@ process.stdin.on('end', () => {
   } catch (e) {}
   process.stdout.write(JSON.stringify(status === 'blocked' ? { decision: 'block', reason } : { decision: 'allow' }));
 });
-`;
+function skeinFileAccess() { return (__SKEIN_FILE_ACCESS__)(path); }
+`.replace('__SKEIN_FILE_ACCESS__', () => FILE_ACCESS_EVALUATOR_SOURCE);
 
 function toShellPath(p: string): string {
   return p.replace(/\\/g, '/');
@@ -143,8 +162,8 @@ export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean, en
     for (const ev of GOOSE_HOOK_EVENTS) {
       hooks[ev] = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, ev), timeout: 15 }] }];
     }
-  } else if (enforceFileAccess && runtime && isHttpRuntime(runtime)) {
-    // Logger off: the handler still answers PreToolUse so per-task file access keeps being enforced (S18-E).
+  } else if (enforceFileAccess && runtime) {
+    // Logger off: PreToolUse still runs so per-task file access keeps being enforced (S18-E; node fallback since S19-A).
     hooks.PreToolUse = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, 'PreToolUse'), timeout: 15 }] }];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
@@ -362,12 +381,20 @@ export interface HooksHostOptions {
   fileAccessFor?: (sessionId: string) => FileAccessPolicy | undefined;
 }
 
+/** What the node fallback script reads: one policy per known session id (tasks and their subagents). */
+export interface FileAccessFile {
+  home: string;
+  sessions: Record<string, FileAccessPolicy>;
+}
+
 export class HooksHost {
   private readonly pluginDir: string | null;
   private readonly hooksDir: string;
   private readonly eventsFile: string;
   private readonly rulesFile: string;
   private readonly planLockFile: string;
+  private readonly fileAccessFile: string;
+  private lastFileAccessJson = '';
   private planLocked = new Set<string>();
   private readonly find: (exe: string) => string | null;
   private runtimeCache: NodeHookRuntime | null | undefined;
@@ -385,6 +412,7 @@ export class HooksHost {
     this.eventsFile = path.join(this.hooksDir, 'events.jsonl');
     this.rulesFile = path.join(this.hooksDir, 'rules.json');
     this.planLockFile = path.join(this.hooksDir, 'plan-lock.json');
+    this.fileAccessFile = path.join(this.hooksDir, FILE_ACCESS_NAME);
     this.find = opts.findExecutable ?? findOnPath;
     this.preferHttp = opts.preferHttp !== false;
   }
@@ -398,6 +426,27 @@ export class HooksHost {
     } catch {
       // The approval-level lock still applies.
     }
+  }
+
+  /**
+   * Policies for the node fallback script, which cannot ask the app (S19-A). Written only when they change;
+   * the HTTP handler does not need the file but keeping it current lets either runtime take over.
+   */
+  public syncFileAccess(sessions: Record<string, FileAccessPolicy>): void {
+    if (!this.opts.fileAccessFor) return;
+    const json = `${JSON.stringify({ home: os.homedir(), sessions } satisfies FileAccessFile, null, 2)}\n`;
+    if (json === this.lastFileAccessJson) return;
+    try {
+      fs.mkdirSync(this.hooksDir, { recursive: true });
+      writeUtf8NoBom(this.fileAccessFile, json);
+      this.lastFileAccessJson = json;
+    } catch {
+      // The HTTP handler still enforces; the next change retries.
+    }
+  }
+
+  public getFileAccessFile(): string {
+    return this.fileAccessFile;
   }
 
   public getEventsFile(): string {
@@ -478,7 +527,17 @@ export class HooksHost {
     if (!this.pluginDir) return;
     writeUtf8NoBom(
       path.join(this.pluginDir, CONFIG_NAME),
-      `${JSON.stringify({ enabled, eventsFile: this.eventsFile, rulesFile: this.rulesFile, planLockFile: this.planLockFile }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          enabled,
+          eventsFile: this.eventsFile,
+          rulesFile: this.rulesFile,
+          planLockFile: this.planLockFile,
+          ...(this.opts.fileAccessFor ? { fileAccessFile: this.fileAccessFile } : {}),
+        },
+        null,
+        2,
+      )}\n`,
     );
   }
 

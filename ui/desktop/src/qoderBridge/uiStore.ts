@@ -286,8 +286,12 @@ export class QoderUiStore {
     return {};
   }
 
+  /** Called after every session meta write (S19-A: refreshes the hook file access policies). */
+  public onSessionMetaChange: (() => void) | null = null;
+
   private saveSessionMeta(): void {
     writeUtf8NoBom(this.sessionMetaPath, `${JSON.stringify(this.sessionMeta, null, 2)}\n`);
+    this.onSessionMetaChange?.();
   }
 
   public getSessionMeta(sessionId: string): SessionUiMeta | undefined {
