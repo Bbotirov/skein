@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-12  
-Текущий этап: **S18 сдан (Qoder-extras: Share, Recap, Archived, ветка от сообщения, доступ к файлам, Sources, Actions, мягкие цвета субагентов, агенты на New Task, Add file/folder, PPT; E2E S18 11/11; установщик 1.0.0 пересобран, smoke зелёный). полный регресс зелёный; следующий — S19**  
+Текущий этап: **S19 сдан (hardening: доступ к файлам в субагентах и node-фолбэке хуков, разбор `cd`/последовательностей в shell, гигиена dev-ярлыка Electron, тест-файл убран из пакета, стабилизирован Compact в S16-3, проверка чистого профиля; полный регресс 8/8 со второй попытки, smoke и clean-profile зелёные; установщик 1.0.0 пересобран). Следующий — S20 (Worktrees, AppShot, Side chats)**  
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -174,3 +174,12 @@ typecheck 0; unit 382 passed / 19 skipped; E2E S16 5/5, S16-2 8/8, S16-3 8/8, S1
 - Релиз: `ui/desktop/out/release/` — setup.exe, portable.zip, `SHA256SUMS.txt` (суммы сверены), smoke установленной сборки пройден, бюджеты PERF выдержаны.
 - Ограничения — [docs/KNOWN-EXCLUSIONS.md](./docs/KNOWN-EXCLUSIONS.md) п. 22–28; аудит кнопок — [docs/DEAD-BUTTONS-AUDIT.md](./docs/DEAD-BUTTONS-AUDIT.md), раздел S18; дальше — [docs/S19-HANDOFF.md](./docs/S19-HANDOFF.md).
 
+## Завершено в S19 (2026-12-12)
+
+- A/B: политика «Workspace only / All files» действует на субагентов (summon) и при node-фолбэке хуков. Анализатор shell отслеживает `cd`/`pushd`, последовательности команд, вложенные shell и простые переменные (`e034ebb`).
+- C: все E2E-наборы убирают dev `Electron.lnk` и падают на любых других новых ярлыках (`66ba849`).
+- D: `node-launchers.test.ts` не попадает в пакет; `package-skein.mjs` проверяет содержимое (`fadcf6c`).
+- E: сценарий D S16-3 (меню Compact) стабилизирован, 3/3 подряд (`87b6cf8`).
+- F: `scripts/clean-profile-check.mjs` вместо VM (`34bb1b0`).
+- G: KNOWN-EXCLUSIONS 18, 22, 29, 30; [docs/S19-REPORT.md](./docs/S19-REPORT.md), [docs/S20-HANDOFF.md](./docs/S20-HANDOFF.md).
+- Проверки и SHA256 артефактов — в [docs/S19-REPORT.md](./docs/S19-REPORT.md).
