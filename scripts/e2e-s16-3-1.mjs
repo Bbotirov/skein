@@ -685,7 +685,8 @@ async function scenarioSubagents(ctx) {
   assert.match(await card0.locator('[data-testid="subagent-item-tool"]').innerText(), /Run Write\s*· .*\.html/);
   assert.equal(await card0.locator('[data-testid="subagent-item-final"]').count(), 1, 'final answer in the transcript');
   assert.match(await card0.locator('[data-testid="subagent-tool-count"]').innerText(), /1 tool call/);
-  assert.match(await card0.locator('[data-testid="subagent-meta"]').innerText(), /Ad-hoc subagent\s*· e2e-mock-model/);
+  // S20-D: the model badge says where the model comes from — here it is the parent's (inherited).
+  assert.match(await card0.locator('[data-testid="subagent-meta"]').innerText(), /Ad-hoc subagent\s*·\s*e2e-mock-model\s*\(inherited\)/);
   assert.ok((await mainPage.locator('main').innerText()).includes('S16_31_DELEGATE_DONE'), 'parent reported after verdicts');
   const subIds = await cards(mainPage).evaluateAll((els) => els.map((e) => e.getAttribute('data-subagent-id')));
   log('subagent ids', subIds.join(','), 'verdicts', mock.stats.verdicts.length, 'subagent LLM calls', mock.stats.subagentCalls.length);

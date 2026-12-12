@@ -617,11 +617,14 @@ const MOCK_HANDLERS = {
     }
     reply.text('S16_32_COLORS_STARTED');
   },
+  // S20-G: the frame is shown only for tools that drive the desktop, so the long call is a launch
+  // that waits for a window that never appears (rundll32 without arguments exits at once, shows nothing).
   S16_32_FRAME: ({ body, toolTurns, reply }) => {
     if (toolTurns.length === 0) {
-      return reply.tool(toolOrFail(body, ['computer-use__wait_for_window']), {
-        title_contains: 'SKEIN_S16_32_NEVER_APPEARS',
-        timeout_s: 120,
+      return reply.tool(toolOrFail(body, ['computer-use__launch_app']), {
+        command: 'rundll32.exe',
+        wait_title: 'SKEIN_S16_32_NEVER_APPEARS',
+        timeout_s: 60,
       });
     }
     reply.text('S16_32_FRAME_FINISHED');
