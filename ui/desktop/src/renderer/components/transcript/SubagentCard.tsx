@@ -10,6 +10,8 @@ import {
 } from '../../store/subagentStore';
 import { MarkdownContent } from './MarkdownContent';
 import { colorWithAlpha, SUBAGENT_PALETTE, subagentGradient } from './subagentColors';
+import { SubagentModelBadge } from './SubagentModelBadge';
+import { SubagentThumbnails } from './SubagentThumbnails';
 
 export const SUBAGENT_PAGE_SIZE = 8;
 
@@ -51,7 +53,7 @@ function StatusIcon({ status }: { status: SubagentStatus }) {
   return <CircleSlash size={13} style={{ color: STATUS_COLOR.interrupted }} />;
 }
 
-function ActivityRow({ item }: { item: SubagentActivityItem }) {
+function ActivityRow({ item, parentSessionId }: { item: SubagentActivityItem; parentSessionId: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   if (item.kind === 'final' || item.kind === 'message') {
@@ -99,6 +101,7 @@ function ActivityRow({ item }: { item: SubagentActivityItem }) {
           · {detail}
         </span>
       </button>
+      {isTool && <SubagentThumbnails item={item} parentSessionId={parentSessionId} />}
       {open && (
         <div
           className="selectable-text"
@@ -172,7 +175,6 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
   const statusText = t(`subagents.${view.status}`, { sec: seconds });
   const name = subagentDisplayName(tool, t('subagents.adHoc'));
   const title = subagentTaskTitle(tool, activity?.instructions);
-  const model = tool.subagent?.model || activity?.model;
   const toolCalls = activity?.toolCallCount ?? 0;
 
   const stop = async () => {
@@ -252,7 +254,10 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
 
       <div data-testid="subagent-meta" style={{ marginLeft: 26, fontSize: 11.5, color: 'var(--text-faint)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <span>{tool.subagent?.source ? t('subagents.sourceLocal') : t('subagents.adHoc')}</span>
-        {model && <span>· {model}</span>}
+        <span style={{ display: 'inline-flex', gap: 4 }}>
+          ·{' '}
+          <SubagentModelBadge parentSessionId={parentSessionId} actual={activity?.model} declared={tool.subagent?.model} history={entry?.modelHistory} />
+        </span>
         <span data-testid="subagent-tool-count">· {t('subagents.toolCalls', { count: toolCalls })}</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           · <StatusIcon status={view.status} /> {t(`subagents.badge${view.status[0].toUpperCase()}${view.status.slice(1)}`)}
@@ -289,7 +294,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
             </div>
           )}
           {items.slice(win.start, win.end).map((item) => (
-            <ActivityRow key={item.id} item={item} />
+            <ActivityRow key={item.id} item={item} parentSessionId={parentSessionId} />
           ))}
           {win.hasLater && (
             <button

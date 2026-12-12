@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ToolCallItem } from '../../shared/chat';
 import type { SubagentActivity, SubagentStatus } from '../../shared/subagents';
+import { appendModelHistory } from '../../shared/subagentModel';
 
 /**
  * loading      – first export not received yet ("Loading execution history…")
@@ -19,6 +20,8 @@ export interface SubagentEntry {
   activity?: SubagentActivity;
   failures: number;
   trackedAt: number;
+  /** S20-D: models the subagent session reported across polls, oldest first. */
+  modelHistory?: string[];
 }
 
 export const SUBAGENT_POLL_MS = 1500;
@@ -40,12 +43,13 @@ export function nextPhaseAfterFetch(
   prev: SubagentEntry,
   result: { ok: true; activity: SubagentActivity } | { ok: false },
   now: number,
-): Pick<SubagentEntry, 'phase' | 'failures' | 'activity'> {
+): Pick<SubagentEntry, 'phase' | 'failures' | 'activity' | 'modelHistory'> {
   if (result.ok) {
     const running = result.activity.status === 'running';
     const expired = running && now - prev.trackedAt > SUBAGENT_LIVE_WINDOW_MS;
     return {
       activity: result.activity,
+      modelHistory: appendModelHistory(prev.modelHistory, result.activity.model),
       failures: 0,
       phase: running ? (expired ? 'liveOff' : 'live') : 'idle',
     };
@@ -53,6 +57,7 @@ export function nextPhaseAfterFetch(
   const failures = prev.failures + 1;
   return {
     activity: prev.activity,
+    modelHistory: prev.modelHistory,
     failures,
     phase: failures >= SUBAGENT_MAX_FAILURES ? 'unavailable' : prev.activity || failures > 1 ? 'reconnecting' : 'loading',
   };

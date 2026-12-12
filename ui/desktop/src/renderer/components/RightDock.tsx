@@ -20,6 +20,7 @@ import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../s
 import { collectSubagentTools } from './transcript/subagentGrouping';
 import { pickSubagentColor, subagentColorsForMessages, subagentGradient, type SubagentColor } from './transcript/subagentColors';
 import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCard';
+import { SubagentModelBadge } from './transcript/SubagentModelBadge';
 import {
   ArtifactsSection,
   RecapCard,
@@ -480,6 +481,17 @@ export const RightDock: React.FC = () => {
                         }}
                       />
                       {t(`subagents.${view.status}`, { sec })}
+                      <span style={{ display: 'inline-flex', gap: 4, minWidth: 0 }}>
+                        ·{' '}
+                        <SubagentModelBadge
+                          parentSessionId={activeTaskId ?? ''}
+                          actual={view.activity?.model}
+                          declared={tool.subagent?.model}
+                          history={id ? subagentEntries[id]?.modelHistory : undefined}
+                          testId="right-dock-subagent-model"
+                          compact
+                        />
+                      </span>
                     </span>
                   </div>
                 );
