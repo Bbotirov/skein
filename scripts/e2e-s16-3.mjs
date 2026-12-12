@@ -964,18 +964,34 @@ async function scenarioCompactionRetry(ctx) {
 
   const before = mock.stats.compactionRequests;
   // After a 600+ message turn the chat re-renders heavily and can drop the hover submenu
-  // between hover and click; reopen the menu instead of failing on a detached node.
+  // between hover and click (S19-E). Each attempt: open Task actions, wait for the open popup,
+  // hover More twice with a pause, then click Compact with a long timeout. Between attempts the
+  // menu is closed by a click on an empty spot of the chat, not Escape (Escape can also reach
+  // the composer and the running-turn handlers).
+  const closeMenus = async () => {
+    if ((await mainPage.locator('.menu-popup').count()) === 0) return;
+    const box = await mainPage.locator('main').boundingBox();
+    if (box) await mainPage.mouse.click(box.x + 3, box.y + box.height / 2);
+    await poll(async () => (await mainPage.locator('.menu-popup').count()) === 0, { timeoutMs: 3000, label: 'menus closed' }).catch(() => undefined);
+  };
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await mainPage.keyboard.press('Escape');
-      await mainPage.locator('button[aria-label="Task actions"]').click();
-      await mainPage.locator('.menu-popup button.menu-item', { hasText: /^More$/ }).hover();
-      await mainPage.locator('[data-testid="task-context-compact"]').click({ timeout: 5000 });
+      await closeMenus();
+      await mainPage.locator('button[aria-label="Task actions"]').click({ timeout: 10000 });
+      await mainPage.locator('.menu-popup').first().waitFor({ state: 'visible', timeout: 5000 });
+      const more = mainPage.locator('.menu-popup button.menu-item', { hasText: /^More$/ });
+      await more.hover({ timeout: 5000 });
+      await sleep(400);
+      await more.hover({ timeout: 5000 });
+      const compact = mainPage.locator('[data-testid="task-context-compact"]');
+      await compact.waitFor({ state: 'visible', timeout: 5000 });
+      await compact.click({ timeout: 10000 });
+      if (attempt > 1) log(`compact menu opened on attempt ${attempt}`);
       break;
     } catch (err) {
-      if (attempt >= 3) throw err;
-      log(`compact menu attempt ${attempt} failed, retrying`);
-      await sleep(1000);
+      if (attempt >= 5) throw err;
+      log(`compact menu attempt ${attempt} failed (${String(err.message).split('\n')[0]}), retrying`);
+      await sleep(1500);
     }
   }
   await poll(
