@@ -95,6 +95,16 @@ module.exports = {
         },
       });
     },
+    // extraResource copies src/bin as is; its upstream vitest file must not ship (S19-D).
+    postPackage: async (_forgeConfig, { outputPaths }) => {
+      for (const out of outputPaths) {
+        const binDirs = [join(out, 'resources', 'bin'), join(out, `${cfg.name}.app`, 'Contents', 'Resources', 'bin')];
+        for (const dir of binDirs) {
+          if (!fs.existsSync(dir)) continue;
+          for (const f of fs.readdirSync(dir)) if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(f)) fs.rmSync(join(dir, f), { force: true });
+        }
+      }
+    },
     // Workaround for electron/forge#4444 (q leaves Electron running); remove once Forge releases #4437.
     postStart: async (_forgeConfig, appProcess) => {
       const forwardSigint = () => appProcess.kill('SIGINT');

@@ -32,6 +32,18 @@ if (!skipPackage) {
 }
 if (!fs.existsSync(path.join(PACKAGED, `${NAME}.exe`))) throw new Error(`packaged app not found: ${PACKAGED}`);
 
+// What must (not) be inside the package: no test files from extraResource (S19-D), runtime pieces present.
+const RES = path.join(PACKAGED, 'resources');
+const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])) : []);
+const testFiles = walk(path.join(RES, 'bin')).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
+if (testFiles.length) throw new Error(`test files in the package: ${testFiles.join(', ')}`);
+for (const rel of ['bin/goose.exe', 'mcp-servers/ppt/ppt-mcp.mjs', 'mcp-servers/ppt/node_modules/pptxgenjs', 'starter-skills', 'plugin-template']) {
+  if (!fs.existsSync(path.join(RES, rel))) throw new Error(`missing from the package: resources/${rel}`);
+}
+const ptyNode = walk(path.join(RES, 'app.asar.unpacked', 'node_modules', 'node-pty')).filter((f) => f.endsWith('.node'));
+if (ptyNode.length === 0) throw new Error('node-pty native module not found in app.asar.unpacked');
+console.log(`[package] contents check: no test files in resources/bin; goose, ppt MCP, starter-skills, plugin-template present; node-pty (${ptyNode.length} .node)`);
+
 // Licenses travel with the app: next to Skein.exe and on the installer's license page.
 const notice = fs.readFileSync(path.join(REPO, 'NOTICE'), 'utf8');
 const mit = fs.readFileSync(path.join(REPO, 'LICENSE-MIT'), 'utf8');
