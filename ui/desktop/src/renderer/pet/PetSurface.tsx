@@ -131,9 +131,12 @@ export const PetSurface: React.FC = () => {
         imgSrc: reducedMotion ? sprites.idleEye.stillSrc : sprites.idleEye.animatedSrc,
       };
     }
+    // S24: the pet is its own always-on-top window from the first launch, so a looping idle sprite would keep
+    // the compositor busy all day (idle CPU 3–9 % of a core in smoke-installed). Idle is a still frame; the
+    // blink above and the active phases still animate.
     return {
       visualKey: 'idle',
-      imgSrc: reducedMotion ? sprites.idle.stillSrc : sprites.idle.animatedSrc,
+      imgSrc: sprites.idle.stillSrc,
     };
   }, [dragDir, jumping, petState.phase, waving, pointer.direction, blinking, reducedMotion, sprites, lookFrames]);
 
