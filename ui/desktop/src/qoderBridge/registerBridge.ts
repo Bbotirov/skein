@@ -97,6 +97,11 @@ import { ComputerUseOverlayManager } from './computerUseBanner';
 import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
 import { COMPOSER_SCOPE, PreviewHost, type FileActionKind } from './previewHost';
 import { PREVIEW_SCHEME } from '../shared/filePreview';
+import { createDeltaCoalescer, MAIN_DELTA_WINDOW_MS, type CoalescerStats, type DeltaCoalescer } from '../shared/deltaCoalescer';
+
+/** S20-H: read by the perf E2E through the main process (`globalThis.__skeinPerf`). */
+const streamPerf: { firstTokenMs: number[]; coalescer: CoalescerStats | null } = { firstTokenMs: [], coalescer: null };
+(globalThis as { __skeinPerf?: typeof streamPerf }).__skeinPerf = streamPerf;
 import {
   deleteMemory,
   getMemory,
@@ -214,6 +219,7 @@ class QoderBridgeRuntime {
   private defaultWorkingDir: string;
   private gooseBinaryPath: string | null = null;
   private activeRuns = new Map<string, ActiveRun>();
+  private sendStartedAt = new Map<string, number>();
   private overlayManager: ComputerUseOverlayManager;
   private overlayHooks: OverlayBridgeHooks | null = null;
   private ipcRegistered = false;
@@ -1013,10 +1019,42 @@ class QoderBridgeRuntime {
   }
 
   private emitToRenderer(channel: string, payload: unknown): void {
+    if (channel === IPC_CHANNELS.CHAT_STREAM_EVENT) {
+      this.streamCoalescer.push(payload as StreamEvent);
+      return;
+    }
+    this.sendToWindow(channel, payload);
+  }
+
+  private sendToWindow(channel: string, payload: unknown): void {
     const win = this.getMainWindow();
     if (win) {
       win.webContents.send(channel, payload);
     }
+  }
+
+  /** S20-H: text/thinking deltas reach the renderer in 40 ms batches; other events flush them first. */
+  private readonly streamCoalescer: DeltaCoalescer = createDeltaCoalescer(
+    (ev) => {
+      this.sendToWindow(IPC_CHANNELS.CHAT_STREAM_EVENT, ev);
+      streamPerf.coalescer = this.streamCoalescer.stats();
+    },
+    (fn) => {
+      const t = setTimeout(fn, MAIN_DELTA_WINDOW_MS);
+      return () => clearTimeout(t);
+    },
+  );
+
+  /** S20-H debug: time from send to the first token of the run (no prompt text, no keys). */
+  private notePerfFirstToken(sessionId: string, ev: StreamEvent): void {
+    if (ev.type !== 'text_delta' && ev.type !== 'thinking_delta') return;
+    const t0 = this.sendStartedAt.get(sessionId);
+    if (t0 === undefined) return;
+    this.sendStartedAt.delete(sessionId);
+    const ms = Date.now() - t0;
+    streamPerf.firstTokenMs.push(ms);
+    if (streamPerf.firstTokenMs.length > 50) streamPerf.firstTokenMs.shift();
+    if (process.env.SKEIN_DEBUG_PERF === '1') console.info(`[perf] send -> first token ${ms} ms (session ${sessionId.slice(0, 8)})`);
   }
 
   /** The policy of a task's own meta; a subagent (summon delegate) inherits its root task's policy (S19-A). */
@@ -1115,6 +1153,7 @@ class QoderBridgeRuntime {
         }
       }
       this.registerPreviewPaths(sessionId, ev);
+      this.notePerfFirstToken(sessionId, ev);
       if (ev.type === 'tool_start') {
         run.recap.tools.push(ev.tool.name);
         run.recap.toolById.set(ev.tool.id, ev.tool.name);
@@ -1700,6 +1739,7 @@ class QoderBridgeRuntime {
   }
 
   private async sendChatViaAcp(req: SendChatRequest): Promise<{ runId: string; messageId: string }> {
+    this.sendStartedAt.set(req.sessionId, Date.now());
     const host = await this.ensureAcp();
     this.lastActiveSessionId = req.sessionId;
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

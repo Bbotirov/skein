@@ -229,7 +229,9 @@ export function reduceStreamEventOnMessages(
 ): TranscriptMessage[] {
   if (ev.type === 'session_title' || ev.type === 'config_options' || ev.type === 'plan_ready') return messages;
   const next = [...messages];
-  const idx = next.findIndex((m) => m.id === ev.messageId);
+  // The streaming message is the last one: search from the end.
+  let idx = next.length - 1;
+  while (idx >= 0 && next[idx].id !== ev.messageId) idx--;
 
   if (ev.type === 'run_start') {
     if (idx === -1) {

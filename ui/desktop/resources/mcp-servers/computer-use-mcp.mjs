@@ -31,7 +31,6 @@ public static class SkeinWin {
 $A = [System.Windows.Automation.AutomationElement]
 $T = [System.Windows.Automation.TreeScope]
 $CT = [System.Windows.Automation.ControlType]
-$P = $env:SKEIN_UIA_ARGS | ConvertFrom-Json
 
 function Out-Json($o) { [Console]::Out.Write((ConvertTo-Json -InputObject $o -Compress -Depth 5)) }
 function Get-Win([int64]$h) {
@@ -92,8 +91,8 @@ function Escape-SendKeys([string]$s) {
 }
 `;
 
-// Scripts reach PowerShell through stdin in the console code page, so they stay ASCII-only;
-// localized strings travel in SKEIN_UIA_ARGS (environment, UTF-16).
+// One-shot scripts reach PowerShell through stdin in the console code page, so they stay ASCII-only;
+// localized strings travel in the arguments (environment / base64 UTF-8 for the worker).
 const DONT_SAVE_NAMES = ["Don't save", 'Don’t save', 'Не сохранять', 'Не сохранять изменения', 'Nicht speichern'];
 
 const SCRIPTS = {
@@ -106,8 +105,7 @@ Out-Json @($list)
 $before = @{}
 foreach ($w in Get-TopWindows) { $before[[int64]$w.Current.NativeWindowHandle] = $true }
 $argList = @($P.args | Where-Object { $_ -ne $null })
-if ($argList.Count -gt 0) { Start-Process -FilePath $P.command -ArgumentList $argList | Out-Null }
-else { Start-Process -FilePath $P.command | Out-Null }
+if ($argList.Count -gt 0) { Start-Process -FilePath $P.command -ArgumentList $argList | Out-Null } else { Start-Process -FilePath $P.command | Out-Null }
 $wait = [string]$P.wait_title
 $deadline = (Get-Date).AddSeconds([Math]::Max(1, [Math]::Min(60, [int]($P.timeout_s + 0))))
 if (-not $P.timeout_s) { $deadline = (Get-Date).AddSeconds(20) }
@@ -133,13 +131,13 @@ Focus-Win $P.hwnd
 $el = Get-TextTarget $win
 if ($el) { try { $el.SetFocus() } catch {} }
 [System.Windows.Forms.SendKeys]::SendWait((Escape-SendKeys ([string]$P.text)))
-Start-Sleep -Milliseconds 200
+Start-Sleep -Milliseconds 60
 Out-Json ([pscustomobject]@{ hwnd = [int64]$P.hwnd; typed = ([string]$P.text).Length })
 `,
   press_keys: String.raw`
 Focus-Win $P.hwnd
 [System.Windows.Forms.SendKeys]::SendWait([string]$P.keys)
-Start-Sleep -Milliseconds 200
+Start-Sleep -Milliseconds 60
 Out-Json ([pscustomobject]@{ hwnd = [int64]$P.hwnd; keys = [string]$P.keys })
 `,
   close_document: String.raw`
@@ -224,12 +222,10 @@ throw "No window with title containing '$title' within $($P.timeout_s)s"
 `,
 };
 
-function runPowerShell(tool, args, signal) {
+// One-shot mode (SKEIN_UIA_WORKER=0): a fresh PowerShell per call, as before S20. Kept for
+// comparison runs and as a fallback when the worker cannot start.
+function runPowerShellOnce(tool, args, signal) {
   return new Promise((resolve, reject) => {
-    if (process.platform !== 'win32') {
-      reject(new Error('computer-use desktop tools are available on Windows only'));
-      return;
-    }
     const child = spawn(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
@@ -256,8 +252,194 @@ function runPowerShell(tool, args, signal) {
       if (code === 0) resolve(out.trim() || '{}');
       else reject(new Error((err.match(/^(?!At line|\+ |    \+).+$/m)?.[0] ?? err).trim() || `PowerShell exited with ${code}`));
     });
-    child.stdin.end(`${PS_PRELUDE}\n${SCRIPTS[tool]}\n`);
+    child.stdin.end(`${PS_PRELUDE}\n$P = $env:SKEIN_UIA_ARGS | ConvertFrom-Json\n${SCRIPTS[tool]}\n`);
   });
+}
+
+// S20-H: a persistent UIA worker. One powershell.exe loads the assemblies and Add-Type once,
+// then serves JSON requests line by line; calls are queued (UI Automation is not re-entrant).
+// Cancel or timeout kills the worker; the next call starts a new one.
+const RESPONSE_MARK = '@@SKEIN@@';
+const READY_MARK = '@@SKEIN-READY@@';
+const WORKER_START_TIMEOUT_MS = 20000;
+
+function workerScript() {
+  const fns = Object.entries(SCRIPTS)
+    .map(([name, body]) => `function Invoke-SkeinTool_${name}($P) {\n${body}\n}`)
+    .join('\n');
+  return `${PS_PRELUDE}
+function Out-Json($o) { $global:__skeinOut = (ConvertTo-Json -InputObject $o -Compress -Depth 5) }
+${fns}
+[Console]::Out.WriteLine('${READY_MARK}')
+[Console]::Out.Flush()
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($line -eq $null) { break }
+  if (-not $line.Trim()) { continue }
+  $req = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line)) | ConvertFrom-Json
+  $global:__skeinOut = $null
+  try {
+    & ('Invoke-SkeinTool_' + $req.tool) $req.args | Out-Null
+    $resp = [pscustomobject]@{ id = $req.id; ok = $true; result = $global:__skeinOut }
+  } catch {
+    $resp = [pscustomobject]@{ id = $req.id; ok = $false; error = $_.Exception.Message }
+  }
+  [Console]::Out.WriteLine('${RESPONSE_MARK}' + (ConvertTo-Json -InputObject $resp -Compress -Depth 3))
+  [Console]::Out.Flush()
+}
+`;
+}
+
+/** How long one call may run before the worker is killed. */
+function toolTimeoutMs(tool, args) {
+  const secs = (v, def, max) => Math.max(1, Math.min(max, Number(v) || def));
+  if (tool === 'wait_for_window') return (secs(args?.timeout_s, 1, 300) + 10) * 1000;
+  if (tool === 'launch_app') return (secs(args?.timeout_s, 20, 60) + 10) * 1000;
+  return 30000;
+}
+
+class UiaWorker {
+  constructor() {
+    this.child = null;
+    this.ready = null;
+    this.queue = [];
+    this.current = null;
+    this.buf = '';
+    this.stderr = '';
+    this.seq = 0;
+    this.starts = 0;
+  }
+
+  start() {
+    if (this.ready) return this.ready;
+    this.starts += 1;
+    const boot =
+      "$ErrorActionPreference='Stop';$b=[Console]::In.ReadLine();" +
+      '. ([scriptblock]::Create([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))))';
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(boot, 'utf16le').toString('base64')],
+      { windowsHide: true },
+    );
+    this.child = child;
+    this.buf = '';
+    this.stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (d) => (this.stderr = (this.stderr + d).slice(-4000)));
+    this.ready = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.kill();
+        reject(new Error(`UIA worker did not start in ${WORKER_START_TIMEOUT_MS / 1000}s`));
+      }, WORKER_START_TIMEOUT_MS);
+      child.stdout.on('data', (d) => {
+        this.buf += d;
+        let nl;
+        while ((nl = this.buf.indexOf('\n')) >= 0) {
+          const line = this.buf.slice(0, nl).trim();
+          this.buf = this.buf.slice(nl + 1);
+          if (line === READY_MARK) {
+            clearTimeout(timer);
+            resolve();
+          } else if (line.startsWith(RESPONSE_MARK)) this.onResponse(line.slice(RESPONSE_MARK.length));
+        }
+      });
+      child.on('error', (e) => {
+        clearTimeout(timer);
+        reject(e);
+      });
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        if (this.child !== child) return;
+        this.child = null;
+        this.ready = null;
+        const why = this.stderr.match(/^(?!At line|\+ |    \+).+$/m)?.[0]?.trim() || `UIA worker exited with ${code}`;
+        reject(new Error(why));
+        if (this.current) this.finish(this.current, new Error(why));
+      });
+    });
+    child.stdin.write(`${Buffer.from(workerScript(), 'utf8').toString('base64')}\n`);
+    return this.ready;
+  }
+
+  kill() {
+    const child = this.child;
+    this.child = null;
+    this.ready = null;
+    if (child && child.exitCode === null) child.kill();
+  }
+
+  call(tool, args, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error('Cancelled'));
+      const job = { id: ++this.seq, tool, args: { ...(args ?? {}), _dontSaveNames: DONT_SAVE_NAMES }, resolve, reject, signal, timer: null };
+      job.onAbort = () => {
+        if (this.current === job) {
+          this.kill();
+          this.finish(job, new Error('Cancelled'));
+        } else {
+          this.queue = this.queue.filter((j) => j !== job);
+          reject(new Error('Cancelled'));
+        }
+      };
+      signal?.addEventListener('abort', job.onAbort, { once: true });
+      this.queue.push(job);
+      this.pump();
+    });
+  }
+
+  async pump() {
+    if (this.current || this.queue.length === 0) return;
+    const job = this.queue.shift();
+    this.current = job;
+    try {
+      await this.start();
+    } catch (err) {
+      this.finish(job, err);
+      return;
+    }
+    if (this.current !== job) return;
+    const ms = toolTimeoutMs(job.tool, job.args);
+    job.timer = setTimeout(() => {
+      this.kill();
+      this.finish(job, new Error(`${job.tool} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    const payload = Buffer.from(JSON.stringify({ id: job.id, tool: job.tool, args: job.args }), 'utf8').toString('base64');
+    this.child.stdin.write(`${payload}\n`);
+  }
+
+  onResponse(json) {
+    let resp;
+    try {
+      resp = JSON.parse(json);
+    } catch {
+      return;
+    }
+    const job = this.current;
+    if (!job || resp.id !== job.id) return;
+    if (resp.ok) this.finish(job, null, typeof resp.result === 'string' && resp.result.trim() ? resp.result.trim() : '{}');
+    else this.finish(job, new Error(String(resp.error || 'UIA call failed')));
+  }
+
+  finish(job, err, result) {
+    if (job.done) return;
+    job.done = true;
+    clearTimeout(job.timer);
+    job.signal?.removeEventListener('abort', job.onAbort);
+    if (this.current === job) this.current = null;
+    if (err) job.reject(err);
+    else job.resolve(result);
+    this.pump();
+  }
+}
+
+const useWorker = process.env.SKEIN_UIA_WORKER !== '0';
+const worker = new UiaWorker();
+process.on('exit', () => worker.kill());
+
+function runPowerShell(tool, args, signal) {
+  if (process.platform !== 'win32') return Promise.reject(new Error('computer-use desktop tools are available on Windows only'));
+  return useWorker ? worker.call(tool, args, signal) : runPowerShellOnce(tool, args, signal);
 }
 
 const hwnd = { type: 'number', description: 'Window handle (hwnd) from list_windows / launch_app.' };

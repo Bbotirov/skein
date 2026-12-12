@@ -298,7 +298,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                           </div>
                         );
                       }
-                      return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} />;
+                      return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} streaming={msg.status === 'streaming'} />;
                     })}
 
                     <InlineSources message={msg} />

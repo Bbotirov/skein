@@ -1,0 +1,41 @@
+{
+  "at": "2026-12-12T16:20:43.495Z",
+  "results": [
+    {
+      "mode": "worker",
+      "cold": 1165.2937,
+      "list_windows": 15.58459999999991,
+      "list_windows_p95": 18.06750000000011,
+      "launch_app": 538.7211,
+      "type_text": 216.55029999999988,
+      "press_keys": 93.25990000000002,
+      "read_text": 5.2502000000004045,
+      "readBack": true,
+      "cancelMs": 1.696100000000115,
+      "cancelError": "Ошибка: Cancelled",
+      "psChildrenAfterCancel": 0,
+      "afterCancel": 1214.8602,
+      "psChildrenAfterRestart": 1
+    },
+    {
+      "mode": "oneshot",
+      "cold": 1251.4467000000004,
+      "list_windows": 1088.098100000001,
+      "list_windows_p95": 1116.485700000001,
+      "launch_app": 1604.8652000000002,
+      "type_text": 1372.4242999999988,
+      "press_keys": 1195.7610000000059,
+      "read_text": 1129.2837,
+      "readBack": true
+    }
+  ],
+  "budget": {
+    "cold": 3000,
+    "list_windows": 300,
+    "read_text": 400,
+    "type_text": 300,
+    "press_keys": 300,
+    "launch_app": 800
+  },
+  "fails": []
+}

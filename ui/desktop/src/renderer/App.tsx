@@ -25,6 +25,7 @@ import { SettingsLayout } from './settings/SettingsLayout';
 import { WorkspaceToolsButtons } from './components/WorkspaceToolsButtons';
 import { WorkspaceFilesPanel } from './components/WorkspaceFilesPanel';
 import { TerminalPanel } from './components/TerminalPanel';
+import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
 import { PreviewPanel } from './components/dock/PreviewPanel';
 import { usePreviewStore } from './store/previewStore';
@@ -62,12 +63,34 @@ export const App: React.FC = () => {
   useAttentionSync();
 
   useEffect(() => {
-    const unsubStream = window.qoder.chat.onStreamEvent((ev) => {
-      applyStreamEvent(ev);
-      if (ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error') {
-        void useChangesStore.getState().refresh(ev.sessionId, { newTurn: true });
-      }
-    });
+    // S20-H: deltas are applied once per animation frame; other events flush them and apply at once.
+    const frameCoalescer = createDeltaCoalescer(
+      (ev) => {
+        applyStreamEvent(ev);
+        if (ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error') {
+          void useChangesStore.getState().refresh(ev.sessionId, { newTurn: true });
+        }
+      },
+      (fn) => {
+        // A hidden window gets no animation frames: the timer keeps text moving there.
+        let done = false;
+        const run = () => {
+          if (done) return;
+          done = true;
+          cancelAnimationFrame(raf);
+          window.clearTimeout(timer);
+          fn();
+        };
+        const raf = requestAnimationFrame(run);
+        const timer = window.setTimeout(run, 100);
+        return () => {
+          done = true;
+          cancelAnimationFrame(raf);
+          window.clearTimeout(timer);
+        };
+      },
+    );
+    const unsubStream = window.qoder.chat.onStreamEvent((ev) => frameCoalescer.push(ev));
     const unsubApproval = window.qoder.tools?.onApprovalRequest
       ? window.qoder.tools.onApprovalRequest((req) => setPendingApproval(req))
       : undefined;
@@ -115,6 +138,7 @@ export const App: React.FC = () => {
         })
       : undefined;
     return () => {
+      frameCoalescer.flushAll();
       unsubStream();
       unsubApproval?.();
       unsubAskUser?.();

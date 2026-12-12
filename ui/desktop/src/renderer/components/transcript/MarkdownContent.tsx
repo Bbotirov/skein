@@ -8,36 +8,46 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { useAppStore } from '../../store/appStore';
 import { getShikiHighlighter, normalizeLanguage } from './shikiSingleton';
 
-export const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lang }) => {
+/** S20-H: while a message streams, a block is highlighted only after its code stops changing for this long. */
+export const STREAMING_HIGHLIGHT_DELAY_MS = 300;
+
+/**
+ * `pending`: the fence is not closed yet (still streaming): plain <pre>, no Shiki.
+ * `streaming`: the message is streaming: Shiki runs once the code has been stable for 300 ms.
+ */
+export const CodeBlock: React.FC<{ code: string; lang?: string; pending?: boolean; streaming?: boolean }> = ({ code, lang, pending = false, streaming = false }) => {
   const { t } = useTranslation();
   const themeMode = useSettingsStore((s) => s.settings.appearance.themeMode);
   const [copied, setCopied] = useState(false);
-  const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<{ html: string; code: string } | null>(null);
 
   const normalized = normalizeLanguage(lang);
 
   useEffect(() => {
     let active = true;
-    if (normalized === 'text') {
-      setHighlightedHtml(null);
-      return;
-    }
-    void getShikiHighlighter()
-      .then((hl) => {
-        if (!active) return;
-        const html = hl.codeToHtml(code, {
-          lang: normalized,
-          theme: themeMode === 'light' ? 'github-light-default' : 'github-dark-default',
+    if (normalized === 'text' || pending) return undefined;
+    const run = () =>
+      void getShikiHighlighter()
+        .then((hl) => {
+          if (!active) return;
+          const html = hl.codeToHtml(code, {
+            lang: normalized,
+            theme: themeMode === 'light' ? 'github-light-default' : 'github-dark-default',
+          });
+          setHighlighted({ html, code });
+        })
+        .catch(() => {
+          if (active) setHighlighted(null);
         });
-        setHighlightedHtml(html);
-      })
-      .catch(() => {
-        if (active) setHighlightedHtml(null);
-      });
+    const timer = streaming ? window.setTimeout(run, STREAMING_HIGHLIGHT_DELAY_MS) : undefined;
+    if (!streaming) run();
     return () => {
       active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [code, normalized, themeMode]);
+  }, [code, normalized, themeMode, pending, streaming]);
+
+  const highlightedHtml = !pending && normalized !== 'text' && highlighted?.code === code ? highlighted.html : null;
 
   const handleCopy = () => {
     void navigator.clipboard.writeText(code);
@@ -88,6 +98,7 @@ export const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lan
 
       {highlightedHtml ? (
         <div
+          data-highlighted="true"
           className="shiki-container"
           style={{
             padding: '10px 14px',
@@ -100,6 +111,7 @@ export const CodeBlock: React.FC<{ code: string; lang?: string }> = ({ code, lan
         />
       ) : (
         <pre
+          data-pending={pending ? 'true' : undefined}
           style={{
             margin: 0,
             padding: '10px 14px',
@@ -314,10 +326,51 @@ function splitBlockMath(markdown: string): Array<{ kind: 'md' | 'math'; content:
   return parts;
 }
 
-export const MarkdownContent: React.FC<{ content: string }> = ({ content }) => {
-  const pushToast = useAppStore((s) => s.pushToast);
+/** A fenced code token whose closing fence has not arrived yet. */
+export function isOpenFence(raw: string): boolean {
+  const m = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
+  if (!m) return false;
+  const fence = m[1];
+  const lines = raw.replace(/\s+$/, '').split('\n');
+  if (lines.length < 2) return true;
+  const last = lines[lines.length - 1].trim();
+  return !(last.startsWith(fence[0].repeat(fence.length)) && /^(`+|~+)$/.test(last));
+}
 
-  const segments = useMemo(() => splitBlockMath(content), [content]);
+/** S20-H: a streaming message re-renders its markdown at most this often (~25 fps). */
+export const STREAMING_MARKDOWN_INTERVAL_MS = 40;
+
+function useThrottledContent(content: string, streaming: boolean): string {
+  const [shown, setShown] = useState(content);
+  const lastAt = React.useRef(0);
+  useEffect(() => {
+    if (!streaming) {
+      setShown(content);
+      return undefined;
+    }
+    const wait = STREAMING_MARKDOWN_INTERVAL_MS - (performance.now() - lastAt.current);
+    if (wait <= 0) {
+      lastAt.current = performance.now();
+      setShown(content);
+      return undefined;
+    }
+    const id = window.setTimeout(() => {
+      lastAt.current = performance.now();
+      setShown(content);
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [content, streaming]);
+  return streaming ? shown : content;
+}
+
+const MarkdownContentImpl: React.FC<{ content: string; streaming?: boolean }> = ({ content: liveContent, streaming = false }) => {
+  const pushToast = useAppStore((s) => s.pushToast);
+  const content = useThrottledContent(liveContent, streaming);
+
+  const segments = useMemo(
+    () => splitBlockMath(content).map((seg) => (seg.kind === 'md' ? { ...seg, tokens: mdInstance.lexer(seg.content) } : { ...seg, tokens: [] as Token[] })),
+    [content],
+  );
 
   const handleFileRefClick = (ref: string) => {
     void navigator.clipboard.writeText(ref);
@@ -331,7 +384,7 @@ export const MarkdownContent: React.FC<{ content: string }> = ({ content }) => {
           return <MathBlock key={`math-${segIdx}`} tex={seg.content} displayMode={true} />;
         }
 
-        const tokens = mdInstance.lexer(seg.content);
+        const tokens = seg.tokens;
         return tokens.map((tok, i) => {
           const key = `tok-${segIdx}-${i}`;
           switch (tok.type) {
@@ -363,7 +416,7 @@ export const MarkdownContent: React.FC<{ content: string }> = ({ content }) => {
               );
             case 'code': {
               const c = tok as Tokens.Code;
-              return <CodeBlock key={key} code={c.text} lang={c.lang} />;
+              return <CodeBlock key={key} code={c.text} lang={c.lang} streaming={streaming} pending={streaming && isOpenFence(c.raw)} />;
             }
             case 'blockquote': {
               const bq = tok as Tokens.Blockquote;
@@ -466,3 +519,5 @@ export const MarkdownContent: React.FC<{ content: string }> = ({ content }) => {
     </div>
   );
 };
+
+export const MarkdownContent = React.memo(MarkdownContentImpl);
