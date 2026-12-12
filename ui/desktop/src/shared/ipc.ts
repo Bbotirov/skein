@@ -615,6 +615,8 @@ export interface AppApi {
   showInFolder: (filePath: string) => Promise<boolean>;
   getLaunchContext: () => Promise<LaunchContext>;
   capturePage: (filename: string) => Promise<string>;
+  /** Set only for E2E runs (QODER_E2E=1): the renderer exposes test hooks. */
+  isE2E?: boolean;
   signalCaptureDone: (ok: boolean, error?: string) => Promise<void>;
   logRenderer: (level: 'info' | 'warn' | 'error', message: string) => Promise<void>;
   onDeepLink: (cb: (payload: DeepLinkPayload) => void) => () => void;

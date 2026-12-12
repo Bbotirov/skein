@@ -6,9 +6,20 @@ import { fileSurfaceProps, usePreviewStore } from '../../store/previewStore';
 
 const MAX_THUMBS = 4;
 
+function stringsOf(value: unknown, depth = 0): string[] {
+  if (typeof value === 'string') return [value];
+  if (depth > 10 || value === null || typeof value !== 'object') return [];
+  return Object.values(value as Record<string, unknown>).flatMap((v) => stringsOf(v, depth + 1));
+}
+
 /** S20-E: image files a subagent step wrote or read (arguments and result). */
 export function subagentImagePaths(item: Pick<SubagentActivityItem, 'args' | 'result'>): string[] {
-  const all = [...filePathsOfToolInput(item.args ?? {}), ...extractAbsolutePaths(item.result ?? '')];
+  // Whole-path arguments (write/read tools) and paths inside commands (shell) or the result.
+  const all = [
+    ...filePathsOfToolInput(item.args ?? {}),
+    ...stringsOf(item.args).flatMap((s) => extractAbsolutePaths(s)),
+    ...extractAbsolutePaths(item.result ?? ''),
+  ];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const p of all) {

@@ -202,6 +202,47 @@ export function byPathManifestLine(att: { path: string; size?: number; mtimeMs?:
   return `- ${parts.join(' · ')}`;
 }
 
+export const BY_PATH_MANIFEST_HEADER = 'Local files by path (read-only, not inlined: read what you need with your tools; never write, move or delete them):';
+
+export interface ManifestFile {
+  path: string;
+  name: string;
+  size?: number;
+  mtimeMs?: number;
+  mimeType?: string;
+}
+
+/**
+ * Splits the by-path manifest out of a sent user prompt (as the agent history replays it),
+ * so a restored message shows its "by path" chips instead of the raw manifest text.
+ */
+export function splitByPathManifest(text: string): { text: string; files: ManifestFile[] } {
+  const at = text.indexOf(BY_PATH_MANIFEST_HEADER);
+  if (at < 0) return { text, files: [] };
+  const rest = text.slice(at + BY_PATH_MANIFEST_HEADER.length).replace(/^\r?\n/, '');
+  const lines = rest.split(/\r?\n/);
+  const files: ManifestFile[] = [];
+  let used = 0;
+  for (const line of lines) {
+    if (!line.startsWith('- ')) break;
+    used += 1;
+    const [filePath, ...meta] = line.slice(2).split(' · ');
+    if (!filePath) continue;
+    const file: ManifestFile = { path: filePath, name: filePath.replace(/\\/g, '/').split('/').pop() || filePath };
+    for (const m of meta) {
+      const size = /^(\d+) bytes$/.exec(m);
+      if (size) file.size = Number(size[1]);
+      const mod = /^modified (.+)$/.exec(m);
+      if (mod && !Number.isNaN(Date.parse(mod[1]))) file.mtimeMs = Date.parse(mod[1]);
+      const type = /^type (.+)$/.exec(m);
+      if (type) file.mimeType = type[1];
+    }
+    files.push(file);
+  }
+  const after = lines.slice(used).join('\n');
+  return { text: `${text.slice(0, at)}${after}`.trim(), files };
+}
+
 /** Path relative to the task folder, or null when the file is outside it. */
 export function relativeInside(root: string | undefined | null, file: string): string | null {
   if (!root) return null;

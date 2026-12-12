@@ -297,3 +297,15 @@ describe('qoderBridge/providerConfig', () => {
     expect(text).not.toContain('GOOSE_MODEL');
   });
 });
+
+describe('reconstructMessagesFromReplay by-path attachments (S20-B)', () => {
+  it('restores by-path chips from the replayed manifest', () => {
+    const text = 'S20_BYPATH use the big file\n\nLocal files by path (read-only, not inlined: read what you need with your tools; never write, move or delete them):\n- C:\\w\\big.bin · 22020096 bytes · type application/octet-stream\n- C:\\w\\shot.png · 665 bytes · type image/png';
+    const [user] = reconstructMessagesFromReplay('s', [{ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } }]);
+    expect(user.blocks).toEqual([{ type: 'text', text: 'S20_BYPATH use the big file' }]);
+    expect(user.attachments?.map((a) => [a.name, a.kind, a.byPath, a.size])).toEqual([
+      ['big.bin', 'file', true, 22020096],
+      ['shot.png', 'image', true, 665],
+    ]);
+  });
+});

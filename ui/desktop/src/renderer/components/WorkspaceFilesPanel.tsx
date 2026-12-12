@@ -72,6 +72,16 @@ function HighlightedCode({ code, language }: { code: string; language: string })
 }
 
 export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
+  // The folder the main process lists (an empty cwd means the default folder): Preview needs absolute paths.
+  const [rootAbs, setRootAbs] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void window.qoder.files.root(cwd || null).then((r) => alive && setRootAbs(r));
+    return () => {
+      alive = false;
+    };
+  }, [cwd]);
+  const absOf = (rel: string) => `${(rootAbs ?? cwd).replace(/[\\/]+$/, '')}/${rel}`;
   const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const [root, setRoot] = useState('');
@@ -150,7 +160,6 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
     setExpanded((prev) => new Set([...prev, ...chain]));
   };
 
-  const absOf = (rel: string) => `${cwd.replace(/[\\/]+$/, '')}/${rel}`;
 
   const openFile = async (rel: string) => {
     setSelected(rel);

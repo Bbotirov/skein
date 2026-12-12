@@ -14,6 +14,7 @@ import type {
 } from '../shared/tools';
 import { extractThinkingEffortOptions } from './effortMapping';
 import { classifyComputerTool } from '../shared/computerUse';
+import { classifyFile, splitByPathManifest } from '../shared/filePreview';
 
 export interface AcpTurnStreamState {
   thinkingStarted: boolean;
@@ -537,6 +538,7 @@ export function reconstructMessagesFromReplay(
   }
 
   for (const msg of messages) {
+    if (msg.role === 'user') restoreByPathAttachments(msg);
     if (msg.role !== 'assistant') continue;
     msg.status = 'done';
     msg.blocks = msg.blocks.map((b) =>
@@ -553,6 +555,26 @@ export function reconstructMessagesFromReplay(
   }
 
   return messages;
+}
+
+/** S20-B: a replayed prompt carries the by-path manifest as text; turn it back into chips. */
+function restoreByPathAttachments(msg: TranscriptMessage): void {
+  const idx = msg.blocks.findIndex((b) => b.type === 'text');
+  const block = msg.blocks[idx];
+  if (!block || block.type !== 'text') return;
+  const { text, files } = splitByPathManifest(block.text);
+  if (files.length === 0) return;
+  block.text = text;
+  msg.attachments = files.map((f, i) => ({
+    id: `${msg.id}-bypath-${i}`,
+    name: f.name,
+    kind: classifyFile(f.name).kind === 'image' ? 'image' : 'file',
+    path: f.path,
+    size: f.size,
+    mimeType: f.mimeType,
+    mtimeMs: f.mtimeMs,
+    byPath: true,
+  }));
 }
 
 function applyEventsToMessage(msg: TranscriptMessage, events: StreamEvent[]): void {

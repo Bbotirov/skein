@@ -236,7 +236,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
       data-floating={floating ? 'true' : 'false'}
       aria-label={t('preview.title')}
       style={{
-        width: floating ? 'min(520px, 92vw)' : 460,
+        width: floating ? 'min(520px, calc(100vw - 72px))' : 460,
         borderLeft: '1px solid var(--border-subtle)',
         background: 'var(--bg-container)',
         display: 'flex',
@@ -244,7 +244,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
         flexShrink: 0,
         minHeight: 0,
         ...(floating
-          ? { position: 'fixed', right: 8, top: 52, bottom: 8, zIndex: 250, borderRadius: 12, border: '1px solid var(--border-default)', boxShadow: '0 12px 40px rgba(0,0,0,0.4)' }
+          ? { position: 'fixed', right: 56, top: 52, bottom: 8, zIndex: 250, borderRadius: 12, border: '1px solid var(--border-default)', boxShadow: '0 12px 40px rgba(0,0,0,0.4)' }
           : {}),
       }}
     >

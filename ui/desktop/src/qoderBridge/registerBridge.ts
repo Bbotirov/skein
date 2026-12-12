@@ -253,6 +253,11 @@ class QoderBridgeRuntime {
   /** S20-A/C: preview grants, the skein-preview:// protocol and file actions. */
   private preview = new PreviewHost({
     sessionRoots: (sessionId) => {
+      // Before a task exists (New task view) the Workspace files panel shows the default folder
+      // and the user's workspaces: those are the roots the composer scope may preview.
+      if (sessionId === COMPOSER_SCOPE) {
+        return { cwd: this.resolveEffectiveCwd(undefined), readOnlyRoots: this.uiStore.listWorkspaces().map((w) => w.path) };
+      }
       const meta = this.uiStore.getSessionMeta(sessionId);
       return { cwd: meta?.cwd ? this.resolveEffectiveCwd(meta.cwd) : undefined, readOnlyRoots: meta?.readOnlyRoots ?? [] };
     },

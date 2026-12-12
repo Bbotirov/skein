@@ -151,21 +151,39 @@ export async function runFileAction(path: string, action: FileActionKind, sessio
  */
 export interface FileSurfaceProps {
   'data-file-path'?: string;
+  tabIndex?: number;
   onContextMenu?: (e: React.MouseEvent) => void;
   onClick?: (e: React.MouseEvent) => void;
+  onKeyDown?: (e: React.KeyboardEvent) => void;
 }
 
 export function fileSurfaceProps(path: string | undefined, name?: string, sessionId?: string, opts: { clickToPreview?: boolean } = {}): FileSurfaceProps {
   if (!path) return {};
   const fileName = name || path.replace(/\\/g, '/').split('/').pop() || path;
+  const preview = opts.clickToPreview !== false && isPreviewable(fileName);
+  const openMenuAt = (x: number, y: number) => usePreviewStore.getState().openFileMenu({ x, y, path, name: fileName, sessionId });
   return {
     'data-file-path': path,
+    // Keyboard: Tab reaches the file, Enter previews it, the menu key or Shift+F10 opens its menu.
+    tabIndex: 0,
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      usePreviewStore.getState().openFileMenu({ x: e.clientX, y: e.clientY, path, name: fileName, sessionId });
+      openMenuAt(e.clientX, e.clientY);
     },
-    ...(opts.clickToPreview !== false && isPreviewable(fileName)
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        openMenuAt(r.left, r.bottom);
+      } else if (e.key === 'Enter' && preview) {
+        e.preventDefault();
+        e.stopPropagation();
+        void usePreviewStore.getState().openPreview(path, sessionId);
+      }
+    },
+    ...(preview
       ? {
           onClick: (e: React.MouseEvent) => {
             e.stopPropagation();

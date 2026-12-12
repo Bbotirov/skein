@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useAppStore, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
+import type { TranscriptMessage } from '../shared/chat';
 import { useGoalStore } from './store/goalStore';
 import { useChangesStore } from './store/changesStore';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
@@ -28,6 +29,7 @@ import { TerminalPanel } from './components/TerminalPanel';
 import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
 import { PreviewPanel } from './components/dock/PreviewPanel';
+import { PreviewSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
 import { useFilesPanelKey, useWorkspaceCwd } from './hooks/useWorkspaceContext';
 
@@ -61,6 +63,13 @@ export const App: React.FC = () => {
 
   useGlobalShortcuts();
   useAttentionSync();
+
+  useEffect(() => {
+    if (!window.qoder?.app?.isE2E) return;
+    (window as unknown as { __skeinTest?: unknown }).__skeinTest = {
+      seedMessages: (taskId: string, messages: TranscriptMessage[]) => useSessionStore.getState().seedMessagesForTest(taskId, messages),
+    };
+  }, []);
 
   useEffect(() => {
     // S20-H: deltas are applied once per animation frame; other events flush them and apply at once.
@@ -1124,7 +1133,7 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell">
       <FileContextMenu />
-      {previewOpen && activeView !== 'chat' && <PreviewPanel floating />}
+      {previewOpen && activeView === 'settings' && <PreviewPanel floating />}
       <TitleBar
         canGoBack={historyIndex > 0}
         canGoForward={historyIndex < history.length - 1}
@@ -1162,6 +1171,8 @@ export const App: React.FC = () => {
                 <WorkspaceFilesPanel cwd={workspaceCwd} onClose={() => setFilesPanelOpen(filesKey, false)} />
               )}
               <div className="workspace-main">{renderMainContent()}</div>
+              {/* Chat shows Preview inside the right dock; other views get it as a column, never over the composer. */}
+              {previewOpen && activeView !== 'chat' && <PreviewSlot />}
             </div>
             <TerminalPanel cwd={workspaceCwd} />
           </main>

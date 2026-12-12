@@ -2486,7 +2486,8 @@ async function appMain() {
   // Add CSP headers to the renderer's own documents, recomputed on every
   // response so external backend settings take effect without restarting the app.
   rendererSession.webRequest.onHeadersReceived((details, callback) => {
-    if (!shouldApplyRendererCsp(details.resourceType)) {
+    // S20-C: preview documents carry their own stricter policy (default-src 'none'; sandbox).
+    if (!shouldApplyRendererCsp(details.resourceType) || details.url.startsWith(`${PREVIEW_SCHEME}:`)) {
       callback({});
       return;
     }

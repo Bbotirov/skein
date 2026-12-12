@@ -669,6 +669,7 @@ const qoderAPI: QoderApi = {
     showInFolder: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.APP_SHOW_IN_FOLDER, filePath),
     getLaunchContext: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_LAUNCH_CONTEXT),
     capturePage: (filename) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_PAGE, filename),
+    isE2E: process.env.QODER_E2E === '1',
     signalCaptureDone: (ok, error) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_DONE, ok, error),
     logRenderer: (level, message) => ipcRenderer.invoke(IPC_CHANNELS.APP_RENDERER_LOG, level, message),
     onDeepLink: (cb) => subscribeQoder<DeepLinkPayload>(IPC_CHANNELS.APP_DEEP_LINK, cb),

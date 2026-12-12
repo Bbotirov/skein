@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Eye, ExternalLink, FolderOpen, Link2 } from 'lucide-react';
-import { isPreviewable } from '../../shared/filePreview';
-import { relativeInside } from '../../shared/filePreview';
+import { isPreviewable, relativeInside } from '../../shared/filePreview';
 import { runFileAction, usePreviewStore } from '../store/previewStore';
 import { useSessionStore } from '../store/sessionStore';
 
@@ -18,6 +17,16 @@ export function FileContextMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const taskCwd = useSessionStore((s) => s.tasks.find((x) => x.id === target?.sessionId)?.cwd);
+  // Without a task (New task view) relative paths are to the default folder the Workspace files panel shows.
+  const [defaultRoot, setDefaultRoot] = useState<string | null>(null);
+  useEffect(() => {
+    if (!target || taskCwd) return undefined;
+    let alive = true;
+    void window.qoder.files.root(null).then((r) => alive && setDefaultRoot(r));
+    return () => {
+      alive = false;
+    };
+  }, [target, taskCwd]);
 
   useEffect(() => {
     if (!target) return undefined;
@@ -56,7 +65,7 @@ export function FileContextMenu() {
   }, [target]);
 
   if (!target) return null;
-  const relative = relativeInside(taskCwd, target.path);
+  const relative = relativeInside(taskCwd || defaultRoot, target.path);
   const act = (fn: () => void) => () => {
     close();
     fn();

@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 import type { MessageAttachment } from '../shared/chat';
 import { MAX_ATTACHMENT_SIZE_BYTES } from '../shared/dnd';
-import { byPathManifestLine } from '../shared/filePreview';
+import { BY_PATH_MANIFEST_HEADER, byPathManifestLine } from '../shared/filePreview';
 
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -141,7 +141,7 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
   }
   if (byPath.length > 0) {
     parts.push(
-      `Local files by path (read-only, not inlined: read what you need with your tools; never write, move or delete them):\n${byPath.join('\n')}`,
+      `${BY_PATH_MANIFEST_HEADER}\n${byPath.join('\n')}`,
     );
   }
   if (documents.length > 0) {

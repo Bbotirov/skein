@@ -86,7 +86,7 @@ function CollapsedRecap({ recap, goal }: { recap: TaskRecap; goal: TaskGoal | nu
 }
 
 /** S20-C: narrow window — the preview is an icon; it floats over the chat when open. */
-function CollapsedPreview() {
+export function CollapsedPreview() {
   const { t } = useTranslation();
   const floatingOpen = usePreviewStore((s) => s.floatingOpen);
   const setFloatingOpen = usePreviewStore((s) => s.setFloatingOpen);
@@ -106,6 +106,19 @@ function CollapsedPreview() {
       {floatingOpen && <PreviewPanel floating />}
     </>
   );
+}
+
+/** Preview outside the chat (New task, Automations…): a column, or the icon in a narrow window. */
+export function PreviewSlot() {
+  const windowWidth = useAppStore((s) => s.windowWidth);
+  if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
+    return (
+      <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+        <CollapsedPreview />
+      </div>
+    );
+  }
+  return <PreviewPanel />;
 }
 
 export const RightDock: React.FC = () => {

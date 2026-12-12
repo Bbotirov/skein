@@ -58,6 +58,7 @@
     "i18n:validate-locale": "node scripts/i18n-validate-locale.js",
     "test:s16-4-e2e": "node ../../scripts/e2e-s16-4.mjs",
     "test:s18-e2e": "node ../../scripts/e2e-s18.mjs",
+    "test:s20-e2e": "node ../../scripts/e2e-s20.mjs",
     "test:s17-e2e": "node ../../scripts/e2e-s17.mjs",
     "test:s17-models-e2e": "node ../../scripts/e2e-s17-models.mjs"
   },

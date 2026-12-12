@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BY_PATH_MANIFEST_HEADER,
+  splitByPathManifest,
   ATTACH_BY_PATH_THRESHOLD_BYTES,
   byPathManifestLine,
   classifyFile,
@@ -98,5 +100,23 @@ describe('shared/filePreview paths', () => {
       '/srv/x.log',
     ]);
     expect(filePathsOfToolInput({ text: 'C:\\a\nC:\\b' })).toEqual([]);
+  });
+});
+
+describe('splitByPathManifest', () => {
+  it('round-trips manifest lines back into files and strips the section', () => {
+    const line1 = byPathManifestLine({ path: 'C:\\w\\big data.bin', name: 'big data.bin', size: 22020096, mtimeMs: Date.parse('2026-12-12T16:53:06.466Z') });
+    const line2 = byPathManifestLine({ path: 'C:\\w\\media\\shot.png', name: 'shot.png', size: 665 });
+    const text = `use the big file\n\n${BY_PATH_MANIFEST_HEADER}\n${line1}\n${line2}`;
+    const out = splitByPathManifest(text);
+    expect(out.text).toBe('use the big file');
+    expect(out.files).toEqual([
+      { path: 'C:\\w\\big data.bin', name: 'big data.bin', size: 22020096, mtimeMs: Date.parse('2026-12-12T16:53:06.466Z'), mimeType: 'application/octet-stream' },
+      { path: 'C:\\w\\media\\shot.png', name: 'shot.png', size: 665, mimeType: 'image/png' },
+    ]);
+  });
+
+  it('leaves text without a manifest untouched', () => {
+    expect(splitByPathManifest('hello')).toEqual({ text: 'hello', files: [] });
   });
 });
