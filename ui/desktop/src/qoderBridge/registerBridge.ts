@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { systemFileOps } from './systemFileOps';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
@@ -102,6 +103,8 @@ import { createDeltaCoalescer, MAIN_DELTA_WINDOW_MS, type CoalescerStats, type D
 /** S20-H: read by the perf E2E through the main process (`globalThis.__skeinPerf`). */
 const streamPerf: { firstTokenMs: number[]; coalescer: CoalescerStats | null } = { firstTokenMs: [], coalescer: null };
 (globalThis as { __skeinPerf?: typeof streamPerf }).__skeinPerf = streamPerf;
+// S20-J: the E2E run replaces the system dialogs and the clipboard write behind "Open with" / "Share".
+if (process.env.QODER_E2E === '1') (globalThis as { __skeinSystemFileOps?: typeof systemFileOps }).__skeinSystemFileOps = systemFileOps;
 import {
   deleteMemory,
   getMemory,
@@ -280,6 +283,14 @@ class QoderBridgeRuntime {
     openPath: (file) => shell.openPath(file),
     showItemInFolder: (file) => shell.showItemInFolder(file),
     writeClipboard: (text) => clipboard.writeText(text),
+    saveDialog: async (defaultName) => {
+      const win = this.getMainWindow();
+      const opts: Electron.SaveDialogOptions = { title: 'Save a copy', defaultPath: path.join(app.getPath('downloads'), defaultName) };
+      const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+      return res.canceled || !res.filePath ? null : res.filePath;
+    },
+    openWith: (file) => systemFileOps.openWith(file),
+    shareFile: (file) => systemFileOps.shareFile(file),
   });
   /** Assistant text of the running turn, scanned for file paths when the turn ends. */
   private previewTextBuffers = new Map<string, string>();

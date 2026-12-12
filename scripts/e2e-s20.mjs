@@ -665,7 +665,17 @@ async function buildFixtures(cwd) {
 
 async function stubSystem(electronApp) {
   await electronApp.evaluate(({ shell, clipboard, dialog }) => {
-    globalThis.__s20 = { opened: [], shown: [], clipboard: [], confirm: [], confirmAnswer: 2 };
+    globalThis.__s20 = { opened: [], shown: [], clipboard: [], confirm: [], confirmAnswer: 2, saveTo: null, saveDialogs: [], openWith: [], shared: [] };
+    // S20-J: Save as answers with the path the test picked; Open with / Share never reach the real system.
+    dialog.showSaveDialog = async (...args) => {
+      const opts = args.length > 1 ? args[1] : args[0];
+      globalThis.__s20.saveDialogs.push(opts?.defaultPath ?? '');
+      return globalThis.__s20.saveTo ? { canceled: false, filePath: globalThis.__s20.saveTo } : { canceled: true, filePath: '' };
+    };
+    const ops = globalThis.__skeinSystemFileOps;
+    if (!ops) throw new Error('QODER_E2E system file ops hook missing');
+    ops.openWith = async (file) => void globalThis.__s20.openWith.push(file) || '';
+    ops.shareFile = async (file) => void globalThis.__s20.shared.push(file) || '';
     shell.openExternal = async (url) => void globalThis.__s20.opened.push(url);
     shell.openPath = async (p) => {
       globalThis.__s20.opened.push(p);
@@ -681,6 +691,14 @@ async function stubSystem(electronApp) {
   });
 }
 const sys = (electronApp) => electronApp.evaluate(() => globalThis.__s20);
+
+/** "Open with ▸ Default app" in the open file menu. */
+async function openDefaultFromMenu(page) {
+  await page.locator('[data-testid="file-context-menu"] [data-testid="file-menu-open-with"]').click();
+  const item = page.locator('[data-testid="file-menu-open-with-submenu"] [data-testid="file-menu-open"]');
+  await item.waitFor({ state: 'visible', timeout: 3000 });
+  await item.click();
+}
 
 async function attachViaDialog(page, electronApp, file, { alt = false } = {}) {
   await stubDialog(electronApp, [file]);
@@ -792,7 +810,7 @@ async function scenarioFileActions(ctx) {
   await chip.click({ button: 'right' });
   const menu = page.locator('[data-testid="file-context-menu"]');
   await menu.waitFor({ state: 'visible', timeout: 3000 });
-  for (const id of ['file-menu-preview', 'file-menu-open', 'file-menu-reveal', 'file-menu-copy-path', 'file-menu-copy-relative']) {
+  for (const id of ['file-menu-preview', 'file-menu-save-as', 'file-menu-add-to-chat', 'file-menu-open-with', 'file-menu-reveal', 'file-menu-copy-path', 'file-menu-copy-relative', 'file-menu-share']) {
     assert.equal(await menu.locator(`[data-testid="${id}"]`).count(), 1, `${id} in the menu`);
   }
   await shot(page, 'S20-01-file-menu.png');
@@ -803,7 +821,7 @@ async function scenarioFileActions(ctx) {
   await chip.click({ button: 'right' });
   await menu.locator('[data-testid="file-menu-reveal"]').click();
   await chip.click({ button: 'right' });
-  await menu.locator('[data-testid="file-menu-open"]').click();
+  await openDefaultFromMenu(page);
   await poll(async () => (await sys(electronApp)).opened.length === 1, { timeoutMs: 5000, label: 'open called' });
   const s = await sys(electronApp);
   assert.equal(path.resolve(s.clipboard[0]).toLowerCase(), path.resolve(report).toLowerCase(), 'Copy path');
@@ -821,7 +839,7 @@ async function scenarioFileActions(ctx) {
   await expandToolGroups(page);
   const risky = page.locator('[data-testid="tool-file-chip"]', { hasText: 'run.cmd' }).last();
   await risky.click({ button: 'right' });
-  await menu.locator('[data-testid="file-menu-open"]').click();
+  await openDefaultFromMenu(page);
   await poll(async () => (await sys(electronApp)).confirm.length === 1, { timeoutMs: 5000, label: 'confirmation shown for .cmd' });
   await sleep(300);
   assert.equal((await sys(electronApp)).opened.length, 1, 'Cancel keeps the script closed');
@@ -829,7 +847,7 @@ async function scenarioFileActions(ctx) {
     globalThis.__s20.confirmAnswer = 0;
   });
   await risky.click({ button: 'right' });
-  await menu.locator('[data-testid="file-menu-open"]').click();
+  await openDefaultFromMenu(page);
   await poll(async () => (await sys(electronApp)).opened.some((p) => p.endsWith('run.cmd')), { timeoutMs: 5000, label: 'Open after confirming' });
 
   const sid = await activeTaskId(page);
@@ -1171,6 +1189,235 @@ async function verifyContextWindowAfterRestart(ctx, page) {
 }
 
 // ---------------------------------------------------------------------------
+// J: file card + full file menu, Preview toolbar
+// ---------------------------------------------------------------------------
+async function clearComposerAttachments(page) {
+  for (let i = 0; i < 20; i++) {
+    const rm = page.locator('[data-testid="composer-attachment-remove"]').first();
+    if ((await rm.count()) === 0) return;
+    await rm.click();
+  }
+}
+
+const focusedTestId = (page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '');
+
+async function scenarioFileCardMenu(ctx) {
+  const { mainPage: page, electronApp, mock } = ctx;
+  const fx = mock.stats.fixtures;
+  log('Scenario file-card-menu: card look, full menu, keyboard, Preview, Copy path, Add to chat, Save as, Open with, Share, Esc/outside');
+  await startNewMockTask(page);
+  await clearComposerAttachments(page);
+  await attachViaDialog(page, electronApp, fx.md);
+  await sendAndWait(page, 'S20 card please', 'S16_3_MOCK_OK');
+  const card = page.locator('[data-testid="user-attachment"]', { hasText: 'notes.md' }).last();
+  await card.waitFor({ state: 'visible', timeout: 5000 });
+
+  // Look: rounded, bordered, soft shadow, type tile with its colour, "TYPE · size".
+  const look = await card.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const tile = el.querySelector('[data-testid="file-tile"]');
+    return {
+      radius: parseFloat(cs.borderTopLeftRadius),
+      border: cs.borderTopWidth,
+      shadow: cs.boxShadow,
+      tile: tile ? { w: tile.getBoundingClientRect().width, tone: tile.getAttribute('data-tone') } : null,
+      meta: el.querySelector('.file-card-meta')?.textContent ?? '',
+    };
+  });
+  assert.ok(look.radius >= 10 && look.radius <= 14, `card radius 10–14 px, got ${look.radius}`);
+  // 1 CSS px; the computed value follows the window zoom (0.8px at 125 % scaling).
+  assert.ok(parseFloat(look.border) > 0 && parseFloat(look.border) <= 1, `card border 1px, got ${look.border}`);
+  assert.notEqual(look.shadow, 'none', 'card has a soft shadow');
+  assert.ok(look.tile && look.tile.w >= 36 && look.tile.w <= 40, `type tile 36–40 px, got ${JSON.stringify(look.tile)}`);
+  assert.match(look.meta, /^MD · \d/, `"TYPE · size" line, got ${look.meta}`);
+  const restBg = await card.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await card.hover();
+  await sleep(250);
+  assert.notEqual(await card.evaluate((el) => getComputedStyle(el).backgroundColor), restBg, 'hover highlights the card');
+  assert.equal(await card.locator('[data-testid="file-card-preview"]').evaluate((el) => getComputedStyle(el).opacity), '1', 'hover reveals Preview');
+
+  // The "…" menu: groups and every item, as in the reference.
+  await card.locator('[data-testid="file-card-more"]').click();
+  const menu = page.locator('[data-testid="file-context-menu"]');
+  await menu.waitFor({ state: 'visible', timeout: 3000 });
+  const order = await menu.evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('data-testid') || c.getAttribute('role')));
+  assert.deepEqual(
+    order,
+    ['file-menu-preview', 'file-menu-save-as', 'file-menu-add-to-chat', 'file-menu-open-with', 'separator', 'file-menu-reveal', 'file-menu-copy-path', 'file-menu-copy-relative', 'separator', 'file-menu-share'],
+    'menu order and groups',
+  );
+  assert.equal(await focusedTestId(page), 'file-menu-preview', 'the menu takes focus on its first item');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focusedTestId(page), 'file-menu-save-as', 'ArrowDown');
+  await page.keyboard.press('End');
+  assert.equal(await focusedTestId(page), 'file-menu-share', 'End');
+  await page.locator('[data-testid="file-menu-open-with"]').hover();
+  const sub = page.locator('[data-testid="file-menu-open-with-submenu"]');
+  await sub.waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await sub.locator('[role="menuitem"]').count(), 2, 'Open with ▸ Default app, Choose another app…');
+  await shot(page, 'S20-10-file-card-menu.png');
+  ctx.shots.push('S20-10-file-card-menu.png');
+  // Keyboard into and out of the submenu, then Esc closes and focus goes back to "…".
+  await page.locator('[data-testid="file-menu-open-with"]').focus();
+  await page.keyboard.press('ArrowRight');
+  await poll(async () => (await focusedTestId(page)) === 'file-menu-open', { timeoutMs: 2000, label: 'ArrowRight opens the submenu' });
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await focusedTestId(page), 'file-menu-open-with', 'ArrowLeft back to the parent');
+  await page.keyboard.press('Escape');
+  await poll(async () => (await menu.count()) === 0, { timeoutMs: 2000, label: 'Esc closes the menu' });
+  assert.equal(await focusedTestId(page), 'file-card-more', 'focus returns to "…"');
+  assert.equal(await page.locator('[data-testid="preview-panel"]').count(), 0, 'Esc on the menu does not touch the Preview');
+
+  // Outside click closes.
+  await card.locator('[data-testid="file-card-more"]').click();
+  await menu.waitFor({ state: 'visible', timeout: 3000 });
+  await page.mouse.click(8, 300);
+  await poll(async () => (await menu.count()) === 0, { timeoutMs: 2000, label: 'outside click closes the menu' });
+
+  // Shift+F10 on the focused card opens it too.
+  await card.focus();
+  await page.keyboard.press('Shift+F10');
+  await menu.waitFor({ state: 'visible', timeout: 3000 });
+  await menu.locator('[data-testid="file-menu-copy-path"]').click();
+  await poll(async () => (await sys(electronApp)).clipboard.at(-1)?.toLowerCase() === path.resolve(fx.md).toLowerCase(), { timeoutMs: 3000, label: 'Copy absolute path' });
+
+  // Add to chat: a by-path chip in the composer, nothing sent.
+  const sentBefore = await page.locator('[data-testid="transcript-message"]').count();
+  await card.locator('[data-testid="file-card-more"]').click();
+  await menu.locator('[data-testid="file-menu-add-to-chat"]').click();
+  const chip = page.locator('[data-testid="composer-attachment-chip"]', { hasText: 'notes.md' });
+  await chip.waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await chip.locator('[data-testid="composer-attachment-by-path"]').count(), 1, 'added as a by-path link');
+  await sleep(500);
+  assert.equal(await page.locator('[data-testid="transcript-message"]').count(), sentBefore, 'Add to chat sends nothing');
+  await clearComposerAttachments(page);
+
+  // Save as: native dialog (stubbed) and a real copy.
+  const saveTo = path.join(FIX_DIR, 'notes-copy.md');
+  fs.rmSync(saveTo, { force: true });
+  await electronApp.evaluate((_e, p) => {
+    globalThis.__s20.saveTo = p;
+  }, saveTo);
+  await card.locator('[data-testid="file-card-more"]').click();
+  await menu.locator('[data-testid="file-menu-save-as"]').click();
+  await poll(async () => fs.existsSync(saveTo), { timeoutMs: 5000, label: 'Save as wrote the copy' });
+  assert.equal(fs.readFileSync(saveTo, 'utf8'), fs.readFileSync(fx.md, 'utf8'), 'the copy has the same content');
+  assert.match((await sys(electronApp)).saveDialogs.at(-1), /notes\.md$/, 'the dialog suggests the file name');
+
+  // Open with ▸ Choose another app…, Share…
+  await card.locator('[data-testid="file-card-more"]').click();
+  await page.locator('[data-testid="file-menu-open-with"]').click();
+  await page.locator('[data-testid="file-menu-open-chooser"]').click();
+  await card.locator('[data-testid="file-card-more"]').click();
+  await menu.locator('[data-testid="file-menu-share"]').click();
+  await poll(async () => {
+    const st = await sys(electronApp);
+    return st.openWith.length === 1 && st.shared.length === 1;
+  }, { timeoutMs: 3000, label: 'Open with and Share reached the system' });
+
+  // Preview in right sidebar.
+  await card.locator('[data-testid="file-card-more"]').click();
+  await menu.locator('[data-testid="file-menu-preview"]').click();
+  await waitPreview(page, 'notes.md');
+  await page.keyboard.press('Escape');
+  await poll(async () => (await page.locator('[data-testid="preview-panel"]').count()) === 0, { timeoutMs: 3000, label: 'Esc closes preview' });
+
+  log('Scenario file-card-menu PASS');
+}
+
+async function scenarioPreviewToolbar(ctx) {
+  const { mainPage: page, electronApp, mock } = ctx;
+  const fx = mock.stats.fixtures;
+  log('Scenario preview-toolbar: image zoom/rotate/fit, code wrap/lines, markdown TOC, PDF pages, overflow, tabs');
+  await startNewMockTask(page);
+  await clearComposerAttachments(page);
+  await openFromChip(page, electronApp, fx.png);
+  const toolbar = page.locator('[data-testid="preview-toolbar"]');
+  await toolbar.waitFor({ state: 'visible', timeout: 5000 });
+  const box = page.locator('[data-testid="preview-image-box"]');
+  await poll(async () => (await page.locator('[data-testid="preview-dimensions"]').innerText().catch(() => '')).includes('320 × 200'), { timeoutMs: 5000, label: 'image dimensions' });
+  await page.locator('[data-testid="preview-zoom-in"]').click();
+  await page.locator('[data-testid="preview-zoom-in"]').click();
+  assert.ok(Number(await box.getAttribute('data-scale')) > 1.5, 'zoom in');
+  await page.locator('[data-testid="preview-zoom-out"]').click();
+  assert.ok(Math.abs(Number(await box.getAttribute('data-scale')) - 1.25) < 0.01, 'zoom out');
+  await page.locator('[data-testid="preview-zoom-actual"]').click();
+  await poll(async () => (await page.locator('[data-testid="preview-zoom-level"]').innerText()) === '100%', { timeoutMs: 2000, label: '1:1 shows 100%' });
+  await page.locator('[data-testid="preview-rotate"]').click();
+  assert.equal(await box.getAttribute('data-rotation'), '90', 'rotate 90°');
+  // Shortcuts while the panel has focus.
+  await page.locator('[data-testid="preview-rotate"]').focus();
+  await page.keyboard.press('0');
+  assert.equal(Number(await box.getAttribute('data-scale')), 1, '0 fits');
+  await page.keyboard.press('r');
+  assert.equal(await box.getAttribute('data-rotation'), '180', 'R rotates');
+  for (const id of ['preview-zoom-in', 'preview-zoom-out', 'preview-zoom-fit', 'preview-zoom-actual', 'preview-rotate']) {
+    assert.ok((await page.locator(`[data-testid="${id}"]`).getAttribute('title'))?.length > 2, `${id} has a tooltip`);
+  }
+  await shot(page, 'S20-11-preview-toolbar.png');
+  ctx.shots.push('S20-11-preview-toolbar.png');
+
+  // Code: wrap and line numbers.
+  await openFromChip(page, electronApp, fx.ts);
+  const code = page.locator('[data-testid="preview-code"]');
+  await code.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await code.getAttribute('data-line-numbers'), 'true', 'line numbers on by default');
+  await page.locator('[data-testid="preview-wrap"]').click();
+  assert.equal(await code.getAttribute('data-wrap'), 'true', 'wrap toggles');
+  await page.locator('[data-testid="preview-line-numbers"]').click();
+  assert.equal(await code.getAttribute('data-line-numbers'), 'false', 'line numbers toggle');
+  await page.locator('[data-testid="preview-copy-content"]').click();
+  await poll(async () => ((await sys(electronApp)).clipboard.at(-1) ?? '').includes('S20_CODE_LINE'), { timeoutMs: 3000, label: 'Copy content' });
+
+  // Markdown: contents and source.
+  await openFromChip(page, electronApp, fx.md);
+  await page.locator('[data-testid="preview-markdown"]').waitFor({ state: 'visible', timeout: 5000 });
+  const toc = page.locator('[data-testid="preview-toc"] button');
+  assert.ok((await toc.count()) >= 1, 'Markdown contents list');
+  await page.locator('[data-testid="preview-md-source"]').click();
+  await page.locator('[data-testid="preview-code"][data-language="markdown"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="preview-md-source"]').click();
+
+  // PDF: pages and zoom through the viewer parameters.
+  await openFromChip(page, electronApp, fx.pdf);
+  await poll(async () => /\/ \d+/.test(await page.locator('[data-testid="preview-pdf-pages"]').innerText()), { timeoutMs: 5000, label: 'PDF page count' });
+  await page.locator('[data-testid="preview-pdf-zoom-in"]').click();
+  assert.match(await page.locator('[data-testid="preview-pdf"]').getAttribute('src'), /#page=1&zoom=125$/, 'zoom goes to the viewer');
+  await page.locator('[data-testid="preview-pdf-fit"]').click();
+  assert.match(await page.locator('[data-testid="preview-pdf"]').getAttribute('src'), /#page=1&view=FitH$/, 'fit width');
+
+  // Overflow: every item, then Close others / Close all.
+  await page.locator('[data-testid="preview-more"]').click();
+  const over = page.locator('[data-testid="preview-overflow-menu"]');
+  await over.waitFor({ state: 'visible', timeout: 3000 });
+  const items = await over.locator('[role="menuitem"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  assert.deepEqual(items, [
+    'preview-more-save-as',
+    'preview-more-share',
+    'preview-more-copy-content',
+    'preview-more-copy-relative',
+    'preview-more-open-with',
+    'preview-more-fullscreen',
+    'preview-more-close-others',
+    'preview-more-close-all',
+  ]);
+  assert.equal(await over.locator('[data-testid="preview-more-copy-content"]').getAttribute('aria-disabled'), 'true', 'PDF has no text content to copy');
+  await page.keyboard.press('Escape');
+  await poll(async () => (await over.count()) === 0, { timeoutMs: 2000, label: 'Esc closes the overflow' });
+  assert.equal(await page.locator('[data-testid="preview-panel"]').count(), 1, 'Esc on the overflow keeps the panel');
+  const tabs = page.locator('[data-testid="preview-tab"]');
+  assert.ok((await tabs.count()) >= 3, 'several tabs open');
+  await page.locator('[data-testid="preview-more"]').click();
+  await over.locator('[data-testid="preview-more-close-others"]').click();
+  assert.equal(await tabs.count(), 1, 'Close others keeps the active tab');
+  await page.locator('[data-testid="preview-more"]').click();
+  await over.locator('[data-testid="preview-more-close-all"]').click();
+  await poll(async () => (await page.locator('[data-testid="preview-panel"]').count()) === 0, { timeoutMs: 2000, label: 'Close all' });
+  await clearComposerAttachments(page);
+  log('Scenario preview-toolbar PASS');
+}
+
+// ---------------------------------------------------------------------------
 // H: streaming budget
 // ---------------------------------------------------------------------------
 async function scenarioPerfStream(ctx) {
@@ -1234,6 +1481,8 @@ const SCENARIOS = [
   { id: 'preview-tabs-esc', run: scenarioPreviewTabsEsc, verifyAfterRestart: verifyPreviewAfterRestart },
   { id: 'subagent-badges', run: scenarioSubagentBadges },
   { id: 'context-window', run: scenarioContextWindow, verifyAfterRestart: verifyContextWindowAfterRestart },
+  { id: 'file-card-menu', run: scenarioFileCardMenu },
+  { id: 'preview-toolbar', run: scenarioPreviewToolbar },
   { id: 'perf-stream', run: scenarioPerfStream },
 ];
 

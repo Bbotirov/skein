@@ -27,6 +27,9 @@ function makeHost(over: Partial<ConstructorParameters<typeof PreviewHost>[0]> = 
     openPath: vi.fn(async () => ''),
     showItemInFolder: vi.fn(),
     writeClipboard: vi.fn(),
+    saveDialog: vi.fn(async (_name: string): Promise<string | null> => null),
+    openWith: vi.fn(async () => ''),
+    shareFile: vi.fn(async () => ''),
     now: () => clock,
     ...over,
   };
@@ -114,5 +117,30 @@ describe('qoderBridge/previewHost', () => {
     expect(deps.openPath).toHaveBeenCalledTimes(1);
     expect((await host.fileAction('s1', exeFile, 'copyRelativePath')).ok).toBe(false);
     expect((await host.fileAction('s1', outsideFile, 'copyPath')).ok).toBe(false);
+  });
+
+  it('S20-J: Save as copies the file, Open with / Share go to the system, Copy content reads text only', async () => {
+    const dest = path.join(root, 'saved-copy.ts');
+    const { host, deps } = makeHost({ saveDialog: vi.fn(async () => dest) });
+    expect(await host.fileAction('s1', codeFile, 'saveAs')).toEqual({ ok: true, text: dest });
+    expect(fs.readFileSync(dest, 'utf8')).toBe('export const answer = 42;\n');
+    expect(deps.saveDialog).toHaveBeenCalledWith('main.ts');
+
+    const cancelled = makeHost();
+    expect(await cancelled.host.fileAction('s1', codeFile, 'saveAs')).toEqual({ ok: false, cancelled: true });
+
+    expect(await host.fileAction('s1', codeFile, 'openWith')).toEqual({ ok: true });
+    expect(deps.openWith).toHaveBeenCalledWith(codeFile);
+    expect(await host.fileAction('s1', codeFile, 'share')).toEqual({ ok: true, text: codeFile });
+    expect(deps.shareFile).toHaveBeenCalledWith(codeFile);
+
+    expect(await host.fileAction('s1', codeFile, 'copyContent')).toMatchObject({ ok: true });
+    expect(deps.writeClipboard).toHaveBeenLastCalledWith('export const answer = 42;\n');
+    const png = path.join(cwd, 'pic.png');
+    fs.writeFileSync(png, 'x');
+    expect(await host.fileAction('s1', png, 'copyContent')).toMatchObject({ ok: false });
+    // Paths the task does not show are refused before any system call.
+    expect(await host.fileAction('s1', outsideFile, 'share')).toMatchObject({ ok: false });
+    expect(deps.shareFile).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { hasTextContent } from '../shared/fileMenu';
 import {
   PREVIEW_GRANT_TTL_MS,
   PREVIEW_SCHEME,
+  PREVIEW_TEXT_LIMIT_BYTES,
   classifyFile,
   needsOpenConfirmation,
   extractAbsolutePaths,
@@ -38,6 +40,12 @@ export interface PreviewHostDeps {
   openPath: (file: string) => Promise<string>;
   showItemInFolder: (file: string) => void;
   writeClipboard: (text: string) => void;
+  /** S20-J: native save dialog; null when cancelled. */
+  saveDialog: (defaultName: string) => Promise<string | null>;
+  /** S20-J: the system "Open with" chooser; '' or an error. */
+  openWith: (file: string) => Promise<string>;
+  /** S20-J: the file on the clipboard as a file; '' or an error. */
+  shareFile: (file: string) => Promise<string>;
   now?: () => number;
 }
 
@@ -271,6 +279,29 @@ export class PreviewHost {
         if (!rel) return { ok: false, error: 'The file is outside the task folder' };
         this.deps.writeClipboard(rel);
         return { ok: true, text: rel };
+      }
+      case 'saveAs': {
+        const dest = await this.deps.saveDialog(path.basename(file));
+        if (!dest) return { ok: false, cancelled: true };
+        if (normKey(dest) === normKey(file)) return { ok: true, text: file };
+        await fs.promises.copyFile(file, dest);
+        return { ok: true, text: dest };
+      }
+      case 'openWith': {
+        const error = await this.deps.openWith(file);
+        return error ? { ok: false, error } : { ok: true };
+      }
+      case 'share': {
+        const error = await this.deps.shareFile(file);
+        return error ? { ok: false, error } : { ok: true, text: file };
+      }
+      case 'copyContent': {
+        if (!hasTextContent(path.basename(file))) return { ok: false, error: 'Only text files can be copied as text' };
+        const st = await fs.promises.stat(file);
+        if (st.size > PREVIEW_TEXT_LIMIT_BYTES) return { ok: false, error: 'The file is too large to copy as text' };
+        const text = await fs.promises.readFile(file, 'utf8');
+        this.deps.writeClipboard(text);
+        return { ok: true, text: `${text.length} chars` };
       }
       default:
         return { ok: false, error: `Unknown file action ${String(action)}` };

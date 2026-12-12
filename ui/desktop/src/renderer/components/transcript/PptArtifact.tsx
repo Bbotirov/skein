@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FileMoreButton, FileTypeTile } from '../files/FileCard';
 import { fileSurfaceProps } from '../../store/previewStore';
-import { ExternalLink, FolderOpen, Presentation } from 'lucide-react';
+import { ExternalLink, FolderOpen } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import { useSessionStore } from '../../store/sessionStore';
 import { useAppStore } from '../../store/appStore';
@@ -45,7 +46,7 @@ export function PptArtifacts({ tools }: { tools: ToolCallItem[] }) {
         const name = deck!.file.split(/[\\/]/).pop() ?? deck!.file;
         return (
           <div key={id} className="ppt-artifact" data-testid="ppt-artifact" data-file={deck!.file}>
-            <Presentation size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+            <FileTypeTile name={name} size={36} />
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
               <span data-testid="ppt-artifact-name" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} {...fileSurfaceProps(deck!.file, name, undefined, { clickToPreview: false })}>{name}</span>
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -79,6 +80,7 @@ export function PptArtifacts({ tools }: { tools: ToolCallItem[] }) {
                 </button>
               </>
             )}
+            <FileMoreButton path={deck!.file} name={name} />
           </div>
         );
       })}

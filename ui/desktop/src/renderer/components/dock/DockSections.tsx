@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, Feather, FileText, Globe, Paperclip, Sparkles, Wrench } from 'lucide-react';
+import { ChevronDown, ChevronRight, Feather, Globe, Sparkles, Wrench } from 'lucide-react';
 import type { TranscriptMessage } from '../../../shared/chat';
 import type { McpServerStatus } from '../../../shared/mcp';
 import { recapSummaryLines, type TaskRecap } from '../../../shared/recap';
 import { formatGoalProgress, type TaskGoal } from '../../../shared/goal';
 import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
 import { isPreviewable } from '../../../shared/filePreview';
+import { FileMoreButton, FileTypeTile } from '../files/FileCard';
 import { fileSurfaceProps, usePreviewStore } from '../../store/previewStore';
 import {
   collectArtifacts,
@@ -263,6 +264,7 @@ function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; te
   const [missing, setMissing] = useState(false);
   const previewable = isPreviewable(file.name);
   return (
+    <div className="file-row-wrap">
     <button
       type="button"
       data-testid={testId}
@@ -302,6 +304,8 @@ function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; te
       <span style={{ ...ellipsis, flex: 1 }}>{file.name}</span>
       <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{formatClock(file.at)}</span>
     </button>
+    <FileMoreButton path={file.path} name={file.name} small />
+    </div>
   );
 }
 
@@ -319,7 +323,7 @@ export function SourcesSection({ messages, cwd, collapsed, onToggle }: SectionPr
               key={f.path}
               file={f}
               testId="right-dock-source-item"
-              icon={f.origin === 'attached' ? <Paperclip size={12} style={{ color: 'var(--text-muted)' }} /> : <FileText size={12} style={{ color: 'var(--text-muted)' }} />}
+              icon={<FileTypeTile name={f.name} size={20} />}
             />
           ))}
         </div>
@@ -338,7 +342,7 @@ export function ArtifactsSection({ messages, cwd, collapsed, onToggle }: Section
       {!collapsed && files.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {files.map((f) => (
-            <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileText size={12} style={{ color: 'var(--accent)' }} />} />
+            <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileTypeTile name={f.name} size={20} />} />
           ))}
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FileMoreButton, FileTypeTile } from './files/FileCard';
 import { fileSurfaceProps, usePreviewStore } from '../store/previewStore';
 import {
   ChevronDown,
@@ -183,6 +184,7 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
     const isOpen = expanded.has(entry.rel);
     return (
       <div key={entry.rel}>
+        <div className="file-row-wrap">
         <button
           type="button"
           className="files-row"
@@ -199,9 +201,11 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
           <span className="files-row-chevron">
             {isDir && !flat ? isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : null}
           </span>
-          <span className="files-row-icon">{entryIcon(entry, isOpen)}</span>
+          <span className="files-row-icon">{isDir ? entryIcon(entry, isOpen) : <FileTypeTile name={entry.name} size={18} />}</span>
           <span className="files-row-name">{flat ? entry.rel : entry.name}</span>
         </button>
+        {!isDir && <FileMoreButton path={absOf(entry.rel)} name={entry.name} small />}
+        </div>
         {isDir && !flat && isOpen && (
           <div>
             {(children[entry.rel] ?? []).map((c) => renderRow(c, depth + 1))}

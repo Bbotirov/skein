@@ -15,7 +15,14 @@ export const STREAMING_HIGHLIGHT_DELAY_MS = 300;
  * `pending`: the fence is not closed yet (still streaming): plain <pre>, no Shiki.
  * `streaming`: the message is streaming: Shiki runs once the code has been stable for 300 ms.
  */
-export const CodeBlock: React.FC<{ code: string; lang?: string; pending?: boolean; streaming?: boolean }> = ({ code, lang, pending = false, streaming = false }) => {
+export const CodeBlock: React.FC<{
+  code: string;
+  lang?: string;
+  pending?: boolean;
+  streaming?: boolean;
+  /** S20-J Preview: no header or frame (the panel toolbar copies), one `.line` per line so line numbers work for plain text too. */
+  bare?: boolean;
+}> = ({ code, lang, pending = false, streaming = false, bare = false }) => {
   const { t } = useTranslation();
   const themeMode = useSettingsStore((s) => s.settings.appearance.themeMode);
   const [copied, setCopied] = useState(false);
@@ -58,13 +65,14 @@ export const CodeBlock: React.FC<{ code: string; lang?: string; pending?: boolea
   return (
     <div
       style={{
-        margin: '10px 0',
+        margin: bare ? 0 : '10px 0',
         borderRadius: 10,
         border: '1px solid var(--border-subtle)',
         background: 'var(--bg-code)',
         overflow: 'hidden',
       }}
     >
+      {!bare && (
       <div
         style={{
           height: 32,
@@ -95,6 +103,7 @@ export const CodeBlock: React.FC<{ code: string; lang?: string; pending?: boolea
           <span>{copied ? t('transcript.copied') : t('transcript.copyCode')}</span>
         </button>
       </div>
+      )}
 
       {highlightedHtml ? (
         <div
@@ -122,7 +131,16 @@ export const CodeBlock: React.FC<{ code: string; lang?: string; pending?: boolea
             color: 'var(--text-primary)',
           }}
         >
-          <code>{code}</code>
+          <code>
+            {bare
+              ? code.split('\n').map((line, i, all) => (
+                  <React.Fragment key={i}>
+                    <span className="line">{line}</span>
+                    {i < all.length - 1 ? '\n' : null}
+                  </React.Fragment>
+                ))
+              : code}
+          </code>
         </pre>
       )}
     </div>

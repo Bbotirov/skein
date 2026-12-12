@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { PREVIEW_MAX_TABS, isPreviewable, type FileActionKind, type PreviewGrant } from '../../shared/filePreview';
+import i18n from '../i18n';
 import { useAppStore } from './appStore';
 import { useSessionStore } from './sessionStore';
 
@@ -16,6 +17,10 @@ export interface FileMenuTarget {
   sessionId: string;
   path: string;
   name: string;
+  /** x is the menu's right edge (opened from a "…" button). */
+  alignRight?: boolean;
+  /** Focus goes back here when the menu closes with Esc. */
+  returnFocus?: HTMLElement | null;
 }
 
 interface PreviewState {
@@ -31,6 +36,8 @@ interface PreviewState {
   openPreview: (path: string, sessionId?: string) => Promise<boolean>;
   activate: (grantId: string) => void;
   closeTab: (grantId: string) => void;
+  /** S20-J: overflow "Close others". */
+  closeOthers: (grantId: string) => void;
   closePanel: () => void;
   reloadTab: (grantId: string) => Promise<void>;
   setFloatingOpen: (open: boolean) => void;
@@ -104,6 +111,12 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
     }));
   },
 
+  closeOthers: (grantId) => {
+    const keep = get().tabs.filter((t) => t.grant.grantId === grantId);
+    for (const t of get().tabs) if (t.grant.grantId !== grantId) void window.qoder.preview.revoke(t.grant.grantId);
+    if (keep.length > 0) set({ tabs: keep, activeGrantId: grantId });
+  },
+
   closePanel: () => {
     const { tabs, returnTo } = get();
     for (const t of tabs) void window.qoder.preview.revoke(t.grant.grantId);
@@ -134,15 +147,49 @@ export async function runFileAction(path: string, action: FileActionKind, sessio
     const res = await window.qoder.preview.fileAction(sid, path, action);
     if (res.cancelled) return false;
     if (!res.ok) {
-      toast(res.error ?? 'Could not open the file', 'error');
+      toast(res.error ?? i18n.t('fileMenu.failed'), 'error');
       return false;
     }
-    if (action === 'copyPath' || action === 'copyRelativePath') toast(`Copied: ${res.text ?? ''}`, 'success');
+    const done: Partial<Record<FileActionKind, string>> = {
+      copyPath: i18n.t('fileMenu.toast.copied', { text: res.text ?? '' }),
+      copyRelativePath: i18n.t('fileMenu.toast.copied', { text: res.text ?? '' }),
+      copyContent: i18n.t('fileMenu.toast.contentCopied'),
+      saveAs: i18n.t('fileMenu.toast.saved', { path: res.text ?? '' }),
+      share: i18n.t('fileMenu.toast.shared'),
+    };
+    if (done[action]) toast(done[action]!, 'success');
     return true;
   } catch (err) {
     toast(cleanError(err), 'error');
     return false;
   }
+}
+
+/** The composer is on screen and can take a file. */
+export function composerAvailable(): boolean {
+  return typeof document !== 'undefined' && Boolean(document.querySelector('[data-testid="composer-drop-zone"] textarea'));
+}
+
+/**
+ * S20-J "Add to chat": the file goes into the composer as a by-path chip (a link the agent reads
+ * with its tools), nothing is sent.
+ */
+export function addFileToChat(path: string, name?: string): boolean {
+  const fileName = name || path.replace(/\\/g, '/').split('/').pop() || path;
+  const toast = useAppStore.getState().pushToast;
+  const res = useSessionStore.getState().addComposerAttachments([{ name: fileName, path, kind: 'file', byPath: true }]);
+  if (res.skippedDuplicates.length > 0) {
+    toast(i18n.t('fileMenu.toast.alreadyInChat', { name: fileName }), 'info');
+    return false;
+  }
+  const skipped = [...res.skippedOversize, ...res.skippedCountLimit, ...res.skippedTotalSize];
+  if (skipped.length > 0) {
+    toast(i18n.t('attachPlus.skipped', { names: skipped.join(', ') }), 'error');
+    return false;
+  }
+  toast(i18n.t('fileMenu.toast.addedToChat', { name: fileName }), 'success');
+  document.querySelector<HTMLTextAreaElement>('[data-testid="composer-drop-zone"] textarea')?.focus({ preventScroll: true });
+  return true;
 }
 
 /**
@@ -161,7 +208,8 @@ export function fileSurfaceProps(path: string | undefined, name?: string, sessio
   if (!path) return {};
   const fileName = name || path.replace(/\\/g, '/').split('/').pop() || path;
   const preview = opts.clickToPreview !== false && isPreviewable(fileName);
-  const openMenuAt = (x: number, y: number) => usePreviewStore.getState().openFileMenu({ x, y, path, name: fileName, sessionId });
+  const openMenuAt = (x: number, y: number, returnFocus?: HTMLElement | null) =>
+    usePreviewStore.getState().openFileMenu({ x, y, path, name: fileName, sessionId, returnFocus });
   return {
     'data-file-path': path,
     // Keyboard: Tab reaches the file, Enter previews it, the menu key or Shift+F10 opens its menu.
@@ -176,7 +224,7 @@ export function fileSurfaceProps(path: string | undefined, name?: string, sessio
         e.preventDefault();
         e.stopPropagation();
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        openMenuAt(r.left, r.bottom);
+        openMenuAt(r.left, r.bottom, e.currentTarget as HTMLElement);
       } else if (e.key === 'Enter' && preview) {
         e.preventDefault();
         e.stopPropagation();

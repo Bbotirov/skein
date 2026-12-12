@@ -1,8 +1,8 @@
 import React from 'react';
-import { File } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { MessageAttachment } from '../../../shared/chat';
 import { fileSurfaceProps } from '../../store/previewStore';
+import { FileCard } from '../files/FileCard';
 
 export interface UserMessageProps {
   text: string;
@@ -26,32 +26,21 @@ export const UserMessage: React.FC<UserMessageProps> = ({ text, attachments }) =
                 style={{ maxWidth: 160, maxHeight: 110, borderRadius: 8, border: '1px solid var(--border-default)', cursor: att.path ? 'zoom-in' : undefined }}
               />
             ) : (
-              <span
+              <FileCard
                 key={att.id}
-                data-testid="user-attachment"
-                title={att.path}
-                {...fileSurfaceProps(att.kind === 'folder' ? undefined : att.path, att.name)}
-                style={{
-                  cursor: att.path && att.kind !== 'folder' ? 'pointer' : undefined,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  padding: '3px 8px',
-                  borderRadius: 7,
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: 12,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <File size={12} />
-                <span>{att.name}</span>
-                {att.byPath && (
-                  <span data-testid="user-attachment-by-path" style={{ fontSize: 10, color: 'var(--text-faint)' }}>
-                    {t('attachPlus.byPath')}
-                  </span>
-                )}
-              </span>
+                testId="user-attachment"
+                path={att.kind === 'folder' ? undefined : att.path}
+                name={att.name}
+                size={att.size}
+                isFolder={att.kind === 'folder'}
+                badge={
+                  att.byPath ? (
+                    <span className="file-card-badge" data-testid="user-attachment-by-path">
+                      {t('attachPlus.byPath')}
+                    </span>
+                  ) : undefined
+                }
+              />
             ),
           )}
         </div>

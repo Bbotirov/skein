@@ -23,13 +23,25 @@ export interface PreviewGrant {
   needsOpenConfirmation: boolean;
 }
 
-export type FileActionKind = 'open' | 'reveal' | 'copyPath' | 'copyRelativePath';
+export type FileActionKind =
+  | 'open'
+  | 'reveal'
+  | 'copyPath'
+  | 'copyRelativePath'
+  /** S20-J: native save dialog, then a copy of the file. */
+  | 'saveAs'
+  /** S20-J: the system "Open with" chooser. */
+  | 'openWith'
+  /** S20-J: the file itself on the clipboard, ready to paste into a chat, mail or folder. */
+  | 'share'
+  /** S20-J: text content of a text/code/markdown file on the clipboard. */
+  | 'copyContent';
 
 export interface FileActionResult {
   ok: boolean;
   /** open: the user declined the confirmation. */
   cancelled?: boolean;
-  /** copy*: the copied text. */
+  /** copy*: the copied text; saveAs: the saved copy's path. */
   text?: string;
   error?: string;
 }
