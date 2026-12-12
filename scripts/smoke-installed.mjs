@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { addModelViaUi, openSettingsModels } from './lib/add-model.mjs';
+import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const DESKTOP = path.join(REPO, 'ui', 'desktop');
@@ -145,6 +146,7 @@ async function shot(page, name) {
 }
 
 async function main() {
+  const shortcutHygiene = startShortcutHygiene('SMOKE');
   assert.ok(fs.existsSync(SETUP), `installer not found: ${SETUP}`);
   assert.equal(skeinProcesses().length, 0, 'no Skein.exe / goose.exe may run before the smoke test');
   const report = { setup: path.basename(SETUP), setupBytes: fs.statSync(SETUP).size, freshUserData: !fs.existsSync(USER_DATA), runs: [] };
@@ -329,6 +331,7 @@ async function main() {
   assert.equal(leaks.length, 0, `API key found in plain text under %APPDATA%\\Skein: ${leaks.map((f) => path.relative(USER_DATA, f)).join(', ')}`);
   fs.writeFileSync(REPORT, `${JSON.stringify(report, null, 1)}\n`, 'utf8');
   log(`budgets ${JSON.stringify(report.budgets)}`);
+  shortcutHygiene.check();
   log(`report → ${REPORT}`);
   if (!Object.values(report.budgets).every((b) => b.ok)) process.exitCode = 1;
 }

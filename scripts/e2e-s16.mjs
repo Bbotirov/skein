@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { addModelViaUi } from './lib/add-model.mjs';
+import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -498,6 +499,7 @@ async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
 }
 
 async function main() {
+  const shortcutHygiene = startShortcutHygiene('S16-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
   assert.ok(
     Boolean(process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim().length > 0),
@@ -845,6 +847,7 @@ async function main() {
   }
 
   fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s16'), { recursive: true, force: true });
+  shortcutHygiene.check();
   console.log('[S16-E2E] ALL 5 SCENARIOS AND HYGIENE CHECKS PASSED (0 errors, clean exit).');
 }
 

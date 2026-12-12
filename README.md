@@ -92,7 +92,10 @@ pnpm run test:s16-3-2-e2e
 pnpm run test:s16-3-3-e2e
 pnpm run test:s16-4-e2e
 pnpm run test:s17-e2e
+pnpm run test:s18-e2e
 ```
+
+Все E2E-наборы проверяют гигиену ярлыков (`scripts/lib/shortcut-hygiene.mjs`). Причина: dev-запуск Electron, показавший уведомление Windows, создаёт `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Electron.lnk` (AUMID `com.bbotirov.skein.dev`, цель `ui\node_modules\electron\dist\electron.exe`). Через этот ярлык Windows потом активирует Electron, и рядом со Skein открывается пустое окно (инцидент 2026-12-12). Набор снимает список ярлыков Start Menu и панели задач до прогона, после прогона удаляет созданный им `Electron.lnk` (и при падении тоже) и падает, если остался любой другой новый ярлык. В установленной сборке AUMID другой (`com.bbotirov.skein`), ярлык создаёт установщик и убирает деинсталлятор.
 
 Состояние и отчёты: [STATUS.md](./STATUS.md), [docs/S17-REPORT.md](./docs/S17-REPORT.md), [docs/PERF.md](./docs/PERF.md).
 

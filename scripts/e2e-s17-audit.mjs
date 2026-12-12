@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
+import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -819,6 +820,7 @@ function screens(ctx) {
 }
 
 async function main() {
+  const shortcutHygiene = startShortcutHygiene('S17-AUDIT');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
   fs.mkdirSync(GOOSE_ROOT, { recursive: true });
   fs.mkdirSync(USER_DATA_DIR, { recursive: true });
@@ -908,6 +910,7 @@ async function main() {
   for (const r of results.filter((x) => ['NO-EFFECT', 'click-error', 'unstable'].includes(x.outcome))) log(`  ${r.outcome}: [${r.screen}] ${r.label} ${r.testid ? `(${r.testid})` : ''} ${r.clickError ?? ''}`);
   if (!process.env.S17_KEEP_TMP) fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s17-audit'), { recursive: true, force: true });
   log(`report: ${REPORT}`);
+  shortcutHygiene.check();
 }
 
 main().catch((err) => {

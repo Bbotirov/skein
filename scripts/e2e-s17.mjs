@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
+import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -823,6 +824,7 @@ function runDirProcesses() {
 }
 
 async function main() {
+  const shortcutHygiene = startShortcutHygiene('S17-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
   fs.mkdirSync(SHOTS_DIR, { recursive: true });
   fs.mkdirSync(GOOSE_ROOT, { recursive: true });
@@ -894,6 +896,7 @@ async function main() {
   log('perf', JSON.stringify(summary));
   if (process.env.S17_PERF_OUT) fs.appendFileSync(process.env.S17_PERF_OUT, `${JSON.stringify(summary)}\n`);
   if (!process.env.S17_KEEP_TMP) fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s17'), { recursive: true, force: true });
+  shortcutHygiene.check();
   log(`ALL ${selected.length} SCENARIOS + ${CYCLES} START/STOP CYCLES + HYGIENE PASSED (0 errors, clean exit).`);
   for (const f of ctx.shots) log('shot:', f);
 }
