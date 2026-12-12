@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Minimize2 } from 'lucide-react';
 import type { TranscriptMessage } from '../../../shared/chat';
+import { autoCompactAt, formatTokensShort } from '../../../shared/models';
 import type { SkillDescriptor } from '../../../shared/knowledge';
 import type { McpServerStatus } from '../../../shared/mcp';
 import { skillNameOf, collectTaskTools } from '../dock/taskInsights';
@@ -114,6 +115,9 @@ export function ContextPopover({ percent, windowTokens, messages, cwd, systemPro
             <span style={{ minWidth: 42, textAlign: 'right', color: 'var(--text-muted)' }}>{r.percent}%</span>
           </div>
         ))}
+      </div>
+      <div data-testid="context-popover-window" data-window={windowTokens} style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+        {formatTokensShort(windowTokens)} · {t('contextPopover.autoCompact', { tokens: formatTokensShort(autoCompactAt(windowTokens)) })}
       </div>
       <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
         {t('contextPopover.footnote', { used: formatTokens(breakdown.usedTokens), total: formatTokens(breakdown.windowTokens) })}

@@ -452,6 +452,8 @@ const qoderAPI: QoderApi = {
     deleteProvider: (providerId) => ipcRenderer.invoke(IPC_CHANNELS.MODELS_DELETE_PROVIDER, providerId),
     saveOverrides: (overrides: Record<string, ModelOverride>) =>
       ipcRenderer.invoke(IPC_CHANNELS.MODELS_SAVE_OVERRIDES, overrides),
+    setContextWindows: (windows: Record<string, number>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MODELS_SET_CONTEXT_WINDOWS, windows),
   },
   sessions: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST),

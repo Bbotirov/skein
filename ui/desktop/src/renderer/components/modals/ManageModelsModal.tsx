@@ -1,34 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Info, Boxes, Plus, HelpCircle } from 'lucide-react';
-import {
-  EFFORT_LABELS,
-  formatContextMark,
-  type ModelDescriptor,
-} from '../../../shared/models';
+import { EFFORT_LABELS, normalizeContextWindow, type ModelDescriptor } from '../../../shared/models';
 import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
 import { hostOf } from '../../../shared/modelEndpoint';
 import { useAppStore } from '../../store/appStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { ModelBrandIcon } from '../ModelBrandIcon';
 import { Toggle } from '../Toggle';
-
-const CONTEXT_STEPS = [200000, 400000, 1000000] as const;
-
-function nearestStepIndex(value: number, maxWindow: number): number {
-  const allowed = CONTEXT_STEPS.filter((v) => v <= maxWindow);
-  if (allowed.length === 0) return 0;
-  let bestIdx = 0;
-  let bestDiff = Math.abs(allowed[0] - value);
-  for (let i = 1; i < allowed.length; i++) {
-    const diff = Math.abs(allowed[i] - value);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestIdx = i;
-    }
-  }
-  return bestIdx;
-}
+import { ContextWindowField } from './ContextWindowField';
 
 export const ManageModelsModal: React.FC = () => {
   const { t } = useTranslation();
@@ -50,7 +30,7 @@ export const ManageModelsModal: React.FC = () => {
         providerColor: '#73CD94',
         isDefault: false,
         rateLabel: 'BYOK',
-        maxContextWindow: cm.maxContextWindow ?? Math.max(cm.contextWindow, 200000),
+        maxContextWindow: normalizeContextWindow(cm.contextWindow),
         defaultContextWindow: cm.contextWindow,
         supportsThinking: hasThinking,
         defaultThinking: hasThinking,
@@ -70,13 +50,15 @@ export const ManageModelsModal: React.FC = () => {
         thinking: m.supportsThinking ? (existing?.thinking ?? m.defaultThinking) : false,
         thinkingEffort: m.supportsThinking ? (existing?.thinkingEffort ?? m.defaultEffort) : null,
         visible: existing?.visible ?? true,
-        contextWindow: Math.min(m.maxContextWindow, existing?.contextWindow ?? m.defaultContextWindow),
+        // S20-I: the window lives on the model (goose's context_limit), not in UI overrides.
+        contextWindow: m.defaultContextWindow,
       };
     }
     return map;
   };
 
   const [draft, setDraft] = useState<Record<string, ModelOverride>>(buildInitialDraft);
+  const invalidContext = Object.values(draft).some((r) => !r.contextWindow);
 
   useEffect(() => {
     setDraft(buildInitialDraft());
@@ -97,8 +79,13 @@ export const ManageModelsModal: React.FC = () => {
     setSaving(true);
     try {
       await window.qoder.models.saveOverrides(draft);
+      await window.qoder.models.setContextWindows(
+        Object.fromEntries(Object.entries(draft).map(([id, r]) => [id, r.contextWindow])),
+      );
       pushToast('Model settings saved');
       setOpenModal('none');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
     } finally {
       setSaving(false);
     }
@@ -211,22 +198,6 @@ export const ManageModelsModal: React.FC = () => {
                     visible: true,
                     contextWindow: model.defaultContextWindow,
                   };
-                  const allowedSteps = CONTEXT_STEPS.filter((v) => v <= model.maxContextWindow);
-                  const stepIdx = nearestStepIndex(row.contextWindow, model.maxContextWindow);
-                  const maxIdx = Math.max(1, allowedSteps.length - 1);
-                  const fillPct =
-                    allowedSteps.length <= 1
-                      ? 100
-                      : allowedSteps.length === 2
-                        ? stepIdx === 0
-                          ? 26
-                          : 98
-                        : stepIdx === 0
-                          ? 24
-                          : stepIdx === 1
-                            ? 44
-                            : 98;
-
                   return (
                     <tr key={model.id}>
                       <td style={{ padding: '12px 6px' }}>
@@ -316,109 +287,12 @@ export const ManageModelsModal: React.FC = () => {
                       </td>
 
                       <td style={{ padding: '10px 6px' }}>
-                        {allowedSteps.length <= 1 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, width: 72 }}>
-                            <div
-                              style={{
-                                position: 'relative',
-                                height: 14,
-                                borderRadius: 4,
-                                background: 'rgba(230, 206, 106, 0.28)',
-                                border: '1px solid var(--border-subtle)',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              <div
-                                style={{
-                                  position: 'absolute',
-                                  right: 0,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: 2,
-                                  background: 'var(--accent)',
-                                }}
-                              />
-                            </div>
-                            <div style={{ fontSize: 10.5, color: 'var(--text-secondary)', textAlign: 'right' }}>
-                              {formatContextMark(model.maxContextWindow)}
-                            </div>
-                          </div>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                            <div
-                              style={{
-                                position: 'relative',
-                                height: 14,
-                                borderRadius: 4,
-                                background: 'var(--bg-raised)',
-                                border: '1px solid var(--border-subtle)',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              <div
-                                style={{
-                                  width: `${fillPct}%`,
-                                  height: '100%',
-                                  background: 'rgba(230, 206, 106, 0.34)',
-                                  transition: 'width 120ms ease-out',
-                                }}
-                              />
-                              <div
-                                style={{
-                                  position: 'absolute',
-                                  left: `calc(${fillPct}% - 2px)`,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: 2,
-                                  background: 'var(--accent)',
-                                  transition: 'left 120ms ease-out',
-                                }}
-                              />
-                              <input
-                                type="range"
-                                min={0}
-                                max={maxIdx}
-                                step={1}
-                                value={stepIdx}
-                                aria-label={`Context window for ${model.name}`}
-                                onChange={(e) => {
-                                  const nextStep = allowedSteps[Number(e.target.value)] ?? model.defaultContextWindow;
-                                  updateRow(model.id, { contextWindow: nextStep });
-                                }}
-                                style={{
-                                  position: 'absolute',
-                                  inset: 0,
-                                  width: '100%',
-                                  height: '100%',
-                                  opacity: 0,
-                                  margin: 0,
-                                  cursor: 'pointer',
-                                }}
-                              />
-                            </div>
-                            <div
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                fontSize: 10,
-                                color: 'var(--text-muted)',
-                              }}
-                            >
-                              {allowedSteps.map((s) => (
-                                <span
-                                  key={s}
-                                  style={{
-                                    color: row.contextWindow === s ? 'var(--text-primary)' : 'var(--text-faint)',
-                                    fontWeight: row.contextWindow === s ? 600 : 400,
-                                  }}
-                                >
-                                  {formatContextMark(s)}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <ContextWindowField
+                          value={model.defaultContextWindow}
+                          onChange={(tokens) => updateRow(model.id, { contextWindow: tokens ?? 0 })}
+                          testId={`manage-model-context-${model.id}`}
+                          compact
+                        />
                       </td>
                     </tr>
                   );
@@ -463,7 +337,8 @@ export const ManageModelsModal: React.FC = () => {
             <button
               type="button"
               className="qv-btn qv-btn-accent"
-              disabled={saving}
+              data-testid="manage-models-save"
+              disabled={saving || invalidContext}
               onClick={() => void handleSave()}
             >
               {t('settings.models.saveSettings')}

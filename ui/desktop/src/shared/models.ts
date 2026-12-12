@@ -58,6 +58,8 @@ export interface SaveModelInput {
   apiKey?: string;
   model: string;
   label?: string;
+  /** S20-I: tokens; omitted on edit keeps the stored value, on add means 128k. */
+  contextWindow?: number;
 }
 
 export const EFFORT_LABELS: Record<ThinkingEffort, string> = {
@@ -71,4 +73,62 @@ export const EFFORT_LABELS: Record<ThinkingEffort, string> = {
 export function formatContextMark(tokens: number): string {
   if (tokens >= 1000000) return `${Math.round(tokens / 1000000)}M`;
   return `${Math.round(tokens / 1000)}K`;
+}
+
+// ---------------------------------------------------------------------------
+// S20-I. Context window of a user-added model. goose reads it from the custom provider file
+// (`context_limit`) and compacts the conversation at 80% of it.
+// ---------------------------------------------------------------------------
+export const DEFAULT_CONTEXT_WINDOW = 128000;
+export const MIN_CONTEXT_WINDOW = 8000;
+export const MAX_CONTEXT_WINDOW = 2000000;
+/** goose's default auto-compaction threshold (GOOSE_AUTO_COMPACT_THRESHOLD, not overridden by Skein). */
+export const AUTO_COMPACT_RATIO = 0.8;
+/** Presets offered next to Custom; Auto means the default 128k. */
+export const CONTEXT_WINDOW_PRESETS = [128000, 200000, 256000, 400000, 1000000] as const;
+
+export type ContextWindowCheck = { ok: true; value: number } | { ok: false; error: string };
+
+/** Custom value typed in thousands of tokens (e.g. "300" → 300 000), 8k…2M. */
+export function checkContextWindowThousands(input: string | number): ContextWindowCheck {
+  const raw = typeof input === 'number' ? String(input) : input.trim();
+  if (!/^\d+$/.test(raw)) return { ok: false, error: 'Enter a whole number of thousands of tokens (8–2000)' };
+  return checkContextWindow(Number(raw) * 1000);
+}
+
+export function checkContextWindow(tokens: number): ContextWindowCheck {
+  if (!Number.isInteger(tokens)) return { ok: false, error: 'The context window must be a whole number of tokens' };
+  if (tokens < MIN_CONTEXT_WINDOW) return { ok: false, error: 'The context window must be at least 8k tokens' };
+  if (tokens > MAX_CONTEXT_WINDOW) return { ok: false, error: 'The context window must be at most 2M tokens' };
+  return { ok: true, value: tokens };
+}
+
+/** Stored values from older versions (missing, zero, out of range) become 128k, valid ones stay. */
+export function normalizeContextWindow(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_CONTEXT_WINDOW;
+  const rounded = Math.round(value);
+  return checkContextWindow(rounded).ok ? rounded : DEFAULT_CONTEXT_WINDOW;
+}
+
+/** Tokens at which goose compacts the conversation. */
+export function autoCompactAt(windowTokens: number): number {
+  return Math.round(windowTokens * AUTO_COMPACT_RATIO);
+}
+
+/** "≈ 320k" style label: thousands with a k, millions with an M. */
+export function formatTokensShort(tokens: number): string {
+  if (tokens >= 1000000) {
+    const m = tokens / 1000000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  return `${Math.round(tokens / 1000)}k`;
+}
+
+/** The context window of a model id (`<provider>::<model>`), or the default for unknown ids. */
+export function contextWindowForModel(
+  modelId: string | undefined,
+  customModels: ReadonlyArray<{ id: string; contextWindow?: number }>,
+): number {
+  const cm = modelId ? customModels.find((m) => m.id === modelId) : undefined;
+  return normalizeContextWindow(cm?.contextWindow);
 }

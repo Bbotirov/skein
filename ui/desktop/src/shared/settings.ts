@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, normalizeContextWindow } from './models';
 
 export const ThemeNameSchema = z.enum(['forest', 'mint', 'bee', 'parchment']);
 export type ThemeName = z.infer<typeof ThemeNameSchema>;
@@ -67,8 +68,10 @@ export const CustomModelConfigSchema = z
     label: z.string(),
     providerId: z.string(),
     model: z.string(),
-    contextWindow: z.number().int().positive().default(128000),
-    maxContextWindow: z.number().int().positive().optional(),
+    // S20-I: 8k…2M; older or broken values migrate to 128k instead of failing the whole settings file.
+    contextWindow: z.preprocess((v) => normalizeContextWindow(v), z.number().int().min(MIN_CONTEXT_WINDOW).max(MAX_CONTEXT_WINDOW)),
+    maxContextWindow: z
+      .preprocess((v) => (v === undefined || v === null ? undefined : normalizeContextWindow(v)), z.number().int().positive().optional()),
     capabilities: z.array(z.enum(['tools', 'vision', 'streaming', 'thinking'])).default(['tools', 'streaming']),
     inputPricePer1M: z.number().nonnegative().optional(),
     outputPricePer1M: z.number().nonnegative().optional(),

@@ -26,6 +26,7 @@ import type {
   SaveModelInput,
   ValidationResult,
 } from '../shared/models';
+import { checkContextWindow, contextWindowForModel, DEFAULT_CONTEXT_WINDOW } from '../shared/models';
 import {
   checkApiKey,
   checkBaseUrl,
@@ -426,7 +427,7 @@ class QoderBridgeRuntime {
       modelId: uiMeta?.modelId || settings.model.defaultModelId,
       reasoningEffort:
         uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
-      contextWindow: uiMeta?.contextWindow ?? 200000,
+      contextWindow: this.contextWindowOf(uiMeta?.modelId || settings.model.defaultModelId, uiMeta?.contextWindow),
       generation: 1,
       contextPercent: uiMeta?.contextPercent ?? 0,
       messageCount: messages.length,
@@ -466,7 +467,7 @@ class QoderBridgeRuntime {
         workspaceId: auto.workspaceId,
         modelId,
         reasoningEffort: settings.model.defaultReasoningEffort,
-        contextWindow: 200000,
+        contextWindow: this.contextWindowOf(modelId),
       });
     }
     onSession(sessionId);
@@ -670,7 +671,7 @@ class QoderBridgeRuntime {
       workspaceId: source?.workspaceId ?? null,
       modelId: source?.modelId || settings.model.defaultModelId,
       reasoningEffort: source?.reasoningEffort || settings.model.defaultReasoningEffort,
-      contextWindow: source?.contextWindow ?? 200000,
+      contextWindow: this.contextWindowOf(source?.modelId || settings.model.defaultModelId, source?.contextWindow),
       contextPercent: 0,
       parentSessionId: sessionId,
       isBranch: true,
@@ -818,6 +819,25 @@ class QoderBridgeRuntime {
       target?.providerId,
       target?.modelName,
     );
+  }
+
+  /**
+   * S20-I: a task's context window is its model's (`CustomModelConfig.contextWindow`, the same value
+   * goose gets as `context_limit`). A stored value is used only for a model that is gone.
+   */
+  private contextWindowOf(modelId: string | undefined, stored?: number): number {
+    const models = this.uiStore.getSettings().model.customModels;
+    if (modelId && models.some((m) => m.id === modelId)) return contextWindowForModel(modelId, models);
+    return stored && stored > 0 ? stored : DEFAULT_CONTEXT_WINDOW;
+  }
+
+  /** S20-I: after a model's window changed, tasks on that model follow (next turn / popover). */
+  private syncSessionContextWindows(modelIds: ReadonlySet<string>): void {
+    for (const [id, meta] of this.uiStore.listSessionMetaEntries()) {
+      if (!meta.modelId || !modelIds.has(meta.modelId)) continue;
+      const next = this.contextWindowOf(meta.modelId);
+      if (meta.contextWindow !== next) this.uiStore.upsertSessionMeta(id, { contextWindow: next });
+    }
   }
 
   private async registerProxiedProvider(provider: ModelProviderConfig): Promise<void> {
@@ -1019,6 +1039,11 @@ class QoderBridgeRuntime {
         const pct = contextPercentFromUsage(ev.context);
         if (pct !== null && this.uiStore.getSessionMeta(sessionId)?.contextPercent !== pct) {
           this.uiStore.upsertSessionMeta(sessionId, { contextPercent: pct });
+        }
+        // S20-I: goose reports the context size it compacts against (context_limit of the model).
+        const size = ev.context?.size;
+        if (size && size > 0 && this.uiStore.getSessionMeta(sessionId)?.contextWindow !== size) {
+          this.uiStore.upsertSessionMeta(sessionId, { contextWindow: size });
         }
       }
       if (ev.type === 'tool_start') {
@@ -1556,7 +1581,7 @@ class QoderBridgeRuntime {
         modelId: uiMeta?.modelId || modelFromGoose || settings.model.defaultModelId,
         reasoningEffort:
           uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
-        contextWindow: uiMeta?.contextWindow ?? 200000,
+        contextWindow: this.contextWindowOf(uiMeta?.modelId || modelFromGoose || settings.model.defaultModelId, uiMeta?.contextWindow),
         generation: 1,
         contextPercent: uiMeta?.contextPercent ?? 0,
         messageCount: typeof meta.messageCount === 'number' ? meta.messageCount : 0,
@@ -1597,7 +1622,7 @@ class QoderBridgeRuntime {
           allowedTools: m.allowedTools,
           modelId: m.modelId || settings.model.defaultModelId,
           reasoningEffort: m.reasoningEffort || settings.model.defaultReasoningEffort,
-          contextWindow: m.contextWindow ?? 200000,
+          contextWindow: this.contextWindowOf(m.modelId || settings.model.defaultModelId, m.contextWindow),
           generation: 1,
           contextPercent: 0,
           messageCount: 0,
@@ -2369,7 +2394,8 @@ class QoderBridgeRuntime {
           workspaceId: input.workspaceId ?? null,
           modelId: input.modelId,
           reasoningEffort: input.reasoningEffort as SessionUiMetaEffort,
-          contextWindow: input.contextWindow,
+          // S20-I: the model's configured window (goose's context_limit), not the renderer's placeholder.
+          contextWindow: this.contextWindowOf(input.modelId, input.contextWindow),
           isSideTask: input.isSideTask,
           systemPrompt: input.systemPrompt,
           allowedTools: input.allowedTools,
@@ -2465,7 +2491,7 @@ class QoderBridgeRuntime {
           modelId: uiMeta?.modelId || settings.model.defaultModelId,
           reasoningEffort:
             uiMeta?.reasoningEffort || settings.model.defaultReasoningEffort,
-          contextWindow: uiMeta?.contextWindow ?? 200000,
+          contextWindow: this.contextWindowOf(uiMeta?.modelId || settings.model.defaultModelId, uiMeta?.contextWindow),
           contextPercent: uiMeta?.contextPercent ?? 0,
           isSideTask: true,
           parentSessionId: sessionId,
@@ -2578,7 +2604,10 @@ class QoderBridgeRuntime {
         sessionId: string,
         patch: { modelId?: string; reasoningEffort?: SessionUiMetaEffort; contextWindow?: number },
       ) => {
-        const meta = this.uiStore.upsertSessionMeta(sessionId, patch);
+        const meta = this.uiStore.upsertSessionMeta(sessionId, {
+          ...patch,
+          ...(patch.modelId && patch.contextWindow === undefined ? { contextWindow: this.contextWindowOf(patch.modelId) } : {}),
+        });
         if (this.acpHost?.isConnected() && (patch.modelId !== undefined || patch.reasoningEffort !== undefined)) {
           const settings = this.uiStore.getSettings();
           const target = resolveProviderAndModel(meta.modelId, settings);
@@ -2819,6 +2848,14 @@ class QoderBridgeRuntime {
       }
 
       const label = input.label?.trim() || modelId.value;
+      // S20-I: the window typed in Add model / Edit; on edit without a value the stored one stays.
+      const previous = settings.model.customModels.find((m) => m.providerId === id);
+      let contextWindow = previous?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+      if (input.contextWindow !== undefined) {
+        const cw = checkContextWindow(Number(input.contextWindow));
+        if (!cw.ok) throw new Error(cw.error);
+        contextWindow = cw.value;
+      }
       const provider: ModelProviderConfig = {
         id,
         label,
@@ -2850,18 +2887,49 @@ class QoderBridgeRuntime {
               label,
               providerId: id,
               model: modelId.value,
-              contextWindow: 128000,
-              maxContextWindow: 128000,
-              capabilities: ['tools', 'streaming'],
+              contextWindow,
+              maxContextWindow: contextWindow,
+              capabilities: previous?.capabilities ?? ['tools', 'streaming'],
             },
           ],
         },
       });
       await this.registerProxiedProvider(provider);
+      this.syncSessionContextWindows(new Set([newModelId]));
       this.syncGooseDefaultModel();
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return this.toSafeProviderView(provider);
     });
+
+    // S20-I: Manage Models → Context window. Rewrites the custom provider files (context_limit),
+    // keys and the vault are untouched.
+    ipcMain.handle(
+      IPC_CHANNELS.MODELS_SET_CONTEXT_WINDOWS,
+      async (_ev, windows: Record<string, number>): Promise<Record<string, number>> => {
+        const settings = this.uiStore.getSettings();
+        const changed = new Set<string>();
+        const providersTouched = new Set<string>();
+        const customModels = settings.model.customModels.map((cm) => {
+          const wanted = windows?.[cm.id];
+          if (wanted === undefined) return cm;
+          const cw = checkContextWindow(Number(wanted));
+          if (!cw.ok) throw new Error(`${cm.label || cm.model}: ${cw.error}`);
+          if (cw.value === cm.contextWindow && cm.maxContextWindow === cw.value) return cm;
+          changed.add(cm.id);
+          providersTouched.add(cm.providerId);
+          return { ...cm, contextWindow: cw.value, maxContextWindow: cw.value };
+        });
+        if (changed.size > 0) {
+          const next = this.uiStore.updateSettings({ model: { customModels } });
+          for (const p of next.model.providers) {
+            if (providersTouched.has(p.id)) await this.registerProxiedProvider(p);
+          }
+          this.syncSessionContextWindows(changed);
+          this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+        }
+        return Object.fromEntries(this.uiStore.getSettings().model.customModels.map((m) => [m.id, m.contextWindow]));
+      },
+    );
 
     ipcMain.handle(IPC_CHANNELS.MODELS_DELETE_PROVIDER, async (_ev, providerId: string) => {
       const settings = this.uiStore.getSettings();

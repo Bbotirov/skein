@@ -6,6 +6,7 @@ import type {
   TranscriptMessage,
 } from '../../shared/chat';
 import { contextPercentFromUsage } from '../../shared/chat';
+import { contextWindowForModel } from '../../shared/models';
 import type { SessionSummary } from '../../shared/session';
 import type {
   ApprovalDecision,
@@ -685,7 +686,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         cwd: effectiveCwd,
         modelId: effectiveModelId,
         reasoningEffort: effectiveEffort,
-        contextWindow: 200000,
+        contextWindow: contextWindowForModel(effectiveModelId, useSettingsStore.getState().settings.model.customModels),
         isSideTask: opts?.isSideTask,
         systemPrompt: opts?.systemPrompt,
         allowedTools: opts?.allowedTools,
@@ -708,7 +709,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         allowedTools: opts?.allowedTools,
         modelId: effectiveModelId,
         effort: effectiveEffort,
-        contextWindow: 200000,
+        contextWindow: contextWindowForModel(effectiveModelId, useSettingsStore.getState().settings.model.customModels),
         contextPercent: 0,
         status: 'idle',
         messages: [],
@@ -950,9 +951,12 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
           // Turn totals sum every model call of the turn, so only goose's own context
           // report (used / size) moves the meter, down as well as up after compaction.
+          let nextWindow = t.contextWindow;
           if (ev.type === 'usage') {
             const pct = contextPercentFromUsage(ev.context);
             if (pct !== null) nextPct = pct;
+            // S20-I: goose's own context size (the model's context_limit).
+            if (ev.context?.size && ev.context.size > 0) nextWindow = ev.context.size;
           }
           if (ev.type === 'done') {
             nextStatus = 'idle';
@@ -977,6 +981,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             status: nextStatus,
             unread: nextUnread,
             contextPercent: nextPct,
+            contextWindow: nextWindow,
             updatedAt: new Date().toISOString(),
             messages: nextMessages,
             queuedPrompts: nextQueue,
@@ -1093,7 +1098,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       selectedModelId: modelId,
       activeAvailableEfforts: undefined,
       tasks: s.tasks.map((t) =>
-        t.id === activeId ? { ...t, modelId, availableEfforts: undefined } : t,
+        t.id === activeId
+          ? {
+              ...t,
+              modelId,
+              availableEfforts: undefined,
+              contextWindow: contextWindowForModel(modelId, useSettingsStore.getState().settings.model.customModels),
+            }
+          : t,
       ),
     }));
     if (activeId && typeof window !== 'undefined' && window.qoder?.sessions) {
@@ -1190,3 +1202,25 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       automations: s.automations.filter((a) => a.id !== id),
     })),
 }));
+
+// S20-I: when a model's context window changes in Add model / Manage Models, its tasks follow at once
+// (the main process rewrote goose's provider file; goose confirms the size on the next turn).
+if (typeof window !== 'undefined') {
+  let lastModels = useSettingsStore.getState().settings.model.customModels;
+  useSettingsStore.subscribe((state) => {
+    const models = state.settings.model.customModels;
+    if (models === lastModels) return;
+    lastModels = models;
+    const byId = new Map(models.map((m) => [m.id, contextWindowForModel(m.id, models)]));
+    useSessionStore.setState((s) => {
+      let changed = false;
+      const tasks = s.tasks.map((t) => {
+        const w = t.modelId ? byId.get(t.modelId) : undefined;
+        if (w === undefined || w === t.contextWindow) return t;
+        changed = true;
+        return { ...t, contextWindow: w };
+      });
+      return changed ? { tasks } : {};
+    });
+  });
+}

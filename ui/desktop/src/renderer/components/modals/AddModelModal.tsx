@@ -4,6 +4,9 @@ import { Check, Eye, EyeOff, Plug, X } from 'lucide-react';
 import { checkApiKey, checkBaseUrl, checkModelId } from '../../../shared/modelEndpoint';
 import type { SafeProviderView } from '../../../shared/models';
 import { useAppStore } from '../../store/appStore';
+import { useSettingsStore } from '../../store/settingsStore';
+import { DEFAULT_CONTEXT_WINDOW } from '../../../shared/models';
+import { ContextWindowField } from './ContextWindowField';
 
 const labelStyle: React.CSSProperties = { fontSize: 12.5, fontWeight: 500 };
 const hintStyle: React.CSSProperties = { fontSize: 11.5, color: 'var(--text-muted)' };
@@ -34,6 +37,9 @@ export const AddModelModal: React.FC = () => {
   const [manualId, setManualId] = useState('');
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  // S20-I: null while a Custom value is invalid.
+  const [contextWindow, setContextWindow] = useState<number | null>(DEFAULT_CONTEXT_WINDOW);
+  const [contextKey, setContextKey] = useState(0);
 
   useEffect(() => {
     if (!editingId) return;
@@ -46,6 +52,11 @@ export const AddModelModal: React.FC = () => {
       setSelected(p.models[0] ?? '');
       setManualId(p.models[0] ?? '');
       setLabel(p.label !== p.models[0] ? p.label : '');
+      const cm = useSettingsStore.getState().settings.model.customModels.find((m) => m.providerId === p.id);
+      if (cm?.contextWindow) {
+        setContextWindow(cm.contextWindow);
+        setContextKey((k) => k + 1);
+      }
     });
     return () => {
       alive = false;
@@ -104,7 +115,7 @@ export const AddModelModal: React.FC = () => {
 
   const chosenModel = manual ? manualId.trim() : selected;
   const modelCheck = checkModelId(chosenModel);
-  const canSave = connected && fieldsValid && modelCheck.ok && !saving;
+  const canSave = connected && fieldsValid && modelCheck.ok && contextWindow !== null && !saving;
 
   const handleSave = async () => {
     if (!modelCheck.ok) {
@@ -119,6 +130,7 @@ export const AddModelModal: React.FC = () => {
         apiKey: apiKey.trim() || undefined,
         model: modelCheck.value,
         label: label.trim() || undefined,
+        contextWindow: contextWindow ?? undefined,
       });
       setApiKey('');
       pushToast(`${saved.label} · ${saved.host}`, 'success');
@@ -356,6 +368,18 @@ export const AddModelModal: React.FC = () => {
                 value={label}
                 placeholder={chosenModel}
                 onChange={(e) => setLabel(e.target.value)}
+              />
+            </div>
+          )}
+
+          {connected && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={labelStyle}>{t('settings.models.colContextWindow')}</span>
+              <ContextWindowField
+                key={contextKey}
+                value={contextWindow ?? DEFAULT_CONTEXT_WINDOW}
+                onChange={setContextWindow}
+                testId="add-model-context"
               />
             </div>
           )}

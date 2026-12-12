@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { AppSettings, CustomModelConfig, ModelProviderConfig } from '../shared/settings';
+import { normalizeContextWindow } from '../shared/models';
 
 
 export const E2E_MOCK_PROVIDER_ID = 'custom_e2e_mock';
@@ -374,7 +375,8 @@ export function writeProxiedProviderFile(
     const cm = matching.find((m) => m.model === name);
     return {
       name,
-      context_limit: cm?.contextWindow ?? 128000,
+      // S20-I: the window set in Add model / Manage Models; goose compacts at 80% of it.
+      context_limit: normalizeContextWindow(cm?.contextWindow),
       reasoning: cm ? cm.capabilities.includes('thinking') : false,
       supports_vision: cm ? cm.capabilities.includes('vision') : false,
     };

@@ -130,6 +130,7 @@ export const IPC_CHANNELS = {
   MODELS_SAVE: 'models:save',
   MODELS_DELETE_PROVIDER: 'models:delete-provider',
   MODELS_SAVE_OVERRIDES: 'models:save-overrides',
+  MODELS_SET_CONTEXT_WINDOWS: 'models:set-context-windows',
 
   APPROVAL_REQUEST: 'tools:approval-request',
   APPROVAL_RESPOND: 'tools:approval-respond',
@@ -406,6 +407,8 @@ export interface ModelsApi {
   save: (input: SaveModelInput) => Promise<SafeProviderView>;
   deleteProvider: (providerId: string) => Promise<boolean>;
   saveOverrides: (overrides: Record<string, ModelOverride>) => Promise<Record<string, ModelOverride>>;
+  /** S20-I: model id → tokens (8k…2M); rewrites goose's custom provider files. */
+  setContextWindows: (windows: Record<string, number>) => Promise<Record<string, number>>;
 }
 
 export interface ToolsApi {
