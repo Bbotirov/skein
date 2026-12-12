@@ -13,6 +13,7 @@ import type {
   ApprovalRiskLevel,
 } from '../shared/tools';
 import { extractThinkingEffortOptions } from './effortMapping';
+import { classifyComputerTool } from '../shared/computerUse';
 
 export interface AcpTurnStreamState {
   thinkingStarted: boolean;
@@ -112,15 +113,12 @@ export function buildSubagentRef(input: Record<string, unknown>): SubagentRef {
   };
 }
 
+/** S20-G: true only for tools that drive the desktop (input, focus, launch, close). */
 export function isComputerControlTool(
   toolName?: string | null,
   extensionName?: string | null,
 ): boolean {
-  const pattern = /computercontroller|computer[\s_-]?use/i;
-  return Boolean(
-    (extensionName && pattern.test(extensionName)) ||
-      (toolName && pattern.test(toolName)),
-  );
+  return classifyComputerTool(toolName, extensionName) === 'control';
 }
 
 export function extractAcpTextContent(content: unknown): string {

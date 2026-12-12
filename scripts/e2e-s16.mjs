@@ -341,9 +341,9 @@ function startMockOpenAiServer() {
         if (userText.includes('S16_COMPUTER_USE_TEST')) {
           if (turnToolMessages.length === 0) {
             const cuSpec = pickToolSpec(body.tools, [
-              'computer-use__screen_capture',
-              'computer_use__screen_capture',
-              'screen_capture',
+              'computer-use__click_at',
+              'computer_use__click_at',
+              'click_at',
             ]);
             if (!cuSpec) {
               sendTextDone('MISSING_COMPUTER_USE_TOOL_IN_SCHEMA');

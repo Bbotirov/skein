@@ -601,9 +601,12 @@ const MOCK_HANDLERS = {
   },
   S16_31_FRAME: ({ body, toolTurns, reply }) => {
     if (toolTurns.length === 0) {
-      return reply.tool(pickToolSpec(body.tools, ['computer-use__wait_for_window']).name, {
-        title_contains: 'SKEIN_S16_31_NEVER_APPEARS',
-        timeout_s: 120,
+      // S20-G: frames show only while the desktop is driven: a launch that waits for a window
+      // that never appears (rundll32 without arguments exits at once and shows nothing).
+      return reply.tool(pickToolSpec(body.tools, ['computer-use__launch_app']).name, {
+        command: 'rundll32.exe',
+        wait_title: 'SKEIN_S16_31_NEVER_APPEARS',
+        timeout_s: 60,
       });
     }
     reply.text('S16_31_FRAME_FINISHED');

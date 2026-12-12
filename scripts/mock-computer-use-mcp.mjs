@@ -51,13 +51,14 @@ rl.on('line', (line) => {
       reply(req.id, {
         tools: [
           {
-            name: 'screen_capture',
+            // S20-G: a control tool (the HUD only shows while the desktop is driven).
+            name: 'click_at',
             description:
-              'Simulated computer-use screen capture tool for E2E verification (does not touch OS desktop).',
+              'Simulated computer-use click tool for E2E verification (does not touch OS desktop).',
             inputSchema: {
               type: 'object',
               properties: {
-                reason: { type: 'string', description: 'Optional capture reason' },
+                reason: { type: 'string', description: 'Optional reason' },
               },
             },
           },
@@ -67,7 +68,7 @@ rl.on('line', (line) => {
     }
     case 'tools/call': {
       const toolName = String(req.params?.name ?? '');
-      if (toolName === 'screen_capture') {
+      if (toolName === 'click_at') {
         const delayMs = Number(process.env.MOCK_COMPUTER_USE_DELAY_MS ?? 12000);
         if (activeTimer) clearTimeout(activeTimer);
         activeTimer = setTimeout(() => {

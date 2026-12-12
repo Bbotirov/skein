@@ -493,14 +493,28 @@ const MOCK_HANDLERS = {
     stats.notepadReadText = toolText;
     reply.text(toolText.includes(NOTEPAD_MARKER) ? `NOTEPAD_READ_OK ${NOTEPAD_MARKER}` : 'NOTEPAD_READ_MISSING');
   },
+  // S20-G: only control tools show the HUD, so the long call is a launch that waits for a window
+  // that never appears (rundll32 without arguments exits at once and shows nothing).
   S16_3_NOTEPAD_HOLD: ({ body, toolTurns, reply }) => {
     if (toolTurns.length === 0) {
-      return reply.tool(pickToolSpec(body.tools, ['computer-use__wait_for_window']).name, {
-        title_contains: 'SKEIN_H_NEVER_APPEARS',
-        timeout_s: 120,
+      return reply.tool(pickToolSpec(body.tools, ['computer-use__launch_app']).name, {
+        command: 'rundll32.exe',
+        wait_title: 'SKEIN_H_NEVER_APPEARS',
+        timeout_s: 60,
       });
     }
     reply.text('NOTEPAD_HOLD_FINISHED');
+  },
+  // S20-G: reading a window and waiting for one are observation: no HUD, no frame, no global Esc.
+  S16_3_NOTEPAD_OBSERVE: ({ body, toolTurns, toolText, stats, reply }) => {
+    const tool = (name) => pickToolSpec(body.tools, [`computer-use__${name}`]).name;
+    if (toolTurns.length === 0) return reply.tool(tool('read_text'), { hwnd: stats.notepadHwnd });
+    if (toolTurns.length === 1) return reply.tool(tool('list_windows'), { title_contains: 'skein-h-notepad' });
+    if (toolTurns.length === 2) {
+      return reply.tool(tool('wait_for_window'), { title_contains: 'SKEIN_H_OBSERVE_NEVER', timeout_s: 4 });
+    }
+    stats.observeText = toolText;
+    reply.text('NOTEPAD_OBSERVE_DONE');
   },
   S16_3_NOTEPAD_CLOSE: ({ body, toolTurns, toolText, stats, reply }) => {
     const tool = (name) => pickToolSpec(body.tools, [`computer-use__${name}`]).name;
@@ -1390,11 +1404,41 @@ async function runNotepadScenario(ctx) {
   assert.ok(opened.includes(`NOTEPAD_READ_OK ${NOTEPAD_MARKER}`), `UIA read back the marker: ${(mock.stats.notepadReadText ?? '').slice(0, 300)}`);
   assert.ok(notepadPids().length > 0, 'notepad.exe is running');
 
-  await sendPromptFromComposer(mainPage, 'S16_3_NOTEPAD_HOLD wait for a window');
+  // S20-G: observation calls (read_text, list_windows, a 4 s wait_for_window) never show the HUD.
+  await sendPromptFromComposer(mainPage, 'S16_3_NOTEPAD_OBSERVE read the window');
+  const observeSamples = [];
+  let observeShot = false;
+  await poll(
+    async () => {
+      const visible = await bannerWindowVisible(electronApp);
+      const state = await mainPage.evaluate(() => window.qoder.computerUse.getBannerState());
+      const frames = await electronApp.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.getTitle() === 'Skein screen frame' && w.isVisible()).length,
+      );
+      observeSamples.push({ visible, active: state.active, frames });
+      const running = (await mainPage.locator('main').innerText()).match(/wait_for_window/i);
+      if (running && !observeShot) {
+        observeShot = true;
+        ctx.shots.push(await shot(mainPage, 'S20-10-observe-no-hud.png'));
+      }
+      return (await mainPage.locator('main').innerText()).includes('NOTEPAD_OBSERVE_DONE');
+    },
+    { timeoutMs: 45000, intervalMs: 150, label: 'observe turn answered' },
+  );
+  if (!observeShot) ctx.shots.push(await shot(mainPage, 'S20-10-observe-no-hud.png'));
+  log('observe samples', observeSamples.length, 'with HUD', observeSamples.filter((x) => x.visible || x.active || x.frames).length);
+  assert.ok(observeSamples.length >= 10, 'sampled the HUD during the observe turn');
+  assert.deepEqual(
+    observeSamples.filter((x) => x.visible || x.active || x.frames),
+    [],
+    'no HUD banner, state or screen frame on read_text / list_windows / wait_for_window',
+  );
+
+  await sendPromptFromComposer(mainPage, 'S16_3_NOTEPAD_HOLD launch and wait for a window');
   await poll(() => bannerWindowVisible(electronApp), { timeoutMs: 20000, label: 'HUD banner visible during computer-use call' });
   const banner = await mainPage.evaluate(() => window.qoder.computerUse.getBannerState());
   assert.equal(banner.active, true);
-  assert.match(banner.toolName ?? '', /wait_for_window|computer-use/i);
+  assert.match(banner.toolName ?? '', /launch_app|computer-use/i);
   assert.ok(computerUseShellPids().length > 0, 'UIA PowerShell worker is running');
   await sleep(800);
   // Only the green pill itself: the banner window is transparent around it.

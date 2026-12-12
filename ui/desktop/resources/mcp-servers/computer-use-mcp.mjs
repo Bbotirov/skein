@@ -1,7 +1,7 @@
 // stdio MCP "computer-use": Windows desktop control through UI Automation (PowerShell + .NET
 // UIAutomationClient). Goose 1.62's builtin computercontroller has no desktop tools (only
-// docx/pdf/xlsx), so this server is the primary desktop driver. The extension name matches the
-// app's computer-control detector, so every call shows the HUD banner and Esc cancels it.
+// docx/pdf/xlsx), so this server is the primary desktop driver. S20-G: only the control tools
+// (launch, type, keys, close) show the HUD banner and take the global Esc; list/read/wait do not.
 import { spawn } from 'node:child_process';
 import { runStdioMcpServer } from './mcp-stdio.mjs';
 

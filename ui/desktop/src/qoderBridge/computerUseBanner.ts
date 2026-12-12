@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, globalShortcut, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
-import type { ComputerUseBannerState } from '../shared/computerUse';
+import { COMPUTER_CONTROL_HIDE_DELAY_MS, type ComputerUseBannerState } from '../shared/computerUse';
 import type { DesktopPetState, PetPhase } from '../shared/pet';
 import type { OverlayBridgeHooks } from './registerBridge';
 import {
@@ -71,6 +71,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   private activeSessionId: string | null = null;
   private demoMode = false;
   private escRegistered = false;
+  /** S20-G: the HUD lingers a moment after the last control tool so a series of actions does not flicker. */
+  private hideTimer: NodeJS.Timeout | null = null;
   private screenFrames: ScreenFramesManager | null = null;
 
   private bannerState: ComputerUseBannerState = {
@@ -272,8 +274,19 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     }
   }
 
-  private syncBannerWindow(): void {
+  private syncBannerWindow(immediate = false): void {
     const entries = [...this.activeComputerTools.values()];
+    if (this.hideTimer) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = null;
+    }
+    if (entries.length === 0 && !immediate && this.bannerState.active) {
+      this.hideTimer = setTimeout(() => {
+        this.hideTimer = null;
+        if (this.activeComputerTools.size === 0) this.syncBannerWindow(true);
+      }, COMPUTER_CONTROL_HIDE_DELAY_MS);
+      return;
+    }
     if (entries.length > 0) {
       const latest = entries[entries.length - 1];
       this.bannerState = {
@@ -369,8 +382,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         removedAny = true;
       }
     }
-    if (removedAny) {
-      this.syncBannerWindow();
+    if (removedAny || this.hideTimer) {
+      this.syncBannerWindow(true);
     }
 
     this.petState = {
@@ -404,7 +417,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     const entries = [...this.activeComputerTools.values()];
     const targetSessionId = entries[entries.length - 1]?.sessionId ?? this.activeSessionId;
     this.activeComputerTools.clear();
-    this.syncBannerWindow();
+    this.syncBannerWindow(true);
     if (!targetSessionId) {
       return false;
     }
@@ -478,6 +491,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   public closeAll(): void {
     for (const t of this.releaseTimers.values()) clearTimeout(t);
     this.releaseTimers.clear();
+    if (this.hideTimer) clearTimeout(this.hideTimer);
+    this.hideTimer = null;
     this.activeComputerTools.clear();
     this.setEscapeShortcut(false);
     this.screenFrames?.destroyAll();

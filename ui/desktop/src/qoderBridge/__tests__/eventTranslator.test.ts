@@ -66,11 +66,11 @@ describe('qoderBridge/eventTranslator', () => {
       {
         sessionUpdate: 'tool_call',
         toolCallId: 'tool-cu',
-        title: 'Capture screen',
+        title: 'Type text',
         rawInput: {},
         _meta: {
           goose: {
-            toolCall: { toolName: 'computer-use__screen_capture', extensionName: 'computer-use' },
+            toolCall: { toolName: 'computer-use__type_text', extensionName: 'computer-use' },
           },
         },
       },
@@ -86,7 +86,7 @@ describe('qoderBridge/eventTranslator', () => {
         sessionUpdate: 'tool_call_update',
         toolCallId: 'tool-cu',
         status: 'completed',
-        content: [{ type: 'text', text: 'Captured 1920x1080' }],
+        content: [{ type: 'text', text: 'Typed 12 chars' }],
       },
       state,
     );
@@ -94,7 +94,7 @@ describe('qoderBridge/eventTranslator', () => {
       type: 'tool_end',
       toolId: 'tool-cu',
       status: 'done',
-      output: 'Captured 1920x1080',
+      output: 'Typed 12 chars',
     });
     expect(cuEnd.endedTools[0].isComputerControl).toBe(true);
 
@@ -207,8 +207,9 @@ describe('qoderBridge/eventTranslator', () => {
 
   it('detects computer-control tools accurately', () => {
     expect(isComputerControlTool('computercontroller__click', 'computercontroller')).toBe(true);
-    expect(isComputerControlTool('computer-use__screen_capture', 'computer-use')).toBe(true);
-    expect(isComputerControlTool('screen_capture', 'Computer Use')).toBe(true);
+    // S20-G: looking at the screen is not controlling it.
+    expect(isComputerControlTool('computer-use__screen_capture', 'computer-use')).toBe(false);
+    expect(isComputerControlTool('type_text', 'Computer Use')).toBe(true);
     expect(isComputerControlTool('developer__write', 'developer')).toBe(false);
     expect(isComputerControlTool('developer__shell', 'developer')).toBe(false);
   });
