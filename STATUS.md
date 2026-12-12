@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-12  
-Текущий этап: **S18 сдан (Qoder-extras: Share, Recap, Archived, ветка от сообщения, доступ к файлам, Sources, Actions, мягкие цвета субагентов, агенты на New Task, Add file/folder, PPT; E2E S18 11/11; установщик 1.0.0 пересобран, smoke зелёный). Три «настольные» сцены регресса ждут разблокированного экрана; следующий — S19**  
+Текущий этап: **S18 сдан (Qoder-extras: Share, Recap, Archived, ветка от сообщения, доступ к файлам, Sources, Actions, мягкие цвета субагентов, агенты на New Task, Add file/folder, PPT; E2E S18 11/11; установщик 1.0.0 пересобран, smoke зелёный). полный регресс зелёный; следующий — S19**  
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -169,8 +169,8 @@ typecheck 0; unit 382 passed / 19 skipped; E2E S16 5/5, S16-2 8/8, S16-3 8/8, S1
 ## Завершено в S18 (2026-12-12)
 
 - Блоки A–K, по коммиту на блок (`1c435c7` … `a51961b`), E2E `36b6e82`, правки по регрессу `a021cc1`. Подробно — [docs/S18-REPORT.md](./docs/S18-REPORT.md).
-- Проверки: typecheck 0; vitest 432 passed / 19 skipped; `test:s18-e2e` 11/11 + Phase B + гигиена; S16 5/5, S16-2 8/8, S16-3.3 5/5, S16-4 10/10.
-- S16-3 (сцена H), S16-3.1 (рамка) и S16-3.2 (diffuse-frame) упали с «Отказано в доступе» при заблокированном экране (снимок экрана, SendKeys, UIA). Повторить при разблокированном экране.
+- Проверки: typecheck 0; vitest 432 passed / 19 skipped; `test:s18-e2e` 11/11 + Phase B + гигиена; S16 5/5, S16-2 8/8, S16-3 8/8, S16-3.1 2/2, S16-3.2 8/8, S16-3.3 5/5, S16-4 10/10.
+- S16-3, S16-3.1 и S16-3.2 в первом прогоне упали на заблокированном экране («Отказано в доступе» у снимка экрана, SendKeys, UIA); повтор при разблокированном экране — зелёный.
 - Релиз: `ui/desktop/out/release/` — setup.exe, portable.zip, `SHA256SUMS.txt` (суммы сверены), smoke установленной сборки пройден, бюджеты PERF выдержаны.
 - Ограничения — [docs/KNOWN-EXCLUSIONS.md](./docs/KNOWN-EXCLUSIONS.md) п. 22–28; аудит кнопок — [docs/DEAD-BUTTONS-AUDIT.md](./docs/DEAD-BUTTONS-AUDIT.md), раздел S18; дальше — [docs/S19-HANDOFF.md](./docs/S19-HANDOFF.md).
 
