@@ -1228,12 +1228,16 @@ async function scenarioDnd(ctx) {
   await mainPage.locator('[data-testid="composer-attachment-chip"][data-attachment-name="dnd-extra.md"] [data-testid="composer-attachment-remove"]').click();
   await poll(async () => (await chips.count()) === 3, { timeoutMs: 5000, label: 'chip removed' });
 
+  // S20-B: a > 20 MiB binary with an OS path is attached by path, not oversize-skipped.
   await dropFilesOnComposer(mainPage, [f.big]);
-  await poll(async () => (await mainPage.locator('body').innerText()).includes('Skipped oversize'), {
-    timeoutMs: 5000,
-    label: 'oversize toast',
-  });
-  assert.equal(await chips.count(), 3, 'oversize file must not be attached');
+  const bigChip = mainPage.locator('[data-testid="composer-attachment-chip"][data-attachment-name="dnd-big.bin"]');
+  await poll(async () => (await chips.count()) === 4, { timeoutMs: 5000, label: 'by-path attachment chip' });
+  await bigChip.waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await bigChip.innerText(), /by path/i, 'big binary file must be attached by path');
+  assert.ok(
+    !(await mainPage.locator('body').innerText()).includes('Skipped oversize'),
+    'a pathed file is not oversize-skipped',
+  );
   const ta = mainPage.locator('[data-testid="composer-drop-zone"] textarea');
   assert.equal(await ta.isEditable(), true, 'errors must not block typing');
   ctx.shots.push(await shot(mainPage, 'S16-3-12-dnd-chips.png'));
