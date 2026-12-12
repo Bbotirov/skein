@@ -1258,6 +1258,9 @@ export const Composer: React.FC<ComposerProps> = ({
                 key={pm}
                 type="button"
                 className="menu-item"
+                data-testid={`composer-permission-${pm}`}
+                role="menuitemradio"
+                aria-checked={active}
                 style={{ alignItems: 'flex-start', padding: '7px 10px' }}
                 onClick={() => {
                   setPermissionMode(pm);

@@ -113,6 +113,7 @@ export interface SessionStateFile {
   parentSessionId?: string | null;
   isBranch?: boolean;
   fileAccess?: 'workspace' | 'all';
+  permissionMode?: 'askEveryTime' | 'autoApprove' | 'fullAccess';
   readOnlyRoots?: string[];
   /** S18-I: "Agent: X" / "Team: X" chosen on the New Task home. */
   agentLabel?: string;

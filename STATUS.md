@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
-Последнее обновление: 2026-12-12  
-Текущий этап: **S20 сдан (SKVOZA-parity и правая панель Preview: действия с файлами, вложения по пути, Preview с вкладками и toolbar, карточка файла и меню в стиле Qoder, бейджи моделей и миниатюры субагентов, UIA-worker и коалесинг стриминга, HUD только для управления, context window добавленных моделей). Следующий по порядку — S24, затем S21 (встроенный браузер)**  
+Последнее обновление: 2026-12-13  
+Текущий этап: **S24 — этап P0 сдан (безопасность и шлюз инструментов, capabilities моделей, goal-цикл, approval, i18n P0, окно питомца, страница Permissions). P1 и P2 не начаты — точный остаток в [docs/S25-HANDOFF.md](./docs/S25-HANDOFF.md). Дальше: остаток S24 (P1 → P2), затем S21 (встроенный браузер)**
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -194,3 +194,13 @@ typecheck 0; unit 382 passed / 19 skipped; E2E S16 5/5, S16-2 8/8, S16-3 8/8, S1
 - **D/E. Субагенты**: бейдж фактической модели (≠, ↻, inherited, Model not specified), миниатюры картинок шага.
 - **G/H/I**: HUD только для управляющих инструментов; постоянный UIA-worker (list_windows 16 мс вместо ~1,1 с); стриминг 2000 дельт — p95 кадра 7 мс, IPC в 95 раз меньше; context window моделей до 1M/Custom.
 
+## Завершено в S24, этап P0 (2026-12-13)
+
+Отчёт: [docs/S24-REPORT.md](docs/S24-REPORT.md). Остаток P1/P2: [docs/S25-HANDOFF.md](docs/S25-HANDOFF.md).
+
+- **Безопасность (L-P0)**: шлюз инструментов в процессе Skein — все сессии в `approve`, решение по preset задачи, правилу инструмента, файловому доступу и классификатору риска; destructive / запуск скрипта / curl|iex / launch_app спрашивают даже в Full access. Новые установки — Ask every time, computer use выключен. Junction и symlink проверяются по realpath.
+- **Модели**: Reasoning/Vision в Add/Manage Models, probe `/models`, перезапись provider-файла и повторное применение к открытым сессиям; вкладки Default/Custom.
+- **Goal-цикл**: автоходы до `[goal: done]` / blocked / лимита / потолка, видимый Stop, «Execute in Goal mode» в карточке плана.
+- **Approval**: баннер переживает перезагрузку окна, таймаут, журнал решений; Settings → Permissions (preset, таймаут, правила allow/ask/deny, журнал).
+- **i18n/UI P0**: `window.confirm` → ConfirmDialog, тосты, focus-ring, контраст; окно питомца как настоящее окно.
+- Проверки: tsc чисто; vitest 81 файл / 614 тестов; `test:s24-e2e` 8/8 + Phase B + гигиена; регресс s16…s20 зелёный.

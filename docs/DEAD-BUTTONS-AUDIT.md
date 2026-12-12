@@ -316,3 +316,25 @@
 | Карточка субагента | Бейдж модели, ≠, ↻, inherited, Model not specified | Только отображение | `subagent-badges` |
 | Карточка субагента | Миниатюры картинок | Клик → Preview, правый клик → меню | `subagent-badges` |
 | Add model / Manage Models | Context window (Auto, 128k…1M, Custom 8k–2M) | `context_limit` в custom provider JSON | `context-window` |
+
+## S24 — P0: безопасность, модели, goal-цикл (2026-12-13)
+
+Новые и изменённые контролы проверены E2E `scripts/e2e-s24.mjs` (`test:s24-e2e`) и регрессом s16…s20. Нереализованные пункты P1/P2 в UI не появились (см. `S25-HANDOFF.md`).
+
+| Где | Контрол | Действие | Проверка |
+|---|---|---|---|
+| Баннер разрешения | Allow once / Allow for session / Deny / Always deny, Esc внутри баннера | `allow_once` / запомнить инструмент в Skein / `reject_once` / политика deny; Esc отклоняет только при фокусе в баннере | `agent-power-ask` |
+| Баннер разрешения | Таймер, команда/diff, последствия, папка | Только отображение; по таймауту — отказ | `agent-power-ask`, unit `s24Security` |
+| Композер | Меню разрешений (Ask / Auto-approve reads / Full access) | Preset текущей задачи, хранится в meta задачи | `agent-power-ask` |
+| Чип файлового доступа | Строка статуса политики | Кто проверяет доступ (Skein / Skein + хук) | `policy-status` |
+| Settings → Permissions | Preset по умолчанию (Full — через подтверждение), таймаут, правила allow/ask/deny, удалить правило, журнал: Обновить / Очистить (подтверждение) | Реальные настройки и журнал `permissions-audit.json` | `permissions-page` |
+| Add model | Reasoning, Vision (предзаполнение из `/models`) | `reasoning` / `supports_vision` в provider-файле | `capabilities` |
+| Manage Models | Вкладки Default / Custom, Reasoning, Vision, модель по умолчанию | Перезапись provider-файла, повторная установка модели в открытые сессии | `capabilities`, unit `s24Agent` |
+| Цель задачи | «Работать, пока цель не достигнута», статус цикла, Stop | Автоходы до done/blocked/limit/потолка; Stop отменяет следующий ход и текущий | `goal-loop` |
+| Карточка плана | Выполнить в режиме цели | Цель с автоходами + одобрение плана | `goal-loop` |
+| Удаление задачи | Подтверждение + Undo-тост 5 с | Скрыть → удалить после 5 с | `audit-regressions`, s16-2 |
+| Profile → Reset all settings | Два шага: перечень последствий → ввести RESET | Сброс без удаления моделей и ключей | `audit-regressions` |
+| Все бывшие `window.confirm` (MCP, чекпоинты, процессы, субагент, архив, память, модели, голос, автоматизации) | Danger-диалог | Те же действия после подтверждения | s16-2, s16-3, s16-3-1, s17-models |
+| Тосты | Действие, закрыть, детали, пауза на hover | `role=status`, справа внизу | `audit-regressions` |
+| Окно питомца | Перетаскивание, двойной клик, правый клик (Open Skein / Show activity / Close pet), кнопки активности и Close | Реальное окно always-on-top, размер из настроек, Close выключает настройку | `pet-window` |
+

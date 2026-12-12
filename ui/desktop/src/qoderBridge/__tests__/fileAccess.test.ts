@@ -72,7 +72,7 @@ describe('evaluateFileAccess', () => {
 
 describe('hooks wiring', () => {
   it('logger off with the http handler keeps only PreToolUse', () => {
-    const json = JSON.parse(buildHooksJson({ kind: 'http', curl: 'curl', port: 1234, token: 't' }, false, true));
+    const json = JSON.parse(buildHooksJson({ kind: 'http', curl: 'curl', port: 1234, token: 't' }, false));
     expect(Object.keys(json.hooks)).toEqual(['PreToolUse']);
   });
 

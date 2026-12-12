@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArchiveRestore, Search, Trash2 } from 'lucide-react';
@@ -32,8 +33,8 @@ export function ArchivedSettingsPanel() {
             type="button"
             className="qv-btn"
             data-testid="archived-delete-all"
-            onClick={() => {
-              if (!window.confirm(t('archive.confirmDeleteAll', { count: all.length }))) return;
+            onClick={async () => {
+              if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('archive.confirmDeleteAll', { count: all.length }), confirmLabel: t('s24.confirm.actionDelete'), danger: true }))) return;
               clearArchivedTasks();
               pushToast(t('archive.deletedAll', { count: all.length }), 'success');
             }}
@@ -77,8 +78,8 @@ export function ArchivedSettingsPanel() {
                     data-testid="archived-delete"
                     title={t('archive.deleteOne')}
                     aria-label={t('archive.deleteOne')}
-                    onClick={() => {
-                      if (window.confirm(t('archive.confirmDeleteOne', { title: item.title }))) deleteTask(item.id);
+                    onClick={async () => {
+                      if (await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('archive.confirmDeleteOne', { title: item.title }), confirmLabel: t('s24.confirm.actionDelete'), danger: true })) deleteTask(item.id);
                     }}
                   >
                     <Trash2 size={14} />

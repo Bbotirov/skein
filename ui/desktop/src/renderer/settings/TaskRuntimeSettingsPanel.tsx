@@ -29,13 +29,13 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
 
       {/* 1. Main composer */}
       <div>
-        <div style={sectionTitleStyle}>Main composer</div>
+        <div style={sectionTitleStyle}>{t('s24i.taskRuntimeSettingsPanel.mainComposer')}</div>
         <div style={cardStyle}>
           <SettingRow
             icon={<Send size={14} />}
-            title="Input while running"
+            title={t('s24i.taskRuntimeSettingsPanel.inputWhileRunning')}
             last
-            desc="Control what happens when submitting a message while a turn is active"
+            desc={t('s24i.taskRuntimeSettingsPanel.controlWhatHappensWhenSubmitting')}
           >
             <select
               className="qv-select"
@@ -43,9 +43,9 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               value={tr.inputWhileRunning}
               onChange={(e) => void update({ taskRuntime: { inputWhileRunning: e.target.value } })}
             >
-              <option value="queue">Queue</option>
-              <option value="interrupt">Interrupt</option>
-              <option value="block">Block</option>
+              <option value="queue">{t('s24i.taskRuntimeSettingsPanel.queue')}</option>
+              <option value="interrupt">{t('s24i.taskRuntimeSettingsPanel.interrupt')}</option>
+              <option value="block">{t('s24i.taskRuntimeSettingsPanel.block')}</option>
             </select>
           </SettingRow>
 
@@ -54,15 +54,15 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
 
       {/* 2. Task feed */}
       <div>
-        <div style={sectionTitleStyle}>Task feed</div>
+        <div style={sectionTitleStyle}>{t('s24i.taskRuntimeSettingsPanel.taskFeed')}</div>
         <div style={cardStyle}>
           <ExpanderCard
-            title="Conversation display"
-            desc="Control compact tool cards, timestamps, and token metrics in transcript"
+            title={t('s24i.taskRuntimeSettingsPanel.conversationDisplay')}
+            desc={t('s24i.taskRuntimeSettingsPanel.controlCompactToolCardsTimestamps')}
             summary={tr.conversationDisplay.compactTools ? 'Compact' : 'Expanded'}
             defaultOpen
           >
-            <SettingRow title="Compact tool cards" desc="Collapse multi-step file reads and commands by default">
+            <SettingRow title={t('s24i.taskRuntimeSettingsPanel.compactToolCards')} desc={t('s24i.taskRuntimeSettingsPanel.collapseMultiStepFileReads')}>
               <Toggle
                 checked={tr.conversationDisplay.compactTools}
                 onChange={(v) =>
@@ -70,7 +70,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 }
               />
             </SettingRow>
-            <SettingRow title="Show timestamps" desc="Display HH:MM time next to user and assistant turns">
+            <SettingRow title={t('s24i.taskRuntimeSettingsPanel.showTimestamps')} desc={t('s24i.taskRuntimeSettingsPanel.displayHhMmTimeNext')}>
               <Toggle
                 checked={tr.conversationDisplay.showTimestamps}
                 onChange={(v) =>
@@ -78,7 +78,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 }
               />
             </SettingRow>
-            <SettingRow title="Show token usage" desc="Display per-turn input/output token usage footer" last>
+            <SettingRow title={t('s24i.taskRuntimeSettingsPanel.showTokenUsage')} desc={t('s24i.taskRuntimeSettingsPanel.displayPerTurnInputOutput')} last>
               <Toggle
                 checked={tr.conversationDisplay.showTokenUsage}
                 onChange={(v) =>
@@ -89,13 +89,13 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           </ExpanderCard>
 
           <ExpanderCard
-            title="Thinking status"
-            desc="Visual indicator shown while the agent is reasoning or executing tools"
+            title={t('s24i.taskRuntimeSettingsPanel.thinkingStatus')}
+            desc={t('s24i.taskRuntimeSettingsPanel.visualIndicatorShownWhileThe')}
             summary={tr.thinkingStatus.animation}
             defaultOpen
             last
           >
-            <SettingRow title="Animation style" desc="Matrix grid, soft pulse, classic dots, or hidden" last>
+            <SettingRow title={t('s24i.taskRuntimeSettingsPanel.animationStyle')} desc={t('s24i.taskRuntimeSettingsPanel.matrixGridSoftPulseClassic')} last>
               <select
                 className="qv-select"
                 data-testid="taskRuntime-thinkingAnimation"
@@ -105,9 +105,9 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 }
               >
                 <option value="matrix">Matrix (3x3)</option>
-                <option value="pulse">Pulse ring</option>
-                <option value="dots">Three dots</option>
-                <option value="none">None (minimal)</option>
+                <option value="pulse">{t('s24i.taskRuntimeSettingsPanel.pulseRing')}</option>
+                <option value="dots">{t('s24i.taskRuntimeSettingsPanel.threeDots')}</option>
+                <option value="none">{t('s24i.taskRuntimeSettingsPanel.noneMinimal')}</option>
               </select>
             </SettingRow>
           </ExpanderCard>
@@ -124,7 +124,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           </span>
         </div>
         <div style={cardStyle}>
-          <SettingRow title="Task monitor mode" desc="Display mode for the right-hand task inspector dock">
+          <SettingRow title={t('s24i.taskRuntimeSettingsPanel.taskMonitorMode')} desc={t('s24i.taskRuntimeSettingsPanel.displayModeForTheRight')}>
             <select
               className="qv-select"
               data-testid="taskRuntime-taskMonitorMode"
@@ -133,15 +133,15 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 void update({ taskRuntime: { taskMonitor: { mode: e.target.value } } })
               }
             >
-              <option value="fix">Fix (docked right)</option>
-              <option value="floating">Floating panel</option>
-              <option value="off">Off</option>
+              <option value="fix">{t('s24i.taskRuntimeSettingsPanel.fixDockedRight')}</option>
+              <option value="floating">{t('s24i.taskRuntimeSettingsPanel.floatingPanel')}</option>
+              <option value="off">{t('s24i.taskRuntimeSettingsPanel.off')}</option>
             </select>
           </SettingRow>
 
           <ExpanderCard
-            title="Feed sections visibility"
-            desc="Show or hide each section in the Right Dock and session feed"
+            title={t('s24i.taskRuntimeSettingsPanel.feedSectionsVisibility')}
+            desc={t('s24i.taskRuntimeSettingsPanel.showOrHideEachSection')}
             summary={`${DOCK_FEED_SECTIONS.length} sections`}
             defaultOpen
             last

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/ui/ConfirmDialog';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Archive, Bell, Keyboard, RotateCcw, Search, Trash2 } from 'lucide-react';
@@ -24,22 +25,22 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
       <div>
         <div style={sectionTitleStyle}>Attention filters &amp; notifications</div>
         <div style={cardStyle}>
-          <SettingRow title="Enable My Attention" desc="Collect tasks awaiting user decisions, permissions, or review">
+          <SettingRow title={t('s24i.voiceAndAttentionPanels.enableMyAttention')} desc={t('s24i.voiceAndAttentionPanels.collectTasksAwaitingUserDecisions')}>
             <Toggle checked={ma.enabled} onChange={(v) => void update({ myAttention: { enabled: v } })} />
           </SettingRow>
-          <SettingRow title="In-app notifications" desc="Display live attention banners inside the workbench">
+          <SettingRow title={t('s24i.voiceAndAttentionPanels.inAppNotifications')} desc={t('s24i.voiceAndAttentionPanels.displayLiveAttentionBannersInside')}>
             <Toggle
               checked={ma.inAppNotifications}
               onChange={(v) => void update({ myAttention: { inAppNotifications: v } })}
             />
           </SettingRow>
-          <SettingRow title="Show unread badge" desc="Highlight waiting count in sidebar navigation">
+          <SettingRow title={t('s24i.voiceAndAttentionPanels.showUnreadBadge')} desc={t('s24i.voiceAndAttentionPanels.highlightWaitingCountInSidebar')}>
             <Toggle checked={ma.showBadge} onChange={(v) => void update({ myAttention: { showBadge: v } })} />
           </SettingRow>
-          <SettingRow title="My tasks section" desc="Group actionable tasks that require your response">
+          <SettingRow title={t('s24i.voiceAndAttentionPanels.myTasksSection')} desc={t('s24i.voiceAndAttentionPanels.groupActionableTasksThatRequire')}>
             <Toggle checked={ma.myTasks} onChange={(v) => void update({ myAttention: { myTasks: v } })} />
           </SettingRow>
-          <SettingRow title="My notifications stream" desc="Track background completions and agent alerts" last>
+          <SettingRow title={t('s24i.voiceAndAttentionPanels.myNotificationsStream')} desc={t('s24i.voiceAndAttentionPanels.trackBackgroundCompletionsAndAgent')} last>
             <Toggle
               checked={ma.myNotifications}
               onChange={(v) => void update({ myAttention: { myNotifications: v } })}
@@ -49,10 +50,10 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
       </div>
 
       <div>
-        <div style={sectionTitleStyle}>Local history</div>
+        <div style={sectionTitleStyle}>{t('s24i.voiceAndAttentionPanels.localHistory')}</div>
         <div style={cardStyle}>
           <SettingRow
-            title="Session storage overview"
+            title={t('s24i.voiceAndAttentionPanels.sessionStorageOverview')}
             desc={`Active sessions: ${activeCount} • Archived sessions: ${archivedCount}`}
           >
             <button type="button" className="qv-btn" onClick={() => setSettingsTab('archived')}>
@@ -60,18 +61,18 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             </button>
           </SettingRow>
           <SettingRow
-            title="Clear archived history"
-            desc="Remove archived task entries from local workspace list"
+            title={t('s24i.voiceAndAttentionPanels.clearArchivedHistory')}
+            desc={t('s24i.voiceAndAttentionPanels.removeArchivedTaskEntriesFrom')}
             last
           >
             <button
               type="button"
               className="qv-btn"
               disabled={archivedCount === 0}
-              onClick={() => {
-                if (!window.confirm(t('common.confirmClearArchived', { count: archivedCount }))) return;
+              onClick={async () => {
+                if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('common.confirmClearArchived', { count: archivedCount }), confirmLabel: t('s24.confirm.actionDelete'), danger: true }))) return;
                 clearArchivedTasks();
-                pushToast('Archived tasks cleared', 'info');
+                pushToast(t('s24.confirm.archivedCleared'), 'info');
               }}
             >
               <Trash2 size={14} /> {t('common.clearAll')}
@@ -189,7 +190,7 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
     setConflictError(null);
     setRecordingId(null);
     void update({ shortcuts: { [item.id]: combo } });
-    pushToast(`Shortcut "${item.label}" set to ${combo}`, 'info');
+    pushToast(t('s24i.misc.shortcutSet', { label: item.label, combo }), 'info');
   };
 
   return (
@@ -206,7 +207,7 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
                 resetMap[def.id] = def.defaultCombo;
               }
               void update({ shortcuts: resetMap });
-              pushToast('All keyboard shortcuts restored to defaults', 'info');
+              pushToast(t('s24i.misc.shortcutsReset'), 'info');
             }}
           >
             <RotateCcw size={13} /> Reset all
@@ -228,7 +229,7 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
         <input
           className="qv-input"
           style={{ width: '100%', paddingLeft: 32 }}
-          placeholder="Search shortcuts by command or key combo..."
+          placeholder={t('s24i.voiceAndAttentionPanels.searchShortcutsByCommandOr')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

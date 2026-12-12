@@ -48,6 +48,8 @@ export interface ValidationResult {
   statusCode?: number;
   /** Connected, but the endpoint has no usable /models list: ask for the Model ID by hand. */
   listUnavailable?: boolean;
+  /** S24-K: reasoning/vision as the /models answer reported them, per model id. */
+  capabilities?: Record<string, { thinking?: boolean; vision?: boolean }>;
 }
 
 export interface SaveModelInput {
@@ -60,6 +62,9 @@ export interface SaveModelInput {
   label?: string;
   /** S20-I: tokens; omitted on edit keeps the stored value, on add means 128k. */
   contextWindow?: number;
+  /** S24-K: omitted on edit keeps the stored capabilities. */
+  thinking?: boolean;
+  vision?: boolean;
 }
 
 export const EFFORT_LABELS: Record<ThinkingEffort, string> = {

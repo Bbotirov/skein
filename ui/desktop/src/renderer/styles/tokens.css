@@ -22,6 +22,65 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.18);
   --shadow-card-hover: 0 2px 4px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.26);
   --tile-tint: 15%;
+
+  /* S24-F: one source for spacing, type, layers and motion. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --control-h: 28px;
+  --control-h-lg: 32px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --z-dropdown: 200;
+  --z-toast: 350;
+  --z-modal: 400;
+  --z-confirm: 450;
+  --z-radial: 500;
+  --motion-fast: 140ms;
+  --motion-base: 160ms;
+  --motion-slow: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --tooltip-delay: 400ms;
+  --focus-ring-width: 2px;
+  --focus-ring: 0 0 0 var(--focus-ring-width) var(--focus-ring-color);
+  --scrim: color-mix(in srgb, var(--bg-app) 62%, transparent);
+  --drop-overlay-bg: color-mix(in srgb, var(--accent) 10%, var(--bg-panel) 88%);
+  --drop-overlay-border: var(--accent-border);
+  --drop-overlay-text: var(--text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+}
+
+/* S24-H: background task status (sampled from Qoder, bg-dots-crop.png). Dark values; light themes override. */
+:root {
+  --task-run: #d2d973;
+  --task-queue: #e2e89a;
+  --task-attention: #fcbb76;
+  --task-attention-ring: #d8f7d3;
+  --task-pill-bg: color-mix(in srgb, #23251f 92%, transparent);
+  --task-glow-alpha: 35%;
+  --focus-ring-color: var(--accent);
+}
+html[data-theme$='-light'] {
+  --task-run: #6f7414;
+  --task-queue: #7d8222;
+  --task-attention: #9a4f06;
+  --task-attention-ring: #2f6b28;
+  --task-pill-bg: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  --focus-ring-color: var(--accent-strong);
 }
 
 /* =========================================================
@@ -45,8 +104,8 @@ html[data-theme='bee-dark'],
 
   --text-primary: #f2f1e8;
   --text-secondary: #c1bfb1;
-  --text-muted: #89877a;
-  --text-faint: #626056;
+  --text-muted: #8f8d81;
+  --text-faint: #8c8b84;
 
   --accent: #e6ce6a;
   --accent-hover: #f0da78;
@@ -97,7 +156,7 @@ html[data-theme='forest-dark'] {
   --text-primary: #d9dcd9;
   --text-secondary: #b3bab4;
   --text-muted: #949d96;
-  --text-faint: #6f7871;
+  --text-faint: #8a928c;
 
   --accent: #4d9c61;
   --accent-hover: #62ad78;
@@ -148,7 +207,7 @@ html[data-theme='mint-dark'] {
   --text-primary: #eaf3ef;
   --text-secondary: #b0c3ba;
   --text-muted: #788f85;
-  --text-faint: #52645c;
+  --text-faint: #7f8c86;
 
   --accent: #62c9a8;
   --accent-hover: #8de2c5;
@@ -198,8 +257,8 @@ html[data-theme='parchment-dark'] {
 
   --text-primary: #f1ece5;
   --text-secondary: #c2b7ac;
-  --text-muted: #8e8175;
-  --text-faint: #665b52;
+  --text-muted: #95897d;
+  --text-faint: #918982;
 
   --accent: #e08a68;
   --accent-hover: #eea184;
@@ -252,8 +311,8 @@ html[data-theme='bee-light'] {
 
   --text-primary: #141412;
   --text-secondary: #4a4a44;
-  --text-muted: #72726a;
-  --text-faint: #a1a198;
+  --text-muted: #6d6d66;
+  --text-faint: #6f6f69;
 
   --accent: #d4aa2a;
   --accent-hover: #e0b93d;
@@ -303,8 +362,8 @@ html[data-theme='forest-light'] {
 
   --text-primary: #182019;
   --text-secondary: #435045;
-  --text-muted: #68756a;
-  --text-faint: #98a39a;
+  --text-muted: #657167;
+  --text-faint: #69706a;
 
   --accent: #3f5d4c;
   --accent-hover: #4b6f5a;
@@ -354,8 +413,8 @@ html[data-theme='mint-light'] {
 
   --text-primary: #1a3129;
   --text-secondary: #3f5c51;
-  --text-muted: #617d72;
-  --text-faint: #92aaa0;
+  --text-muted: #587268;
+  --text-faint: #62726b;
 
   --accent: #2a7b68;
   --accent-hover: #358f79;
@@ -406,7 +465,7 @@ html[data-theme='parchment-light'] {
   --text-primary: #202116;
   --text-secondary: #4a463c;
   --text-muted: #6b665c;
-  --text-faint: #a7a49b;
+  --text-faint: #6e6c66;
 
   --accent: #c96442;
   --accent-hover: #d87351;
@@ -414,7 +473,7 @@ html[data-theme='parchment-light'] {
   --accent-dim: #f5e2da;
   --accent-dim-hover: #f2d2c6;
   --accent-border: #e5a58e;
-  --on-accent: #ffffff;
+  --on-accent: #191919;
 
   --user-bubble-bg: #f6e7e0;
   --user-bubble-border: #e6c2b4;

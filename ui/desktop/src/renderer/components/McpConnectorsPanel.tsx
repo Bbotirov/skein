@@ -1,3 +1,4 @@
+import { confirmDialog } from './ui/ConfirmDialog';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu } from 'lucide-react';
@@ -317,7 +318,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                       style={{ height: 28, padding: '0 8px', color: 'var(--danger-soft)' }}
                       title={`Remove ${srv.name}`}
                       onClick={async () => {
-                        if (!window.confirm(t('common.confirmRemoveServer', { name: srv.name }))) return;
+                        if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('common.confirmRemoveServer', { name: srv.name }), confirmLabel: t('s24.confirm.actionRemove'), danger: true }))) return;
                         setServers(await window.qoder.mcp.removeServer(srv.name));
                       }}
                     >

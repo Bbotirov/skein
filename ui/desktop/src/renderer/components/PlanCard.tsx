@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, ListTodo, Loader2, X } from 'lucide-react';
+import { Check, ListTodo, Loader2, Target, X } from 'lucide-react';
+import { useGoalStore } from '../store/goalStore';
+import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 
 interface PlanCardProps {
@@ -93,6 +95,30 @@ export const PlanCard: React.FC<PlanCardProps> = ({ taskId }) => {
         )}
         <button
           type="button"
+          className="qv-btn"
+          data-testid="plan-card-approve-goal"
+          title={t('s24.goal.executePlanHint')}
+          disabled={busy}
+          onClick={() => {
+            void (async () => {
+              try {
+                const existing = useGoalStore.getState().goals[taskId];
+                await useGoalStore.getState().save(taskId, {
+                  text: existing?.text || planGoalText(plan.text),
+                  limit: existing?.limit ?? null,
+                  autoContinue: true,
+                });
+                await approvePlan(taskId);
+              } catch (err) {
+                useAppStore.getState().pushToast(err instanceof Error ? err.message : String(err), 'error');
+              }
+            })();
+          }}
+        >
+          <Target size={13} /> {t('s24.goal.executePlan')}
+        </button>
+        <button
+          type="button"
           className="qv-btn qv-btn-primary"
           data-testid="plan-card-approve"
           disabled={busy}
@@ -104,3 +130,9 @@ export const PlanCard: React.FC<PlanCardProps> = ({ taskId }) => {
     </div>
   );
 };
+
+/** The goal for "Execute plan in Goal mode": the approved plan, cut to the goal text limit. */
+function planGoalText(plan: string): string {
+  const text = `Carry out the approved plan to the end:\n${plan.trim()}`;
+  return text.length > 2000 ? `${text.slice(0, 1997)}...` : text;
+}

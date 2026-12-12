@@ -10,6 +10,7 @@ import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -874,8 +875,7 @@ async function scenarioArchive(ctx) {
   await page.locator('[data-testid="archived-unarchive"]').click();
   await page.locator('[data-testid="archived-search"]').fill('');
   await poll(async () => (await page.locator('[data-testid="archived-row"]').count()) === 1, { timeoutMs: 5000, label: 'one archived left' });
-  page.once('dialog', (d) => void d.accept());
-  await page.locator('[data-testid="archived-delete-all"]').click();
+  await clickAndConfirm(page, page.locator('[data-testid="archived-delete-all"]'));
   await page.locator('[data-testid="archived-empty"]').waitFor({ state: 'visible', timeout: 10000 });
   const list = await page.evaluate(() => window.qoder.sessions.list());
   assert.ok(list.some((s) => s.sessionId === ids.KEEP && !s.archived), 'unarchived task is active again');

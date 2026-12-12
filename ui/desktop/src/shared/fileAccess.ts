@@ -1,3 +1,4 @@
+import nodeFs from 'node:fs';
 import nodePath from 'node:path';
 
 export type FileAccessMode = 'workspace' | 'all';
@@ -41,7 +42,12 @@ export interface FileAccessEvaluator {
  * script runs (S19-A). The HTTP handler and the script therefore decide every call the same way.
  * Keep it free of imports, module-level constants, classes and object spread.
  */
-export function createFileAccessEvaluator(path: typeof nodePath): FileAccessEvaluator {
+/** The only fs function the evaluator needs: resolving symlinks and junctions (S24-L). */
+export interface RealpathFs {
+  realpathSync: { native: (p: string) => string };
+}
+
+export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: RealpathFs | null): FileAccessEvaluator {
   const PATH_KEYS = [
     'path', 'paths', 'file', 'files', 'file_path', 'filepath', 'filePath', 'target', 'target_file', 'source',
     'destination', 'dest', 'dir', 'directory', 'root', 'cwd', 'working_dir', 'workdir', 'old_path', 'new_path',
@@ -79,10 +85,32 @@ export function createFileAccessEvaluator(path: typeof nodePath): FileAccessEval
     return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
   }
 
+  /**
+   * Symlinks and junctions resolved (S24-L): the real path of the target, or of its nearest existing ancestor
+   * with the missing tail appended. Without fs (unit tests of the pure lexer) the lexical path is kept.
+   */
+  function real(p: string): string {
+    if (!fsIn) return p;
+    let cur = p;
+    const tail: string[] = [];
+    for (let i = 0; i < 64; i += 1) {
+      try {
+        const r = fsIn.realpathSync.native(cur);
+        return tail.length ? path.join(r, ...tail.reverse()) : r;
+      } catch (e) {
+        const parent = path.dirname(cur);
+        if (parent === cur) return p;
+        tail.push(path.basename(cur));
+        cur = parent;
+      }
+    }
+    return p;
+  }
+
   function normalize(p: string, home: string): string {
     let v = p.trim();
     if (v === '~' || v.startsWith('~/') || v.startsWith('~\\')) v = path.join(home, v.slice(1));
-    const resolved = path.resolve(v);
+    const resolved = real(path.resolve(v));
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
   }
 
@@ -467,7 +495,7 @@ export function createFileAccessEvaluator(path: typeof nodePath): FileAccessEval
   };
 }
 
-const impl = createFileAccessEvaluator(nodePath);
+const impl = createFileAccessEvaluator(nodePath, nodeFs);
 
 export const evaluateFileAccess = impl.evaluateFileAccess;
 export const analyzeShellCommand = impl.analyzeShellCommand;

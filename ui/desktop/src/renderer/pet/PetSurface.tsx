@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity } from 'lucide-react';
+import { Activity, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import type { DesktopPetState, PetPointerSample, PetVisualKey } from '../../shared/pet';
 import { getSpriteMapForPet, getLookFramesForPet } from './petAssets';
 
@@ -7,6 +8,7 @@ const DRAG_THRESHOLD_PX = 4;
 const JUMP_DURATION_MS = 750;
 
 export const PetSurface: React.FC = () => {
+  const { t } = useTranslation();
   const [petState, setPetState] = useState<DesktopPetState>({
     enabled: true,
     activePetId: 'qoduck',
@@ -248,41 +250,30 @@ export const PetSurface: React.FC = () => {
 
       {/* Hover Pill Toolbar */}
       <div
-        style={{
-          height: 28,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          padding: '0 6px',
-          borderRadius: 9999,
-          background: 'rgba(22, 23, 20, 0.92)',
-          border: '1px solid rgba(255, 255, 255, 0.14)',
-          opacity: hovered ? 1 : 0,
-          transition: 'opacity 140ms ease',
-          pointerEvents: hovered ? 'auto' : 'none',
-        }}
+        className="qv-pet-toolbar"
+        data-testid="pet-toolbar"
+        data-visible={hovered ? 'true' : 'false'}
       >
         <button
           type="button"
-          title="Toggle Companion Activity"
+          className="qv-pet-btn"
+          data-testid="pet-toggle-activity"
+          data-phase={petState.phase}
+          title={t('s24.pet.toggleActivity')}
+          aria-label={t('s24.pet.toggleActivity')}
           onClick={() => void window.qoder.pet.action({ action: 'toggleActivity' })}
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 9999,
-            display: 'grid',
-            placeItems: 'center',
-            color:
-              petState.phase === 'failed'
-                ? '#F87171'
-                : petState.phase === 'waiting'
-                  ? '#FACC15'
-                  : petState.phase === 'running'
-                    ? '#4ADE80'
-                    : '#A6A7A0',
-          }}
         >
           <Activity size={13} />
+        </button>
+        <button
+          type="button"
+          className="qv-pet-btn"
+          data-testid="pet-close"
+          title={t('s24.pet.close')}
+          aria-label={t('s24.pet.close')}
+          onClick={() => void window.qoder.pet.action({ action: 'hidePet' })}
+        >
+          <X size={13} />
         </button>
       </div>
     </div>

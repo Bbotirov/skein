@@ -40,6 +40,9 @@ export const AddModelModal: React.FC = () => {
   // S20-I: null while a Custom value is invalid.
   const [contextWindow, setContextWindow] = useState<number | null>(DEFAULT_CONTEXT_WINDOW);
   const [contextKey, setContextKey] = useState(0);
+  const [thinking, setThinking] = useState(false);
+  const [vision, setVision] = useState(false);
+  const [probed, setProbed] = useState<Record<string, { thinking?: boolean; vision?: boolean }>>({});
 
   useEffect(() => {
     if (!editingId) return;
@@ -56,6 +59,10 @@ export const AddModelModal: React.FC = () => {
       if (cm?.contextWindow) {
         setContextWindow(cm.contextWindow);
         setContextKey((k) => k + 1);
+      }
+      if (cm) {
+        setThinking(cm.capabilities.includes('thinking'));
+        setVision(cm.capabilities.includes('vision'));
       }
     });
     return () => {
@@ -99,6 +106,7 @@ export const AddModelModal: React.FC = () => {
       }
       setConnected(true);
       setModels(res.models);
+      setProbed(res.capabilities ?? {});
       setManual(Boolean(res.listUnavailable) || res.models.length === 0);
       if (res.models.length > 0 && !res.models.includes(selected)) setSelected(res.models[0]);
     } catch (err) {
@@ -114,6 +122,13 @@ export const AddModelModal: React.FC = () => {
   }, [models, filter]);
 
   const chosenModel = manual ? manualId.trim() : selected;
+  const hint = probed[chosenModel];
+
+  useEffect(() => {
+    if (!hint) return;
+    if (hint.thinking !== undefined) setThinking(hint.thinking);
+    if (hint.vision !== undefined) setVision(hint.vision);
+  }, [chosenModel, hint]);
   const modelCheck = checkModelId(chosenModel);
   const canSave = connected && fieldsValid && modelCheck.ok && contextWindow !== null && !saving;
 
@@ -131,6 +146,8 @@ export const AddModelModal: React.FC = () => {
         model: modelCheck.value,
         label: label.trim() || undefined,
         contextWindow: contextWindow ?? undefined,
+        thinking,
+        vision,
       });
       setApiKey('');
       pushToast(`${saved.label} · ${saved.host}`, 'success');
@@ -382,6 +399,31 @@ export const AddModelModal: React.FC = () => {
                 testId="add-model-context"
               />
             </div>
+          )}
+
+          {connected && (
+            <fieldset className="qv-cap-fieldset" data-testid="add-model-capabilities">
+              <legend style={labelStyle}>{t('s24.models.colReasoning')} · {t('s24.models.colVision')}</legend>
+              <label className="qv-cap-row">
+                <input type="checkbox" data-testid="add-model-reasoning" checked={thinking} onChange={(e) => setThinking(e.target.checked)} />
+                <span>{t('s24.models.colReasoning')}</span>
+                <span className="qv-cap-hint">{t('s24.models.reasoningHint')}</span>
+              </label>
+              <label className="qv-cap-row">
+                <input type="checkbox" data-testid="add-model-vision" checked={vision} onChange={(e) => setVision(e.target.checked)} />
+                <span>{t('s24.models.colVision')}</span>
+                <span className="qv-cap-hint">{t('s24.models.visionHint')}</span>
+              </label>
+              <div className="qv-cap-hint" data-testid="add-model-probe" data-probed={hint ? 'true' : 'false'}>
+                {hint
+                  ? t('s24.models.probeFound', {
+                      caps: [hint.thinking ? t('s24.models.colReasoning') : null, hint.vision ? t('s24.models.colVision') : null]
+                        .filter(Boolean)
+                        .join(', ') || '—',
+                    })
+                  : t('s24.models.probeNone')}
+              </div>
+            </fieldset>
           )}
         </div>
 

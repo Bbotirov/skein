@@ -2,11 +2,13 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { en } from './en';
 import { ru } from './ru';
+import { s24En, s24Ru } from './s24';
+import { s24iEn, s24iRu } from './s24i';
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: en },
-    ru: { translation: ru },
+    en: { translation: { ...en, s24: s24En, s24i: s24iEn } },
+    ru: { translation: { ...ru, s24: s24Ru, s24i: s24iRu } },
   },
   lng: 'en',
   fallbackLng: 'en',

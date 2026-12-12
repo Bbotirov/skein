@@ -35,6 +35,8 @@ import {
   hostOf,
   maskKey,
   parseModelList,
+  parseModelCapabilities,
+  capabilitiesFrom,
   upstreamUrl,
 } from '../shared/modelEndpoint';
 import type { ModelProviderConfig } from '../shared/settings';
@@ -75,10 +77,9 @@ import {
 import { AskUserBridgeServer } from './askUserServer';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
 import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
-import { extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
+import { effectiveEffort, extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
 import {
   createTurnStreamState,
-  mapPermissionModeToGooseMode,
   reconstructMessagesFromReplay,
   translatePermissionRequest,
   translateSessionUpdateToStreamEvents,
@@ -136,11 +137,12 @@ import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget 
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost } from './hooksHost';
 import { GoalStore } from './goalStore';
-import { formatGoalProgress, goalSystemNote, type GoalInput } from '../shared/goal';
+import { decideGoalLoop, formatGoalProgress, goalSystemNote, type GoalInput } from '../shared/goal';
 import { gitPreferencesNote } from '../shared/gitNote';
 import {
   PLAN_MODE_SYSTEM_NOTE,
   approvedPlanSystemNote,
+  baseToolName,
   decidePlanModeTool,
   toolNameFromPermissionTitle,
 } from '../shared/planMode';
@@ -158,13 +160,17 @@ import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
 import { ActionsHost } from './actionsHost';
-import { isInside, type FileAccessPolicy } from '../shared/fileAccess';
+import { evaluateFileAccess, isInside, type FileAccessPolicy } from '../shared/fileAccess';
+import type { ApprovalRequest } from '../shared/tools';
+import { PermissionAudit } from './permissionAudit';
 import { folderAttachment } from './folderAttach';
 import { isImageFile, type IncomingAttachmentCandidate } from '../shared/dnd';
 import { existingGooseSessions, gooseParentSession, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
 import type { AttentionReason } from '../shared/attention';
+import { legacyE2eDefaults } from '../shared/safeDefaults';
+import { decideToolGate, GATED_GOOSE_MODE, toolPolicyKey, type PermissionPreset, type ToolPolicy } from '../shared/toolGate';
 
 export interface OverlayBridgeHooks {
   onRunStart(sessionId: string, title: string): void;
@@ -190,8 +196,12 @@ export interface OverlayBridgeHooks {
     detail: string;
     activityOpen?: boolean;
   }): DesktopPetState;
-  captureShots(): Promise<{ petShot: string; companionShot: string }>;
+  captureShots(opts?: { petOnly?: boolean }): Promise<{ petShot: string; companionShot: string; petWindowShot?: string; petWindowError?: string }>;
   closeAll(): void;
+  handlePetAction?(payload: PetActionPayload): boolean;
+  setOnPetHidden?(cb: () => void): void;
+  isPetWindowOpen?(): boolean;
+  petWindowBounds?(): { x: number; y: number; width: number; height: number } | null;
 }
 
 interface ActiveRun {
@@ -204,6 +214,16 @@ interface ActiveRun {
   retry?: { attempt: number; max: number; reason: string };
   recap: { prompt: string; text: string; tools: string[]; toolById: Map<string, string>; files: Set<string>; provider?: string; model?: string };
   plan?: { blocked: string[] };
+  /** S24: the task's permission preset for this turn. */
+  preset?: PermissionPreset;
+}
+
+interface GatedApproval {
+  request: ApprovalRequest;
+  toolBase: string;
+  preset: PermissionPreset;
+  risky: boolean;
+  timer?: NodeJS.Timeout;
 }
 
 const FILE_WRITE_TOOLS = new Set(['Write', 'Edit']);
@@ -297,6 +317,8 @@ class QoderBridgeRuntime {
   private textCollectors = new Map<string, string[]>();
   private planNoteSessions = new Set<string>();
   private goalNoteSessions = new Set<string>();
+  /** S24-K: automatic goal turns sent since the user's last own message, per session. */
+  private goalAutoTurns = new Map<string, number>();
   private gitNoteSessions = new Set<string>();
   private goals!: GoalStore;
   /** Set up by block D (notifications); no-op until then. */
@@ -306,6 +328,11 @@ class QoderBridgeRuntime {
   }
   private recaps!: RecapStore;
   private hooks!: HooksHost;
+  private audit!: PermissionAudit;
+  /** S24: approvals shown to the user, kept so a reloaded renderer can show them again. */
+  private gatedApprovals = new Map<string, GatedApproval>();
+  /** S24: "Allow for session" stays in Skein; Goose only ever gets allow_once so every call keeps reaching the gate. */
+  private sessionAllowedTools = new Map<string, Set<string>>();
   private hooksReady: Promise<void> = Promise.resolve();
   private keyVault!: KeyVault;
   private modelProxy!: ModelProxy;
@@ -354,6 +381,7 @@ class QoderBridgeRuntime {
       ...(process.env.QODER_E2E === '1' && process.env.SKEIN_HOOKS_FORCE_NODE === '1' ? { preferHttp: false } : {}),
       fileAccessFor: (sessionId) => this.fileAccessPolicyFor(sessionId),
     });
+    this.audit = new PermissionAudit(this.getDataDir(), () => this.uiStore.getSettings().permissions.auditLimit);
     this.uiStore.onSessionMetaChange = () => this.syncFileAccessPolicies();
     this.syncFileAccessPolicies();
     try {
@@ -583,6 +611,20 @@ class QoderBridgeRuntime {
     this.overlayHooks = hooks;
   }
 
+  /**
+   * S24-M: Settings → Desktop pet drives the pet window. In E2E runs the window only opens when a
+   * test asks for it (pet.setEnabled), so window counts of older suites do not change.
+   */
+  private syncPetFromSettings(initial = false): void {
+    const hooks = this.overlayHooks;
+    if (!hooks) return;
+    const dp = this.uiStore.getSettings().desktopPet;
+    if (initial && process.env.QODER_E2E === '1' && process.env.SKEIN_E2E_PET !== '1') return;
+    hooks.setPetSize(dp.sizePercent);
+    if (dp.appearance) hooks.setActivePet(dp.appearance);
+    hooks.setPetEnabled(dp.enabled);
+  }
+
   public attachMainWindow(
     win: BrowserWindow,
     lease: GooseServeLease | null,
@@ -595,6 +637,11 @@ class QoderBridgeRuntime {
     this.attention.attachWindow(win);
     if (appUrlResolver) {
       this.overlayManager.setAppUrlResolver(appUrlResolver);
+      this.overlayManager.setOnPetHidden(() => {
+        const next = this.uiStore.updateSettings({ desktopPet: { enabled: false } });
+        this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      });
+      win.webContents.once('did-finish-load', () => this.syncPetFromSettings(true));
     }
     if (workingDir && fs.existsSync(workingDir)) {
       this.defaultWorkingDir = workingDir;
@@ -930,6 +977,24 @@ class QoderBridgeRuntime {
     }
   }
 
+  /** S24-K: goose reads reasoning/vision when the model is set on a session; set it again. */
+  private async reapplyModelToSessions(modelIds: ReadonlySet<string>): Promise<void> {
+    const host = this.acpHost;
+    if (!host?.isConnected()) return;
+    const settings = this.uiStore.getSettings();
+    for (const [id, meta] of this.uiStore.listSessionMetaEntries()) {
+      if (!meta.modelId || !modelIds.has(meta.modelId)) continue;
+      if (this.activeRuns.has(id)) continue;
+      const target = resolveProviderAndModel(meta.modelId, settings);
+      if (!target) continue;
+      try {
+        await host.setSessionProviderModel(id, target.providerId, target.modelName);
+      } catch {
+        // A session goose has not loaded picks the model up on its next load.
+      }
+    }
+  }
+
   private async registerProxiedProvider(provider: ModelProviderConfig): Promise<void> {
     if (!this.gooseRoot) return;
     await this.modelProxy.start();
@@ -997,7 +1062,9 @@ class QoderBridgeRuntime {
     if (!resp.ok) {
       return { ok: false, models: [], statusCode: resp.status, message: `The endpoint answered HTTP ${resp.status}.` };
     }
-    const models = parseModelList(await resp.json().catch(() => null));
+    const body: unknown = await resp.json().catch(() => null);
+    const models = parseModelList(body);
+    const capabilities = parseModelCapabilities(body);
     if (models.length === 0) {
       return {
         ok: true,
@@ -1007,7 +1074,13 @@ class QoderBridgeRuntime {
         message: 'Connected, but the endpoint returned no model list. Enter the Model ID by hand.',
       };
     }
-    return { ok: true, models, statusCode: resp.status, message: `Connected: ${models.length} model${models.length === 1 ? '' : 's'}` };
+    return {
+      ok: true,
+      models,
+      statusCode: resp.status,
+      message: `Connected: ${models.length} model${models.length === 1 ? '' : 's'}`,
+      ...(Object.keys(capabilities).length > 0 ? { capabilities } : {}),
+    };
   }
 
   /** Resolves once hooks.json points at this run's hook handler; Goose must not start sessions before that. */
@@ -1084,6 +1157,28 @@ class QoderBridgeRuntime {
       readOnlyRoots: meta.readOnlyRoots,
       ...(pluginTask ? { writableFiles: [this.plugins.settingsPath] } : {}),
     };
+  }
+
+  /** The task a (sub)agent session belongs to: subagent permission requests carry their own or the parent's id. */
+  private rootSessionOf(sessionId: string): string {
+    let id = sessionId;
+    for (let depth = 0; depth < 6; depth += 1) {
+      const parent = this.subagents.parentOf(id);
+      if (!parent) return id;
+      id = parent;
+    }
+    return id;
+  }
+
+  /** S24-K: the task's own preset (meta), else the default from Settings → Permissions. */
+  private presetFor(sessionId: string, run?: ActiveRun): PermissionPreset {
+    if (run?.preset) return run.preset;
+    const root = this.rootSessionOf(sessionId);
+    const rootRun = this.activeRuns.get(root);
+    if (rootRun?.preset) return rootRun.preset;
+    const meta = this.uiStore.getSessionMeta(root);
+    if (meta?.permissionMode) return meta.permissionMode;
+    return this.uiStore.getSettings().permissions.defaultPreset;
   }
 
   private fileAccessPolicyFor(sessionId: string): FileAccessPolicy | undefined {
@@ -1237,6 +1332,46 @@ class QoderBridgeRuntime {
       request as unknown as Record<string, unknown>,
       run?.runId ?? 'acp-run',
     );
+    // S24 in-process gate: Goose runs every session in `approve`, the bridge decides each call.
+    const toolBase = toolPolicyKey(translated.toolName);
+    const preset = this.presetFor(sessionId, run);
+    const settings = this.uiStore.getSettings();
+    const policy = this.fileAccessPolicyFor(sessionId);
+    const access = policy ? evaluateFileAccess(policy, translated.toolName, translated.input, os.homedir()) : { allowed: true as const };
+    const gate = decideToolGate({
+      preset,
+      toolName: translated.toolName,
+      input: translated.input,
+      toolPolicy: settings.permissions.toolPolicies[toolBase] as ToolPolicy | undefined,
+      sessionAllowed: this.sessionAllowedTools.get(this.rootSessionOf(sessionId))?.has(toolBase) ?? false,
+      fileAccessDenied: access.allowed ? null : access.reason,
+    });
+    const summary = translated.summary;
+    if (gate.action !== 'ask') {
+      this.acpHost?.respondPermission(approvalId, gate.action === 'allow' ? 'allow_once' : 'reject_once');
+      this.audit.add({ sessionId, toolName: translated.toolName, outcome: gate.action === 'allow' ? 'auto-allow' : 'auto-reject', reason: gate.reason, preset, summary });
+      if (gate.action === 'reject' && run) this.emitNotice(sessionId, run, 'policy', gate.reason);
+      return;
+    }
+    translated.risks = gate.risks;
+    if (gate.risks.length > 0) translated.riskLevel = 'dangerous';
+    translated.preview = previewForApproval(translated.toolName, translated.input);
+    translated.cwd = policy?.cwd ?? this.uiStore.getSessionMeta(this.rootSessionOf(sessionId))?.cwd;
+    const timeoutSec = settings.permissions.approvalTimeoutSec;
+    if (timeoutSec > 0) translated.expiresAt = Date.now() + timeoutSec * 1000;
+    const gated: GatedApproval = { request: translated, toolBase, preset, risky: gate.risks.length > 0 };
+    if (timeoutSec > 0) {
+      gated.timer = setTimeout(() => {
+        if (!this.gatedApprovals.has(approvalId)) return;
+        this.gatedApprovals.delete(approvalId);
+        this.acpHost?.respondPermission(approvalId, 'reject_once');
+        this.audit.add({ sessionId, toolName: translated.toolName, outcome: 'timeout', reason: `no answer in ${timeoutSec} s`, preset, summary });
+        this.overlayHooks?.onApprovalWaiting(sessionId, false);
+        this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, { type: 'approval_resolved', sessionId, approvalId, outcome: 'timeout' } satisfies StreamEvent);
+      }, timeoutSec * 1000);
+      gated.timer.unref?.();
+    }
+    this.gatedApprovals.set(approvalId, gated);
     this.overlayHooks?.onApprovalWaiting(sessionId, true);
     this.emitToRenderer(IPC_CHANNELS.APPROVAL_REQUEST, translated);
     const permTitle = (request.toolCall as unknown as { title?: string }).title?.trim() || 'A tool';
@@ -1354,6 +1489,11 @@ class QoderBridgeRuntime {
 
   private isSessionMcpEnabled(name: SessionMcpName): boolean {
     if (name === 'code-index') return this.uiStore.getSettings().workspaceIndex.enabled;
+    // S24-L: computer use is opt-in. Settings → Computer use is the switch; the dock toggle is the same flag.
+    if (name === 'computer-use') {
+      const explicit = this.uiStore.getSessionMcpEnabled(name);
+      return this.uiStore.getSettings().computerUse.enabled || (explicit && this.uiStore.hasSessionMcpFlag(name)) || legacyE2eDefaults();
+    }
     return this.uiStore.getSessionMcpEnabled(name);
   }
 
@@ -1469,6 +1609,27 @@ class QoderBridgeRuntime {
     await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_goal').catch(() => undefined);
     if (text) this.goalNoteSessions.add(sessionId);
     else this.goalNoteSessions.delete(sessionId);
+  }
+
+  private goalLoopState(sessionId: string, run: ActiveRun, outcome: 'done' | 'aborted' | 'error'): import('../shared/goal').GoalLoopState | null {
+    return decideGoalLoop(this.goals.get(sessionId), {
+      text: run.recap.text,
+      outcome,
+      autoTurns: this.goalAutoTurns.get(sessionId) ?? 0,
+      maxAuto: this.uiStore.getSettings().taskRuntime.goalDrivenExecutionLimit,
+    });
+  }
+
+  private emitGoalLoop(sessionId: string, state: import('../shared/goal').GoalLoopState): void {
+    const maxAuto = this.uiStore.getSettings().taskRuntime.goalDrivenExecutionLimit;
+    this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+      type: 'goal_loop',
+      sessionId,
+      state,
+      autoTurn: this.goalAutoTurns.get(sessionId) ?? 0,
+      maxAuto,
+    } satisfies StreamEvent);
+    if (state !== 'continue') this.goalAutoTurns.delete(sessionId);
   }
 
   private recordGoalTurn(sessionId: string, run: ActiveRun, usage: { inputTokens: number; outputTokens: number }): void {
@@ -1772,6 +1933,11 @@ class QoderBridgeRuntime {
       compactions: this.readCompactions(req.sessionId) ?? { total: 0, manual: 0 },
       recap: { prompt: req.prompt, text: '', tools: [], toolById: new Map(), files: new Set() },
     };
+    run.preset = req.permissionMode;
+    this.goalAutoTurns.set(req.sessionId, req.goalAuto ? (this.goalAutoTurns.get(req.sessionId) ?? 0) + 1 : 0);
+    if (this.uiStore.getSessionMeta(req.sessionId)?.permissionMode !== req.permissionMode) {
+      this.uiStore.upsertSessionMeta(req.sessionId, { permissionMode: req.permissionMode });
+    }
     this.activeRuns.set(req.sessionId, run);
     this.startGooseSignalWatch();
     this.overlayHooks?.onRunStart(req.sessionId, title);
@@ -1799,7 +1965,7 @@ class QoderBridgeRuntime {
         }
         await host.setSessionMode(
           req.sessionId,
-          req.planMode ? 'approve' : mapPermissionModeToGooseMode(req.permissionMode),
+          GATED_GOOSE_MODE,
         );
         await this.applyPlanNote(host, req);
         const goal = this.goals.get(req.sessionId);
@@ -1818,7 +1984,7 @@ class QoderBridgeRuntime {
           run.recap.model = target.modelName;
         }
         if (target) {
-          const validEffort = mapUiEffortToGooseValue(req.effort) ?? undefined;
+          const validEffort = mapUiEffortToGooseValue(effectiveEffort(req.modelId, req.effort, settings)) ?? undefined;
           const updatedOpts = await host.setSessionProviderModel(
             req.sessionId,
             target.providerId,
@@ -1877,6 +2043,8 @@ class QoderBridgeRuntime {
             runId,
             messageId,
           } satisfies StreamEvent);
+          const loopState = this.goalLoopState(req.sessionId, run, 'aborted');
+          if (loopState) this.emitGoalLoop(req.sessionId, loopState);
           return;
         }
 
@@ -1898,6 +2066,7 @@ class QoderBridgeRuntime {
         }
         this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
         if (req.prompt.trim() !== '/compact') this.recordGoalTurn(req.sessionId, run, usageTurn);
+        const loopOnDone = run.plan || req.prompt.trim() === '/compact' ? null : this.goalLoopState(req.sessionId, run, 'done');
         if (run.plan) {
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'plan_ready',
@@ -1915,6 +2084,7 @@ class QoderBridgeRuntime {
           messageId,
           usage,
         } satisfies StreamEvent);
+        if (loopOnDone) this.emitGoalLoop(req.sessionId, loopOnDone);
         this.notifyAttention('turn', req.sessionId, this.sessionTitle(req.sessionId), run.recap.text.trim().slice(0, 200) || 'Turn finished');
       } catch (err) {
         if (run.aborted) {
@@ -1946,6 +2116,8 @@ class QoderBridgeRuntime {
             messageId,
             error: err instanceof Error ? err.message : String(err),
           } satisfies StreamEvent);
+          const loopState = this.goalLoopState(req.sessionId, run, 'error');
+          if (loopState) this.emitGoalLoop(req.sessionId, loopState);
         }
       } finally {
         if (run.plan) this.hooks?.setPlanLock(req.sessionId, false);
@@ -2425,6 +2597,7 @@ class QoderBridgeRuntime {
       const before = this.uiStore.getSettings().model.defaultModelId;
       const next = this.uiStore.updateSettings(patch);
       if (next.model.defaultModelId !== before) this.syncGooseDefaultModel();
+      if (patch && typeof patch === 'object' && 'desktopPet' in patch) this.syncPetFromSettings();
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return next;
     });
@@ -2730,7 +2903,7 @@ class QoderBridgeRuntime {
       async (
         _ev,
         sessionId: string,
-        patch: { modelId?: string; reasoningEffort?: SessionUiMetaEffort; contextWindow?: number },
+        patch: { modelId?: string; reasoningEffort?: SessionUiMetaEffort; contextWindow?: number; permissionMode?: PermissionPreset },
       ) => {
         const meta = this.uiStore.upsertSessionMeta(sessionId, {
           ...patch,
@@ -2867,9 +3040,57 @@ class QoderBridgeRuntime {
         for (const sid of this.activeRuns.keys()) {
           this.overlayHooks?.onApprovalWaiting(sid, false);
         }
-        return this.acpHost?.respondPermission(approvalId, decision) ?? false;
+        const gated = this.gatedApprovals.get(approvalId);
+        if (!gated) return this.acpHost?.respondPermission(approvalId, decision) ?? false;
+        this.gatedApprovals.delete(approvalId);
+        if (gated.timer) clearTimeout(gated.timer);
+        const allow = decision === 'allow_once' || decision === 'allow_always' || decision === 'allow_session';
+        const forSession = decision === 'allow_always' || decision === 'allow_session';
+        // Risky calls are never remembered: each one is confirmed on its own.
+        if (forSession && !gated.risky) {
+          const root = this.rootSessionOf(gated.request.sessionId);
+          const set = this.sessionAllowedTools.get(root) ?? new Set<string>();
+          set.add(gated.toolBase);
+          this.sessionAllowedTools.set(root, set);
+        }
+        if (decision === 'reject_always') {
+          this.uiStore.updateSettings({ permissions: { toolPolicies: { ...this.uiStore.getSettings().permissions.toolPolicies, [gated.toolBase]: 'deny' } } });
+        }
+        this.audit.add({
+          sessionId: gated.request.sessionId,
+          toolName: gated.request.toolName,
+          outcome: allow ? (forSession ? 'user-allow-session' : 'user-allow') : 'user-reject',
+          reason: decision,
+          preset: gated.preset,
+          risks: gated.request.risks?.map((r) => r.kind),
+          summary: gated.request.summary,
+        });
+        return this.acpHost?.respondPermission(approvalId, allow ? 'allow_once' : 'reject_once') ?? false;
       },
     );
+    ipcMain.handle(IPC_CHANNELS.APPROVAL_PENDING, () => {
+      for (const [id, g] of this.gatedApprovals) {
+        if (this.acpHost?.hasPendingPermission(id)) continue;
+        if (g.timer) clearTimeout(g.timer);
+        this.gatedApprovals.delete(id);
+      }
+      return [...this.gatedApprovals.values()].map((g) => g.request);
+    });
+    ipcMain.handle(IPC_CHANNELS.PERMISSIONS_AUDIT_LIST, () => this.audit.list());
+    ipcMain.handle(IPC_CHANNELS.PERMISSIONS_SET_TOOL_POLICIES, (_ev, policies: Record<string, ToolPolicy>) => {
+      const clean: Record<string, 'allow' | 'ask' | 'deny'> = {};
+      for (const [name, policy] of Object.entries(policies ?? {})) {
+        const tool = toolPolicyKey(String(name).trim());
+        if (tool && /^[\w.:-]{1,120}$/.test(tool) && (policy === 'allow' || policy === 'ask' || policy === 'deny')) clean[tool] = policy;
+      }
+      const next = this.uiStore.setToolPolicies(clean);
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      return next.permissions.toolPolicies;
+    });
+    ipcMain.handle(IPC_CHANNELS.PERMISSIONS_AUDIT_CLEAR, () => {
+      this.audit.clear();
+      return true;
+    });
     ipcMain.handle(
       IPC_CHANNELS.ASK_USER_RESPOND,
       (_ev, requestId: string, response: AskUserResponse) => {
@@ -3017,7 +3238,7 @@ class QoderBridgeRuntime {
               model: modelId.value,
               contextWindow,
               maxContextWindow: contextWindow,
-              capabilities: previous?.capabilities ?? ['tools', 'streaming'],
+              capabilities: capabilitiesFrom(previous?.capabilities ?? ['tools', 'streaming'], { thinking: input.thinking, vision: input.vision }),
             },
           ],
         },
@@ -3056,6 +3277,35 @@ class QoderBridgeRuntime {
           this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
         }
         return Object.fromEntries(this.uiStore.getSettings().model.customModels.map((m) => [m.id, m.contextWindow]));
+      },
+    );
+
+    // S24-K: reasoning/vision per model. Rewrites the provider file (reasoning, supports_vision),
+    // asks goose to reload it and re-applies the model to open sessions so effort options appear.
+    ipcMain.handle(
+      IPC_CHANNELS.MODELS_SET_CAPABILITIES,
+      async (_ev, patch: Record<string, { thinking?: boolean; vision?: boolean }>): Promise<Record<string, string[]>> => {
+        const settings = this.uiStore.getSettings();
+        const changed = new Set<string>();
+        const providersTouched = new Set<string>();
+        const customModels = settings.model.customModels.map((cm) => {
+          const wanted = patch?.[cm.id];
+          if (!wanted) return cm;
+          const caps = capabilitiesFrom(cm.capabilities, wanted);
+          if (caps.join(',') === cm.capabilities.join(',')) return cm;
+          changed.add(cm.id);
+          providersTouched.add(cm.providerId);
+          return { ...cm, capabilities: caps };
+        });
+        if (changed.size > 0) {
+          const next = this.uiStore.updateSettings({ model: { customModels } });
+          for (const p of next.model.providers) {
+            if (providersTouched.has(p.id)) await this.registerProxiedProvider(p);
+          }
+          await this.reapplyModelToSessions(changed);
+          this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+        }
+        return Object.fromEntries(this.uiStore.getSettings().model.customModels.map((m) => [m.id, m.capabilities]));
       },
     );
 
@@ -3105,6 +3355,7 @@ class QoderBridgeRuntime {
           this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
         } else {
           this.uiStore.setSessionMcpEnabled(sessionDef.name, enabled);
+          if (sessionDef.name === 'computer-use') this.uiStore.updateSettings({ computerUse: { enabled } });
         }
         const sid = this.getTargetSessionId(host);
         if (sid) {
@@ -3475,6 +3726,7 @@ class QoderBridgeRuntime {
       { id: 'kleidisDog', name: 'Kleidis Dog', source: 'builtin' as const },
     ]);
     ipcMain.handle(IPC_CHANNELS.PET_ACTION, async (_ev, payload: PetActionPayload) => {
+      if (this.overlayHooks?.handlePetAction?.(payload)) return;
       if (payload.action === 'openWorkbench') {
         this.getMainWindow()?.show();
         this.getMainWindow()?.focus();
@@ -3483,12 +3735,16 @@ class QoderBridgeRuntime {
       }
     });
     ipcMain.handle(IPC_CHANNELS.PET_SET_CLICKABLE, () => undefined);
+    ipcMain.handle(IPC_CHANNELS.PET_WINDOW_INFO, () => ({
+      open: this.overlayHooks?.isPetWindowOpen?.() ?? false,
+      bounds: this.overlayHooks?.petWindowBounds?.() ?? null,
+    }));
     ipcMain.handle(IPC_CHANNELS.PET_SIMULATE_ACTIVITY, (_ev, demo) =>
       this.overlayHooks?.setDemoActivity(demo),
     );
-    ipcMain.handle(IPC_CHANNELS.PET_CAPTURE_SHOTS, async () => {
+    ipcMain.handle(IPC_CHANNELS.PET_CAPTURE_SHOTS, async (_ev, opts?: { petOnly?: boolean }) => {
       if (!this.overlayHooks) return { petShot: '', companionShot: '' };
-      return this.overlayHooks.captureShots();
+      return this.overlayHooks.captureShots({ petOnly: opts?.petOnly === true });
     });
 
     // DnD
@@ -3820,9 +4076,10 @@ class QoderBridgeRuntime {
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
 function s18MetaFields(
-  meta: { isBranch?: boolean; fileAccess?: 'workspace' | 'all'; readOnlyRoots?: string[]; agentLabel?: string } | undefined | null,
+  meta: { isBranch?: boolean; fileAccess?: 'workspace' | 'all'; readOnlyRoots?: string[]; agentLabel?: string; permissionMode?: PermissionPreset } | undefined | null,
 ) {
   return {
+    ...(meta?.permissionMode ? { permissionMode: meta.permissionMode } : {}),
     ...(meta?.isBranch ? { isBranch: true } : {}),
     fileAccess: meta?.fileAccess === 'all' ? ('all' as const) : ('workspace' as const),
     ...(meta?.readOnlyRoots?.length ? { readOnlyRoots: [...meta.readOnlyRoots] } : {}),
@@ -3883,7 +4140,7 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
           script: 'computer-use-mcp.mjs',
           description:
             'Windows desktop control via UI Automation (launch, read, type, close); Goose computercontroller has no desktop tools. HUD banner + Esc cancel on every call',
-          readOnlyTools: ['list_windows', 'read_text', 'wait_for_window'],
+          readOnlyTools: ['list_windows', 'wait_for_window'],
         },
       ]
     : []),
@@ -3922,4 +4179,27 @@ export async function shutdownQoderBridge(): Promise<void> {
   if (runtimeInstance) {
     await runtimeInstance.shutdown();
   }
+}
+
+/** Full command (shell) or new content / edit (file tools) for the approval banner, capped at 4000 chars. */
+function previewForApproval(toolName: string, input: Record<string, unknown>): string | undefined {
+  const base = baseToolName(toolName);
+  const cmd = input.command ?? input.cmd ?? input.script;
+  if (typeof cmd === 'string' && cmd.trim()) return cmd.slice(0, 4000);
+  const lines: string[] = [];
+  const file = input.path ?? input.file_path ?? input.filePath;
+  if (typeof file === 'string') lines.push(file);
+  if (typeof input.old_str === 'string' || typeof input.old_string === 'string') {
+    const oldS = String(input.old_str ?? input.old_string);
+    const newS = String(input.new_str ?? input.new_string ?? '');
+    for (const l of oldS.split('\n')) lines.push(`- ${l}`);
+    for (const l of newS.split('\n')) lines.push(`+ ${l}`);
+  } else if (typeof input.content === 'string' || typeof input.file_text === 'string') {
+    for (const l of String(input.content ?? input.file_text).split('\n')) lines.push(`+ ${l}`);
+  } else if (base !== 'shell') {
+    const json = JSON.stringify(input, null, 2);
+    if (json && json !== '{}') lines.push(json);
+  }
+  const text = lines.join('\n');
+  return text ? text.slice(0, 4000) : undefined;
 }

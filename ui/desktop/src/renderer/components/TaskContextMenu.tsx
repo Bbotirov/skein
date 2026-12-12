@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { confirmAndDeleteTask } from './taskDelete';
 import {
   Pencil,
   Pin,
@@ -47,7 +48,6 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const contextActions = useTaskContextActions(task.id);
   const exportTask = useSessionStore((s) => s.exportTask);
   const archiveTask = useSessionStore((s) => s.archiveTask);
-  const deleteTask = useSessionStore((s) => s.deleteTask);
   const pushToast = useAppStore((s) => s.pushToast);
   const navigate = useAppStore((s) => s.navigate);
   const setCheckpointsTaskId = useAppStore((s) => s.setCheckpointsTaskId);
@@ -279,8 +279,8 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
         className="menu-item danger"
         data-testid="task-context-delete"
         onClick={() => {
-          deleteTask(task.id);
           onClose();
+          void confirmAndDeleteTask(task.id);
         }}
       >
         <span className="menu-item-left">

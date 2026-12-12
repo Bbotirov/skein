@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-12T17:21:42.992Z",
-  "frames": 256,
+  "at": "2026-12-12T21:56:34.799Z",
+  "frames": 241,
   "p95": 7.099999999998545,
   "deltasIn": 2001,
-  "deltasOut": 21,
-  "ratio": 95.28571428571429,
-  "firstTokenMs": 573
+  "deltasOut": 24,
+  "ratio": 83.375,
+  "firstTokenMs": 378
 }

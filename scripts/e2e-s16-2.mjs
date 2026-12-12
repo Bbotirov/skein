@@ -8,6 +8,7 @@ import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -708,6 +709,8 @@ async function main() {
       await mainPage.locator(`[data-testid="sidebar-task-${forkedSess.sessionId}"]`).click();
       await mainPage.locator('button[aria-label="Task actions"]').click();
       await mainPage.locator('[data-testid="task-context-delete"]').click();
+      // S24-J: deletion asks first (danger dialog), then waits out a 5 s Undo window.
+      await mainPage.locator('[data-testid="confirm-ok"]').click();
       await poll(
         async () => (await mainPage.locator(`[data-testid="sidebar-task-${forkedSess.sessionId}"]`).count()) === 0,
         { timeoutMs: 10000, label: 'forked session deleted from sidebar' },
@@ -836,8 +839,7 @@ async function main() {
       assert.ok(fs.existsSync(shot3), 'S16-2-03 screenshot should exist');
 
       // S17: removing a server asks for confirmation; accept it like a user would.
-      mainPage.once('dialog', (d) => void d.accept());
-      await mainPage.locator('button[title="Remove echo"]').click();
+      await clickAndConfirm(mainPage, mainPage.locator('button[title="Remove echo"]'));
       await poll(
         async () => (await mainPage.locator('button[title="Remove echo"]').count()) === 0,
         { timeoutMs: 10000, label: 'echo MCP removed' },
@@ -935,8 +937,7 @@ async function main() {
         hasText: 'temp-delete-me',
       });
       await tempProjItem.waitFor({ state: 'visible', timeout: 5000 });
-      mainPage.once('dialog', (d) => void d.accept());
-      await tempProjItem.locator('[data-testid^="memory-delete-"]').click();
+      await clickAndConfirm(mainPage, tempProjItem.locator('[data-testid^="memory-delete-"]'));
       await poll(
         async () => (await tempProjItem.count()) === 0,
         { timeoutMs: 5000, label: 'deleted project memory' },

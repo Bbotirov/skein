@@ -16,6 +16,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { addModelViaUi, openSettingsModels } from './lib/add-model.mjs';
 import { SHORTCUT_DIRS, snapshotShortcuts, startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const DESKTOP = path.join(REPO, 'ui', 'desktop');
@@ -231,8 +232,7 @@ async function main() {
     step('task through a mock model', `model ${added.modelId} added via Add model; ${mock.stats.chat} mock requests`);
 
     await openSettingsModels(page);
-    page.once('dialog', (d) => void d.accept());
-    await page.locator('[data-testid="models-row"]').first().locator('[data-testid="models-row-delete"]').click();
+    await clickAndConfirm(page, page.locator('[data-testid="models-row"]').first().locator('[data-testid="models-row-delete"]'));
     await page.locator('[data-testid="models-empty"]').waitFor({ state: 'visible', timeout: 10000 });
     step('mock model deleted');
     assert.deepEqual(errors, [], `no console errors: ${errors.join('\n')}`);

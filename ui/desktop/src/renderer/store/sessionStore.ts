@@ -24,6 +24,7 @@ import {
 } from '../../shared/dnd';
 import { useAppStore } from './appStore';
 import { useGoalStore } from './goalStore';
+import { GOAL_CONTINUE_PROMPT } from '../../shared/goal';
 import {
   PLAN_APPROVED_PROMPT,
   buildPlanRevisionPrompt,
@@ -59,6 +60,8 @@ export interface TaskItem {
   fileAccess?: 'workspace' | 'all';
   readOnlyRoots?: string[];
   agentLabel?: string;
+  /** S24-K: the task's own permission preset. */
+  permissionMode?: PermissionMode;
   systemPrompt?: string;
   allowedTools?: string[];
   modelId: string;
@@ -151,7 +154,7 @@ interface SessionState {
     taskId: string,
     prompt: string,
     attachments?: MessageAttachment[],
-    opts?: { approvedPlan?: string },
+    opts?: { approvedPlan?: string; goalAuto?: boolean },
   ) => Promise<void>;
   stopTask: (taskId: string) => void;
   compactTask: (taskId: string) => Promise<void>;
@@ -168,6 +171,9 @@ interface SessionState {
   archiveTask: (taskId: string) => void;
   unarchiveTask: (taskId: string) => void;
   deleteTask: (taskId: string) => void;
+  /** S24-J: remove from the list only (the delete itself waits for the Undo window). */
+  hideTask: (taskId: string) => { task: TaskItem; index: number } | null;
+  restoreTask: (task: TaskItem, index: number) => void;
   clearArchivedTasks: () => void;
   setPermissionMode: (mode: PermissionMode) => void;
   togglePlanMode: () => void;
@@ -207,6 +213,7 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     parentSessionId: s.parentSessionId ?? null,
     isBranch: s.isBranch,
     fileAccess: s.fileAccess ?? 'workspace',
+    permissionMode: s.permissionMode,
     readOnlyRoots: s.readOnlyRoots,
     agentLabel: s.agentLabel,
     systemPrompt: s.systemPrompt,
@@ -227,7 +234,7 @@ export function reduceStreamEventOnMessages(
   messages: TranscriptMessage[],
   ev: StreamEvent,
 ): TranscriptMessage[] {
-  if (ev.type === 'session_title' || ev.type === 'config_options' || ev.type === 'plan_ready') return messages;
+  if (ev.type === 'session_title' || ev.type === 'config_options' || ev.type === 'plan_ready' || ev.type === 'approval_resolved' || ev.type === 'goal_loop') return messages;
   const next = [...messages];
   // The streaming message is the last one: search from the end.
   let idx = next.length - 1;
@@ -246,7 +253,14 @@ export function reduceStreamEventOnMessages(
     return next;
   }
 
-  if (idx === -1) return messages;
+  if (idx === -1) {
+    // A renderer reload drops the run_start of a turn that is still running (for example one waiting on an
+    // approval): the first content event of that turn opens its message so the rest of the reply is shown.
+    const opensMessage = ev.type === 'thinking_start' || ev.type === 'tool_start' || ev.type === 'text_delta' || ev.type === 'notice';
+    if (!opensMessage) return messages;
+    next.push({ id: ev.messageId, role: 'assistant', timestamp: new Date().toISOString(), status: 'streaming', blocks: [] });
+    idx = next.length - 1;
+  }
   const msg: TranscriptMessage = { ...next[idx], blocks: [...next[idx].blocks] };
 
   switch (ev.type) {
@@ -403,7 +417,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   activeTaskId: null,
   hydrated: false,
   dailyCounts: {},
-  permissionMode: 'fullAccess',
+  permissionMode: 'askEveryTime',
   composerPrefill: null,
   setComposerPrefill: (text) => set({ composerPrefill: text === null ? null : { text, nonce: Date.now() } }),
   searchFocus: null,
@@ -822,6 +836,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       permissionMode: state.permissionMode,
       planMode: get().planMode,
       ...(opts?.approvedPlan ? { approvedPlan: opts.approvedPlan } : {}),
+      ...(opts?.goalAuto ? { goalAuto: true } : {}),
       ...(task.systemPrompt ? { systemPrompt: task.systemPrompt } : {}),
             ...(task.allowedTools?.length ? { allowedTools: task.allowedTools } : {}),
       attachments,
@@ -836,6 +851,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   stopTask: (taskId) => {
+    useGoalStore.getState().stopLoop(taskId);
     if (typeof window !== 'undefined' && window.qoder?.sessions) {
       void window.qoder.sessions.stop(taskId);
     } else if (typeof window !== 'undefined' && window.qoder?.chat) {
@@ -904,6 +920,29 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             : t,
         ),
       }));
+      return;
+    }
+    if (ev.type === 'approval_resolved') {
+      set((s) => {
+        if (s.pendingApprovals[ev.sessionId]?.approvalId !== ev.approvalId) return {};
+        const next = { ...s.pendingApprovals };
+        delete next[ev.sessionId];
+        return {
+          pendingApprovals: next,
+          tasks: s.tasks.map((t) => (t.id === ev.sessionId && t.status === 'waiting' ? { ...t, status: 'running' } : t)),
+        };
+      });
+      return;
+    }
+    if (ev.type === 'goal_loop') {
+      useGoalStore.getState().applyLoop(ev.sessionId, { state: ev.state, autoTurn: ev.autoTurn, maxAuto: ev.maxAuto });
+      if (ev.state === 'continue') {
+        useGoalStore.getState().scheduleContinue(ev.sessionId, () => {
+          const task = get().tasks.find((t) => t.id === ev.sessionId);
+          if (!task || isTaskBusy(task)) return;
+          void get().sendMessageToTask(ev.sessionId, GOAL_CONTINUE_PROMPT, undefined, { goalAuto: true });
+        });
+      }
       return;
     }
     if (ev.type === 'plan_ready') {
@@ -1060,6 +1099,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
+  hideTask: (taskId) => {
+    const s = get();
+    const index = s.tasks.findIndex((t) => t.id === taskId);
+    if (index < 0) return null;
+    const task = s.tasks[index];
+    const remaining = s.tasks.filter((t) => t.id !== taskId);
+    const nextActiveId = s.activeTaskId === taskId ? (remaining.find((t) => !t.archived)?.id ?? null) : s.activeTaskId;
+    set({ tasks: remaining, activeTaskId: nextActiveId });
+    if (nextActiveId && nextActiveId !== s.activeTaskId) void get().loadTask(nextActiveId);
+    return { task, index };
+  },
+
+  restoreTask: (task, index) => {
+    set((s) => {
+      if (s.tasks.some((t) => t.id === task.id)) return {};
+      const tasks = [...s.tasks];
+      tasks.splice(Math.min(index, tasks.length), 0, task);
+      return { tasks };
+    });
+  },
+
   deleteTask: (taskId) => {
     let nextActiveId: string | null = null;
     set((s) => {
@@ -1091,7 +1151,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  setPermissionMode: (mode) => set({ permissionMode: mode }),
+  setPermissionMode: (mode) => {
+    const activeId = get().activeTaskId;
+    set((s) => ({
+      permissionMode: mode,
+      tasks: activeId ? s.tasks.map((t) => (t.id === activeId ? { ...t, permissionMode: mode } : t)) : s.tasks,
+    }));
+    if (activeId && typeof window !== 'undefined' && window.qoder?.sessions) {
+      void window.qoder.sessions.updateRuntime(activeId, { permissionMode: mode });
+    }
+  },
   togglePlanMode: () => set((s) => ({ planMode: !s.planMode })),
 
   setSelectedModel: (modelId) => {
@@ -1224,5 +1293,24 @@ if (typeof window !== 'undefined') {
       });
       return changed ? { tasks } : {};
     });
+  });
+}
+
+// S24-K: the composer's preset follows the active task (its own preset, or the default for a new task).
+if (typeof window !== 'undefined') {
+  const defaultPreset = (): PermissionMode => useSettingsStore.getState().settings.permissions?.defaultPreset ?? 'askEveryTime';
+  useSessionStore.subscribe((s, prev) => {
+    const task = s.activeTaskId ? s.tasks.find((t) => t.id === s.activeTaskId) : undefined;
+    const prevTask = prev.activeTaskId ? prev.tasks.find((t) => t.id === prev.activeTaskId) : undefined;
+    if (s.activeTaskId === prev.activeTaskId && task?.permissionMode === prevTask?.permissionMode) return;
+    const want = task?.permissionMode ?? (s.activeTaskId ? s.permissionMode : defaultPreset());
+    if (want !== s.permissionMode) useSessionStore.setState({ permissionMode: want });
+  });
+  let lastDefault = useSettingsStore.getState().settings.permissions?.defaultPreset;
+  useSettingsStore.subscribe((state) => {
+    const d = state.settings.permissions?.defaultPreset;
+    if (d === lastDefault) return;
+    lastDefault = d;
+    if (!useSessionStore.getState().activeTaskId && d) useSessionStore.setState({ permissionMode: d });
   });
 }

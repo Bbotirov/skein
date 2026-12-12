@@ -34,6 +34,26 @@ export interface ApprovalRequest {
   input: Record<string, unknown>;
   options?: ApprovalOptionInfo[];
   createdAt: string;
+  /** S24 gate: why this call needs a confirmation in every preset (destructive, script, curl|iex, launch_app). */
+  risks?: Array<{ kind: 'destructive' | 'script' | 'remote-exec' | 'launch-app'; detail: string }>;
+  /** Full command or diff preview shown before Allow (S24-J). */
+  preview?: string;
+  /** The task folder the call runs in, for "what happens" text. */
+  cwd?: string;
+  /** Epoch ms after which the bridge rejects the call on its own (approval timeout, S24-K). */
+  expiresAt?: number;
+}
+
+/** One permission audit line (Settings → Permissions → Audit log). */
+export interface PermissionAuditEntryDto {
+  ts: string;
+  sessionId: string;
+  toolName: string;
+  outcome: 'auto-allow' | 'auto-reject' | 'user-allow' | 'user-allow-session' | 'user-reject' | 'timeout' | 'cancelled';
+  reason: string;
+  preset: string;
+  risks?: string[];
+  summary?: string;
 }
 
 /** An agent tool call reported over ACP, shown in the Processes panel. */

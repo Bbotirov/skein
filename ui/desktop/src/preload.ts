@@ -454,6 +454,8 @@ const qoderAPI: QoderApi = {
       ipcRenderer.invoke(IPC_CHANNELS.MODELS_SAVE_OVERRIDES, overrides),
     setContextWindows: (windows: Record<string, number>) =>
       ipcRenderer.invoke(IPC_CHANNELS.MODELS_SET_CONTEXT_WINDOWS, windows),
+    setCapabilities: (patch: Record<string, { thinking?: boolean; vision?: boolean }>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MODELS_SET_CAPABILITIES, patch),
   },
   sessions: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_LIST),
@@ -485,6 +487,11 @@ const qoderAPI: QoderApi = {
     onApprovalRequest: (cb) => subscribeQoder<ApprovalRequest>(IPC_CHANNELS.APPROVAL_REQUEST, cb),
     respondApproval: (approvalId: string, decision: ApprovalDecision) =>
       ipcRenderer.invoke(IPC_CHANNELS.APPROVAL_RESPOND, approvalId, decision),
+    pendingApprovals: () => ipcRenderer.invoke(IPC_CHANNELS.APPROVAL_PENDING),
+    auditList: () => ipcRenderer.invoke(IPC_CHANNELS.PERMISSIONS_AUDIT_LIST),
+    setToolPolicies: (policies: Record<string, 'allow' | 'ask' | 'deny'>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PERMISSIONS_SET_TOOL_POLICIES, policies),
+    auditClear: () => ipcRenderer.invoke(IPC_CHANNELS.PERMISSIONS_AUDIT_CLEAR),
     onAskUserRequest: (cb) => subscribeQoder<AskUserRequest>(IPC_CHANNELS.ASK_USER_REQUEST, cb),
     respondAskUser: (requestId: string, response: AskUserResponse) =>
       ipcRenderer.invoke(IPC_CHANNELS.ASK_USER_RESPOND, requestId, response),
@@ -562,7 +569,8 @@ const qoderAPI: QoderApi = {
     onStateChanged: (cb) => subscribeQoder<DesktopPetState>(IPC_CHANNELS.PET_STATE_CHANGED, cb),
     onPointerSample: (cb) => subscribeQoder<PetPointerSample>(IPC_CHANNELS.PET_POINTER_SAMPLE, cb),
     setDemoActivity: (demo) => ipcRenderer.invoke(IPC_CHANNELS.PET_SIMULATE_ACTIVITY, demo),
-    captureShots: () => ipcRenderer.invoke(IPC_CHANNELS.PET_CAPTURE_SHOTS),
+    captureShots: (opts?: { petOnly?: boolean }) => ipcRenderer.invoke(IPC_CHANNELS.PET_CAPTURE_SHOTS, opts),
+    windowInfo: () => ipcRenderer.invoke(IPC_CHANNELS.PET_WINDOW_INFO),
   },
   computerUse: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_STATUS),

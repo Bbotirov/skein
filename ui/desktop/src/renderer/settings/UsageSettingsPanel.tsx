@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
 import type { UsageAggregateRow, UsagePrice, UsageRange, UsageReport } from '../../shared/usage';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, sectionTitleStyle } from './SettingsPrimitives';
@@ -11,7 +12,7 @@ const RANGES: Array<{ id: UsageRange; label: string }> = [
   { id: 'all', label: 'All time' },
 ];
 
-const fmtInt = (n: number) => n.toLocaleString('en-US');
+const fmtInt = (n: number) => n.toLocaleString(i18n.language);
 const fmtCost = (n: number | null) => (n === null ? '—' : `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2)}`);
 const fmtDuration = (ms: number) => {
   const s = Math.round(ms / 1000);
@@ -45,12 +46,12 @@ const AggregateTable: React.FC<{ title: string; rows: UsageAggregateRow[]; testI
       <table style={{ width: '100%', borderCollapse: 'collapse' }} data-testid={testId}>
         <thead>
           <tr style={{ color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)' }}>
-            <th style={{ ...cellStyle, textAlign: 'left' }}>Name</th>
-            <th style={cellStyle}>Turns</th>
-            <th style={cellStyle}>Input</th>
-            <th style={cellStyle}>Output</th>
-            <th style={cellStyle}>Time</th>
-            {showCost && <th style={cellStyle}>Cost</th>}
+            <th style={{ ...cellStyle, textAlign: 'left' }}>{i18n.t('s24i.usageSettingsPanel.name')}</th>
+            <th style={cellStyle}>{i18n.t('s24i.usageSettingsPanel.turns')}</th>
+            <th style={cellStyle}>{i18n.t('s24i.usageSettingsPanel.input')}</th>
+            <th style={cellStyle}>{i18n.t('s24i.usageSettingsPanel.output')}</th>
+            <th style={cellStyle}>{i18n.t('s24i.usageSettingsPanel.time')}</th>
+            {showCost && <th style={cellStyle}>{i18n.t('s24i.usageSettingsPanel.cost')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -196,7 +197,7 @@ export const UsageSettingsPanel: React.FC = () => {
         <div style={{ display: 'flex', gap: 8 }}>
           <select
             className="qv-select"
-            aria-label="Range"
+            aria-label={t('s24i.usageSettingsPanel.range')}
             data-testid="usage-range"
             value={range}
             onChange={(e) => setRange(e.target.value as UsageRange)}
@@ -209,12 +210,12 @@ export const UsageSettingsPanel: React.FC = () => {
           </select>
           <select
             className="qv-select"
-            aria-label="Model"
+            aria-label={t('s24i.usageSettingsPanel.model')}
             data-testid="usage-model"
             value={model}
             onChange={(e) => setModel(e.target.value)}
           >
-            <option value="">All models</option>
+            <option value="">{t('s24i.usageSettingsPanel.allModels')}</option>
             {report?.models.map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -240,9 +241,9 @@ export const UsageSettingsPanel: React.FC = () => {
 
       {report && (
         <>
-          <AggregateTable title="By day" rows={report.byDay} testId="usage-by-day" showCost={showCost} />
-          <AggregateTable title="By model" rows={report.byModel} testId="usage-by-model" showCost={showCost} />
-          <AggregateTable title="By task" rows={report.bySession} testId="usage-by-session" showCost={showCost} />
+          <AggregateTable title={t('s24i.usageSettingsPanel.byDay')} rows={report.byDay} testId="usage-by-day" showCost={showCost} />
+          <AggregateTable title={t('s24i.usageSettingsPanel.byModel')} rows={report.byModel} testId="usage-by-model" showCost={showCost} />
+          <AggregateTable title={t('s24i.usageSettingsPanel.byTask')} rows={report.bySession} testId="usage-by-session" showCost={showCost} />
           <div>
             <div style={sectionTitleStyle}>Prices (USD per 1M tokens)</div>
             <div style={{ ...cardStyle, padding: 0 }}>

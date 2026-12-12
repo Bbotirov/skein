@@ -28,6 +28,7 @@ import type { SearchHit, SessionDetail, SessionStateFile, SessionSummary } from 
 import type {
   ApprovalDecision,
   ApprovalRequest,
+  PermissionAuditEntryDto,
   AskUserRequest,
   AskUserResponse,
   BackgroundProcessInfo,
@@ -136,9 +137,14 @@ export const IPC_CHANNELS = {
   MODELS_DELETE_PROVIDER: 'models:delete-provider',
   MODELS_SAVE_OVERRIDES: 'models:save-overrides',
   MODELS_SET_CONTEXT_WINDOWS: 'models:set-context-windows',
+  MODELS_SET_CAPABILITIES: 'models:set-capabilities',
 
   APPROVAL_REQUEST: 'tools:approval-request',
   APPROVAL_RESPOND: 'tools:approval-respond',
+  APPROVAL_PENDING: 'tools:approval-pending',
+  PERMISSIONS_SET_TOOL_POLICIES: 'permissions:set-tool-policies',
+  PERMISSIONS_AUDIT_LIST: 'permissions:audit-list',
+  PERMISSIONS_AUDIT_CLEAR: 'permissions:audit-clear',
   ASK_USER_REQUEST: 'tools:ask-user-request',
   ASK_USER_RESPOND: 'tools:ask-user-respond',
   PROCESSES_LIST: 'processes:list',
@@ -194,6 +200,7 @@ export const IPC_CHANNELS = {
   PET_CATALOG: 'desktop-pet:catalog',
   PET_ACTION: 'desktop-pet:action',
   PET_SET_CLICKABLE: 'desktop-pet:set-clickable',
+  PET_WINDOW_INFO: 'desktop-pet:window-info',
   PET_STATE_CHANGED: 'desktop-pet:state',
   PET_POINTER_SAMPLE: 'desktop-pet:pointer-sample',
   PET_SIMULATE_ACTIVITY: 'companion-activity:set-demo',
@@ -388,7 +395,7 @@ export interface SessionsApi {
   saveDraft: (sessionId: string, draft: string) => Promise<SessionStateFile | null>;
   updateRuntime: (
     sessionId: string,
-    patch: { modelId?: string; reasoningEffort?: ThinkingEffort; contextWindow?: number },
+    patch: { modelId?: string; reasoningEffort?: ThinkingEffort; contextWindow?: number; permissionMode?: 'askEveryTime' | 'autoApprove' | 'fullAccess' },
   ) => Promise<SessionStateFile | null>;
   exportHistory: (sessionId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
   sharePreview: (doc: ShareDoc, format: ShareFormat, includeImages: boolean) => Promise<SharePreview>;
@@ -414,11 +421,17 @@ export interface ModelsApi {
   saveOverrides: (overrides: Record<string, ModelOverride>) => Promise<Record<string, ModelOverride>>;
   /** S20-I: model id → tokens (8k…2M); rewrites goose's custom provider files. */
   setContextWindows: (windows: Record<string, number>) => Promise<Record<string, number>>;
+  setCapabilities: (patch: Record<string, { thinking?: boolean; vision?: boolean }>) => Promise<Record<string, string[]>>;
 }
 
 export interface ToolsApi {
   onApprovalRequest: (cb: (req: ApprovalRequest) => void) => () => void;
   respondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<boolean>;
+  /** Approvals still waiting in the bridge (re-shown after a renderer reload). */
+  pendingApprovals: () => Promise<ApprovalRequest[]>;
+  auditList: () => Promise<PermissionAuditEntryDto[]>;
+  auditClear: () => Promise<boolean>;
+  setToolPolicies: (policies: Record<string, 'allow' | 'ask' | 'deny'>) => Promise<Record<string, 'allow' | 'ask' | 'deny'>>;
   onAskUserRequest: (cb: (req: AskUserRequest) => void) => () => void;
   respondAskUser: (requestId: string, response: AskUserResponse) => Promise<boolean>;
 }
@@ -504,7 +517,8 @@ export interface PetApi {
   onStateChanged: (cb: (state: DesktopPetState) => void) => () => void;
   onPointerSample: (cb: (sample: PetPointerSample) => void) => () => void;
   setDemoActivity: (demo: { phase: PetPhase; title: string; detail: string; activityOpen?: boolean }) => Promise<DesktopPetState>;
-  captureShots: () => Promise<{ petShot: string; companionShot: string }>;
+  captureShots: (opts?: { petOnly?: boolean }) => Promise<{ petShot: string; companionShot: string; petWindowShot?: string; petWindowError?: string }>;
+  windowInfo: () => Promise<{ open: boolean; bounds: { x: number; y: number; width: number; height: number } | null }>;
 }
 
 export interface ComputerUseApi {

@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { History, RotateCcw, Camera, X } from 'lucide-react';
 import type { CheckpointRecord } from '../../../shared/checkpoints';
 import { useAppStore } from '../../store/appStore';
+import { confirmDialog } from '../ui/ConfirmDialog';
+import { Modal } from '../ui/Modal';
 
-function formatTime(iso: string): string {
+function formatTime(iso: string, lang: string): string {
   const d = new Date(iso);
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString(lang, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -15,6 +18,7 @@ function formatTime(iso: string): string {
 }
 
 export const CheckpointsModal: React.FC = () => {
+  const { t, i18n } = useTranslation();
   const taskId = useAppStore((s) => s.checkpointsTaskId);
   const setTaskId = useAppStore((s) => s.setCheckpointsTaskId);
   const pushToast = useAppStore((s) => s.pushToast);
@@ -45,15 +49,20 @@ export const CheckpointsModal: React.FC = () => {
   const close = () => setTaskId(null);
 
   const restore = async (cp: CheckpointRecord) => {
-    const ok = window.confirm(
-      `Restore files to checkpoint "${cp.label}"?\n\nFiles changed since then are overwritten with their checkpoint version. ` +
-        'Files created after the checkpoint are kept. A safety checkpoint is taken first.',
-    );
+    const ok = await confirmDialog({
+      title: t('s24.confirm.restoreCheckpointTitle', { label: cp.label }),
+      body: t('s24.confirm.restoreCheckpointBody'),
+      confirmLabel: t('s24.confirm.actionRestore'),
+      danger: true,
+    });
     if (!ok) return;
     setBusyId(cp.id);
     try {
       const res = await window.qoder.checkpoints.restore(taskId, cp.id);
-      pushToast(`Restored ${res.restoredFiles} file(s) from ${cp.label}`, 'success');
+      pushToast(
+        t('s24.checkpoints.restored', { restored: res.restoredFiles, removed: res.removedFiles ?? 0, label: cp.label, skipped: (res.skippedPatterns ?? []).join(', ') }),
+        'success',
+      );
       await reload();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
@@ -66,7 +75,7 @@ export const CheckpointsModal: React.FC = () => {
     setBusyId('__create');
     try {
       const cp = await window.qoder.checkpoints.create(taskId);
-      pushToast(cp ? `Checkpoint created (${cp.fileCount} file(s))` : 'No changes since the last checkpoint');
+      pushToast(cp ? t('s24.checkpoints.created', { count: cp.fileCount }) : t('s24.checkpoints.noChanges'));
       await reload();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
@@ -76,16 +85,10 @@ export const CheckpointsModal: React.FC = () => {
   };
 
   return (
-    <div className="modal-backdrop" onClick={close}>
-      <div
-        className="modal-card"
-        data-testid="checkpoints-modal"
-        style={{ width: 620, maxWidth: '94vw', maxHeight: '80vh', padding: 20, gap: 14, background: 'var(--bg-modal-outer)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Modal open onClose={close} label={t('s24.checkpoints.title')} width="lg" testId="checkpoints-modal">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <History size={16} /> Checkpoints
+            <History size={16} /> {t('s24.checkpoints.title')}
           </h2>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
@@ -95,22 +98,21 @@ export const CheckpointsModal: React.FC = () => {
               disabled={busyId !== null}
               onClick={() => void createNow()}
             >
-              <Camera size={14} /> Checkpoint now
+              <Camera size={14} /> {t('s24.checkpoints.createNow')}
             </button>
-            <button type="button" className="titlebar-icon-btn" aria-label="Close" onClick={close}>
+            <button type="button" className="titlebar-icon-btn" aria-label={t('s24.checkpoints.close')} onClick={close}>
               <X size={16} />
             </button>
           </div>
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          Taken automatically before each prompt and before file-writing or shell tool calls (last 50 kept). Stored
-          in a separate shadow repository; the project&apos;s own .git and .env files are never touched.
+          {t('s24.checkpoints.hint')}
         </div>
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {loading && items.length === 0 && <div style={{ color: 'var(--text-muted)' }}>Loading…</div>}
+          {loading && items.length === 0 && <div style={{ color: 'var(--text-muted)' }}>{t('s24.checkpoints.loading')}</div>}
           {!loading && items.length === 0 && (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }} data-testid="checkpoints-empty">
-              No checkpoints yet for this task
+              {t('s24.checkpoints.empty')}
             </div>
           )}
           {items.map((cp) => (
@@ -132,7 +134,7 @@ export const CheckpointsModal: React.FC = () => {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 500 }}>{cp.reason}</div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    {formatTime(cp.createdAt)} · {cp.initial ? `${cp.fileCount} file(s) captured` : `${cp.fileCount} file(s) changed`}
+                    {formatTime(cp.createdAt, i18n.language)} · {cp.initial ? t('s24.checkpoints.captured', { count: cp.fileCount }) : t('s24.checkpoints.changed', { count: cp.fileCount })}
                   </div>
                 </div>
                 <button
@@ -141,7 +143,7 @@ export const CheckpointsModal: React.FC = () => {
                   onClick={() => setExpanded((v) => (v === cp.id ? null : cp.id))}
                   disabled={cp.files.length === 0}
                 >
-                  Files
+                  {t('s24.checkpoints.files')}
                 </button>
                 <button
                   type="button"
@@ -150,7 +152,7 @@ export const CheckpointsModal: React.FC = () => {
                   disabled={busyId !== null}
                   onClick={() => void restore(cp)}
                 >
-                  <RotateCcw size={13} /> Restore
+                  <RotateCcw size={13} /> {t('s24.checkpoints.restore')}
                 </button>
               </div>
               {expanded === cp.id && (
@@ -166,13 +168,12 @@ export const CheckpointsModal: React.FC = () => {
                   {cp.files.map((f) => (
                     <div key={f}>{f}</div>
                   ))}
-                  {cp.fileCount > cp.files.length && <div>… and {cp.fileCount - cp.files.length} more</div>}
+                  {cp.fileCount > cp.files.length && <div>{t('s24.checkpoints.more', { count: cp.fileCount - cp.files.length })}</div>}
                 </div>
               )}
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

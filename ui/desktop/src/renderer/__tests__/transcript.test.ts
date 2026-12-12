@@ -122,4 +122,14 @@ describe('Transcript stream reducer & 500+ message scalability', () => {
       expect(para.tokens?.some((t) => t.type === 'inlineMath')).toBe(true);
     }
   });
+
+  it('S24: a reply that streams after a renderer reload (run_start missed) opens its own message', () => {
+    const history: TranscriptMessage[] = [{ id: 'u1', role: 'user', timestamp: '2026-12-13T00:00:00Z', blocks: [{ type: 'text', text: 'hi' }] } as TranscriptMessage];
+    expect(reduceStreamEventOnMessages(history, { type: 'usage', sessionId: 's1', runId: 'r1', messageId: 'm9', usage: { inputTokens: 1, outputTokens: 1 } as never })).toBe(history);
+    let msgs = reduceStreamEventOnMessages(history, { type: 'text_delta', sessionId: 's1', runId: 'r1', messageId: 'm9', delta: 'after reload' });
+    msgs = reduceStreamEventOnMessages(msgs, { type: 'text_delta', sessionId: 's1', runId: 'r1', messageId: 'm9', delta: ' done' });
+    expect(msgs).toHaveLength(2);
+    expect(msgs[1].id).toBe('m9');
+    expect(JSON.stringify(msgs[1].blocks)).toContain('after reload done');
+  });
 });

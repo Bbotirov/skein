@@ -112,12 +112,32 @@ export class CheckpointsHost {
       const safety = await this.doSnapshot(sessionId, state.cwd, `Before restore to ${cp.label}`);
       const env = this.env(sessionId, state.cwd);
       const tracked = (await this.run(env, ['ls-tree', '-r', '--name-only', cp.commit])).split('\n').filter(Boolean);
+      // Restore v2: files that exist now but not in the checkpoint were created after it; they go too.
+      const latest = this.readSession(sessionId).checkpoints.slice(-1)[0];
+      let added: string[] = [];
+      if (latest && latest.commit !== cp.commit) {
+        added = (await this.run(env, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', cp.commit, latest.commit]))
+          .split('\0')
+          .filter(Boolean);
+      }
       if (tracked.length > 0) {
         await this.run(env, ['checkout', cp.commit, '--', '.']);
+      }
+      let removed = 0;
+      for (const rel of added) {
+        try {
+          const file = this.safeRel(state.cwd, rel);
+          await fs.promises.rm(path.join(state.cwd, file), { force: true });
+          removed += 1;
+        } catch {
+          // outside the folder or already gone
+        }
       }
       return {
         checkpointId: cp.id,
         restoredFiles: tracked.length,
+        removedFiles: removed,
+        skippedPatterns: ['.env*', 'node_modules/', '.git/', '*.sqlite'],
         safetyCheckpointId: safety?.id ?? null,
       };
     });

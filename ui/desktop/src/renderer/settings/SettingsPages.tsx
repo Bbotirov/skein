@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { HooksSettingsPanel } from '../components/HooksPanels';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +26,7 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore } from '../store/sessionStore';
 import { Toggle } from '../components/Toggle';
 import { DesktopPetSettingsPanel } from './DesktopPetSettingsPanel';
+import { PermissionsSettingsPanel } from './PermissionsSettingsPanel';
 import { ComputerUseSettingsPanel } from './ComputerUseSettingsPanel';
 import { AgentsSettingsPanel, MemoryAndRulesPanel } from './KnowledgeSettingsPanels';
 import { cardStyle, SettingRow } from './SettingsPrimitives';
@@ -328,9 +330,9 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               value={a.fontStyle}
               onChange={(e) => void update({ appearance: { fontStyle: e.target.value } })}
             >
-              <option value="sans">Sans</option>
-              <option value="serif">Serif</option>
-              <option value="mono">Mono</option>
+              <option value="sans">{t('s24i.settingsPages.sans')}</option>
+              <option value="serif">{t('s24i.settingsPages.serif')}</option>
+              <option value="mono">{t('s24i.settingsPages.mono')}</option>
             </select>
           </SettingRow>
 
@@ -340,9 +342,9 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               value={a.textSize}
               onChange={(e) => void update({ appearance: { textSize: e.target.value } })}
             >
-              <option value="small">Small</option>
-              <option value="medium">Medium</option>
-              <option value="large">Large</option>
+              <option value="small">{t('s24i.settingsPages.small')}</option>
+              <option value="medium">{t('s24i.settingsPages.medium')}</option>
+              <option value="large">{t('s24i.settingsPages.large')}</option>
             </select>
           </SettingRow>
 
@@ -352,9 +354,9 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               value={a.contentWidth}
               onChange={(e) => void update({ appearance: { contentWidth: e.target.value } })}
             >
-              <option value="standard">Standard</option>
-              <option value="wide">Wide</option>
-              <option value="fluid">Fluid</option>
+              <option value="standard">{t('s24i.settingsPages.standard')}</option>
+              <option value="wide">{t('s24i.settingsPages.wide')}</option>
+              <option value="fluid">{t('s24i.settingsPages.fluid')}</option>
             </select>
           </SettingRow>
 
@@ -480,7 +482,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                       aria-label={t('settings.models.deleteProvider', { name: p.label })}
                       title={t('settings.models.deleteProvider', { name: p.label })}
                       onClick={async () => {
-                        if (!window.confirm(t('settings.models.deleteProviderConfirm', { name: p.label }))) return;
+                        if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('settings.models.deleteProviderConfirm', { name: p.label }), confirmLabel: t('s24.confirm.actionDelete'), danger: true }))) return;
                         await window.qoder.models.deleteProvider(p.id);
                         await refresh();
                       }}
@@ -544,22 +546,22 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 16, fontWeight: 600 }}>
-                  {settings.profile.displayName || 'You'}
+                  {settings.profile.displayName || t('s24.profile.you')}
                 </span>
-                <span className="qv-badge-beta">Local profile</span>
+                <span className="qv-badge-beta">{t('s24.profile.badge')}</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                Standalone desktop profile · stored atomically in ~/.qoder-vibe/settings.json
+                {t('s24.profile.stored')}
               </div>
             </div>
           </div>
           <span className="qv-btn" style={{ height: 28, fontSize: 12, color: 'var(--text-muted)' }}>
-            <ShieldCheck size={14} /> 100% Local
+            <ShieldCheck size={14} /> {t('s24.profile.local')}
           </span>
         </div>
 
         <div style={cardStyle}>
-          <SettingRow title="Avatar" desc="Displayed in left rail, profile header, and local transcripts">
+          <SettingRow title={t('s24.profile.avatar')} desc={t('s24.profile.avatarDesc')}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               {profileAvatars.map((item) => {
                 const selected = currentAvatar.id === item.id;
@@ -593,15 +595,41 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               })}
             </div>
           </SettingRow>
-          <SettingRow title="Display Name" desc="Local profile name (stored in settings.json)">
+          <SettingRow title={t('s24.profile.name')} desc={t('s24.profile.nameDesc')}>
             <input
               className="qv-input"
               value={settings.profile.displayName}
               onChange={(e) => void update({ profile: { displayName: e.target.value } })}
             />
           </SettingRow>
-          <SettingRow title="Reset all settings" desc="Restore factory defaults for this Skein install" last>
-            <button type="button" className="qv-btn" onClick={() => void reset()}>
+          <SettingRow title={t('s24.profile.reset')} desc={t('s24.profile.resetDesc')} last>
+            <button
+              type="button"
+              className="qv-btn qv-btn-outline-danger"
+              data-testid="settings-reset-all"
+              onClick={async () => {
+                const step1 = await confirmDialog({
+                  title: t('s24.confirm.resetTitle'),
+                  body: t('s24.confirm.resetBody'),
+                  items: t('s24.confirm.resetItems', { returnObjects: true }) as string[],
+                  confirmLabel: t('s24.confirm.continue'),
+                  danger: true,
+                  testId: 'confirm-reset-step1',
+                });
+                if (!step1) return;
+                const step2 = await confirmDialog({
+                  title: t('s24.confirm.resetTitle'),
+                  typeToConfirm: 'RESET',
+                  typeHint: t('s24.confirm.resetStep2'),
+                  confirmLabel: t('s24.confirm.resetAction'),
+                  danger: true,
+                  testId: 'confirm-reset-step2',
+                });
+                if (!step2) return;
+                await reset();
+                pushToast(t('s24.confirm.resetDone'), 'success');
+              }}
+            >
               {t('common.resetDefaults')}
             </button>
           </SettingRow>
@@ -636,6 +664,10 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
     const activeWsId = useSessionStore.getState().activeWorkspaceId;
     const activeCwd = workspaces.find((w) => w.id === activeWsId)?.path;
     return <ExtensionManagementPanel settings={settings} update={update} activeCwd={activeCwd} />;
+  }
+
+  if (page === 'permissions') {
+    return <PermissionsSettingsPanel settings={settings} update={update} />;
   }
 
   if (page === 'computerUse') {

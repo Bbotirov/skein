@@ -9,6 +9,7 @@ import {
   type ThinkingEffort,
 } from '../shared/settings';
 import type { WorkspaceRecordDto } from '../shared/ipc';
+import { legacyE2eDefaults, OPT_IN_SESSION_MCP } from '../shared/safeDefaults';
 import {
   E2E_MOCK_MODEL,
   QODER_E2E_MODEL_ID,
@@ -44,6 +45,8 @@ export interface SessionUiMeta {
   readOnlyRoots?: string[];
   /** S18-I: "Agent: X" / "Team: X" chosen on the New Task home. */
   agentLabel?: string;
+  /** S24-K: the task's permission preset, kept across restarts. */
+  permissionMode?: 'askEveryTime' | 'autoApprove' | 'fullAccess';
 }
 
 export class QoderUiStore {
@@ -64,9 +67,22 @@ export class QoderUiStore {
     this.sessionMetaPath = path.join(this.uiDir, 'session-meta.json');
 
     this.settings = this.loadSettings();
+    // S16–S20 suites were written for "Full access" by default (see shared/safeDefaults.ts).
+    if (legacyE2eDefaults() && !this.settingsFileHas('permissions')) {
+      this.settings = mergeSettingsPatch(this.settings, { permissions: { defaultPreset: 'fullAccess' } });
+    }
     this.workspaces = this.loadWorkspaces();
     this.sessionMeta = this.loadSessionMeta();
     this.syncBuiltInEnvProviders();
+  }
+
+  private settingsFileHas(key: string): boolean {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
+      return Boolean(raw && typeof raw === 'object' && key in raw);
+    } catch {
+      return false;
+    }
   }
 
   public getUiDir(): string {
@@ -107,7 +123,13 @@ export class QoderUiStore {
   }
 
   public getSessionMcpEnabled(name: string): boolean {
-    return this.readSessionMcpState()[name] !== false;
+    const v = this.readSessionMcpState()[name];
+    if (v === undefined) return OPT_IN_SESSION_MCP.indexOf(name) < 0 || legacyE2eDefaults();
+    return v !== false;
+  }
+
+  public hasSessionMcpFlag(name: string): boolean {
+    return this.readSessionMcpState()[name] !== undefined;
   }
 
   public setSessionMcpEnabled(name: string, enabled: boolean): void {
@@ -219,6 +241,16 @@ export class QoderUiStore {
 
   public updateSettings(patch: Record<string, unknown>): AppSettings {
     this.settings = mergeSettingsPatch(this.settings, patch);
+    this.saveSettings();
+    const cu = patch.computerUse as { enabled?: unknown } | undefined;
+    if (cu && typeof cu.enabled === 'boolean') this.setSessionMcpEnabled('computer-use', cu.enabled);
+    return this.settings;
+  }
+
+  /** S24: per-tool policies are replaced whole (a deep merge could never drop a tool). */
+  public setToolPolicies(policies: Record<string, 'allow' | 'ask' | 'deny'>): AppSettings {
+    const next = { ...this.settings, permissions: { ...this.settings.permissions, toolPolicies: {} } };
+    this.settings = mergeSettingsPatch(next, { permissions: { toolPolicies: policies } });
     this.saveSettings();
     return this.settings;
   }

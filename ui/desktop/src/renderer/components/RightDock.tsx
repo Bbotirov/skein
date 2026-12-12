@@ -1,3 +1,4 @@
+import { confirmDialog } from './ui/ConfirmDialog';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -218,8 +219,8 @@ export const RightDock: React.FC = () => {
         : status === 'cancelled'
           ? t('dock.cancelledBadge')
           : t('dock.exitedBadge');
-  const stopProcess = (id: string, command: string) => {
-    if (!window.confirm(t('dock.stopConfirm', { command }))) return;
+  const stopProcess = async (id: string, command: string) => {
+    if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: <span style={{ whiteSpace: 'pre-wrap' }}>{t('dock.stopConfirm', { command })}</span>, confirmLabel: t('s24.confirm.actionStop'), danger: true }))) return;
     killBackgroundProcess(id);
   };
 

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { addModelViaUi, openSettingsModels } from './lib/add-model.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -337,8 +338,7 @@ async function main() {
     // 8. Delete both: confirm dialog, rows go, keys leave the vault, goose provider files go.
     await openSettingsModels(page);
     for (let i = 0; i < 2; i++) {
-      page.once('dialog', (d) => void d.accept());
-      await page.locator('[data-testid="models-row-delete"]').first().click();
+      await clickAndConfirm(page, page.locator('[data-testid="models-row-delete"]').first());
       await poll(async () => (await page.locator('[data-testid="models-row"]').count()) === 1 - i, { label: `row ${i + 1} deleted` });
     }
     await page.locator('[data-testid="models-empty"]').waitFor({ state: 'visible' });

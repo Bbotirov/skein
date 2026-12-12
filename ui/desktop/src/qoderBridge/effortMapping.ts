@@ -1,4 +1,4 @@
-import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../shared/settings';
+import { GOOSE_THINKING_EFFORTS, type AppSettings, type ThinkingEffort } from '../shared/settings';
 
 export { GOOSE_THINKING_EFFORTS };
 
@@ -95,4 +95,21 @@ export function mapUiEffortToGooseValue(
     }
   }
   return effort;
+}
+
+/**
+ * S24-K: Manage Models overrides reach goose. A model without reasoning, or with Thinking off,
+ * runs with effort "off"; otherwise the composer value wins, then the model's saved effort.
+ */
+export function effectiveEffort(
+  modelId: string | undefined,
+  requested: string | undefined,
+  settings: Pick<AppSettings, 'model'>,
+): string | undefined {
+  if (!modelId) return requested;
+  const cm = settings.model.customModels.find((m) => m.id === modelId);
+  const ov = settings.model.overrides[modelId];
+  if (cm && !cm.capabilities.includes('thinking')) return 'off';
+  if (ov && ov.thinking === false) return 'off';
+  return requested || ov?.thinkingEffort || undefined;
 }

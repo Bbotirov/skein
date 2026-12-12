@@ -16,7 +16,7 @@ describe('qoderBridge/checkpointsHost (shadow git)', () => {
     for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
   });
 
-  it('snapshots, restores modified/deleted files, keeps newer files, skips .env and never touches project .git', async () => {
+  it('snapshots, restores modified/deleted files, removes newer files (S24 v2), skips .env and never touches project .git', async () => {
     const work = mkTmp();
     const dataDir = mkTmp();
     execFileSync('git', ['init', '--quiet', work]);
@@ -49,7 +49,10 @@ describe('qoderBridge/checkpointsHost (shadow git)', () => {
     expect(res.restoredFiles).toBe(2);
     expect(fs.readFileSync(path.join(work, 'a.txt'), 'utf8')).toBe('v1');
     expect(fs.readFileSync(path.join(work, 'src', 'b.ts'), 'utf8')).toBe('export const b = 1;');
-    expect(fs.readFileSync(path.join(work, 'new.txt'), 'utf8')).toBe('created later');
+    // S24-K restore v2: a file created after the checkpoint is removed; .env* is never captured nor touched.
+    expect(fs.existsSync(path.join(work, 'new.txt'))).toBe(false);
+    expect(res.removedFiles).toBe(1);
+    expect(res.skippedPatterns).toContain('.env*');
     expect(fs.readFileSync(path.join(work, '.env'), 'utf8')).toBe('SECRET=1');
 
     const list = host.list('s1');

@@ -594,6 +594,7 @@ export const ru = {
       models: 'Модели',
       memory: 'Память',
       computerUse: 'Computer use',
+      permissions: 'Разрешения',
       builtinBrowser: 'Встроенный браузер',
       network: 'Сеть',
       extensionManagement: 'Управление расширениями',

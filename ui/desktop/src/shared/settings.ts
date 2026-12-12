@@ -382,6 +382,19 @@ export const SettingsSchema = z
         effortValues: ['off', 'low', 'medium', 'high', 'max'],
         contextWindowMarks: [200000, 400000, 1000000],
       }),
+    permissions: z
+      .object({
+        /** Preset new tasks start with (S24: Ask by default). */
+        defaultPreset: z.enum(['askEveryTime', 'autoApprove', 'fullAccess']).default('askEveryTime'),
+        /** Per-tool policy by bare tool name: allow / ask / deny; missing = the preset decides. */
+        toolPolicies: z.record(z.string(), z.enum(['allow', 'ask', 'deny'])).default({}),
+        /** Unanswered approvals are rejected after this many seconds (0 = never). */
+        approvalTimeoutSec: z.number().int().min(0).max(86400).default(600),
+        /** Audit log entries kept (oldest dropped). */
+        auditLimit: z.number().int().min(50).max(5000).default(500),
+      })
+      .passthrough()
+      .default({ defaultPreset: 'askEveryTime', toolPolicies: {}, approvalTimeoutSec: 600, auditLimit: 500 }),
     autoMemoryEnabled: z.boolean().default(true),
     autoMemoryUserScopeEnabled: z.boolean().default(true),
     dream: z

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/ui/ConfirmDialog';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -437,8 +438,8 @@ export const AutomationsView: React.FC = () => {
                       className="titlebar-icon-btn"
                       aria-label={`Delete ${auto.name}`}
                       data-testid={`automation-delete-${auto.id}`}
-                      onClick={() => {
-                        if (window.confirm(`Delete automation "${auto.name}"? Run history is kept.`)) {
+                      onClick={async () => {
+                        if (await confirmDialog({ title: t('s24.confirm.deleteAutomationTitle', { name: auto.name }), body: t('s24.confirm.deleteAutomationBody'), confirmLabel: t('s24.confirm.actionDelete'), danger: true })) {
                           void window.qoder?.automations?.delete(auto.id);
                         }
                       }}

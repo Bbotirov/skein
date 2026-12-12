@@ -33,6 +33,29 @@ function createGooseServeResult(
 }
 
 describe('GooseServeLeaseRegistry', () => {
+  it('S24: cleanupAll waits for a cleanup already running after the window was released', async () => {
+    let finishCleanup: () => void = () => undefined;
+    const cleanup = vi.fn(() => new Promise<void>((resolve) => (finishCleanup = resolve)));
+    const store = new GooseServeLeaseRegistry(createLogger());
+    const lease = store.create(createGooseServeResult({ cleanup }), 'local-secret');
+    store.attachWindow(1, lease);
+    const released = store.releaseWindow(1);
+    expect(store.activeLeaseCount()).toBe(1);
+    let allDone = false;
+    const all = store.cleanupAll().then(() => {
+      allDone = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(allDone).toBe(false);
+    finishCleanup();
+    await all;
+    await released;
+    expect(allDone).toBe(true);
+    expect(store.activeLeaseCount()).toBe(0);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the ACP URL for an attached live lease', () => {
     const store = new GooseServeLeaseRegistry(createLogger());
     const lease = store.create(createGooseServeResult(), 'local-secret');

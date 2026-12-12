@@ -16,6 +16,23 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
   const [riskOpen, setRiskOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const mode: Mode = task.fileAccess === 'all' ? 'all' : 'workspace';
+  const [enforcement, setEnforcement] = useState<'app' | 'hooks'>('app');
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    window.qoder.hooks
+      .snapshot(task.cwd)
+      .then((snap) => {
+        if (alive) setEnforcement(snap.unavailableReason ? 'app' : 'hooks');
+      })
+      .catch(() => {
+        if (alive) setEnforcement('app');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, task.cwd]);
 
   useEffect(() => {
     if (!open) return;
@@ -94,6 +111,14 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
               {mode === m && <Check size={13} />}
             </button>
           ))}
+          <div
+            className="qv-policy-status"
+            data-testid="file-access-policy-status"
+            data-enforcement={enforcement}
+            role="note"
+          >
+            {enforcement === 'hooks' ? t('s24.policy.enforcedHooks') : t('s24.policy.enforcedApp')}
+          </div>
         </div>
       )}
       {riskOpen && (

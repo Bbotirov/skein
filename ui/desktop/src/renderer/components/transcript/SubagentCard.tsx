@@ -1,3 +1,4 @@
+import { confirmDialog } from '../ui/ConfirmDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, ChevronDown, ChevronRight, CircleSlash, Loader2, MessageSquareText, Square, XCircle } from 'lucide-react';
@@ -78,7 +79,7 @@ function ActivityRow({ item, parentSessionId }: { item: SubagentActivityItem; pa
     ) : (
       <CheckCircle2 size={14} style={{ color: 'var(--ok)', flexShrink: 0 }} />
     );
-  const label = isTool ? `Run ${item.toolName}` : t('subagents.thought');
+  const label = isTool ? t('s24i.misc.runTool', { name: item.toolName }) : t('subagents.thought');
   const detail = isTool ? item.summary : item.text?.replace(/\s+/g, ' ');
   return (
     <div data-testid={`subagent-item-${item.kind}`} data-tool-status={item.toolStatus} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -178,7 +179,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
   const toolCalls = activity?.toolCallCount ?? 0;
 
   const stop = async () => {
-    if (!window.confirm(t('subagents.stopConfirm'))) return;
+    if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: <span style={{ whiteSpace: 'pre-wrap' }}>{t('subagents.stopConfirm')}</span>, confirmLabel: t('s24.confirm.actionStop'), danger: true }))) return;
     await window.qoder.subagents.stop(parentSessionId);
     pokeParent(parentSessionId);
   };

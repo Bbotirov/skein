@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/ui/ConfirmDialog';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, Save, Search, Brain, BookText, Cpu, Pencil, Bot } from 'lucide-react';
@@ -87,9 +88,9 @@ export const MemoryAndRulesPanel: React.FC<{
 
   const handleDeleteMemory = async (m: MemoryEntry) => {
     if (!window.qoder?.knowledge) return;
-    if (!window.confirm(t('common.confirmDeleteMemory', { name: m.slug }))) return;
+    if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('common.confirmDeleteMemory', { name: m.slug }), confirmLabel: t('s24.confirm.actionDelete'), danger: true }))) return;
     await window.qoder.knowledge.deleteMemory(m.slug, m.scope, activeCwd);
-    pushToast(`Deleted memory "${m.slug}"`, 'info');
+    pushToast(t('s24.confirm.memoryDeleted', { name: m.slug }), 'info');
     await reloadKnowledge();
   };
 

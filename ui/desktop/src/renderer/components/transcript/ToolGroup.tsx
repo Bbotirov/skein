@@ -150,7 +150,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                     <Loader2 size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
                   )}
                   <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
-                    Run {tool.name}
+                    {t('s24i.misc.runTool', { name: tool.name })}
                   </span>
                   <span
                     style={{

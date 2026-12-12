@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Cpu, Globe, Info, ShieldCheck } from 'lucide-react';
 import type { ComputerUseRuntimeStatus } from '../../shared/computerUse';
 import type { AppSettings } from '../../shared/settings';
@@ -12,6 +13,7 @@ export interface ComputerUseSettingsPanelProps {
 }
 
 export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> = ({ settings, update }) => {
+  const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const cu = settings.computerUse;
   const [runtimeStatus, setRuntimeStatus] = useState<ComputerUseRuntimeStatus | null>(null);
@@ -29,19 +31,19 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
       const pong = await window.qoder.computerUse.ping();
       const status = await window.qoder.computerUse.getStatus();
       setRuntimeStatus(status);
-      setPingResult(`Helper v${pong.version} online (DPI aware: ${pong.dpiAware ? 'yes' : 'no'})`);
-      pushToast(`Computer Use helper v${pong.version} ready`);
+      setPingResult(t('s24i.misc.cuOnline', { version: pong.version, dpi: pong.dpiAware ? t('s24i.misc.yes') : t('s24i.misc.no') }));
+      pushToast(t('s24i.misc.cuReady', { version: pong.version }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setPingResult(`Unavailable: ${msg}`);
-      pushToast(`Computer Use helper error: ${msg}`, 'error');
+      setPingResult(t('s24i.misc.cuUnavailable', { message: msg }));
+      pushToast(t('s24i.misc.cuError', { message: msg }), 'error');
     }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>Computer use</h1>
+        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('s24i.computerUseSettingsPanel.computerUse')}</h1>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
           Manage computer use capabilities available to local Agents, including browser connections.
         </div>
@@ -49,7 +51,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
 
       {/* Browser section */}
       <div>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>Browser</div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('s24i.computerUseSettingsPanel.browser')}</div>
         <div style={cardStyle}>
           <div style={lastRowStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -81,7 +83,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
               <span
-                title="Local Chrome extension native-messaging bridge"
+                title={t('s24i.computerUseSettingsPanel.localChromeExtensionNativeMessaging')}
                 style={{ color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center' }}
               >
                 <Info size={14} />
@@ -97,11 +99,11 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
 
       {/* Computer Use section */}
       <div>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>Computer Use</div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('s24i.computerUseSettingsPanel.computerUse2')}</div>
         <div style={cardStyle}>
           <div style={rowStyle}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>Enable Computer Use</div>
+              <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>{t('s24i.computerUseSettingsPanel.enableComputerUse')}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                 Allow Qoder to inspect and operate desktop apps via PrintWindow/WGC, UI Automation, and SendInput.
               </div>
@@ -114,7 +116,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
               <Cpu size={15} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span>Windows native helper</span>
+                  <span>{t('s24i.computerUseSettingsPanel.windowsNativeHelper')}</span>
                   <span
                     style={{
                       fontSize: 11,

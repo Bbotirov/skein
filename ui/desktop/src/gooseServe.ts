@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import fs from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -136,6 +136,8 @@ const appendErrorTail = (target: string[], lines: string[], maxLines = 100): voi
 
 const CERT_FINGERPRINT_PREFIX = 'GOOSED_CERT_FINGERPRINT=';
 const TLS_FINGERPRINT_TIMEOUT_MS = 5000;
+/** How long cleanup waits for goose serve to exit before the forced tree kill. */
+export const CLEANUP_GRACE_MS = 2500;
 
 const fetchStatus = async (
   statusUrl: string,
@@ -515,12 +517,22 @@ export const startGooseServe = async ({
       };
 
       gooseProcess.once('close', finish);
+      gooseProcess.once('exit', finish);
 
+      // S24 reliability: the tree is killed and the exit is awaited; a still-running backend after the
+      // grace period gets a synchronous tree kill, so quitting never leaves goose serve on sessions.db.
       logger.info('Terminating goose serve');
       try {
         if (process.platform === 'win32') {
           if (gooseProcess.pid) {
-            spawn('taskkill', ['/pid', gooseProcess.pid.toString(), '/f', '/t']);
+            const killer = spawn('taskkill', ['/pid', gooseProcess.pid.toString(), '/f', '/t'], { windowsHide: true });
+            killer.once('error', () => {
+              try {
+                gooseProcess.kill();
+              } catch {
+                // already gone
+              }
+            });
           }
         } else {
           gooseProcess.kill('SIGTERM');
@@ -530,11 +542,17 @@ export const startGooseServe = async ({
       }
 
       setTimeout(() => {
-        if (!exited && !gooseProcess.killed && process.platform !== 'win32') {
-          gooseProcess.kill('SIGKILL');
+        if (!exited) {
+          if (process.platform === 'win32') {
+            if (gooseProcess.pid) {
+              spawnSync('taskkill', ['/pid', gooseProcess.pid.toString(), '/f', '/t'], { windowsHide: true, timeout: 3000 });
+            }
+          } else if (!gooseProcess.killed || gooseProcess.exitCode === null) {
+            gooseProcess.kill('SIGKILL');
+          }
         }
         finish();
-      }, 5000);
+      }, CLEANUP_GRACE_MS);
     });
   };
 

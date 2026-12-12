@@ -586,6 +586,7 @@ export const en = {
       models: 'Models',
       memory: 'Memory',
       computerUse: 'Computer use',
+      permissions: 'Permissions',
       builtinBrowser: 'Built-in browser',
       network: 'Network',
       extensionManagement: 'Extension management',

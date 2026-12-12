@@ -71,7 +71,7 @@ export type ContentBlock =
       text: string;
     };
 
-export type NoticeKind = 'compaction' | 'retry' | 'attachment' | 'plan' | 'goal';
+export type NoticeKind = 'compaction' | 'retry' | 'attachment' | 'plan' | 'goal' | 'policy';
 
 export interface MessageAttachment {
   id: string;
@@ -135,9 +135,12 @@ export interface SendChatRequest {
   allowedTools?: string[];
   attachments?: MessageAttachment[];
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+  /** S24-K: a turn the goal loop sent, not the user. */
+  goalAuto?: boolean;
 }
 
 export type StreamEvent =
+  | { type: 'goal_loop'; sessionId: string; state: import('./goal').GoalLoopState; autoTurn: number; maxAuto: number }
   | { type: 'run_start'; sessionId: string; runId: string; messageId: string }
   | { type: 'thinking_start'; sessionId: string; runId: string; messageId: string; phrase: string }
   | { type: 'thinking_delta'; sessionId: string; runId: string; messageId: string; delta: string }
@@ -168,6 +171,8 @@ export type StreamEvent =
     }
   | { type: 'usage'; sessionId: string; runId: string; messageId: string; usage: TokenUsage; context?: ContextUsage }
   | { type: 'notice'; sessionId: string; runId: string; messageId: string; kind: NoticeKind; text: string }
+  /** S24: an approval the bridge closed on its own (timeout); the banner goes away. */
+  | { type: 'approval_resolved'; sessionId: string; approvalId: string; outcome: 'timeout' | 'cancelled' }
   | { type: 'done'; sessionId: string; runId: string; messageId: string; usage?: TokenUsage }
   | { type: 'plan_ready'; sessionId: string; runId: string; messageId: string; text: string; blockedTools: string[] }
   | { type: 'aborted'; sessionId: string; runId: string; messageId: string }

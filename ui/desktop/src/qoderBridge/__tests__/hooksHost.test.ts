@@ -33,7 +33,7 @@ describe('hooks host', () => {
     expect(json.hooks.Stop[0].hooks[0].command).toBe('"C:/Program Files/nodejs/node.exe" "${PLUGIN_ROOT}/skein-hook.cjs" Stop');
     const viaElectron = JSON.parse(buildHooksJson({ node: 'C:\\x\\electron.exe', electronAsNode: true }, true));
     expect(viaElectron.hooks.Stop[0].hooks[0].command.startsWith('ELECTRON_RUN_AS_NODE=1 ')).toBe(true);
-    expect(JSON.parse(buildHooksJson({ node: 'n', electronAsNode: false }, false)).hooks).toEqual({});
+    expect(Object.keys(JSON.parse(buildHooksJson({ node: 'n', electronAsNode: false }, false)).hooks)).toEqual(['PreToolUse']);
   });
 
   it('parses JSONL, skips torn lines, groups a session into turns by UserPromptSubmit', () => {
@@ -83,7 +83,8 @@ describe('hooks host', () => {
     host.setEnabled(SKEIN_HOOKS_PLUGIN, false);
     expect(JSON.parse(runScript(pluginDir, 'Stop', { event: 'Stop', session_id: 's1' }))).toEqual({ decision: 'allow' });
     expect(host.readRecords()).toHaveLength(4);
-    expect(readPluginHooks(pluginDir).events).toEqual([]);
+    // S24-L: with the logger off only PreToolUse stays (file access + plan lock).
+    expect(readPluginHooks(pluginDir).events).toEqual(['PreToolUse']);
     const snap = host.snapshot();
     expect(snap.plugins.find((p) => p.name === SKEIN_HOOKS_PLUGIN)).toMatchObject({ enabled: false, toggleable: true, runCount: 3 });
     expect(snap.plugins.find((p) => p.name === 'other-plugin')).toBeUndefined();
@@ -207,7 +208,8 @@ describe('long-lived hook handler (S17)', () => {
       const bad = await shRun(cmdFor('Stop').replace(/Bearer [0-9a-f]+/, 'Bearer wrong') + ' -w "%{http_code}"', '{}');
       expect(bad.stdout).toContain('401');
       host.setEnabled(SKEIN_HOOKS_PLUGIN, false);
-      expect(readPluginHooks(pluginDir).events).toEqual([]);
+      // S24-L: with the logger off only PreToolUse stays (file access + plan lock).
+    expect(readPluginHooks(pluginDir).events).toEqual(['PreToolUse']);
       expect(JSON.parse((await sh('Stop', { event: 'Stop', session_id: 's' })).stdout)).toEqual({ decision: 'allow' });
       expect(host.readRecords()).toHaveLength(3);
     } finally {

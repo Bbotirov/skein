@@ -17,6 +17,16 @@ export const ManageModelsModal: React.FC = () => {
   const settings = useSettingsStore((s) => s.settings);
 
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<'default' | 'custom'>(settings.model.customModels.length > 0 ? 'custom' : 'default');
+  const [defaultModelId, setDefaultModelId] = useState(settings.model.defaultModelId);
+  const initialCaps = () =>
+    Object.fromEntries(
+      settings.model.customModels.map((cm) => [
+        cm.id,
+        { thinking: cm.capabilities.includes('thinking'), vision: cm.capabilities.includes('vision') },
+      ]),
+    ) as Record<string, { thinking: boolean; vision: boolean }>;
+  const [caps, setCaps] = useState(initialCaps);
 
   const customDescriptors = useMemo<ModelDescriptor[]>(() => {
     return settings.model.customModels.map((cm) => {
@@ -61,6 +71,7 @@ export const ManageModelsModal: React.FC = () => {
   const invalidContext = Object.values(draft).some((r) => !r.contextWindow);
 
   useEffect(() => {
+    setCaps(initialCaps());
     setDraft(buildInitialDraft());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.model.overrides, settings.model.customModels.length]);
@@ -78,11 +89,26 @@ export const ManageModelsModal: React.FC = () => {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await window.qoder.models.saveOverrides(draft);
+      const capPatch = Object.fromEntries(
+        Object.entries(caps).filter(([id, c]) => {
+          const cm = settings.model.customModels.find((m) => m.id === id);
+          return cm && (cm.capabilities.includes('thinking') !== c.thinking || cm.capabilities.includes('vision') !== c.vision);
+        }),
+      );
+      if (Object.keys(capPatch).length > 0) await window.qoder.models.setCapabilities(capPatch);
+      const nextDraft = Object.fromEntries(
+        Object.entries(draft).map(([id, r]) =>
+          caps[id]?.thinking === false ? [id, { ...r, thinking: false, thinkingEffort: null }] : [id, r],
+        ),
+      );
+      await window.qoder.models.saveOverrides(nextDraft);
+      if (defaultModelId && defaultModelId !== settings.model.defaultModelId) {
+        await useSettingsStore.getState().update({ model: { defaultModelId } });
+      }
       await window.qoder.models.setContextWindows(
         Object.fromEntries(Object.entries(draft).map(([id, r]) => [id, r.contextWindow])),
       );
-      pushToast('Model settings saved');
+      pushToast(t('s24.models.saved'), 'success');
       setOpenModal('none');
     } catch (err) {
       pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
@@ -109,7 +135,25 @@ export const ManageModelsModal: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t('composer.manageModels')}</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
+            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t('composer.manageModels')}</h2>
+            <div className="qv-tabs" role="tablist" aria-label={t('composer.manageModels')}>
+              {(['default', 'custom'] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  className="qv-tab"
+                  data-active={tab === id ? 'true' : 'false'}
+                  data-testid={`manage-models-tab-${id}`}
+                  onClick={() => setTab(id)}
+                >
+                  {id === 'default' ? t('s24.models.tabDefault') : t('s24.models.tabCustom')}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}>
             <X size={16} />
@@ -129,7 +173,31 @@ export const ManageModelsModal: React.FC = () => {
             padding: '6px 16px',
           }}
         >
-          {activeRows.length === 0 ? (
+          {tab === 'default' ? (
+            <div style={{ padding: 'var(--space-4) var(--space-1)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }} data-testid="manage-models-default">
+              <label style={{ fontSize: 13, fontWeight: 500 }} htmlFor="manage-models-default-select">
+                {t('s24.models.defaultModelLabel')}
+              </label>
+              {settings.model.customModels.length === 0 ? (
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('s24.models.defaultEngine')}</div>
+              ) : (
+                <select
+                  id="manage-models-default-select"
+                  className="qv-select"
+                  data-testid="manage-models-default-select"
+                  value={defaultModelId}
+                  onChange={(e) => setDefaultModelId(e.target.value)}
+                >
+                  {settings.model.customModels.map((cm) => (
+                    <option key={cm.id} value={cm.id}>
+                      {cm.label || cm.model}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s24.models.defaultModelHint')}</div>
+            </div>
+          ) : activeRows.length === 0 ? (
             <div
               style={{
                 minHeight: 300,
@@ -174,6 +242,8 @@ export const ManageModelsModal: React.FC = () => {
               <thead>
                 <tr style={{ color: 'var(--text-muted)', fontSize: 12 }}>
                   <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colModel')}</th>
+                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }} title={t('s24.models.reasoningHint')}>{t('s24.models.colReasoning')}</th>
+                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }} title={t('s24.models.visionHint')}>{t('s24.models.colVision')}</th>
                   <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colThinking')}</th>
                   <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -198,6 +268,7 @@ export const ManageModelsModal: React.FC = () => {
                     visible: true,
                     contextWindow: model.defaultContextWindow,
                   };
+                  const cap = caps[model.id] ?? { thinking: model.supportsThinking, vision: model.capabilities.includes('vision') };
                   return (
                     <tr key={model.id}>
                       <td style={{ padding: '12px 6px' }}>
@@ -230,7 +301,26 @@ export const ManageModelsModal: React.FC = () => {
                       </td>
 
                       <td style={{ padding: '12px 6px', textAlign: 'center' }}>
-                        {model.supportsThinking ? (
+                        <Toggle
+                          checked={cap.thinking}
+                          ariaLabel={`${t('s24.models.colReasoning')}: ${model.name}`}
+                          testId={`manage-model-reasoning-${model.id}`}
+                          onChange={(v) => {
+                            setCaps((prev) => ({ ...prev, [model.id]: { ...cap, thinking: v } }));
+                            updateRow(model.id, v ? { thinking: true, thinkingEffort: row.thinkingEffort ?? model.defaultEffort } : { thinking: false, thinkingEffort: null });
+                          }}
+                        />
+                      </td>
+                      <td style={{ padding: '12px 6px', textAlign: 'center' }}>
+                        <Toggle
+                          checked={cap.vision}
+                          ariaLabel={`${t('s24.models.colVision')}: ${model.name}`}
+                          testId={`manage-model-vision-${model.id}`}
+                          onChange={(v) => setCaps((prev) => ({ ...prev, [model.id]: { ...cap, vision: v } }))}
+                        />
+                      </td>
+                      <td style={{ padding: '12px 6px', textAlign: 'center' }}>
+                        {cap.thinking ? (
                           <Toggle
                             checked={row.thinking}
                             onChange={(v) =>
@@ -246,7 +336,7 @@ export const ManageModelsModal: React.FC = () => {
                       </td>
 
                       <td style={{ padding: '12px 6px' }}>
-                        {model.supportsThinking && row.thinking ? (
+                        {cap.thinking && row.thinking ? (
                           <select
                             className="qv-select"
                             style={{
@@ -301,7 +391,7 @@ export const ManageModelsModal: React.FC = () => {
             </table>
           )}
 
-          {activeRows.length > 0 && (
+          {tab === 'custom' && activeRows.length > 0 && (
             <div style={{ marginTop: 14, marginBottom: 8 }}>
               <button type="button" className="qv-btn" onClick={() => setOpenModal('addModel')}>
                 <Plus size={14} /> {t('settings.models.manageAddModelsBtn').replace(/^\+\s*/, '')}

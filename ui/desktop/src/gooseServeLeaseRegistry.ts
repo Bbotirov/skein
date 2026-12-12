@@ -20,6 +20,8 @@ export interface GooseServeLease extends AcpConnectionInfo {
 
 export class GooseServeLeaseRegistry {
   private leasesByWindowId = new Map<number, GooseServeLease>();
+  /** S24: cleanups still running; cleanupAll waits for them even after the lease left the map. */
+  private pendingCleanups = new Set<Promise<void>>();
 
   constructor(private readonly logger: Logger) {}
 
@@ -153,19 +155,27 @@ export class GooseServeLeaseRegistry {
     }
     lease.windowIds.clear();
 
+    const running = (async () => {
+      try {
+        await lease.cleanup();
+      } catch (error) {
+        this.logger.error('Failed to cleanup goose serve backend:', error);
+      }
+    })();
+    this.pendingCleanups.add(running);
     try {
-      await lease.cleanup();
-    } catch (error) {
-      this.logger.error('Failed to cleanup goose serve backend:', error);
+      await running;
+    } finally {
+      this.pendingCleanups.delete(running);
     }
   }
 
   activeLeaseCount(): number {
-    return this.uniqueLeases().length;
+    return this.uniqueLeases().length + this.pendingCleanups.size;
   }
 
   async cleanupAll() {
-    await Promise.all(this.uniqueLeases().map((lease) => this.cleanupLease(lease)));
+    await Promise.all([...this.uniqueLeases().map((lease) => this.cleanupLease(lease)), ...this.pendingCleanups]);
   }
 
   private uniqueLeases(): GooseServeLease[] {

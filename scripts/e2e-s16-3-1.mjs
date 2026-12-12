@@ -8,6 +8,7 @@ import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -713,12 +714,7 @@ async function scenarioSubagents(ctx) {
     label: 'running tool visible in the subagent transcript',
   });
   assert.equal(await longCard.getAttribute('data-status'), 'running');
-  let dialogText = '';
-  mainPage.once('dialog', (d) => {
-    dialogText = d.message();
-    void d.accept();
-  });
-  await longCard.locator('[data-testid="subagent-stop"]').click();
+  const dialogText = await clickAndConfirm(mainPage, longCard.locator('[data-testid="subagent-stop"]'));
   await poll(async () => (await longCard.getAttribute('data-status')) === 'interrupted', {
     timeoutMs: 20000,
     label: 'long subagent interrupted',

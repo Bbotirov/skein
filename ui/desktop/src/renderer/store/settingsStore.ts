@@ -19,6 +19,8 @@ function applyAppearanceToDom(settings: AppSettings): void {
   if (i18n.language !== language) {
     void i18n.changeLanguage(language);
   }
+  // S24-J: screen readers and spellcheck follow the UI language.
+  document.documentElement.lang = language;
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({

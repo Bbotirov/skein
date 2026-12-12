@@ -59,7 +59,6 @@ process.stdin.on('end', () => {
       }
     }
   }
-  if (cfg.enabled === false) { process.stdout.write(JSON.stringify({ decision: 'allow' })); return; }
   let status = 'ok';
   let reason;
   if (event === 'PreToolUse' && cfg.planLockFile) {
@@ -71,7 +70,7 @@ process.stdin.on('end', () => {
       const input = payload.tool_input || {};
       const cmd = String((input && (input.command || input.cmd)) || '');
       const isShell = /^(shell|bash|powershell|exec|run_command|terminal)$/.test(base);
-      const readShell = /^\s*(ls|dir|cat|type|pwd|rg|grep|tree|git\s+(status|log|diff|show|ls-files)|get-childitem|get-content|select-string|get-location)\b[^>;&|\x60$]*$/i.test(cmd);
+      const readShell = /^\s*(ls|dir|cat|type|pwd|rg|grep|tree|git\s+(status|log|diff|show|ls-files)|get-childitem|get-content|select-string|get-location)\b[^>;&|\x60$\n\r]*$/i.test(cmd);
       const mutating = /(write|edit|create|delete|remove|rename|move|patch|replace|insert|update|upsert|append|save|apply|install|commit|push|kill|launch|click|type_text|press|reindex|remember|forget|clear)/.test(base);
       if ((isShell && !readShell) || (!isShell && mutating)) {
         status = 'blocked';
@@ -79,6 +78,7 @@ process.stdin.on('end', () => {
       }
     }
   }
+  if (cfg.enabled === false) { process.stdout.write(JSON.stringify(status === 'blocked' ? { decision: 'block', reason } : { decision: 'allow' })); return; }
   if (event === 'PreToolUse' && status !== 'blocked') {
     let rules = [];
     try { rules = JSON.parse(fs.readFileSync(cfg.rulesFile, 'utf8')); } catch (e) {}
@@ -120,7 +120,7 @@ process.stdin.on('end', () => {
   } catch (e) {}
   process.stdout.write(JSON.stringify(status === 'blocked' ? { decision: 'block', reason } : { decision: 'allow' }));
 });
-function skeinFileAccess() { return (__SKEIN_FILE_ACCESS__)(path); }
+function skeinFileAccess() { return (__SKEIN_FILE_ACCESS__)(path, fs); }
 `.replace('__SKEIN_FILE_ACCESS__', () => FILE_ACCESS_EVALUATOR_SOURCE);
 
 function toShellPath(p: string): string {
@@ -156,14 +156,14 @@ export function buildHookCommand(runtime: HookRuntime, event: string): string {
   return `${prefix}"${toShellPath(runtime.node)}" "\${PLUGIN_ROOT}/${SCRIPT_NAME}" ${event}`;
 }
 
-export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean, enforceFileAccess = false): string {
+export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean): string {
   const hooks: Record<string, unknown[]> = {};
   if (enabled && runtime) {
     for (const ev of GOOSE_HOOK_EVENTS) {
       hooks[ev] = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, ev), timeout: 15 }] }];
     }
-  } else if (enforceFileAccess && runtime) {
-    // Logger off: PreToolUse still runs so per-task file access keeps being enforced (S18-E; node fallback since S19-A).
+  } else if (runtime) {
+    // Logger off: PreToolUse still runs so file access (S18-E) and the plan lock (S24-L) keep being enforced.
     hooks.PreToolUse = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, 'PreToolUse'), timeout: 15 }] }];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
@@ -197,7 +197,6 @@ export function evaluateHookEvent(
 ): { decision: HookDecision; lines: HookRunRecord[] } {
   const payload = (payloadIn && typeof payloadIn === 'object' ? payloadIn : {}) as Record<string, unknown>;
   const event = (payload.event as string) || eventArg || 'unknown';
-  if (cfg.enabled === false) return { decision: { decision: 'allow' }, lines: [] };
   let status: 'ok' | 'blocked' = 'ok';
   let reason: string | undefined;
   if (event === 'PreToolUse' && cfg.planLockFile) {
@@ -209,13 +208,17 @@ export function evaluateHookEvent(
       const input = (payload.tool_input || {}) as Record<string, unknown>;
       const cmd = String((input && (input.command || input.cmd)) || '');
       const isShell = /^(shell|bash|powershell|exec|run_command|terminal)$/.test(base);
-      const readShell = /^\s*(ls|dir|cat|type|pwd|rg|grep|tree|git\s+(status|log|diff|show|ls-files)|get-childitem|get-content|select-string|get-location)\b[^>;&|\x60$]*$/i.test(cmd);
+      const readShell = /^\s*(ls|dir|cat|type|pwd|rg|grep|tree|git\s+(status|log|diff|show|ls-files)|get-childitem|get-content|select-string|get-location)\b[^>;&|\x60$\n\r]*$/i.test(cmd);
       const mutating = /(write|edit|create|delete|remove|rename|move|patch|replace|insert|update|upsert|append|save|apply|install|commit|push|kill|launch|click|type_text|press|reindex|remember|forget|clear)/.test(base);
       if ((isShell && !readShell) || (!isShell && mutating)) {
         status = 'blocked';
         reason = 'Skein plan mode: changes are blocked until the user approves the plan';
       }
     }
+  }
+  // S24-L: the plan lock holds even with the logger off; only the journal and user rules stop.
+  if (cfg.enabled === false) {
+    return { decision: status === 'blocked' ? { decision: 'block', reason: reason ?? '' } : { decision: 'allow' }, lines: [] };
   }
   if (event === 'PreToolUse' && status !== 'blocked') {
     const rules = readJsonFile(cfg.rulesFile);
@@ -518,7 +521,7 @@ export class HooksHost {
     );
     writeUtf8NoBom(path.join(this.pluginDir, SCRIPT_NAME), SKEIN_HOOK_SCRIPT);
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(runtime, enabled, Boolean(this.opts.fileAccessFor)));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(runtime, enabled));
     if (!fs.existsSync(this.rulesFile)) writeUtf8NoBom(this.rulesFile, '[]\n');
     return runtime ? { installed: true } : { installed: false, reason: this.unavailableReason() };
   }
@@ -545,7 +548,7 @@ export class HooksHost {
   public setEnabled(name: string, enabled: boolean): boolean {
     if (name !== SKEIN_HOOKS_PLUGIN || !this.pluginDir) return false;
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled, Boolean(this.opts.fileAccessFor)));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled));
     return true;
   }
 

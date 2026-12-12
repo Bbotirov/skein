@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Target, X } from 'lucide-react';
+import { Square, Target, X } from 'lucide-react';
 import { formatGoalProgress, type GoalLimitKind } from '../../shared/goal';
-import { useGoalStore, useTaskGoal } from '../store/goalStore';
+import { useGoalLoop, useGoalStore, useTaskGoal } from '../store/goalStore';
+import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
 
 interface GoalChipProps {
@@ -21,8 +22,16 @@ export const GoalChip: React.FC<GoalChipProps> = ({ taskId }) => {
     void load(taskId).catch(() => undefined);
   }, [taskId, load]);
 
+  const loop = useGoalLoop(taskId);
+  const stopTask = useSessionStore((s) => s.stopTask);
+  const taskBusy = useSessionStore((s) => {
+    const task = s.tasks.find((x) => x.id === taskId);
+    return task?.status === 'running' || task?.status === 'waiting';
+  });
   const open = editorTaskId === taskId;
   const label = goal ? `${t('goal.chip')} · ${formatGoalProgress(goal)}` : t('goal.chip');
+  const looping = Boolean(goal?.autoContinue && loop?.state === 'continue');
+  const loopActive = Boolean(goal?.autoContinue && (looping || taskBusy));
   return (
     <span style={{ position: 'relative', display: 'inline-flex' }}>
       <button
@@ -38,7 +47,26 @@ export const GoalChip: React.FC<GoalChipProps> = ({ taskId }) => {
       >
         <Target size={12} />
         {label}
+        {goal?.autoContinue && loop && (
+          <span className="qv-goal-loop" data-testid="goal-loop-state" data-state={loop.state}>
+            {t(`s24.goal.state.${loop.state}`, { n: loop.autoTurn, max: loop.maxAuto })}
+          </span>
+        )}
       </button>
+      {loopActive && (
+        <button
+          type="button"
+          className="qv-btn qv-btn-outline-danger qv-goal-stop"
+          data-testid="goal-loop-stop"
+          title={t('s24.goal.stopHint')}
+          onClick={() => {
+            useGoalStore.getState().stopLoop(taskId);
+            if (taskBusy) stopTask(taskId);
+          }}
+        >
+          <Square size={11} /> {t('s24.goal.stop')}
+        </button>
+      )}
       {open && <GoalEditor taskId={taskId} onClose={() => openEditor(null)} />}
     </span>
   );
@@ -59,6 +87,7 @@ export const GoalEditor: React.FC<GoalEditorProps> = ({ taskId, onClose }) => {
   const [kind, setKind] = useState<'none' | GoalLimitKind>(goal?.limit?.kind ?? 'none');
   const [value, setValue] = useState(String(goal?.limit?.value ?? ''));
   const [error, setError] = useState<string | null>(null);
+  const [autoContinue, setAutoContinue] = useState(Boolean(goal?.autoContinue));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -77,6 +106,7 @@ export const GoalEditor: React.FC<GoalEditorProps> = ({ taskId, onClose }) => {
       await save(taskId, {
         text,
         limit: kind === 'none' ? null : { kind, value: Number(value) },
+        autoContinue,
       });
       pushToast(t('goal.saved'), 'success');
       onClose();
@@ -128,6 +158,11 @@ export const GoalEditor: React.FC<GoalEditorProps> = ({ taskId, onClose }) => {
           />
         )}
       </div>
+      <label className="goal-editor-row qv-goal-auto">
+        <input type="checkbox" data-testid="goal-editor-auto" checked={autoContinue} onChange={(e) => setAutoContinue(e.target.checked)} />
+        <span>{t('s24.goal.auto')}</span>
+      </label>
+      {autoContinue && <div className="goal-editor-progress">{t('s24.goal.autoHint')}</div>}
       {goal && (
         <div className="goal-editor-progress" data-testid="goal-editor-progress">
           {t('goal.progress', { progress: formatGoalProgress(goal) })}

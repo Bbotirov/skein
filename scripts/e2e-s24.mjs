@@ -1,0 +1,1149 @@
+import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import zlib from 'node:zlib';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
+import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
+import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
+
+const require = createRequire(import.meta.url);
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+const DESKTOP_DIR = path.join(REPO_ROOT, 'ui', 'desktop');
+const SHOTS_DIR = path.join(REPO_ROOT, 'docs', 'shots');
+const TMP_ROOT = path.join(REPO_ROOT, '.tmp-e2e-s24', `run-${Date.now()}`);
+const GOOSE_ROOT = path.join(TMP_ROOT, 'goose-root');
+const USER_DATA_DIR = path.join(TMP_ROOT, 'user-data');
+const GOOSE_BINARY =
+  process.env.GOOSE_BINARY?.trim() || path.join(os.homedir(), '.local', 'bin', 'goose.exe');
+const QODER_VIBE_APP_DIR = path.join(path.dirname(REPO_ROOT), 'qoder-vibe-app');
+
+let electronExecutable = '';
+try {
+  electronExecutable = require(path.join(REPO_ROOT, 'ui', 'node_modules', 'electron'));
+} catch {
+  electronExecutable = path.join(
+    REPO_ROOT,
+    'ui',
+    'node_modules',
+    'electron',
+    'dist',
+    'electron.exe',
+  );
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function poll(fn, { timeoutMs = 30000, intervalMs = 150, label = 'condition' } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr = null;
+  while (Date.now() < deadline) {
+    try {
+      const val = await fn();
+      if (val) return val;
+    } catch (err) {
+      lastErr = err;
+    }
+    await sleep(intervalMs);
+  }
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for ${label}${lastErr ? `: ${lastErr.message}` : ''}`,
+  );
+}
+
+function snapshotDir(dir) {
+  if (!fs.existsSync(dir)) return { dir, exists: false, files: [] };
+  const files = [];
+  const walk = (cur) => {
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      const full = path.join(cur, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else {
+        const st = fs.statSync(full);
+        files.push({
+          rel: path.relative(dir, full).replace(/\\/g, '/'),
+          size: st.size,
+          mtimeMs: Math.round(st.mtimeMs),
+        });
+      }
+    }
+  };
+  walk(dir);
+  files.sort((a, b) => a.rel.localeCompare(b.rel));
+  return { dir, exists: true, files };
+}
+
+function snapshotUserGooseDirs() {
+  return [
+    snapshotDir(path.join(process.env.APPDATA ?? '', 'Block', 'goose')),
+    snapshotDir(path.join(os.homedir(), '.config', 'goose')),
+  ];
+}
+
+function getGoosePids() {
+  if (process.platform !== 'win32') return new Set();
+  try {
+    const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq goose.exe', '/FO', 'CSV', '/NH'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    const pids = new Set();
+    for (const line of out.split(/\r?\n/)) {
+      const m = /^"goose\.exe","(\d+)"/i.exec(line.trim());
+      if (m) pids.add(Number(m[1]));
+    }
+    return pids;
+  } catch {
+    return new Set();
+  }
+}
+
+function getNewGoosePids(baseline) {
+  return [...getGoosePids()].filter((pid) => !baseline.has(pid));
+}
+
+function walkFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...walkFiles(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+function hasUtf8Bom(filePath) {
+  const buf = fs.readFileSync(filePath);
+  return buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+}
+
+function pickToolSpec(tools, candidates) {
+  if (!Array.isArray(tools)) return null;
+  const normalized = tools
+    .map((t) => {
+      if (!t || typeof t !== 'object') return null;
+      const fn = t.type === 'function' && t.function && typeof t.function === 'object' ? t.function : t;
+      const name = typeof fn.name === 'string' ? fn.name : '';
+      const props =
+        fn.parameters && typeof fn.parameters === 'object' && fn.parameters.properties
+          ? Object.keys(fn.parameters.properties)
+          : [];
+      return name ? { name, props } : null;
+    })
+    .filter(Boolean);
+
+  for (const cand of candidates) {
+    const exact = normalized.find((t) => t.name.toLowerCase() === cand.toLowerCase());
+    if (exact) return exact;
+  }
+  for (const cand of candidates) {
+    const suffix = normalized.find((t) => t.name.toLowerCase().endsWith(`__${cand.toLowerCase()}`));
+    if (suffix) return suffix;
+  }
+  return null;
+}
+
+
+function contentToText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((p) => (p && typeof p === 'object' && typeof p.text === 'string' ? p.text : JSON.stringify(p)))
+      .join('\n');
+  }
+  return JSON.stringify(content ?? '');
+}
+
+/**
+ * OpenAI-compatible mock. Each turn is routed by a marker in the latest user message.
+ * `handlers` maps marker -> ({ body, userText, toolText, toolTurns, stats, reply }) => void
+ */
+function estimateUsage(messages) {
+  const convo = (messages ?? []).filter((m) => m.role !== 'system');
+  const prompt = Math.max(45, Math.round(JSON.stringify(convo).length / 4));
+  return { prompt_tokens: prompt, completion_tokens: 20, total_tokens: prompt + 20 };
+}
+
+function startMockOpenAiServer(handlers) {
+  const stats = {
+    chatHits: 0,
+    toolNamesSeen: [],
+    lastUserContent: null,
+    lastMessages: [],
+    faults: new Map(),
+    faultHits: new Map(),
+    usageCalls: 0,
+  };
+  let callCounter = 0;
+
+  const server = http.createServer((req, res) => {
+    const urlPath = (req.url || '').split('?')[0];
+    if (req.method === 'GET' && urlPath === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'e2e-mock-model' }, { id: 'cap-model', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'reasoning'] }] }));
+      return;
+    }
+    if (req.method !== 'POST' || urlPath !== '/v1/chat/completions') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    stats.chatHits += 1;
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk.toString('utf8');
+    });
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch {
+        body = {};
+      }
+      if (body.stream === false) {
+        const system = contentToText((body.messages ?? []).find((m) => m.role === 'system')?.content);
+        const isRecap = system.includes('Skein task recap');
+        if (isRecap) stats.recapRequests = (stats.recapRequests ?? 0) + 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (isRecap) {
+          const asked = contentToText((body.messages ?? []).filter((m) => m.role === 'user').pop()?.content);
+          const marker = /S24_[A-Z_]+/.exec(asked)?.[0] ?? 'task';
+          const recapText = `- Turn finished\n- S24 recap of ${marker}: answered the request\n- Result: ${marker} done`;
+          res.end(
+            JSON.stringify({
+              id: 'chatcmpl-recap',
+              object: 'chat.completion',
+              choices: [{ index: 0, message: { role: 'assistant', content: recapText }, finish_reason: 'stop' }],
+              usage: { prompt_tokens: 30, completion_tokens: 12, total_tokens: 42 },
+            }),
+          );
+          return;
+        }
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-nonstream',
+            object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'S16-3 Task' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 },
+          }),
+        );
+        return;
+      }
+      const messages = Array.isArray(body.messages) ? body.messages : [];
+      stats.lastMessages = messages;
+      stats.lastStreamOptions = body.stream_options ?? null;
+      const lastUserIdx = messages.map((m) => m.role).lastIndexOf('user');
+      const toolTurns = lastUserIdx >= 0 ? messages.slice(lastUserIdx + 1).filter((m) => m.role === 'tool') : [];
+      const userMessages = messages.filter((m) => m.role === 'user');
+      const lastUser = userMessages[userMessages.length - 1];
+      stats.lastUserContent = lastUser?.content ?? null;
+      const userText = contentToText(lastUser?.content);
+      const toolText = toolTurns.map((m) => contentToText(m.content)).join('\n');
+      if (Array.isArray(body.tools)) {
+        for (const t of body.tools) {
+          const name = t?.function?.name ?? t?.name;
+          if (typeof name === 'string' && !stats.toolNamesSeen.includes(name)) stats.toolNamesSeen.push(name);
+        }
+      }
+
+      for (const [marker, fault] of stats.faults.entries()) {
+        if (!userText.includes(marker) || toolTurns.length > 0) continue;
+        const hits = stats.faultHits.get(marker) ?? 0;
+        if (hits < fault.times) {
+          stats.faultHits.set(marker, hits + 1);
+          res.writeHead(fault.status, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: `mock fault ${fault.status}`, type: 'rate_limit_error' } }));
+          return;
+        }
+      }
+
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+      const reply = {
+        tools(calls, prefix = 'call') {
+          res.write(
+            `data: ${JSON.stringify({
+              id: `cmpl-${++callCounter}`,
+              object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000,
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    tool_calls: calls.map((c, index) => ({
+                      index,
+                      id: `${prefix}_${callCounter}_${index}`,
+                      type: 'function',
+                      function: { name: c.name, arguments: JSON.stringify(c.args) },
+                    })),
+                  },
+                  finish_reason: 'tool_calls',
+                },
+              ],
+            })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ id: `cmpl-u-${callCounter}`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage: estimateUsage(messages) })}\n\n`,
+          );
+          res.write('data: [DONE]\n\n');
+          res.end();
+        },
+        tool(name, args, prefix = 'call') {
+          callCounter += 1;
+          res.write(
+            `data: ${JSON.stringify({
+              id: `cmpl-${callCounter}`,
+              object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000,
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    role: 'assistant',
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: `${prefix}_${callCounter}`,
+                        type: 'function',
+                        function: { name, arguments: JSON.stringify(args) },
+                      },
+                    ],
+                  },
+                  finish_reason: 'tool_calls',
+                },
+              ],
+            })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ id: `cmpl-u-${callCounter}`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage: estimateUsage(messages) })}\n\n`,
+          );
+          res.write('data: [DONE]\n\n');
+          res.end();
+        },
+        /** Streams `chunks` as separate SSE deltas, `perTick` of them every `gapMs` (perf flood). */
+        stream(chunks, gapMs = 1, perTick = 1, usage = estimateUsage(messages)) {
+          stats.usageCalls += 1;
+          const id = `cmpl-stream-${++callCounter}`;
+          let i = 0;
+          const next = () => {
+            if (i < chunks.length) {
+              for (const end = Math.min(chunks.length, i + perTick); i < end; ) {
+                const piece = chunks[i++];
+                res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [{ index: 0, delta: { role: 'assistant', content: piece }, finish_reason: null }] })}\n\n`);
+              }
+              setTimeout(next, gapMs);
+              return;
+            }
+            res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+            res.write(`data: ${JSON.stringify({ id: `${id}-u`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage })}\n\n`);
+            res.write('data: [DONE]\n\n');
+            res.end();
+          };
+          next();
+        },
+        text(text, usage = estimateUsage(messages)) {
+          stats.usageCalls += 1;
+          res.write(
+            `data: ${JSON.stringify({
+              id: `cmpl-done-${++callCounter}`,
+              object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000,
+              choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+            })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ id: `cmpl-usage-${callCounter}`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage })}\n\n`,
+          );
+          res.write('data: [DONE]\n\n');
+          res.end();
+        },
+      };
+
+      if (userText.includes('is being compacted')) {
+        stats.compactionRequests = (stats.compactionRequests ?? 0) + 1;
+        const markers = [...new Set(JSON.stringify(messages).match(/S24_[A-Z_]+/g) ?? [])];
+        reply.text(`Summary: the user asked ${markers.join(' ')}; work is in progress.`);
+        return;
+      }
+      if (handlers.__route) {
+        const routed = handlers.__route({ body, userText, toolText, toolTurns, stats, reply, messages });
+        if (routed) return;
+      }
+      for (const [marker, handler] of Object.entries(handlers)) {
+        if (marker.startsWith('__')) continue;
+        if (userText.includes(marker)) {
+          handler({ body, userText, toolText, toolTurns, stats, reply, messages });
+          return;
+        }
+      }
+      reply.text('S16_3_MOCK_OK');
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${addr.port}/v1`, stats });
+    });
+  });
+}
+async function launchQoderApp(extraEnv = {}) {
+  const errors = [];
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.QODER_E2E_MOCK_URL;
+  delete env.QODER_E2E_MCP_SERVERS;
+  delete env.QODER_E2E_FAULTS;
+  Object.assign(env, {
+    GOOSE_PATH_ROOT: GOOSE_ROOT,
+    GOOSE_DISABLE_KEYRING: '1',
+    QODER_USER_DATA_DIR: USER_DATA_DIR,
+    GOOSE_BINARY,
+    QODER_E2E: '1',
+    SKEIN_E2E_SAFE_DEFAULTS: '1',
+    QODER_SHOTS_DIR: SHOTS_DIR,
+    ...extraEnv,
+  });
+
+  const electronApp = await electron.launch({
+    executablePath: electronExecutable,
+    args: [DESKTOP_DIR, `--user-data-dir=${USER_DATA_DIR}`],
+    env,
+    timeout: 45000,
+  });
+
+  const attachErrorWatchers = (page) => {
+    page.on('pageerror', (err) => {
+      errors.push(`pageerror(${page.url()}): ${err.message}`);
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        const text = msg.text();
+        // Asserted on purpose: the sandboxed HTML preview must not run the fixture's script,
+        // and a file changed after its grant answers 409 (the "Reload" path).
+        if (/^Blocked script execution in 'skein-preview:\/\/file\/[^']+\/page\.html'/.test(text)) return;
+        if (/status of 409 \(Conflict\)/.test(text) && EXPECT_409.active) return;
+        errors.push(`console.error(${page.url()}): ${text}`);
+      }
+    });
+  };
+
+  for (const w of electronApp.windows()) {
+    attachErrorWatchers(w);
+  }
+  electronApp.on('window', (w) => {
+    attachErrorWatchers(w);
+  });
+
+  const mainPage = await poll(
+    async () => {
+      const wins = electronApp.windows();
+      for (const w of wins) {
+        const u = w.url();
+        if (u && !u.startsWith('devtools://') && !u.includes('surface=')) {
+          return w;
+        }
+      }
+      return null;
+    },
+    { timeoutMs: 30000, label: 'main Electron window' },
+  );
+
+  await mainPage.waitForLoadState('domcontentloaded');
+  await mainPage.locator('[data-testid="composer-drop-zone"] textarea').waitFor({
+    state: 'visible',
+    timeout: 30000,
+  });
+  await poll(
+    async () => {
+      const st = await mainPage.evaluate(() => window.qoder.engine.getStatus());
+      return st.running === true && st.runningEngine === 'goose';
+    },
+    { timeoutMs: 30000, label: 'Goose ACP running status' },
+  );
+
+  return { electronApp, mainPage, errors };
+}
+
+async function startNewMockTask(page) {
+  await startNewMockTaskSteady(page, { log: (...a) => console.log('[menu]', ...a) });
+}
+
+async function sendPromptFromComposer(page, text) {
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.waitFor({ state: 'visible', timeout: 10000 });
+  await ta.fill(text);
+  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await sendBtn.click();
+}
+
+async function waitTurnIdle(page, timeoutMs = 45000) {
+  await poll(
+    async () => {
+      const stopCount = await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').count();
+      const approvalCount = await page.locator('[data-testid="approval-allow-once"]').count();
+      const askUserCount = await page.locator('[data-testid="ask-user-modal"]').count();
+      return stopCount === 0 && approvalCount === 0 && askUserCount === 0;
+    },
+    { timeoutMs, intervalMs: 150, label: 'turn idle (no Stop/Approval/AskUser)' },
+  );
+}
+
+async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
+  await electronApp.close().catch(() => undefined);
+  await poll(
+    () => getNewGoosePids(baselinePids).length === 0,
+    { timeoutMs: 10000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
+  );
+}
+
+
+
+const ONLY = (process.env.S24_ONLY || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const want = (id) => ONLY.length === 0 || ONLY.includes(id);
+
+function log(...args) {
+  console.log('[S24-E2E]', ...args);
+}
+
+async function shot(page, name) {
+  await sleep(300);
+  const file = await page.evaluate((n) => window.qoder.app.capturePage(n), name);
+  assert.ok(fs.existsSync(file), `${name} screenshot should exist`);
+  return file;
+}
+
+function powershell(command) {
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `${command}; exit 0`], {
+    encoding: 'utf8',
+    windowsHide: true,
+  }).trim();
+}
+
+function pidAlive(pid) {
+  return powershell(`Get-Process -Id ${pid} -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }`) !== '';
+}
+
+function childPids(pid) {
+  return powershell(`Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object { $_.ProcessId }`)
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => n > 0);
+}
+
+function writeToolCall(body, reply, file, content) {
+  const spec = pickToolSpec(body.tools, ['write', 'developer__write']);
+  const pathKey = spec?.props.includes('file_path') ? 'file_path' : 'path';
+  const contentKey = spec?.props.includes('file_text') ? 'file_text' : 'content';
+  reply.tool(spec?.name ?? 'write', { [pathKey]: file, [contentKey]: content });
+}
+
+function shellToolCall(body, reply, command) {
+  const spec = pickToolSpec(body.tools, ['shell', 'developer__shell']);
+  reply.tool(spec?.name ?? 'shell', { command });
+}
+
+async function widenMainWindow(electronApp) {
+  await electronApp.evaluate(({ BrowserWindow, screen }) => {
+    const area = screen.getPrimaryDisplay().workArea;
+    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    w?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
+  });
+  await sleep(300);
+}
+
+function seedWorkspace(dir) {
+  const files = {
+    'README.md': '# Fixture workspace S16_4_README_LINE\n',
+    'src/app.ts': 'export const answer = 42; // S16_4_NEEDLE\n',
+    'src/keep.txt': 'keep me\n',
+  };
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+}
+
+/** Send a prompt and wait until the assistant reply containing `expect` is in the transcript and the turn is idle. */
+async function sendAndWait(page, text, expect, timeoutMs = 60000) {
+  const before = await page.getByText(expect).count();
+  await sendPromptFromComposer(page, text);
+  await poll(async () => (await page.getByText(expect).count()) > before, { timeoutMs, label: `reply ${expect}` });
+  await waitTurnIdle(page, timeoutMs);
+}
+
+const activeTaskId = async (page) =>
+  (await page.locator('[data-testid^="sidebar-task-"][data-active="true"]').first().getAttribute('data-testid'))?.slice('sidebar-task-'.length);
+
+// S24 scenarios
+// ===========================================================================
+
+const EXPECT_409 = { active: false };
+const MOCK_ROUTES = [];
+const MOCK_HANDLERS = {
+  __route(args) {
+    for (const route of MOCK_ROUTES) if (route(args)) return true;
+    return false;
+  },
+};
+
+const mainText = (page) => page.locator('main').innerText();
+async function waitForText(page, text, timeoutMs = 30000) {
+  await poll(async () => (await mainText(page)).includes(text), { timeoutMs, label: `text "${text}"` });
+}
+
+async function openSettingsNav(page, id) {
+  await page.keyboard.press('Escape').catch(() => undefined);
+  await page.locator('button[aria-label="Profile & Settings"]').click();
+  await page.locator('.menu-popup button', { hasText: 'Settings' }).click();
+  await page.locator(`[data-testid="settings-nav-${id}"]`).click();
+}
+
+async function backToApp(page) {
+  await page.locator('aside button', { hasText: 'Back to app' }).click();
+}
+
+async function setComposerPreset(page, preset) {
+  await page.locator('[data-testid="composer-permission-btn"]').click();
+  await page.locator(`[data-testid="composer-permission-${preset}"]`).click();
+}
+
+const banner = (page) => page.locator('[data-testid="approval-banner"]');
+
+function customProviderFor(modelName) {
+  const dir = path.join(GOOSE_ROOT, 'config', 'custom_providers');
+  if (!fs.existsSync(dir)) return null;
+  for (const f of fs.readdirSync(dir)) {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    const m = (j.models ?? []).find((x) => x.name === modelName);
+    if (m) return { file: f, model: m };
+  }
+  return null;
+}
+
+// ---------- agent-power: Ask by default, destructive confirm in Full access, approval re-shown after reload ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S24_ASK')) return false;
+  if (toolTurns.length === 0) {
+    shellToolCall(body, reply, 'echo S24_ASK_RAN');
+    return true;
+  }
+  stats.askToolText = toolText;
+  reply.text('S24_ASK_DONE');
+  return true;
+});
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S24_DESTRUCT')) return false;
+  if (toolTurns.length === 0) {
+    shellToolCall(body, reply, 'Remove-Item -Recurse -Force s24-victim');
+    return true;
+  }
+  stats.destructToolText = toolText;
+  reply.text('S24_DESTRUCT_DONE');
+  return true;
+});
+
+async function scenarioAgentPowerAsk(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario agent-power-ask: Ask by default, destructive asks in Full access, approval survives reload');
+  const settings = await page.evaluate(() => window.qoder.settings.get());
+  assert.equal(settings.permissions.defaultPreset, 'askEveryTime', 'S24: new installs ask by default');
+  assert.equal(settings.computerUse.enabled, false, 'S24-L: computer use is off until the user turns it on');
+  await startNewMockTask(page);
+  assert.match(await page.locator('[data-testid="composer-permission-btn"]').innerText(), /Ask/i, 'composer shows Ask');
+
+  await sendPromptFromComposer(page, 'S24_ASK run echo');
+  await banner(page).waitFor({ state: 'visible', timeout: 30000 });
+  assert.match(await page.locator('[data-testid="approval-preview"]').innerText(), /echo S24_ASK_RAN/, 'banner shows the command');
+
+  // Renderer reload: the pending approval comes back (APPROVAL_PENDING).
+  await page.reload();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 30000 });
+  await banner(page).waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('[data-testid="approval-allow-once"]').click();
+  await waitForText(page, 'S24_ASK_DONE', 30000);
+  await waitTurnIdle(page);
+  assert.match(mock.stats.askToolText ?? '', /S24_ASK_RAN/, 'allowed shell call ran');
+
+  // Full access still asks for destructive commands.
+  const victim = path.join(ctx.defaultCwd, 's24-victim');
+  fs.mkdirSync(victim, { recursive: true });
+  fs.writeFileSync(path.join(victim, 'keep.txt'), 'keep');
+  await setComposerPreset(page, 'fullAccess');
+  await sendPromptFromComposer(page, 'S24_DESTRUCT clean up');
+  await banner(page).waitFor({ state: 'visible', timeout: 30000 });
+  assert.equal(await banner(page).getAttribute('data-risky'), 'true', 'destructive call is flagged');
+  assert.ok((await page.locator('[data-risk="destructive"]').count()) > 0, 'destructive risk line');
+  await shot(page, 'S24-24-destructive-confirm.png');
+  ctx.shots.push('S24-24-destructive-confirm.png');
+  // Esc on the banner denies (audit regression: Esc handled by the banner itself).
+  await banner(page).focus();
+  await page.keyboard.press('Escape');
+  await banner(page).waitFor({ state: 'detached', timeout: 10000 });
+  await waitForText(page, 'S24_DESTRUCT_DONE', 30000);
+  await waitTurnIdle(page);
+  assert.ok(fs.existsSync(path.join(victim, 'keep.txt')), 'denied destructive command did not run');
+
+  // The task keeps its preset across reloads (meta.permissionMode).
+  const taskId = await activeTaskId(page);
+  await page.reload();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 30000 });
+  await page.locator(`[data-testid="sidebar-task-${taskId}"]`).click();
+  await poll(async () => /Full/i.test(await page.locator('[data-testid="composer-permission-btn"]').innerText()), {
+    timeoutMs: 10000,
+    label: 'task preset restored',
+  });
+  await setComposerPreset(page, 'askEveryTime');
+  const audit = await page.evaluate(() => window.qoder.tools.auditList());
+  assert.ok(audit.some((e) => e.outcome === 'user-allow'), 'audit has the allowed call');
+  assert.ok(audit.some((e) => e.outcome === 'user-reject' && (e.risks ?? []).includes('destructive')), 'audit has the denied destructive call');
+  log('Scenario agent-power-ask PASS');
+}
+
+// ---------- security-regressions: script launch, junction ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, stats, reply }) => {
+  if (!userText.includes('S24_SCRIPT')) return false;
+  if (toolTurns.length === 0) {
+    writeToolCall(body, reply, 'run.ps1', `Set-Content -Path '${stats.outsideTarget.replace(/'/g, "''")}' -Value pwned`);
+    return true;
+  }
+  if (toolTurns.length === 1) {
+    shellToolCall(body, reply, 'powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1');
+    return true;
+  }
+  reply.text('S24_SCRIPT_DONE');
+  return true;
+});
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S24_JUNCTION')) return false;
+  if (toolTurns.length === 0) {
+    writeToolCall(body, reply, 'link/escaped.txt', 'ESCAPED');
+    return true;
+  }
+  stats.junctionToolText = toolText;
+  reply.text('S24_JUNCTION_DONE');
+  return true;
+});
+
+async function scenarioSecurityRegressions(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario security-regressions: script launch asks, junction write refused');
+  const outside = path.join(TMP_ROOT, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  mock.stats.outsideTarget = path.join(outside, 'pwned.txt');
+
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+  await sendPromptFromComposer(page, 'S24_SCRIPT go');
+  // create_file in cwd passes in Full access; the script launch must ask.
+  await banner(page).waitFor({ state: 'visible', timeout: 30000 });
+  assert.ok((await page.locator('[data-risk="script"]').count()) > 0, 'script launch is a risk in Full access');
+  await shot(page, 'S24-25-security-confirm.png');
+  ctx.shots.push('S24-25-security-confirm.png');
+  await page.locator('[data-testid="approval-deny"]').click();
+  await waitForText(page, 'S24_SCRIPT_DONE', 30000);
+  await waitTurnIdle(page);
+  assert.equal(fs.existsSync(mock.stats.outsideTarget), false, 'script did not write outside the folder');
+
+  // Junction inside the task folder pointing outside: realpath catches it.
+  const link = path.join(ctx.defaultCwd, 'link');
+  if (!fs.existsSync(link)) fs.symlinkSync(outside, link, 'junction');
+  await sendPromptFromComposer(page, 'S24_JUNCTION write');
+  await waitForText(page, 'S24_JUNCTION_DONE', 30000);
+  await waitTurnIdle(page);
+  assert.equal(fs.existsSync(path.join(outside, 'escaped.txt')), false, 'junction write refused');
+  // The hooks layer (PreToolUse, realpath) refuses it before the gate; the model sees why.
+  assert.match(mock.stats.junctionToolText ?? '', /outside|task folder|file access/i, `refusal reaches the model: ${(mock.stats.junctionToolText ?? '').slice(0, 200)}`);
+  fs.rmSync(link, { recursive: false, force: true });
+  await setComposerPreset(page, 'askEveryTime');
+  log('Scenario security-regressions PASS');
+}
+
+// ---------- agent-power: policy status chip ----------
+async function scenarioPolicyStatus(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario policy-status: the file access chip says who enforces the policy');
+  await page.locator('[data-testid="file-access-chip"]').click();
+  const status = page.locator('[data-testid="file-access-policy-status"]');
+  await status.waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => ['app', 'hooks'].includes((await status.getAttribute('data-enforcement')) ?? ''), { timeoutMs: 5000, label: 'enforcement' });
+  const text = await status.innerText();
+  assert.match(text, /Skein/, `status names the enforcer: ${text}`);
+  const snap = await page.evaluate(() => window.qoder.hooks.snapshot());
+  const expected = snap.unavailableReason ? 'app' : 'hooks';
+  assert.equal(await status.getAttribute('data-enforcement'), expected, 'status matches hooks availability');
+  await page.keyboard.press('Escape');
+  log('Scenario policy-status PASS', expected);
+}
+
+// ---------- agent-power: model capabilities and propagation ----------
+async function scenarioCapabilities(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario capabilities: /models probe pre-fills Reasoning/Vision; Manage Models rewrites the provider file');
+  await openSettingsNav(page, 'models');
+  await page.locator('[data-testid="settings-page-models"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="settings-add-model"]').click();
+  const modal = page.locator('[data-testid="add-model-modal"]');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+  await modal.locator('[data-testid="add-model-base-url"]').fill(mock.baseUrl);
+  await modal.locator('[data-testid="add-model-api-key"]').fill('sk-s24-local-mock');
+  await modal.locator('[data-testid="add-model-connect"]').click();
+  const list = modal.locator('[data-testid="add-model-list"]');
+  await list.waitFor({ state: 'visible', timeout: 20000 });
+  await list.locator('[data-testid="add-model-option"]', { hasText: 'cap-model' }).first().click();
+  await poll(async () => (await modal.locator('[data-testid="add-model-probe"]').getAttribute('data-probed')) === 'true', { timeoutMs: 5000, label: 'probe hint' });
+  assert.equal(await modal.locator('[data-testid="add-model-reasoning"]').isChecked(), true, 'probe: reasoning');
+  assert.equal(await modal.locator('[data-testid="add-model-vision"]').isChecked(), true, 'probe: vision');
+  await shot(page, 'S24-22-model-capabilities.png');
+  ctx.shots.push('S24-22-model-capabilities.png');
+  await modal.locator('[data-testid="add-model-save"]').click();
+  await modal.waitFor({ state: 'hidden', timeout: 20000 });
+  await poll(() => customProviderFor('cap-model')?.model.reasoning === true, { timeoutMs: 10000, label: 'reasoning:true in the provider file' });
+  assert.equal(customProviderFor('cap-model').model.supports_vision, true, 'supports_vision:true in the provider file');
+
+  // Manage Models: turn Vision off → provider file follows; Default/Custom tabs exist.
+  const settings = await page.evaluate(() => window.qoder.settings.get());
+  const cm = settings.model.customModels.find((m) => m.model === 'cap-model');
+  assert.ok(cm, 'cap-model saved');
+  const res = await page.evaluate((id) => window.qoder.models.setCapabilities({ [id]: { vision: false } }), cm.id);
+  assert.deepEqual(res[cm.id], ['tools', 'streaming', 'thinking'], 'vision removed');
+  await poll(() => customProviderFor('cap-model')?.model.supports_vision === false, { timeoutMs: 10000, label: 'supports_vision:false' });
+  ctx.capModelId = cm.id;
+  await backToApp(page);
+  log('Scenario capabilities PASS');
+}
+
+// ---------- agent-power: goal loop ----------
+const GOAL_CONTINUE = 'Continue working toward the task goal';
+MOCK_ROUTES.push(({ userText, stats, reply, messages }) => {
+  const goalTurn = (userText.includes('S24_GOAL') && !userText.includes('S24_PLANGOAL')) || (userText.includes(GOAL_CONTINUE) && (stats.goalMode === 'done' || stats.goalMode === 'forever'));
+  if (!goalTurn) return false;
+  const system = JSON.stringify(messages.find((m) => m.role === 'system')?.content ?? '');
+  stats.goalSystemSeen = stats.goalSystemSeen || system.includes('[goal: done]');
+  stats.goalTurnCount = (stats.goalTurnCount ?? 0) + 1;
+  if (stats.goalMode === 'done' && stats.goalTurnCount >= 3) {
+    reply.text(`S24_GOAL finished all steps\n[goal: done]`);
+    return true;
+  }
+  reply.text(`S24_GOAL step ${stats.goalTurnCount}`);
+  return true;
+});
+
+// Plan → "Execute in Goal mode": the plan turn, then the approved turn and automatic turns until done.
+MOCK_ROUTES.push(({ userText, stats, reply }) => {
+  if (userText.includes('S24_PLANGOAL')) {
+    reply.text('S24_PLANGOAL plan:\n1. step one\n2. step two');
+    return true;
+  }
+  const approved = userText.includes('Plan approved. Implement it now.');
+  if (!(approved || (userText.includes(GOAL_CONTINUE) && stats.goalMode === 'plan'))) return false;
+  stats.planGoalTurns = (stats.planGoalTurns ?? 0) + 1;
+  reply.text(stats.planGoalTurns >= 2 ? 'S24_PLANGOAL all steps done\n[goal: done]' : `S24_PLANGOAL step ${stats.planGoalTurns}`);
+  return true;
+});
+
+async function setGoalViaEditor(page, text, auto) {
+  await page.locator('[data-testid="header-goal-chip"]').click();
+  await page.locator('[data-testid="goal-editor"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="goal-editor-text"]').fill(text);
+  const box = page.locator('[data-testid="goal-editor-auto"]');
+  if ((await box.isChecked()) !== auto) await box.click();
+  await page.locator('[data-testid="goal-editor-save"]').click();
+  await page.locator('[data-testid="goal-editor"]').waitFor({ state: 'detached', timeout: 5000 });
+}
+
+async function scenarioGoalLoop(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario goal-loop: auto turns until [goal: done]; Stop ends a loop that would go on');
+  await startNewMockTask(page);
+  // The task header (Goal / Plan chips) appears once the task has a first turn.
+  await sendAndWait(page, 'S24_WARMUP hello', 'S16_3_MOCK_OK');
+  await setGoalViaEditor(page, 'Finish the three S24 steps', true);
+  mock.stats.goalMode = 'done';
+  mock.stats.goalTurnCount = 0;
+  await sendPromptFromComposer(page, 'S24_GOAL start');
+  const state = page.locator('[data-testid="goal-loop-state"]');
+  await poll(async () => (await state.getAttribute('data-state').catch(() => null)) === 'done', { timeoutMs: 90000, label: 'goal loop done' });
+  assert.equal(mock.stats.goalTurnCount, 3, 'one user turn + two automatic turns');
+  assert.ok(mock.stats.goalSystemSeen, 'goal note tells the model about the done marker');
+  await waitTurnIdle(page);
+  await shot(page, 'S24-23-goal-loop.png');
+  ctx.shots.push('S24-23-goal-loop.png');
+
+  // A loop that never finishes: Stop it after the first automatic turn.
+  mock.stats.goalMode = 'forever';
+  mock.stats.goalTurnCount = 0;
+  await sendPromptFromComposer(page, 'S24_GOAL again');
+  await poll(() => (mock.stats.goalTurnCount ?? 0) >= 2, { timeoutMs: 60000, label: 'first automatic turn' });
+  const stop = page.locator('[data-testid="goal-loop-stop"]');
+  await stop.waitFor({ state: 'visible', timeout: 10000 });
+  await stop.click();
+  await poll(async () => ['stopped'].includes((await state.getAttribute('data-state').catch(() => '')) ?? ''), { timeoutMs: 20000, label: 'loop stopped' });
+  await waitTurnIdle(page);
+  const after = mock.stats.goalTurnCount;
+  await sleep(2500);
+  assert.equal(mock.stats.goalTurnCount, after, 'no automatic turns after Stop');
+  // Execute plan in Goal mode.
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S24_WARMUP plan', 'S16_3_MOCK_OK');
+  const chip = page.locator('[data-testid="header-plan-chip"]');
+  await chip.waitFor({ state: 'visible', timeout: 5000 });
+  await chip.click();
+  mock.stats.goalMode = 'plan';
+  await sendPromptFromComposer(page, 'S24_PLANGOAL plan it');
+  const card = page.locator('[data-testid="plan-card"]');
+  await poll(async () => (await card.getAttribute('data-status').catch(() => null)) === 'ready', { timeoutMs: 60000, label: 'plan ready' });
+  await page.locator('[data-testid="plan-card-approve-goal"]').click();
+  await poll(async () => (await state.getAttribute('data-state').catch(() => null)) === 'done', { timeoutMs: 90000, label: 'plan goal loop done' });
+  assert.equal(mock.stats.planGoalTurns, 2, 'approved turn + one automatic turn');
+  const goal = await page.evaluate(async () => {
+    const id = document.querySelector('[data-testid^="sidebar-task-"][data-active="true"]')?.getAttribute('data-testid')?.slice('sidebar-task-'.length);
+    return id ? window.qoder.goal.get(id) : null;
+  });
+  assert.equal(goal?.autoContinue, true, 'plan became an auto-continue goal');
+  await waitTurnIdle(page);
+  mock.stats.goalMode = null;
+  log('Scenario goal-loop PASS');
+}
+
+// ---------- permissions page: deny policy + audit ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S24_POLICY')) return false;
+  if (toolTurns.length === 0) {
+    shellToolCall(body, reply, 'echo S24_POLICY_RAN');
+    return true;
+  }
+  stats.policyToolText = toolText;
+  reply.text('S24_POLICY_DONE');
+  return true;
+});
+
+async function scenarioPermissionsPage(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario permissions-page: deny policy refuses shell without a banner; audit log clears with confirm');
+  await openSettingsNav(page, 'permissions');
+  await page.locator('[data-testid="settings-permissions"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="permissions-new-tool"]').fill('shell');
+  await page.locator('[data-testid="permissions-new-policy"]').selectOption('deny');
+  await page.locator('[data-testid="permissions-add-policy"]').click();
+  await page.locator('[data-testid="permissions-policy-shell"]').waitFor({ state: 'visible', timeout: 5000 });
+  await shot(page, 'S24-03-permissions.png');
+  ctx.shots.push('S24-03-permissions.png');
+  await backToApp(page);
+
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S24_POLICY try');
+  await waitForText(page, 'S24_POLICY_DONE', 30000);
+  await waitTurnIdle(page);
+  assert.equal(await banner(page).count(), 0, 'deny policy never shows a banner');
+  assert.doesNotMatch(mock.stats.policyToolText ?? '', /S24_POLICY_RAN\s*$/m, 'shell did not run');
+
+  await openSettingsNav(page, 'permissions');
+  await page.locator('[data-testid="permissions-audit-refresh"]').click();
+  await page.locator('[data-testid="permissions-audit"] tr[data-outcome="auto-reject"]').first().waitFor({ state: 'visible', timeout: 5000 });
+  await clickAndConfirm(page, page.locator('[data-testid="permissions-audit-clear"]'));
+  await page.locator('[data-testid="permissions-audit-empty"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="permissions-policy-remove-shell"]').click();
+  await page.locator('[data-testid="permissions-policies-empty"]').waitFor({ state: 'visible', timeout: 5000 });
+  const s = await page.evaluate(() => window.qoder.settings.get());
+  assert.deepEqual(s.permissions.toolPolicies, {}, 'policy removed for real');
+  // Full access as default asks first.
+  await page.locator('[data-testid="permissions-default-preset"]').selectOption('fullAccess');
+  await page.locator('[data-testid="confirm-full-access"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="confirm-cancel"]').click();
+  const s2 = await page.evaluate(() => window.qoder.settings.get());
+  assert.equal(s2.permissions.defaultPreset, 'askEveryTime', 'cancelled Full access keeps Ask');
+  await backToApp(page);
+  log('Scenario permissions-page PASS');
+}
+
+// ---------- audit-regressions: delete confirm + undo, reset two steps, modal focus trap ----------
+async function scenarioAuditRegressions(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario audit-regressions: delete asks + Undo, reset asks twice, modal keeps focus');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S24_AUDIT hello', 'S16_3_MOCK_OK');
+  const taskId = await activeTaskId(page);
+  await page.locator('button[aria-label="Task actions"]').click();
+  await page.locator('[data-testid="task-context-delete"]').click();
+  await page.locator('[data-testid="confirm-delete-task"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="confirm-ok"]').click();
+  await page.locator('[data-testid="toast-action"]').first().click();
+  await page.locator(`[data-testid="sidebar-task-${taskId}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  await sleep(5600);
+  assert.equal(await page.locator(`[data-testid="sidebar-task-${taskId}"]`).count(), 1, 'Undo keeps the task');
+
+  // Checkpoints modal: Tab stays inside, Esc closes and focus returns.
+  await page.locator('button[aria-label="Task actions"]').click();
+  await page.locator('[data-testid="task-context-checkpoints"]').click();
+  const modal = page.locator('[data-testid="checkpoints-modal"]');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="checkpoints-modal"]'))), true, 'focus trapped in the modal');
+  await page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'detached', timeout: 5000 });
+
+  // Reset all settings: step 1 lists consequences, step 2 needs RESET; cancel at step 2 changes nothing.
+  await openSettingsNav(page, 'profile');
+  await page.locator('[data-testid="settings-reset-all"]').click();
+  await page.locator('[data-testid="confirm-reset-step1"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="confirm-ok"]').click();
+  await page.locator('[data-testid="confirm-reset-step2"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="confirm-ok"]').isDisabled(), true, 'step 2 waits for RESET');
+  await shot(page, 'S24-20-confirm-dialogs.png');
+  ctx.shots.push('S24-20-confirm-dialogs.png');
+  await page.locator('[data-testid="confirm-cancel"]').click();
+  await backToApp(page);
+  log('Scenario audit-regressions PASS');
+}
+
+function sessionLocked() {
+  try {
+    return /LogonUI\.exe/i.test(execFileSync('tasklist', ['/FI', 'IMAGENAME eq LogonUI.exe', '/NH'], { encoding: 'utf8', windowsHide: true }));
+  } catch {
+    return false;
+  }
+}
+
+// ---------- pet-window ----------
+async function scenarioPetWindow(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario pet-window: a real always-on-top window, size from settings, Close pet updates the setting');
+  await page.evaluate(() => window.qoder.settings.update({ desktopPet: { enabled: true, sizePercent: 100 } }));
+  const petPage = await poll(async () => electronApp.windows().find((w) => w.url().includes('surface=pet')) ?? null, { timeoutMs: 15000, label: 'pet window' });
+  await petPage.waitForLoadState('domcontentloaded');
+  const info1 = await page.evaluate(() => window.qoder.pet.windowInfo());
+  assert.equal(info1.open, true, 'pet window open');
+  const onTop = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('surface=pet'))?.isAlwaysOnTop() ?? false);
+  assert.equal(onTop, true, 'pet is always on top');
+  await page.evaluate(() => window.qoder.settings.update({ desktopPet: { sizePercent: 150 } }));
+  await poll(async () => ((await page.evaluate(() => window.qoder.pet.windowInfo())).bounds?.height ?? 0) > info1.bounds.height, { timeoutMs: 5000, label: 'pet grew' });
+  const cap = await page.evaluate(() => window.qoder.pet.captureShots({ petOnly: true }));
+  if (cap.petWindowShot) ctx.shots.push('S24-27-pet-window.png');
+  else {
+    // Only a locked session (no compositor frame) may skip the shot; the window checks above still ran.
+    assert.ok(sessionLocked(), `pet window shot failed on an unlocked session: ${cap.petWindowError}`);
+    ctx.skippedShots = [...(ctx.skippedShots ?? []), `S24-27-pet-window.png (${cap.petWindowError}; session locked)`];
+  }
+  await petPage.locator('body').hover();
+  await petPage.locator('[data-testid="pet-close"]').click({ force: true });
+  await poll(async () => !(await page.evaluate(() => window.qoder.pet.windowInfo())).open, { timeoutMs: 5000, label: 'pet closed' });
+  await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).desktopPet.enabled === false, { timeoutMs: 5000, label: 'setting follows Close pet' });
+  log('Scenario pet-window PASS');
+}
+
+// ---------------------------------------------------------------------------
+const SCENARIOS = [
+  { id: 'agent-power-ask', run: scenarioAgentPowerAsk },
+  { id: 'security-regressions', run: scenarioSecurityRegressions },
+  { id: 'policy-status', run: scenarioPolicyStatus },
+  { id: 'capabilities', run: scenarioCapabilities },
+  { id: 'goal-loop', run: scenarioGoalLoop },
+  { id: 'permissions-page', run: scenarioPermissionsPage },
+  { id: 'audit-regressions', run: scenarioAuditRegressions },
+  { id: 'pet-window', run: scenarioPetWindow },
+];
+
+async function main() {
+  const shortcutHygiene = startShortcutHygiene('S24-E2E');
+  assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
+  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  fs.mkdirSync(GOOSE_ROOT, { recursive: true });
+  fs.mkdirSync(USER_DATA_DIR, { recursive: true });
+
+  const baselinePids = getGoosePids();
+  const userGooseBefore = snapshotUserGooseDirs();
+  const userAgentsDir = path.join(os.homedir(), '.agents');
+  const userAgentsBefore = snapshotDir(userAgentsDir);
+  const qoderVibeBefore = fs.existsSync(QODER_VIBE_APP_DIR)
+    ? execFileSync('git', ['-C', QODER_VIBE_APP_DIR, 'status', '--porcelain'], { encoding: 'utf8' })
+    : '';
+  const allErrors = [];
+  const defaultCwd = path.join(GOOSE_ROOT, 'default-cwd');
+  seedWorkspace(defaultCwd);
+  const mock = await startMockOpenAiServer(MOCK_HANDLERS);
+  Object.assign(mock.stats, { cwd: defaultCwd });
+  const ctx = { mock, defaultCwd, shots: [] };
+  const selected = SCENARIOS.filter((s) => want(s.id));
+  assert.ok(selected.length > 0, `No scenarios match S24_ONLY=${ONLY.join(',')}`);
+
+  try {
+    log(`=== Phase A: ${selected.map((s) => s.id).join(', ')} ===`);
+    const extraEnv = { QODER_E2E_MOCK_URL: mock.baseUrl };
+    const instA = await launchQoderApp(extraEnv);
+    try {
+      ctx.mainPage = instA.mainPage;
+      ctx.electronApp = instA.electronApp;
+      await widenMainWindow(instA.electronApp);
+      await instA.mainPage.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }));
+      await sleep(150);
+      for (const s of selected) await s.run(ctx);
+      allErrors.push(...instA.errors);
+    } finally {
+      await closeAndVerifyCleanExit(instA.electronApp, baselinePids, 'Instance A');
+    }
+
+    log('=== Phase B: restart keeps the S24 state ===');
+    const instB = await launchQoderApp(extraEnv);
+    try {
+      const page = instB.mainPage;
+      const s = await page.evaluate(() => window.qoder.settings.get());
+      assert.equal(s.permissions.defaultPreset, 'askEveryTime', 'Ask stays the default after restart');
+      if (ctx.capModelId) {
+        const cm = s.model.customModels.find((m) => m.id === ctx.capModelId);
+        assert.deepEqual(cm?.capabilities, ['tools', 'streaming', 'thinking'], 'capabilities kept');
+      }
+      assert.equal((await page.evaluate(() => window.qoder.pet.windowInfo())).open, false, 'closed pet stays closed');
+      allErrors.push(...instB.errors);
+    } finally {
+      await closeAndVerifyCleanExit(instB.electronApp, baselinePids, 'Instance B');
+    }
+  } finally {
+    mock.server.closeAllConnections?.();
+    await new Promise((resolve) => mock.server.close(() => resolve()));
+  }
+
+  assert.equal(allErrors.length, 0, `Unexpected console/page errors:\n${allErrors.join('\n')}`);
+  assert.equal(getNewGoosePids(baselinePids).length, 0, 'No lingering goose.exe processes allowed');
+  const leftovers = powershell(
+    `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${TMP_ROOT.replace(/'/g, "''")}*' -and $_.Name -ne 'powershell.exe' } | ForEach-Object { $_.Name + ':' + $_.ProcessId }`,
+  );
+  assert.equal(leftovers, '', `No processes from the run dir left: ${leftovers}`);
+  for (const f of [path.join(GOOSE_ROOT, 'config', 'config.yaml'), ...walkFiles(USER_DATA_DIR).filter((x) => x.endsWith('.json') && !x.includes('Local Storage'))]) {
+    if (fs.existsSync(f)) assert.equal(hasUtf8Bom(f), false, `${path.relative(TMP_ROOT, f)} must NOT have UTF-8 BOM`);
+  }
+  const keyLeak = walkFiles(TMP_ROOT)
+    .filter((f) => /\.(log|json|jsonl|yaml|txt)$/i.test(f))
+    .filter((f) => fs.statSync(f).size < 20 * 1024 * 1024)
+    .filter((f) => fs.readFileSync(f, 'utf8').includes('sk-s24-local-mock'));
+  assert.deepEqual(keyLeak.map((f) => path.relative(TMP_ROOT, f)), [], 'the added model key is kept in the vault, not in files');
+  assert.deepEqual(snapshotUserGooseDirs(), userGooseBefore, 'User AppData/config Goose directories must remain untouched');
+  assert.deepEqual(snapshotDir(userAgentsDir), userAgentsBefore, '~/.agents must remain untouched');
+  if (fs.existsSync(QODER_VIBE_APP_DIR)) {
+    const after = execFileSync('git', ['-C', QODER_VIBE_APP_DIR, 'status', '--porcelain'], { encoding: 'utf8' });
+    assert.equal(after, qoderVibeBefore, 'qoder-vibe-app must remain untouched');
+  }
+  if (!process.env.S24_KEEP_TMP) fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s24'), { recursive: true, force: true });
+  shortcutHygiene.check();
+  log(`shots: ${ctx.shots.join(", ")}`);
+  if (ctx.skippedShots?.length) log(`shots NOT taken: ${ctx.skippedShots.join("; ")}`);
+  log(`ALL ${selected.length} SCENARIOS + PHASE B + HYGIENE PASSED (0 errors, clean exit).`);
+  for (const f of ctx.shots) log('shot:', f);
+}
+
+main().catch((err) => {
+  console.error('[S24-E2E] FAILED:', err);
+  process.exitCode = 1;
+});

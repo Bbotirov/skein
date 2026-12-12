@@ -44,7 +44,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
       <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.git')}</h1>
 
       <div style={cardStyle}>
-        <SettingRow title="Branch prefix" desc="Sent to the agent with every turn: branches it creates start with this prefix">
+        <SettingRow title={t('s24i.codingAndDevicesPanels.branchPrefix')} desc={t('s24i.codingAndDevicesPanels.sentToTheAgentWith')}>
           <input
             className="qv-input"
             style={{ width: 200 }}
@@ -55,7 +55,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
           />
         </SettingRow>
         <div style={{ padding: '14px 18px' }}>
-          <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>Custom commit instructions</div>
+          <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>{t('s24i.codingAndDevicesPanels.customCommitInstructions')}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
             Sent to the agent with every turn and used when it writes commit messages
           </div>
@@ -63,7 +63,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
             className="qv-textarea"
             rows={3}
             style={{ width: '100%' }}
-            placeholder="Use Conventional Commits (feat:, fix:, chore:) with concise imperative summary."
+            placeholder={t('s24i.codingAndDevicesPanels.useConventionalCommitsFeatFix')}
             data-testid="settings-git-commit-instructions"
             value={settings.git.commitInstructions}
             onChange={(e) => void update({ git: { commitInstructions: e.target.value } })}
@@ -73,7 +73,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
 
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Repository status</span>
+          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>{t('s24i.codingAndDevicesPanels.repositoryStatus')}</span>
           <button
             type="button"
             className="qv-btn"
@@ -130,8 +130,8 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
 
       <div style={cardStyle}>
         <SettingRow
-          title="Fetch upstream before creating worktrees"
-          desc="Ensure newly branched worktrees start from fresh base refs"
+          title={t('s24i.codingAndDevicesPanels.fetchUpstreamBeforeCreatingWorktrees')}
+          desc={t('s24i.codingAndDevicesPanels.ensureNewlyBranchedWorktreesStart')}
         >
           <Toggle
             checked={wt.fetchUpstream}
@@ -139,15 +139,15 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
           />
         </SettingRow>
         <SettingRow
-          title="Auto-delete idle worktrees"
-          desc="Prune ephemeral task worktrees when archived or merged"
+          title={t('s24i.codingAndDevicesPanels.autoDeleteIdleWorktrees')}
+          desc={t('s24i.codingAndDevicesPanels.pruneEphemeralTaskWorktreesWhen')}
         >
           <Toggle
             checked={wt.autoDelete}
             onChange={(v) => void update({ worktrees: { autoDelete: v } })}
           />
         </SettingRow>
-        <SettingRow title="Worktree limit" desc="Maximum tracked worktrees per repository (1–50)" last>
+        <SettingRow title={t('s24i.codingAndDevicesPanels.worktreeLimit')} desc={t('s24i.codingAndDevicesPanels.maximumTrackedWorktreesPerRepository')} last>
           <input
             type="number"
             min={1}
@@ -165,7 +165,7 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
 
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Detected git worktrees</span>
+          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>{t('s24i.codingAndDevicesPanels.detectedGitWorktrees')}</span>
           <button
             type="button"
             className="qv-btn qv-btn-accent"
@@ -228,8 +228,8 @@ export const WorkspaceIndexSettingsPanel: React.FC<SettingsPanelProps> = ({ sett
 
       <div style={cardStyle}>
         <SettingRow
-          title="Enable local workspace index"
-          desc="Maintain a fast local symbol and file map for Global Search & codebase context"
+          title={t('s24i.codingAndDevicesPanels.enableLocalWorkspaceIndex')}
+          desc={t('s24i.codingAndDevicesPanels.maintainAFastLocalSymbol')}
           last
         >
           <Toggle
@@ -288,7 +288,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
 
   const handleScan = async (): Promise<void> => {
     if (!activePath) {
-      pushToast('Add or select a workspace folder to scan', 'info');
+      pushToast(t('s24i.misc.scanPickFolder'), 'info');
       return;
     }
     setScanning(true);
@@ -296,7 +296,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
       const res = await window.qoder.settings.scanWorkspace(activePath);
       setScan(res);
       pushToast(
-        `Security scan complete: ${res.securityFindings.length} finding(s) across ${res.indexedFiles} file(s)`,
+        t('s24i.misc.scanDone', { findings: res.securityFindings.length, files: res.indexedFiles }),
         res.securityFindings.length === 0 ? 'success' : 'info',
       );
     } finally {
@@ -310,7 +310,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.codeSecurity')}</h1>
           <button type="button" className="qv-btn qv-btn-accent" disabled={scanning} onClick={() => void handleScan()}>
-            <ShieldCheck size={14} /> {scanning ? 'Scanning…' : 'Run security scan'}
+            <ShieldCheck size={14} /> {scanning ? t('s24i.misc.scanning') : t('s24i.misc.runScan')}
           </button>
         </div>
         <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
@@ -319,17 +319,17 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
       </div>
 
       <div>
-        <div style={sectionTitleStyle}>Scanning Tiers</div>
+        <div style={sectionTitleStyle}>{t('s24i.codingAndDevicesPanels.scanningTiers')}</div>
         <div style={cardStyle}>
           <SettingRow
             icon={<ShieldCheck size={14} />}
             title={
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <span>Static Check</span>
-                <span className="qv-badge-beta">Free</span>
+                <span>{t('s24i.codingAndDevicesPanels.staticCheck')}</span>
+                <span className="qv-badge-beta">{t('s24i.codingAndDevicesPanels.free')}</span>
               </span>
             }
-            desc="Detect unsafe execution patterns and exposed credentials before agent tool execution"
+            desc={t('s24i.codingAndDevicesPanels.detectUnsafeExecutionPatternsAnd')}
           >
             <Toggle
               checked={sec.staticCheckEnabled}
@@ -338,8 +338,8 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
           </SettingRow>
           <SettingRow
             icon={<ShieldCheck size={14} />}
-            title="Lightweight Scan"
-            desc="Fast regex pass for API tokens, eval/new Function, and raw HTML sinks"
+            title={t('s24i.codingAndDevicesPanels.lightweightScan')}
+            desc={t('s24i.codingAndDevicesPanels.fastRegexPassForApi')}
           >
             <Toggle
               checked={sec.lightweightScanEnabled}
@@ -348,8 +348,8 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
           </SettingRow>
           <SettingRow
             icon={<ShieldCheck size={14} />}
-            title="Deep Scan"
-            desc="Inspect shell execution options and relaxed TLS verification flags"
+            title={t('s24i.codingAndDevicesPanels.deepScan')}
+            desc={t('s24i.codingAndDevicesPanels.inspectShellExecutionOptionsAnd')}
             last
           >
             <Toggle

@@ -43,7 +43,7 @@ export const DesktopPetSettingsPanel: React.FC<{
       {/* Pet appearance section */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Pet appearance</span>
+          <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>{t('s24i.desktopPetSettingsPanel.petAppearance')}</span>
           <button
             type="button"
             style={{
@@ -57,7 +57,7 @@ export const DesktopPetSettingsPanel: React.FC<{
             onClick={() => void refreshCatalog()}
           >
             <RefreshCw size={12} />
-            <span>Refresh list</span>
+            <span>{t('s24i.desktopPetSettingsPanel.refreshList')}</span>
           </button>
         </div>
 
@@ -70,7 +70,7 @@ export const DesktopPetSettingsPanel: React.FC<{
                 style={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 8 }}
               />
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>Current appearance</div>
+                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.currentAppearance')}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
                   Built-in Qoduck, Kleidis Dog, and local Petdex packs
                 </div>
@@ -98,7 +98,7 @@ export const DesktopPetSettingsPanel: React.FC<{
 
       {/* On desktop section */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>On desktop</span>
+        <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>{t('s24i.desktopPetSettingsPanel.onDesktop')}</span>
         <div style={cardStyle}>
           <div style={rowStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -106,7 +106,7 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <Bird size={14} />
               </span>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>Show floating pet</div>
+                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.showFloatingPet')}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
                   Show a transparent always-on-top pet on your desktop and drag it into place.
                 </div>
@@ -127,7 +127,7 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <Sliders size={14} />
               </span>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>Pet size</div>
+                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.petSize')}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
                   Scale floating companion sprite (50% – 150%)
                 </div>
@@ -163,7 +163,7 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <MessageSquare size={14} />
               </span>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>Chat bubble width</div>
+                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.chatBubbleWidth')}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
                   Adjust width of activity and response bubbles near the pet.
                 </div>

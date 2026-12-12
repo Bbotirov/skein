@@ -14,6 +14,10 @@ export interface CheckpointRecord {
 export interface CheckpointRestoreResult {
   checkpointId: string;
   restoredFiles: number;
+  /** S24-K restore v2: files created after the checkpoint, deleted on restore. */
+  removedFiles: number;
+  /** Paths that checkpoints never capture (.env*, node_modules, .git, sqlite): left as they are. */
+  skippedPatterns: string[];
   safetyCheckpointId: string | null;
 }
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useTranslation } from 'react-i18next';
 import type { TranscriptMessage } from '../../../shared/chat';
 import { useAppStore } from '../../store/appStore';
 import { UserMessage } from './UserMessage';
@@ -31,6 +32,7 @@ export interface TranscriptViewProps {
 
 export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptViewProps>(
   ({ messages, sessionId, onAwayFromBottomChange }, ref) => {
+    const { t } = useTranslation();
     const parentRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
     const layoutWideSplit = useAppStore((s) => s.layoutWideSplit);
@@ -73,8 +75,8 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
       : !hooksSnapshot.available
         ? hooksSnapshot.unavailableReason
         : skeinHooks && !skeinHooks.enabled
-          ? 'skein-hooks is turned off (Extensions → Hooks)'
-          : 'no hook events were recorded for this turn';
+          ? t('s24i.misc.hooksOff')
+          : t('s24i.misc.hooksNone');
 
     const virtualizer = useVirtualizer({
       count: messages.length,
@@ -310,7 +312,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                     )}
                     {msg.status === 'aborted' && (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                        Generation stopped by user.
+                        {t('s24i.misc.generationStopped')}
                       </div>
                     )}
                     {msg.status === 'error' && msg.errorMessage && (

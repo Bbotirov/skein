@@ -1,3 +1,5 @@
+import { Toasts } from './components/ui/Toasts';
+import { ConfirmDialogHost } from './components/ui/ConfirmDialog';
 import React, { useEffect } from 'react';
 import { useAppStore, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
@@ -46,7 +48,6 @@ export const App: React.FC = () => {
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const setWindowWidth = useAppStore((s) => s.setWindowWidth);
   const pushToast = useAppStore((s) => s.pushToast);
-  const toasts = useAppStore((s) => s.toasts);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
   const applyStreamEvent = useSessionStore((s) => s.applyStreamEvent);
@@ -103,6 +104,10 @@ export const App: React.FC = () => {
     const unsubApproval = window.qoder.tools?.onApprovalRequest
       ? window.qoder.tools.onApprovalRequest((req) => setPendingApproval(req))
       : undefined;
+    // S24-K: approvals still waiting in the bridge come back after a renderer reload.
+    void window.qoder.tools?.pendingApprovals?.().then((list) => {
+      for (const req of list) setPendingApproval(req);
+    }).catch(() => undefined);
     const unsubAskUser = window.qoder.tools?.onAskUserRequest
       ? window.qoder.tools.onAskUserRequest((req) => setPendingAskUser(req))
       : undefined;
@@ -853,6 +858,7 @@ export const App: React.FC = () => {
           'models',
           'memory',
           'computerUse',
+          'permissions',
           'network',
           'extensionManagement',
           'agent',
@@ -1186,38 +1192,8 @@ export const App: React.FC = () => {
       <AskUserModal />
       <HelpButton />
 
-      {toasts.length > 0 && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 20,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            zIndex: 350,
-          }}
-        >
-          {toasts.map((toast) => (
-            <div
-              key={toast.id}
-              data-testid="toast-item"
-              style={{
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border-strong)',
-                boxShadow: 'var(--shadow-popover)',
-                padding: '8px 14px',
-                borderRadius: 8,
-                fontSize: 13,
-                color: toast.tone === 'error' ? 'var(--danger-soft)' : 'var(--text-primary)',
-              }}
-            >
-              {toast.message}
-            </div>
-          ))}
-        </div>
-      )}
+      <Toasts />
+      <ConfirmDialogHost />
     </div>
   );
 };

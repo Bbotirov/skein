@@ -20,6 +20,7 @@ export type SettingsPageId =
   | 'models'
   | 'memory'
   | 'computerUse'
+  | 'permissions'
   | 'network'
   | 'usage'
   | 'extensionManagement'
@@ -76,6 +77,18 @@ export interface ToastItem {
   id: string;
   message: string;
   tone?: 'info' | 'success' | 'error';
+  /** S24-F: one action button (Undo, Retry, Open…). */
+  action?: { label: string; run: () => void };
+  /** Error details, shown on demand. */
+  detail?: string;
+  durationMs?: number;
+  createdAt?: string;
+}
+
+export interface ToastOptions {
+  action?: ToastItem['action'];
+  detail?: string;
+  durationMs?: number;
 }
 
 interface AppState {
@@ -131,7 +144,10 @@ interface AppState {
   openModelEditor: (providerId: string | null) => void;
   setCheckpointsTaskId: (taskId: string | null) => void;
   setWindowWidth: (width: number) => void;
-  pushToast: (message: string, tone?: ToastItem['tone']) => void;
+  pushToast: (message: string, tone?: ToastItem['tone'], opts?: ToastOptions) => string;
+  /** S24-F: notification center (last 50 toasts, this run only). */
+  toastHistory: ToastItem[];
+  clearToastHistory: () => void;
   dismissToast: (id: string) => void;
 }
 
@@ -252,13 +268,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setWindowWidth: (width) => set({ windowWidth: width }),
 
-  pushToast: (message, tone = 'info') => {
+  pushToast: (message, tone = 'info', opts) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    set((s) => ({ toasts: [...s.toasts, { id, message, tone }] }));
-    setTimeout(() => {
-      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 3000);
+    const durationMs = opts?.durationMs ?? (tone === 'error' ? 6000 : opts?.action ? 5000 : 3000);
+    const item: ToastItem = { id, message, tone, action: opts?.action, detail: opts?.detail, durationMs, createdAt: new Date().toISOString() };
+    // Timers live in the Toasts host (pause on hover); the store only keeps the list.
+    set((s) => ({ toasts: [...s.toasts, item].slice(-5), toastHistory: [item, ...s.toastHistory].slice(0, 50) }));
+    return id;
   },
+  toastHistory: [],
+  clearToastHistory: () => set({ toastHistory: [] }),
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));

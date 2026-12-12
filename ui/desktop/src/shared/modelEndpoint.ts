@@ -77,6 +77,54 @@ export function parseModelList(body: unknown): string[] {
   return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
+export interface ModelCapabilityHint {
+  thinking?: boolean;
+  vision?: boolean;
+}
+
+/**
+ * S24-K: what a /models answer says about reasoning and image input. Only fields the endpoint
+ * actually sent are used (OpenRouter-style architecture/supported_parameters, LiteLLM-style
+ * supports_* flags, capabilities objects); a model with no such fields gets no hint.
+ */
+export function parseModelCapabilities(body: unknown): Record<string, ModelCapabilityHint> {
+  let items: unknown[] = [];
+  if (Array.isArray(body)) items = body;
+  else if (body && typeof body === 'object') {
+    const o = body as Record<string, unknown>;
+    if (Array.isArray(o.data)) items = o.data;
+    else if (Array.isArray(o.models)) items = o.models;
+  }
+  const out: Record<string, ModelCapabilityHint> = {};
+  const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()) : []);
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as Record<string, unknown>;
+    const rawId = o.id ?? o.name ?? o.model;
+    if (typeof rawId !== 'string' || !rawId.trim()) continue;
+    const id = rawId.trim().replace(/^models\//, '');
+    const hint: ModelCapabilityHint = {};
+    const arch = o.architecture && typeof o.architecture === 'object' ? (o.architecture as Record<string, unknown>) : undefined;
+    const caps = o.capabilities;
+    const capObj = caps && typeof caps === 'object' && !Array.isArray(caps) ? (caps as Record<string, unknown>) : undefined;
+    const capList = strList(caps);
+    const modalities = [...strList(arch?.input_modalities), ...strList(o.input_modalities), ...strList(o.modalities)];
+    const params = strList(o.supported_parameters);
+    if (modalities.length > 0) hint.vision = modalities.includes('image');
+    if (typeof o.supports_vision === 'boolean') hint.vision = o.supports_vision;
+    if (typeof capObj?.vision === 'boolean') hint.vision = capObj.vision;
+    if (capList.includes('vision')) hint.vision = true;
+    if (params.length > 0) hint.thinking = params.includes('reasoning') || params.includes('include_reasoning');
+    if (typeof o.reasoning === 'boolean') hint.thinking = o.reasoning;
+    if (typeof o.supports_reasoning === 'boolean') hint.thinking = o.supports_reasoning;
+    if (typeof capObj?.reasoning === 'boolean') hint.thinking = capObj.reasoning;
+    if (typeof capObj?.thinking === 'boolean') hint.thinking = capObj.thinking;
+    if (capList.includes('thinking') || capList.includes('reasoning')) hint.thinking = true;
+    if (hint.thinking !== undefined || hint.vision !== undefined) out[id] = hint;
+  }
+  return out;
+}
+
 /** What the UI may show of a key: never more than the last four characters. */
 export function maskKey(key: string | undefined | null): string {
   const k = (key ?? '').trim();
@@ -98,4 +146,24 @@ export function upstreamUrl(baseUrl: string, rest: string): string {
   const base = normalizeBaseUrl(baseUrl);
   const tail = rest.replace(/^\/+/, '');
   return tail ? `${base}/${tail}` : base;
+}
+
+export type ModelCapability = 'tools' | 'vision' | 'streaming' | 'thinking';
+
+/** S24-K: applies thinking/vision switches to a capability list; undefined keeps the stored value. */
+export function capabilitiesFrom(
+  current: readonly ModelCapability[],
+  wanted: { thinking?: boolean; vision?: boolean },
+): ModelCapability[] {
+  const set = new Set<ModelCapability>(current);
+  if (wanted.thinking !== undefined) {
+    if (wanted.thinking) set.add('thinking');
+    else set.delete('thinking');
+  }
+  if (wanted.vision !== undefined) {
+    if (wanted.vision) set.add('vision');
+    else set.delete('vision');
+  }
+  const order: ModelCapability[] = ['tools', 'streaming', 'thinking', 'vision'];
+  return order.filter((c) => set.has(c));
 }

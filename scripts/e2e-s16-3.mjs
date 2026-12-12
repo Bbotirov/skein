@@ -9,6 +9,7 @@ import { _electron as electron } from '../ui/node_modules/@playwright/test/index
 import { buildPdf, buildPng, writeFixture } from '../ui/desktop/src/qoderBridge/__tests__/docFixtures.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
 import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
+import { clickAndConfirm } from './lib/confirm.mjs';
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -693,13 +694,13 @@ async function scenarioCheckpoints(ctx) {
   await mainPage.locator('[data-testid="checkpoints-modal"]').waitFor({ state: 'visible', timeout: 5000 });
   await mainPage.locator(`[data-checkpoint-id="${beforePrompt.id}"]`).waitFor({ state: 'visible', timeout: 5000 });
   ctx.shots.push(await shot(mainPage, 'S16-3-05-checkpoints-list.png'));
-  mainPage.once('dialog', (d) => void d.accept());
-  await mainPage.locator(`[data-testid="checkpoint-restore-${beforePrompt.id}"]`).click();
+  await clickAndConfirm(mainPage, mainPage.locator(`[data-testid="checkpoint-restore-${beforePrompt.id}"]`));
   await poll(() => fs.readFileSync(notes, 'utf8') === 'CHECKPOINT_V1', {
     timeoutMs: 15000,
     label: 'notes.txt restored to V1',
   });
-  assert.equal(fs.readFileSync(later, 'utf8'), 'LATER_FILE', 'files created after the checkpoint must be kept');
+  // S24-K: restore v2 removes files the agent created after the checkpoint.
+  assert.equal(fs.existsSync(later), false, 'files created after the checkpoint are removed by restore v2');
   await poll(
     async () => (await mainPage.evaluate((sid) => window.qoder.checkpoints.list(sid), sess.sessionId)).some((c) =>
       c.reason.startsWith('Before restore'),
@@ -1148,12 +1149,7 @@ async function scenarioProcesses(ctx) {
   await sleep(1200);
   ctx.shots.push(await shot(mainPage, 'S16-3-10-processes-running.png'));
 
-  let dialogMessage = '';
-  mainPage.once('dialog', (d) => {
-    dialogMessage = d.message();
-    void d.accept();
-  });
-  await mainPage.locator(`[data-testid="process-stop-${procId}"]`).click();
+  const dialogMessage = await clickAndConfirm(mainPage, mainPage.locator(`[data-testid="process-stop-${procId}"]`));
   await mainPage
     .locator(`[data-testid="process-item"][data-process-id="${procId}"][data-status="cancelled"]`)
     .waitFor({ state: 'visible', timeout: 15000 });

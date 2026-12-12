@@ -187,6 +187,10 @@ export class AcpHostClient {
     return true;
   }
 
+  public hasPendingPermission(approvalId: string): boolean {
+    return this.pendingPermissions.has(approvalId);
+  }
+
   public cancelPermissionsForSession(sessionId: string): void {
     for (const [id, pending] of this.pendingPermissions.entries()) {
       if (pending.sessionId === sessionId) {

@@ -31,7 +31,7 @@ import { execFileSync, spawn, execFile } from 'child_process';
 import { connectRemoteBackend } from './remoteBackends';
 import { installBackendCertificateVerifiers } from './backendCertificateVerifier';
 import { configureProxy } from './proxy';
-import { startGooseServe, findGooseBinaryPath } from './gooseServe';
+import { startGooseServe, findGooseBinaryPath, CLEANUP_GRACE_MS } from './gooseServe';
 import { ensureIsolatedGooseProviders } from './qoderBridge/providerConfig';
 import {
   attachQoderBridgeWindow,
@@ -3139,12 +3139,12 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   void (async () => {
     try {
+      // S24 reliability: the bridge gets a bounded slot, the backend cleanup is always awaited (it has
+      // its own grace period and forced tree kill), so the app never quits ahead of goose serve.
+      await Promise.race([shutdownQoderBridge(), new Promise<void>((resolve) => setTimeout(resolve, 3500))]).catch(() => undefined);
       await Promise.race([
-        (async () => {
-          await shutdownQoderBridge();
-          await gooseServeLeases.cleanupAll();
-        })(),
-        new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+        gooseServeLeases.cleanupAll(),
+        new Promise<void>((resolve) => setTimeout(resolve, CLEANUP_GRACE_MS + 4000)),
       ]);
     } finally {
       app.quit();

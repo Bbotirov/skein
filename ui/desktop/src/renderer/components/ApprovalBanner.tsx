@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ShieldAlert, Check, ShieldCheck, X } from 'lucide-react';
 import { useSessionStore } from '../store/sessionStore';
 
@@ -6,114 +7,126 @@ export interface ApprovalBannerProps {
   taskId: string;
 }
 
+function formatLeft(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
+}
+
+/** Lines starting with "+"/"-" are shown as a diff; anything else as the command text. */
+function PreviewBlock({ text, danger }: { text: string; danger: boolean }) {
+  const lines = text.split('\n');
+  const isDiff = lines.some((l) => l.startsWith('+ ') || l.startsWith('- '));
+  return (
+    <pre className="qv-approval-preview selectable-text" data-testid="approval-preview" data-danger={danger || undefined}>
+      {isDiff
+        ? lines.map((l, i) => (
+            <span key={i} className={l.startsWith('+ ') ? 'qv-diff-add' : l.startsWith('- ') ? 'qv-diff-del' : undefined}>
+              {l}
+              {'\n'}
+            </span>
+          ))
+        : text}
+    </pre>
+  );
+}
+
+/**
+ * S24-J: the approval banner. RU/EN, shows the full command or diff and what will happen before Allow,
+ * risk lines from the bridge gate, and Esc denies only while focus is inside the banner.
+ */
 export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
+  const { t } = useTranslation();
   const approval = useSessionStore((s) => s.pendingApprovals[taskId]);
   const respondApproval = useSessionStore((s) => s.respondApproval);
+  const ref = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!approval) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        const rejectDecision = approval.options ? 'reject_once' : 'deny';
-        void respondApproval(taskId, approval.approvalId, rejectDecision);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [approval, taskId, respondApproval]);
+    if (!approval?.expiresAt) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [approval?.expiresAt]);
 
   if (!approval) return null;
 
-  const isDangerous = approval.riskLevel === 'dangerous';
+  const risks = approval.risks ?? [];
+  const isDangerous = approval.riskLevel === 'dangerous' || risks.length > 0;
   const hasAcpOptions = Boolean(approval.options && approval.options.length > 0);
   const canRejectAlways = Boolean(approval.options?.some((o) => o.optionId === 'reject_always'));
+  const rejectDecision = hasAcpOptions ? 'reject_once' : 'deny';
+  const preview = approval.preview || approval.summary || '';
+  const isWrite = /write|edit|create|patch|replace|insert|delete|remove|move|rename/i.test(approval.toolName);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      void respondApproval(taskId, approval.approvalId, rejectDecision);
+    }
+  };
 
   return (
     <div
+      ref={ref}
       data-testid="approval-banner"
+      data-risky={isDangerous || undefined}
       role="alertdialog"
-      aria-label={isDangerous ? 'Dangerous action confirmation' : 'Tool permission confirmation'}
-      style={{
-        marginBottom: 10,
-        borderRadius: 12,
-        background: 'var(--bg-elevated)',
-        border: isDangerous ? '1px solid var(--danger)' : '1px solid var(--border-strong)',
-        boxShadow: 'var(--shadow-popover)',
-        padding: '12px 14px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 9,
-      }}
+      aria-label={isDangerous ? t('s24.approval.titleRisky') : t('s24.approval.titleTool')}
+      aria-describedby={`approval-what-${approval.approvalId}`}
+      tabIndex={-1}
+      className="qv-approval"
+      onKeyDown={onKeyDown}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div className="qv-approval-head">
         {isDangerous ? (
-          <ShieldAlert size={16} style={{ color: 'var(--danger-soft)', flexShrink: 0 }} />
+          <ShieldAlert className="qv-approval-icon" data-danger aria-hidden="true" />
         ) : (
-          <AlertTriangle size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <AlertTriangle className="qv-approval-icon" aria-hidden="true" />
         )}
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-          {isDangerous ? 'Dangerous action requires confirmation' : 'Tool confirmation required'}
+        <span className="qv-approval-title">{isDangerous ? t('s24.approval.titleRisky') : t('s24.approval.titleTool')}</span>
+        {isDangerous && <span className="qv-approval-badge" data-danger>{t('s24.approval.riskBadge')}</span>}
+        <span className="qv-approval-tool" title={t('s24.approval.toolLabel')}>
+          {approval.toolName}
         </span>
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: 600,
-            letterSpacing: '0.04em',
-            padding: '2px 7px',
-            borderRadius: 9999,
-            background: isDangerous ? 'var(--danger-dim)' : 'var(--bg-raised)',
-            color: isDangerous ? 'var(--danger-soft)' : 'var(--text-secondary)',
-            border: isDangerous ? '1px solid var(--danger)' : '1px solid var(--border-subtle)',
-          }}
-        >
-          {isDangerous ? 'DANGEROUS' : approval.toolName.toUpperCase()}
-        </span>
-        {isDangerous && (
-          <span
-            style={{
-              fontSize: 11,
-              fontFamily: 'var(--font-mono)',
-              color: 'var(--text-muted)',
-              padding: '2px 7px',
-              borderRadius: 6,
-              background: 'var(--bg-raised)',
-            }}
-          >
-            {approval.toolName}
+        {approval.expiresAt && (
+          <span className="qv-approval-timer" data-testid="approval-timer">
+            {t('s24.approval.expiresIn', { time: formatLeft(approval.expiresAt - now) })}
           </span>
         )}
       </div>
 
-      <div
-        className="selectable-text"
-        style={{
-          fontFamily: 'var(--font-mono)',
-          fontSize: 12,
-          padding: '8px 10px',
-          borderRadius: 8,
-          background: 'var(--bg-code)',
-          border: '1px solid var(--border-subtle)',
-          color: isDangerous ? 'var(--danger-soft)' : 'var(--text-primary)',
-          wordBreak: 'break-all',
-          maxHeight: 88,
-          overflowY: 'auto',
-        }}
-      >
-        {approval.summary || JSON.stringify(approval.input)}
+      {preview && (
+        <div className="qv-approval-section">
+          <span className="qv-approval-label">
+            {preview.split('\n').some((l) => l.startsWith('+ ') || l.startsWith('- ')) ? t('s24.approval.diffLabel') : t('s24.approval.commandLabel')}
+          </span>
+          <PreviewBlock text={preview} danger={isDangerous} />
+        </div>
+      )}
+
+      <div className="qv-approval-section" id={`approval-what-${approval.approvalId}`} data-testid="approval-consequences">
+        <span className="qv-approval-label">{t('s24.approval.consequences')}</span>
+        <ul className="qv-approval-list">
+          {risks.map((r) => (
+            <li key={r.kind + r.detail} data-risk={r.kind} data-danger>
+              {t(`s24.approval.risk.${r.kind}`, { detail: r.detail })}
+            </li>
+          ))}
+          <li>{t('s24.approval.consequenceTool', { tool: approval.toolName })}</li>
+          {isWrite && <li>{t('s24.approval.consequenceWrite')}</li>}
+          {approval.cwd && <li className="qv-approval-cwd">{t('s24.approval.folderLabel', { cwd: approval.cwd })}</li>}
+        </ul>
       </div>
 
-      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{approval.reason}</div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div className="qv-approval-actions">
         <button
           type="button"
           data-testid="approval-allow-once"
-          className="qv-btn qv-btn-primary"
+          className={isDangerous ? 'qv-btn qv-btn-danger' : 'qv-btn qv-btn-primary'}
           onClick={() => void respondApproval(taskId, approval.approvalId, 'allow_once')}
         >
-          <Check size={13} />
-          <span>Allow once</span>
+          <Check size={13} aria-hidden="true" />
+          <span>{t('s24.approval.allowOnce')}</span>
         </button>
 
         {!isDangerous && (
@@ -121,48 +134,33 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
             type="button"
             data-testid="approval-allow-always"
             className="qv-btn"
-            onClick={() =>
-              void respondApproval(
-                taskId,
-                approval.approvalId,
-                hasAcpOptions ? 'allow_always' : 'allow_session',
-              )
-            }
+            onClick={() => void respondApproval(taskId, approval.approvalId, hasAcpOptions ? 'allow_always' : 'allow_session')}
           >
-            <ShieldCheck size={13} />
-            <span>Always allow for session</span>
+            <ShieldCheck size={13} aria-hidden="true" />
+            <span>{t('s24.approval.allowSession')}</span>
           </button>
         )}
 
         <button
           type="button"
           data-testid="approval-deny"
-          className="qv-btn"
-          style={{
-            borderColor: 'var(--danger)',
-            color: 'var(--danger-soft)',
-          }}
-          onClick={() =>
-            void respondApproval(
-              taskId,
-              approval.approvalId,
-              hasAcpOptions ? 'reject_once' : 'deny',
-            )
-          }
+          className="qv-btn qv-btn-outline-danger"
+          title={t('s24.approval.denyHint')}
+          onClick={() => void respondApproval(taskId, approval.approvalId, rejectDecision)}
         >
-          <X size={13} />
-          <span>Deny (Esc)</span>
+          <X size={13} aria-hidden="true" />
+          <span>{t('s24.approval.deny')}</span>
+          <kbd className="qv-kbd">Esc</kbd>
         </button>
 
         {canRejectAlways && (
           <button
             type="button"
             data-testid="approval-reject-always"
-            className="qv-btn"
-            style={{ color: 'var(--text-muted)' }}
+            className="qv-btn qv-btn-ghost"
             onClick={() => void respondApproval(taskId, approval.approvalId, 'reject_always')}
           >
-            <span>Never allow</span>
+            <span>{t('s24.approval.never')}</span>
           </button>
         )}
       </div>
