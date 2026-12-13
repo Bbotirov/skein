@@ -94,4 +94,18 @@ describe('S25 pet activity model', () => {
     expect(SettingsSchema.parse({ desktopPet: { appearance: 'kleidisDog' } }).desktopPet.appearance).toBe('qoduck');
     expect(SettingsSchema.parse({}).desktopPet.appearance).toBe('qoduck');
   });
+
+  it('clearFinished drops completed cards while preserving active tasks', () => {
+    const c = clock();
+    const m = new PetActivityModel(c.now);
+    m.runStart('old', 'Old task');
+    c.advance(1000);
+    m.runEnd('old', 'done');
+    m.runStart('active', 'Active task');
+    expect(m.tasks().length).toBe(2);
+
+    m.clearFinished();
+    expect(m.tasks().map((t) => t.sessionId)).toEqual(['active']);
+    expect(m.phase()).toBe('running');
+  });
 });

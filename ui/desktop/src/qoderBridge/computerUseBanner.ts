@@ -85,7 +85,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   private companionWin: BrowserWindow | null = null;
   /** S24-M: the floating desktop pet (surface=pet). */
   private petWin: BrowserWindow | null = null;
-  private petDrag: { cursorX: number; cursorY: number; winX: number; winY: number } | null = null;
+  private petDrag: { cursorX: number; cursorY: number; winX: number; winY: number; width: number; height: number } | null = null;
   /** S25: cursor sampling for the look poses; runs only while the pet window is open. */
   private pointerTimer: NodeJS.Timeout | null = null;
   private lastPointerDirection: number | null | undefined;
@@ -385,13 +385,18 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         if (!win) return false;
         const c = screen.getCursorScreenPoint();
         const b = win.getBounds();
-        this.petDrag = { cursorX: c.x, cursorY: c.y, winX: b.x, winY: b.y };
+        this.petDrag = { cursorX: c.x, cursorY: c.y, winX: b.x, winY: b.y, width: b.width, height: b.height };
         return true;
       }
       case 'dragMove': {
         if (!win || !this.petDrag) return false;
         const c = screen.getCursorScreenPoint();
-        win.setPosition(this.petDrag.winX + (c.x - this.petDrag.cursorX), this.petDrag.winY + (c.y - this.petDrag.cursorY));
+        win.setBounds({
+          x: this.petDrag.winX + (c.x - this.petDrag.cursorX),
+          y: this.petDrag.winY + (c.y - this.petDrag.cursorY),
+          width: this.petDrag.width,
+          height: this.petDrag.height,
+        });
         return true;
       }
       case 'dragEnd':
@@ -670,7 +675,20 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   public setPetEnabled(enabled: boolean): DesktopPetState {
-    this.petState = { ...this.petState, enabled };
+    const turningOn = enabled && !this.petState.enabled;
+    if (turningOn) {
+      this.activity.clearFinished();
+    }
+    this.petState = {
+      ...this.petState,
+      enabled,
+      ...(turningOn
+        ? {
+            tasks: this.activity.tasks(),
+            phase: this.activity.phase(),
+          }
+        : {}),
+    };
     this.syncPetWindow();
     this.broadcastPetState();
     return this.getPetState();

@@ -143,4 +143,10 @@ export class PetActivityModel {
   public hasActive(): boolean {
     return this.cards.some((c) => c.status === 'running' || c.status === 'waiting');
   }
+
+  /** Drops finished cards and transient review/failed poses while keeping active running/waiting cards. */
+  public clearFinished(): void {
+    this.cards = this.cards.filter((c) => !c.endedAt);
+    this.transient = null;
+  }
 }

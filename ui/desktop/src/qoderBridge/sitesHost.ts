@@ -92,14 +92,14 @@ function buildStarterSiteHtml(title: string): string {
     }
     h1 { margin: 0 0 8px; font-size: 1.75rem; }
     p { margin: 0 0 20px; color: var(--muted); line-height: 1.5; }
-    button {
+    .site-badge {
+      display: inline-block;
       border: 1px solid var(--accent);
-      background: transparent;
       color: var(--accent);
       border-radius: 8px;
-      padding: 8px 14px;
+      padding: 6px 12px;
+      font-size: 0.875rem;
       font-weight: 600;
-      cursor: pointer;
     }
   </style>
 </head>
@@ -107,20 +107,8 @@ function buildStarterSiteHtml(title: string): string {
   <main>
     <h1>${safeTitle}</h1>
     <p>Local site scaffolded by Skein. Edit <code>index.html</code> directly or ask the agent to expand this page.</p>
-    <button id="counter-btn" type="button">Clicks: 0</button>
+    <span class="site-badge">HTML5 · UTF-8 · Static Preview</span>
   </main>
-  <script>
-    (function () {
-      var count = 0;
-      var btn = document.getElementById('counter-btn');
-      if (btn) {
-        btn.addEventListener('click', function () {
-          count += 1;
-          btn.textContent = 'Clicks: ' + count;
-        });
-      }
-    })();
-  </script>
 </body>
 </html>
 `;
