@@ -73,15 +73,18 @@ function extractMetaFromBlock(
   filePath: string,
   updatedAt: string,
 ): MemoryEntry {
-  // Support optional structured marker `# title:<...> | summary:<...> | tags...`
+  // Support optional structured marker `# title:<...> | summary:<...> | source:<...> | tags...`
   let title = '';
   let summary = '';
+  let source = '';
   const tagsParts = block.tagsLine.split('|').map((s) => s.trim());
   for (const part of tagsParts) {
     if (part.toLowerCase().startsWith('title:')) {
       title = part.slice('title:'.length).trim();
     } else if (part.toLowerCase().startsWith('summary:')) {
       summary = part.slice('summary:'.length).trim();
+    } else if (part.toLowerCase().startsWith('source:')) {
+      source = part.slice('source:'.length).trim();
     }
   }
 
@@ -106,6 +109,7 @@ function extractMetaFromBlock(
     category: fileCategory,
     summary,
     content: block.content,
+    source: source || 'agent',
     filePath,
     updatedAt,
   };
@@ -170,8 +174,9 @@ export function saveMemory(
   const targetPath = path.join(dir, `${category}.txt`);
   const cleanTitle = input.title.trim().replace(/[|\r\n]+/g, ' ');
   const cleanSummary = input.summary.trim().replace(/[|\r\n]+/g, ' ');
+  const cleanSource = (input.source?.trim() || 'manual').replace(/[|\r\n]+/g, ' ');
   const newBlock: RawMemoryBlock = {
-    tagsLine: `title:${cleanTitle} | summary:${cleanSummary}`,
+    tagsLine: `title:${cleanTitle} | summary:${cleanSummary} | source:${cleanSource}`,
     content: input.content.trim(),
   };
 
@@ -249,6 +254,6 @@ export function searchMemories(
   const all = listMemories(opts);
   if (!q) return all;
   return all.filter((m) =>
-    `${m.title} ${m.category} ${m.summary} ${m.content}`.toLowerCase().includes(q),
+    `${m.title} ${m.category} ${m.summary} ${m.content} ${m.source ?? ''}`.toLowerCase().includes(q),
   );
 }

@@ -7,6 +7,7 @@ export interface MemoryEntry {
   category: string;
   summary: string;
   content: string;
+  source?: string;
   filePath: string;
   updatedAt: string;
 }
@@ -18,6 +19,7 @@ export interface SaveMemoryInput {
   category?: string;
   summary: string;
   content: string;
+  source?: string;
   cwd?: string;
 }
 

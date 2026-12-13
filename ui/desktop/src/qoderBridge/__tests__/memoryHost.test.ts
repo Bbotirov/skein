@@ -38,7 +38,9 @@ describe('qoderBridge/memoryHost', () => {
       category: 'preferences',
       summary: 'Prefer TypeScript strict mode',
       content: 'Always use TypeScript strict mode and Vitest.',
+      source: 'User preference',
     });
+    expect(g1.source).toBe('User preference');
     const p1 = saveMemory(opts, {
       scope: 'project',
       title: 'Dev port',
@@ -47,6 +49,7 @@ describe('qoderBridge/memoryHost', () => {
       content: 'Backend listens on port 3001.',
       cwd,
     });
+    expect(p1.source).toBe('manual');
 
     const listedAll = listMemories(opts);
     expect(listedAll).toHaveLength(2);
@@ -98,5 +101,6 @@ describe('qoderBridge/memoryHost', () => {
     expect(entries.map((e) => e.content)).toEqual(
       expect.arrayContaining(['Port is 8080', 'Uses SQLite FTS5']),
     );
+    expect(entries.every((e) => e.source === 'agent')).toBe(true);
   });
 });

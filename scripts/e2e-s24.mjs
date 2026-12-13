@@ -2827,6 +2827,34 @@ async function scenarioS26F8I18nTails(ctx) {
   log('Scenario s26-f8-i18n-tails PASS');
 }
 
+// ---------- S26 F2.6 D1: Memory source ("Why remembered") ----------
+async function scenarioS26D1MemorySource(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-d1-memory-source: source field saved and displayed in Memory panel');
+  await openSettingsNav(page, 'memory');
+  await page.locator('[data-testid="memory-new-btn"]').click();
+  await page.locator('[data-testid="memory-form"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="memory-form-title"]').fill('s26-source-note');
+  await page.locator('[data-testid="memory-form-summary"]').fill('Remembered reason check');
+  await page.locator('[data-testid="memory-form-source"]').fill('User rule');
+  await page.locator('[data-testid="memory-form-content"]').fill('Always verify memory source field.');
+  await page.locator('[data-testid="memory-form-save"]').click();
+
+  const sourceBadge = page.locator('[data-testid="memory-item-source"]', { hasText: 'User rule' });
+  await sourceBadge.waitFor({ state: 'visible', timeout: 5000 });
+  const shotPath = path.join(SHOTS_DIR, 'S26-08-d1-memory-source.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+
+  await clickAndConfirm(page, page.locator('[data-testid^="memory-delete-"]').first());
+  await poll(async () => (await page.locator('[data-testid="memory-item-source"]').count()) === 0, {
+    timeoutMs: 5000,
+    label: 'memory entry removed',
+  });
+  await backToApp(page);
+  log('Scenario s26-d1-memory-source PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2900,6 +2928,7 @@ const SCENARIOS = [
   { id: 's26-c1-palette', run: scenarioS26C1Palette },
   { id: 's26-b4-skill-submenu', run: scenarioS26B4SkillSubmenu },
   { id: 's26-f8-i18n-tails', run: scenarioS26F8I18nTails },
+  { id: 's26-d1-memory-source', run: scenarioS26D1MemorySource },
 ];
 
 async function main() {

@@ -31,6 +31,7 @@ export const MemoryAndRulesPanel: React.FC<{
   const [newCategory, setNewCategory] = useState('specification');
   const [newSummary, setNewSummary] = useState('');
   const [newContent, setNewContent] = useState('');
+  const [newSource, setNewSource] = useState('manual');
 
   const [rulesDocs, setRulesDocs] = useState<RuleDoc[]>([]);
   const [globalRulesDraft, setGlobalRulesDraft] = useState('');
@@ -66,12 +67,14 @@ export const MemoryAndRulesPanel: React.FC<{
       category: newCategory,
       summary: newSummary.trim() || newContent.trim().slice(0, 96),
       content: newContent.trim(),
+      source: newSource.trim() || 'manual',
       cwd: activeCwd,
     });
     setEditingSlug(undefined);
     setNewTitle('');
     setNewSummary('');
     setNewContent('');
+    setNewSource('manual');
     setShowNewForm(false);
     pushToast(t('memoryUi.savedToast'), 'success');
     await reloadKnowledge();
@@ -84,6 +87,7 @@ export const MemoryAndRulesPanel: React.FC<{
     setNewCategory(m.category);
     setNewSummary(m.summary);
     setNewContent(m.content);
+    setNewSource(m.source ?? 'agent');
     setShowNewForm(true);
   };
 
@@ -194,6 +198,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 setNewTitle('');
                 setNewSummary('');
                 setNewContent('');
+                setNewSource('manual');
                 setShowNewForm((v) => !v);
               }}
             >
@@ -259,6 +264,13 @@ export const MemoryAndRulesPanel: React.FC<{
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
             />
+            <input
+              data-testid="memory-form-source"
+              className="qv-input"
+              placeholder={t('memoryUi.sourcePlaceholder')}
+              value={newSource}
+              onChange={(e) => setNewSource(e.target.value)}
+            />
             <textarea
               data-testid="memory-form-content"
               className="qv-textarea"
@@ -306,10 +318,38 @@ export const MemoryAndRulesPanel: React.FC<{
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 13.5, fontWeight: 500 }}>{m.title}</span>
                     <span className="qv-badge-beta">{m.scope === 'global' ? t('memoryUi.scopeGlobal') : t('memoryUi.scopeProject')}</span>
                     <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{m.category}</span>
+                    {m.source && (() => {
+                      const srcLabel =
+                        m.source === 'manual'
+                          ? t('memoryUi.sourceManual')
+                          : m.source === 'agent'
+                            ? t('memoryUi.sourceAgent')
+                            : m.source;
+                      return (
+                        <span
+                          data-testid="memory-item-source"
+                          title={t('memoryUi.sourceLabel', { source: srcLabel })}
+                          style={{
+                            fontSize: 11,
+                            padding: '1px 6px',
+                            borderRadius: 9999,
+                            border: '1px solid var(--border-subtle)',
+                            background: 'var(--bg-app)',
+                            color: 'var(--text-muted)',
+                            maxWidth: 180,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {srcLabel}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div
                     style={{
