@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   Clock,
   Settings,
+  Bird,
 } from 'lucide-react';
 import { useAppStore, type MainView } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -18,6 +19,8 @@ export const LeftRail: React.FC = () => {
   const navigate = useAppStore((s) => s.navigate);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const displayName = useSettingsStore((s) => s.settings.profile.displayName || 'You');
+  const petEnabled = useSettingsStore((s) => s.settings.desktopPet.enabled);
+  const updateSettings = useSettingsStore((s) => s.update);
 
   const badge = useAttentionBadge();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -131,6 +134,21 @@ export const LeftRail: React.FC = () => {
                 <span>{t('menu.settings')}</span>
               </span>
               <span className="menu-shortcut">Ctrl+,</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              data-testid="profile-menu-pet"
+              data-pet-enabled={petEnabled ? 'true' : 'false'}
+              onClick={() => {
+                setProfileOpen(false);
+                void updateSettings({ desktopPet: { enabled: !petEnabled } });
+              }}
+            >
+              <span className="menu-item-left">
+                <Bird size={14} />
+                <span>{petEnabled ? t('s25.pet.hide') : t('s25.pet.show')}</span>
+              </span>
             </button>
             <button
               type="button"

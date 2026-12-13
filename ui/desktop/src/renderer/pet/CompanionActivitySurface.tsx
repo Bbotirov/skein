@@ -13,6 +13,8 @@ export const CompanionActivitySurface: React.FC = () => {
     activeTaskId: null,
     activeTaskTitle: 'Skein',
     activeDetail: 'Running · Tool call',
+    tasks: [],
+    bubbleOpen: true,
   });
 
   useEffect(() => {

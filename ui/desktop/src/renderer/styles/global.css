@@ -2126,3 +2126,106 @@ body:has(.terminal-panel) .help-fab {
 .qv-pet-btn[data-phase='failed'] {
   color: var(--danger, var(--task-attention));
 }
+
+/* S25: activity cards next to the pet (one per task, compact stack, hover expands). */
+.qv-pet-bubble {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.qv-pet-stack {
+  position: relative;
+}
+.qv-pet-sliver {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 14px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.qv-pet-card {
+  position: relative;
+  box-sizing: border-box;
+  padding: 9px 10px 9px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.qv-pet-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.qv-pet-card-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qv-pet-card-detail {
+  margin-top: 2px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qv-pet-card[data-expanded='true'] .qv-pet-card-detail {
+  white-space: normal;
+  word-break: break-word;
+}
+.qv-pet-card-thinking {
+  margin: 6px 0 0;
+  max-height: calc(1.35em * 7);
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-style: italic;
+}
+.qv-pet-card-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+}
+.qv-pet-card-icon[data-status='running'] { color: var(--task-run); }
+.qv-pet-card-icon[data-status='waiting'] { color: var(--task-attention); }
+.qv-pet-card-icon[data-status='done'] { color: #3fb950; }
+.qv-pet-card-icon[data-status='failed'] { color: var(--danger, #f85149); }
+.qv-pet-card-icon[data-status='stopped'] { color: var(--text-muted); }
+.qv-pet-card-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.qv-pet-card-btn:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+.qv-pet-card-btn[data-kind='stop'] { color: #f85149; }
+.qv-pet-more {
+  align-self: flex-end;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 0 4px;
+}
+@keyframes qv-pet-spin { to { transform: rotate(360deg); } }
+.qv-pet-spin { animation: qv-pet-spin 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .qv-pet-spin { animation: none; } }

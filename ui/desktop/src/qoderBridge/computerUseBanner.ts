@@ -5,6 +5,7 @@ import { IPC_CHANNELS } from '../shared/ipc';
 import { COMPUTER_CONTROL_HIDE_DELAY_MS, type ComputerUseBannerState } from '../shared/computerUse';
 import type { DesktopPetState, PetActionPayload, PetPhase, PetPointerSample } from '../shared/pet';
 import type { OverlayBridgeHooks } from './registerBridge';
+import { PetActivityModel } from './petActivity';
 import {
   buildScreenFrameUrl,
   SCREEN_FRAME_TITLE,
@@ -56,11 +57,14 @@ export function createScreenFramesManager(): ScreenFramesManager {
 
 const POINTER_SAMPLE_MS = 120;
 const POINTER_RADIUS_PX = 420;
-const PETS_WITH_LOOK_FRAMES = new Set(['kleidisDog']);
+/** Reasoning deltas reach the pet at most this often. */
+const PET_THINKING_THROTTLE_MS = 150;
+/** Largest pet window the renderer may ask for (bubble + sprite). */
+const PET_MAX_LAYOUT = { width: 720, height: 640 };
 
 /**
- * S25: where the pet should look. 16 look frames go clockwise from up (0) through right (4),
- * down (8) and left (12); a cursor on the pet or far away gives no direction (idle sprite).
+ * S25: where the pet should look: 16 sectors clockwise from up (0) through right (4), down (8)
+ * and left (12); a cursor on the pet or far away gives no direction (idle sprite).
  */
 export function petPointerSample(dx: number, dy: number): PetPointerSample {
   const dist = Math.hypot(dx, dy);
@@ -82,10 +86,16 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   /** S24-M: the floating desktop pet (surface=pet). */
   private petWin: BrowserWindow | null = null;
   private petDrag: { cursorX: number; cursorY: number; winX: number; winY: number } | null = null;
-  /** S25: cursor sampling for pets with look frames; runs only while such a pet window is open. */
+  /** S25: cursor sampling for the look poses; runs only while the pet window is open. */
   private pointerTimer: NodeJS.Timeout | null = null;
   private lastPointerDirection: number | null | undefined;
   private onPetHidden: (() => void) | null = null;
+  /** S25: activity cards and the phase they give the pet. */
+  private activity = new PetActivityModel();
+  private activityTimer: NodeJS.Timeout | null = null;
+  private thinkingTimer: NodeJS.Timeout | null = null;
+  /** S25: size the pet surface asked for (bubble + sprite); null = sprite only. */
+  private petLayout: { width: number; height: number } | null = null;
   private appUrlResolver: (() => URL) | null = null;
   private getMainWin: () => BrowserWindow | null;
   private onAbortSession: (sessionId: string) => Promise<boolean>;
@@ -115,6 +125,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     activeTaskId: null,
     activeTaskTitle: 'Skein',
     activeDetail: 'Ready',
+    tasks: [],
+    bubbleOpen: true,
   };
 
   constructor(opts: {
@@ -275,7 +287,12 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   /** Window size for the sprite plus the hover toolbar; follows Settings → Desktop pet → size. */
   private petBounds(): { width: number; height: number } {
     const sprite = Math.max(2, Math.round((128 * this.petState.sizePercent) / 100 / 2) * 2);
-    return { width: Math.max(sprite + 24, 120), height: sprite + 44 };
+    const base = { width: Math.max(sprite + 24, 120), height: sprite + 44 };
+    if (!this.petLayout) return base;
+    return {
+      width: Math.min(PET_MAX_LAYOUT.width, Math.max(base.width, this.petLayout.width)),
+      height: Math.min(PET_MAX_LAYOUT.height, Math.max(base.height, this.petLayout.height)),
+    };
   }
 
   private ensurePetWindow(): BrowserWindow | null {
@@ -300,7 +317,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   private syncPointerSampling(): void {
-    const want = Boolean(this.petWin && !this.petWin.isDestroyed() && this.petState.enabled && PETS_WITH_LOOK_FRAMES.has(this.petState.activePetId));
+    const want = Boolean(this.petWin && !this.petWin.isDestroyed() && this.petState.enabled);
     if (want && !this.pointerTimer) {
       this.lastPointerDirection = undefined;
       this.pointerTimer = setInterval(() => this.samplePointer(), POINTER_SAMPLE_MS);
@@ -320,7 +337,9 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     if (!win || win.isDestroyed() || !win.isVisible() || this.petDrag) return;
     const b = win.getBounds();
     const cur = screen.getCursorScreenPoint();
-    const sample = petPointerSample(cur.x - (b.x + b.width / 2), cur.y - (b.y + b.height / 2));
+    const sprite = Math.max(2, Math.round((128 * this.petState.sizePercent) / 100 / 2) * 2);
+    const col = Math.max(sprite + 24, 120);
+    const sample = petPointerSample(cur.x - (b.x + b.width - col / 2), cur.y - (b.y + b.height - 6 - 38 - sprite / 2));
     if (sample.direction === this.lastPointerDirection) return;
     this.lastPointerDirection = sample.direction;
     win.webContents.send(IPC_CHANNELS.PET_POINTER_SAMPLE, sample);
@@ -338,8 +357,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     const { width, height } = this.petBounds();
     const b = win.getBounds();
     if (b.width !== width || b.height !== height) {
-      // Keep the bottom edge where it was so a resize does not make the pet jump.
-      win.setBounds({ x: b.x + Math.round((b.width - width) / 2), y: b.y + b.height - height, width, height });
+      // Keep the bottom-right corner (the sprite) where it was, so the bubble and a resize grow to the left/up.
+      win.setBounds({ x: b.x + b.width - width, y: b.y + b.height - height, width, height });
     }
     win.setAlwaysOnTop(true, 'screen-saver');
     if (!win.isVisible()) win.showInactive();
@@ -379,11 +398,23 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         this.petDrag = null;
         return true;
       case 'toggleActivity': {
-        const open = !this.petState.activityOpen;
-        this.petState = { ...this.petState, activityOpen: open };
-        if (open) this.showOverlay('companion');
-        else this.hideAndRelease('companion');
+        this.petState = { ...this.petState, bubbleOpen: !this.petState.bubbleOpen };
         this.broadcastPetState();
+        return true;
+      }
+      case 'layout': {
+        const w = Math.round(Number(payload.width));
+        const h = Math.round(Number(payload.height));
+        if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return false;
+        const next = { width: w, height: h };
+        if (this.petLayout?.width === next.width && this.petLayout?.height === next.height) return true;
+        this.petLayout = next;
+        if (this.petState.enabled) this.syncPetWindow();
+        return true;
+      }
+      case 'stopTask': {
+        if (!payload.sessionId) return false;
+        void this.onAbortSession(payload.sessionId);
         return true;
       }
       case 'hidePet':
@@ -394,7 +425,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         if (!win) return false;
         Menu.buildFromTemplate([
           { label: 'Open Skein', click: () => this.focusMain() },
-          { label: this.petState.activityOpen ? 'Hide activity' : 'Show activity', click: () => this.handlePetAction({ action: 'toggleActivity' }) },
+          { label: this.petState.bubbleOpen ? 'Hide activity' : 'Show activity', click: () => this.handlePetAction({ action: 'toggleActivity' }) },
           { type: 'separator' },
           { label: 'Close pet', click: () => this.handlePetAction({ action: 'hidePet' }) },
         ]).popup({ window: win });
@@ -411,6 +442,42 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     if (main.isMinimized()) main.restore();
     main.show();
     main.focus();
+  }
+
+  /** Copies the activity model into the pet state (phase, cards) and re-arms the expiry timer. */
+  private applyActivity(): void {
+    if (this.thinkingTimer) {
+      clearTimeout(this.thinkingTimer);
+      this.thinkingTimer = null;
+    }
+    this.activity.tick();
+    this.petState = {
+      ...this.petState,
+      tasks: this.activity.tasks(),
+      ...(this.demoMode ? {} : { phase: this.activity.phase() }),
+    };
+    if (this.activityTimer) clearTimeout(this.activityTimer);
+    this.activityTimer = null;
+    const deadline = this.activity.nextDeadline();
+    if (deadline !== null) {
+      this.activityTimer = setTimeout(() => {
+        this.activityTimer = null;
+        this.applyActivity();
+        this.broadcastPetState();
+      }, Math.max(50, deadline - Date.now() + 20));
+      this.activityTimer.unref?.();
+    }
+  }
+
+  /** S25: the model's reasoning stream, shown in the task's card (throttled; cleared when the turn ends). */
+  public onThinkingDelta(sessionId: string, delta: string): void {
+    if (!this.activity.thinking(sessionId, delta)) return;
+    if (this.thinkingTimer) return;
+    this.thinkingTimer = setTimeout(() => {
+      this.thinkingTimer = null;
+      this.applyActivity();
+      this.broadcastPetState();
+    }, PET_THINKING_THROTTLE_MS);
   }
 
   private broadcastPetState(): void {
@@ -478,9 +545,10 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   public onRunStart(sessionId: string, title: string): void {
     this.activeSessionId = sessionId;
     this.demoMode = false;
+    this.activity.runStart(sessionId, title);
+    this.applyActivity();
     this.petState = {
       ...this.petState,
-      phase: 'running',
       activityOpen: true,
       activeTaskId: sessionId,
       activeTaskTitle: title || 'Skein',
@@ -496,11 +564,13 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     toolId: string,
     toolName: string,
     isComputerControl: boolean,
+    label?: string,
   ): void {
     this.activeSessionId = sessionId;
+    this.activity.toolStart(sessionId, title, label || toolName);
+    this.applyActivity();
     this.petState = {
       ...this.petState,
-      phase: 'running',
       activityOpen: true,
       activeTaskId: sessionId,
       activeTaskTitle: title || this.petState.activeTaskTitle,
@@ -531,15 +601,16 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
 
   public onApprovalWaiting(sessionId: string, waiting: boolean): void {
     this.activeSessionId = sessionId;
+    this.activity.approval(sessionId, waiting);
+    this.applyActivity();
     this.petState = {
       ...this.petState,
-      phase: waiting ? 'waiting' : 'running',
       activeDetail: waiting ? 'Waiting for approval' : 'Running · Tool call',
     };
     this.broadcastPetState();
   }
 
-  public onRunEnd(sessionId: string, phase: 'idle' | 'failed'): void {
+  public onRunEnd(sessionId: string, phase: 'idle' | 'failed' | 'stopped'): void {
     let removedAny = false;
     for (const [toolId, info] of this.activeComputerTools.entries()) {
       if (info.sessionId === sessionId) {
@@ -551,15 +622,20 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       this.syncBannerWindow(true);
     }
 
+    this.activity.runEnd(sessionId, phase === 'failed' ? 'failed' : phase === 'stopped' ? 'stopped' : 'done');
+    this.applyActivity();
+    const stillActive = this.activity.hasActive();
+    const primary = this.activity.primary();
     this.petState = {
       ...this.petState,
-      phase,
-      activityOpen: this.demoMode,
-      activeDetail: phase === 'failed' ? 'Failed' : 'Ready',
+      activityOpen: this.demoMode || stillActive,
+      ...(stillActive && primary
+        ? { activeTaskId: primary.sessionId, activeTaskTitle: primary.title }
+        : { activeDetail: phase === 'failed' ? 'Failed' : 'Ready' }),
     };
     this.broadcastPetState();
 
-    if (!this.demoMode) this.hideAndRelease('companion');
+    if (!this.demoMode && !stillActive) this.hideAndRelease('companion');
   }
 
   private getScreenFrames(): ScreenFramesManager {
@@ -608,10 +684,19 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     return this.getPetState();
   }
 
-  public setActivePet(petId: string): DesktopPetState {
-    this.petState = { ...this.petState, activePetId: petId };
+  public setPetActivityWidth(width: number): DesktopPetState {
+    const clamped = Math.min(480, Math.max(280, Math.round(Number(width) || 380)));
+    if (clamped !== this.petState.activityWidth) {
+      this.petState = { ...this.petState, activityWidth: clamped };
+      this.broadcastPetState();
+    }
+    return this.getPetState();
+  }
+
+  /** S25: Qoduck is the only pet; any other id (older configs) is read as Qoduck. */
+  public setActivePet(_petId: string): DesktopPetState {
+    this.petState = { ...this.petState, activePetId: 'qoduck' };
     this.broadcastPetState();
-    this.syncPointerSampling();
     return this.getPetState();
   }
 
@@ -679,6 +764,10 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   public closeAll(): void {
+    if (this.activityTimer) clearTimeout(this.activityTimer);
+    this.activityTimer = null;
+    if (this.thinkingTimer) clearTimeout(this.thinkingTimer);
+    this.thinkingTimer = null;
     if (this.pointerTimer) clearInterval(this.pointerTimer);
     this.pointerTimer = null;
     for (const t of this.releaseTimers.values()) clearTimeout(t);

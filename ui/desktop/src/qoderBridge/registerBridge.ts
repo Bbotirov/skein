@@ -178,6 +178,12 @@ import type { AttentionReason } from '../shared/attention';
 import { legacyE2eDefaults } from '../shared/safeDefaults';
 import { decideToolGate, GATED_GOOSE_MODE, toolPolicyKey, type PermissionPreset, type ToolPolicy } from '../shared/toolGate';
 
+/** S25: one line for the pet card: the tool summary (command, file…) or the tool name. */
+export function petToolLabel(summary: string | undefined, toolName: string): string {
+  const line = (summary ?? '').replace(/\s+/g, ' ').trim() || toolName.replace(/^[\w-]+__/, '');
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
 export interface OverlayBridgeHooks {
   onRunStart(sessionId: string, title: string): void;
   onToolStart(
@@ -186,16 +192,22 @@ export interface OverlayBridgeHooks {
     toolId: string,
     toolName: string,
     isComputerControl: boolean,
+    /** S25: what the pet card shows ("Running · <label>"): the tool's summary, e.g. the command. */
+    label?: string,
   ): void;
   onToolEnd(sessionId: string, toolId: string, isComputerControl: boolean): void;
   onApprovalWaiting(sessionId: string, waiting: boolean): void;
-  onRunEnd(sessionId: string, phase: 'idle' | 'failed'): void;
+  onRunEnd(sessionId: string, phase: 'idle' | 'failed' | 'stopped'): void;
+  /** S25: reasoning deltas of the turn (the same events the transcript gets). */
+  onThinkingDelta?(sessionId: string, delta: string): void;
   getBannerState(): ComputerUseBannerState;
   cancelActive(): Promise<boolean>;
   getPetState(): DesktopPetState;
   setPetEnabled(enabled: boolean): DesktopPetState;
   setPetSize(sizePercent: number): DesktopPetState;
   setActivePet(petId: string): DesktopPetState;
+  /** S25: Settings → Desktop pet → bubble width (280–480 px). */
+  setPetActivityWidth?(width: number): DesktopPetState;
   setDemoActivity(demo: {
     phase: PetPhase;
     title: string;
@@ -671,7 +683,7 @@ class QoderBridgeRuntime {
     const dp = this.uiStore.getSettings().desktopPet;
     if (initial && process.env.QODER_E2E === '1' && process.env.SKEIN_E2E_PET !== '1') return;
     hooks.setPetSize(dp.sizePercent);
-    if (dp.appearance) hooks.setActivePet(dp.appearance);
+    hooks.setPetActivityWidth?.(dp.activityWidth);
     hooks.setPetEnabled(dp.enabled);
   }
 
@@ -920,7 +932,7 @@ class QoderBridgeRuntime {
       run.aborted = true;
       this.subagents.markParentStopped(sessionId);
     }
-    this.overlayHooks?.onRunEnd(sessionId, 'idle');
+    this.overlayHooks?.onRunEnd(sessionId, 'stopped');
     if (!this.acpHost) return false;
     await this.acpHost.cancelPrompt(sessionId).catch(() => undefined);
     return true;
@@ -1369,18 +1381,22 @@ class QoderBridgeRuntime {
           .snapshot(sessionId, cwd, `Before ${started.rawToolName}`)
           .catch((err) => console.warn('[checkpoints] tool snapshot failed:', err));
       }
+      const startEv = outcome.events.find((e) => e.type === 'tool_start' && e.tool.id === started.toolId);
+      const summary = startEv?.type === 'tool_start' ? startEv.tool.summary : '';
       this.overlayHooks?.onToolStart(
         sessionId,
         run.title,
         started.toolId,
         started.rawToolName,
         started.isComputerControl,
+        petToolLabel(summary, started.rawToolName),
       );
     }
     for (const ended of outcome.endedTools) {
       this.overlayHooks?.onToolEnd(sessionId, ended.toolId, ended.isComputerControl);
     }
     for (const ev of outcome.events) {
+      if (ev.type === 'thinking_delta') this.overlayHooks?.onThinkingDelta?.(sessionId, ev.delta);
       if (ev.type === 'usage') {
         const pct = contextPercentFromUsage(ev.context);
         if (pct !== null && this.uiStore.getSessionMeta(sessionId)?.contextPercent !== pct) {
@@ -2266,7 +2282,7 @@ class QoderBridgeRuntime {
         if (run.aborted || response.stopReason === 'cancelled') {
           usageTurn.status = 'aborted';
           if (run.plan) this.emitNotice(req.sessionId, run, 'plan', 'Plan discarded');
-          this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+          this.overlayHooks?.onRunEnd(req.sessionId, 'stopped');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
             sessionId: req.sessionId,
@@ -2320,7 +2336,7 @@ class QoderBridgeRuntime {
         if (run.aborted) {
           usageTurn.status = 'aborted';
           if (run.plan) this.emitNotice(req.sessionId, run, 'plan', 'Plan discarded');
-          this.overlayHooks?.onRunEnd(req.sessionId, 'idle');
+          this.overlayHooks?.onRunEnd(req.sessionId, 'stopped');
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
             sessionId: req.sessionId,
@@ -3951,6 +3967,8 @@ class QoderBridgeRuntime {
           activeTaskId: null,
           activeTaskTitle: 'Skein',
           activeDetail: 'Ready',
+          tasks: [],
+          bubbleOpen: true,
         },
     );
     ipcMain.handle(IPC_CHANNELS.PET_SET_ENABLED, (_ev, enabled: boolean) =>
@@ -3962,15 +3980,18 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.PET_SET_ACTIVE, (_ev, petId: string) =>
       this.overlayHooks?.setActivePet(petId),
     );
-    ipcMain.handle(IPC_CHANNELS.PET_CATALOG, () => [
-      { id: 'qoduck', name: 'Qoduck', source: 'builtin' as const },
-      { id: 'kleidisDog', name: 'Kleidis Dog', source: 'builtin' as const },
-    ]);
+    ipcMain.handle(IPC_CHANNELS.PET_CATALOG, () => [{ id: 'qoduck', name: 'Qoduck', source: 'builtin' as const }]);
     ipcMain.handle(IPC_CHANNELS.PET_ACTION, async (_ev, payload: PetActionPayload) => {
       if (this.overlayHooks?.handlePetAction?.(payload)) return;
-      if (payload.action === 'openWorkbench') {
-        this.getMainWindow()?.show();
-        this.getMainWindow()?.focus();
+      if (payload.action === 'openWorkbench' || payload.action === 'openTask') {
+        const win = this.getMainWindow();
+        if (win?.isMinimized()) win.restore();
+        win?.show();
+        win?.focus();
+        if (payload.action === 'openTask' && payload.sessionId) {
+          const sessionId = payload.sessionId;
+          this.emitToRenderer(IPC_CHANNELS.APP_DEEP_LINK, { kind: 'session', sessionId, rawUrl: `skein://session/${sessionId}` });
+        }
       } else if (payload.action === 'stopActiveTask') {
         await this.overlayHooks?.cancelActive();
       }

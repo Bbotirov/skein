@@ -418,6 +418,27 @@ function startMockOpenAiServer(handlers) {
           };
           next();
         },
+        /** S25: streams reasoning deltas (reasoning_content), then the answer. */
+        think(thoughts, gapMs, answer, usage = estimateUsage(messages)) {
+          stats.usageCalls += 1;
+          const id = `cmpl-think-${++callCounter}`;
+          let i = 0;
+          let closed = false;
+          res.on('close', () => (closed = true));
+          const next = () => {
+            if (closed) return;
+            if (i < thoughts.length) {
+              res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: thoughts[i++] }, finish_reason: null }] })}\n\n`);
+              setTimeout(next, gapMs);
+              return;
+            }
+            res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [{ index: 0, delta: { content: answer }, finish_reason: 'stop' }] })}\n\n`);
+            res.write(`data: ${JSON.stringify({ id: `${id}-u`, object: 'chat.completion.chunk', model: 'e2e-mock-model', created: 1796000000, choices: [], usage })}\n\n`);
+            res.write('data: [DONE]\n\n');
+            res.end();
+          };
+          next();
+        },
         text(text, usage = estimateUsage(messages)) {
           stats.usageCalls += 1;
           res.write(
@@ -1114,6 +1135,173 @@ async function scenarioPetWindow(ctx) {
   log('Scenario pet-window PASS');
 }
 
+// ---------- pet-activity (S25) ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, stats, reply }) => {
+  const m = /S25_PET_(A|B|C)\b/.exec(userText);
+  if (!m) return false;
+  const tag = m[1];
+  stats[`pet_${tag}`] = (stats[`pet_${tag}`] ?? 0) + 1;
+  if (tag === 'C') {
+    if (toolTurns.length === 0) shellToolCall(body, reply, 'echo S25_PET_C_RAN');
+    else reply.text('S25_PET_C answered');
+    return true;
+  }
+  const n = tag === 'A' ? 70 : 400;
+  reply.think(Array.from({ length: n }, (_, i) => `${tag} thought ${i}\n`), 200, `S25_PET_${tag} answered`);
+  return true;
+});
+
+/** Moves the real OS cursor (the pet drags by the cursor delta the main process reads). */
+function setCursor(x, y) {
+  powershell(`Add-Type -Namespace S25 -Name Cur -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);'; [S25.Cur]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null`);
+}
+
+async function scenarioPetActivity(ctx) {
+  const { mainPage: page, electronApp, mock } = ctx;
+  log('Scenario pet-activity: Show/Hide pet in the profile menu, one pet, stacked task cards with live thinking, per-card Stop/open chat, review and waiting phases, drag, Activity toggle, bubble width');
+  const profileMenuPet = async () => {
+    await page.keyboard.press('Escape').catch(() => undefined);
+    await page.locator('button[aria-label="Profile & Settings"]').click();
+    return page.locator('[data-testid="profile-menu-pet"]');
+  };
+  // The real cursor over the pet window would send its own enter/leave events: park it away from the pet.
+  setCursor(5, 5);
+  // E2E launches never open the pet on their own; start from a saved "hidden" state.
+  await page.evaluate(() => window.qoder.settings.update({ desktopPet: { enabled: false } }));
+  let item = await profileMenuPet();
+  assert.equal(await item.getAttribute('data-pet-enabled'), 'false', 'pet starts hidden');
+  assert.match(await item.innerText(), /Show pet/);
+  await item.click();
+  await poll(async () => (await page.evaluate(() => window.qoder.pet.windowInfo())).open, { timeoutMs: 10000, label: 'menu opens the pet' });
+  assert.equal((await page.evaluate(() => window.qoder.settings.get())).desktopPet.enabled, true, 'Show pet is saved in settings');
+  item = await profileMenuPet();
+  assert.match(await item.innerText(), /Hide pet/);
+  await page.locator('button[aria-label="Profile & Settings"]').click();
+  await item.waitFor({ state: 'detached', timeout: 5000 });
+  const petPage = await poll(async () => electronApp.windows().find((w) => w.url().includes('surface=pet')) ?? null, { timeoutMs: 15000, label: 'pet window' });
+  await petPage.waitForLoadState('domcontentloaded');
+
+  // One pet; no breed selector or refresh in Settings.
+  const catalog = await page.evaluate(() => window.qoder.pet.catalog());
+  assert.deepEqual(catalog.map((c) => c.id), ['qoduck'], 'catalog has exactly Qoduck');
+  await openSettingsNav(page, 'desktopPet');
+  await page.locator('[data-testid="pet-settings-preview"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('main select, main .qv-select').count(), 0, 'no pet selector');
+  assert.equal(await page.getByText('Refresh list').count(), 0, 'no Refresh button');
+  assert.equal(await page.getByText(/Kleidis|Petdex/).count(), 0, 'no other pets mentioned');
+  await backToApp(page);
+  await page.evaluate(() => window.qoder.settings.update({ desktopPet: { activityWidth: 320, sizePercent: 100 } }));
+
+  // Two parallel tasks: B thinks for a long time, A finishes after ~14 s.
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_PET_B long reasoning');
+  const sessionB = await poll(() => activeTaskId(page), { timeoutMs: 10000, label: 'task B id' });
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_PET_A short reasoning');
+  const sessionA = await poll(async () => {
+    const id = await activeTaskId(page);
+    return id && id !== sessionB ? id : null;
+  }, { timeoutMs: 10000, label: 'task A id' });
+  const bubble = petPage.locator('[data-testid="pet-bubble"]');
+  await poll(async () => (await bubble.getAttribute('data-count').catch(() => null)) === '2', { timeoutMs: 15000, label: 'two cards' });
+  assert.equal(await petPage.locator('[data-testid="pet-card"]').count(), 1, 'collapsed stack shows one full card');
+  assert.equal(await petPage.locator('[data-testid="pet-card-sliver"]').count(), 1, 'the second card is a sliver behind it');
+  await poll(async () => /thought \d+/.test((await petPage.locator('[data-testid="pet-card-thinking"]').first().innerText().catch(() => '')) ?? ''), { timeoutMs: 15000, label: 'live thinking in the card' });
+  const thinking = await petPage.locator('[data-testid="pet-card-thinking"]').first().innerText();
+  assert.ok(thinking.split('\n').filter(Boolean).length <= 7, 'only the last lines of the reasoning');
+  assert.equal(await petPage.locator('[data-testid="pet-surface"]').getAttribute('data-phase'), 'running');
+  assert.match(await petPage.locator('[data-testid="pet-card-detail"]').first().innerText(), /Running · /);
+  const bw = (await bubble.boundingBox()).width;
+  assert.ok(Math.abs(bw - 320) <= 2, `bubble width follows the setting (${bw})`);
+  const wideBounds = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
+  assert.ok(wideBounds.width >= 440, `the pet window grows to hold the bubble (${wideBounds.width})`);
+
+  // Hover expands the stack to full cards; leaving collapses it.
+  await bubble.hover();
+  await poll(async () => (await bubble.getAttribute('data-expanded')) === 'true' && (await petPage.locator('[data-testid="pet-card"]').count()) === 2, { timeoutMs: 5000, label: 'hover expands' });
+  await poll(async () => (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds.height > wideBounds.height, { timeoutMs: 5000, label: 'window grows with the expanded stack' });
+  await sleep(300);
+  try {
+    await petPage.screenshot({ path: path.join(SHOTS_DIR, 'S25-04-pet-cards.png'), omitBackground: true });
+    ctx.shots.push('S25-04-pet-cards.png');
+  } catch (err) {
+    assert.ok(sessionLocked(), `pet screenshot failed on an unlocked session: ${err.message}`);
+    ctx.skippedShots = [...(ctx.skippedShots ?? []), 'S25-04-pet-cards.png (session locked)'];
+  }
+  await petPage.locator('[data-testid="pet-sprite"]').hover();
+  await poll(async () => (await bubble.getAttribute('data-expanded')) === 'false', { timeoutMs: 5000, label: 'leaving collapses' });
+
+  // Stop on B's card stops exactly B; A keeps running.
+  await bubble.hover();
+  const cardB = petPage.locator(`[data-testid="pet-card"][data-session-id="${sessionB}"]`);
+  await cardB.locator('[data-testid="pet-card-stop"]').click();
+  await poll(async () => (await cardB.getAttribute('data-status').catch(() => null)) === 'stopped', { timeoutMs: 10000, label: 'B stopped' });
+  assert.equal(await petPage.locator(`[data-testid="pet-card"][data-session-id="${sessionA}"]`).getAttribute('data-status'), 'running', 'A still runs');
+  assert.equal(await cardB.locator('[data-testid="pet-card-stop"]').count(), 0, 'a stopped card has no Stop');
+
+  // Open chat of B from its card.
+  await cardB.locator('[data-testid="pet-card-open"]').click();
+  await poll(async () => (await activeTaskId(page)) === sessionB, { timeoutMs: 10000, label: 'card opens its chat' });
+
+  // A finishes: green check, "Done — <duration>", review pose, then idle.
+  const cardA = petPage.locator(`[data-testid="pet-card"][data-session-id="${sessionA}"]`);
+  await poll(async () => (await cardA.getAttribute('data-status').catch(() => null)) === 'done', { timeoutMs: 40000, intervalMs: 100, label: 'A done' });
+  assert.equal(await petPage.locator('[data-testid="pet-surface"]').getAttribute('data-phase'), 'review', 'the pet reviews right after the turn');
+  assert.equal(await cardA.locator('[data-testid="pet-card-icon"]').getAttribute('data-status'), 'done');
+  assert.match(await cardA.locator('[data-testid="pet-card-detail"]').innerText(), /^Done — \d+s$/);
+  assert.equal(await cardA.locator('[data-testid="pet-card-stop"]').count(), 0, 'a finished card has no Stop');
+  assert.equal(await cardA.locator('[data-testid="pet-card-thinking"]').count(), 0, 'thinking is cleared at the end');
+  await poll(async () => (await petPage.locator('[data-testid="pet-surface"]').getAttribute('data-phase')) === 'idle', { timeoutMs: 8000, label: 'review → idle' });
+  assert.ok((mock.stats.pet_A ?? 0) >= 1 && (mock.stats.pet_B ?? 0) >= 1);
+
+  // An approval puts the pet in the waiting phase.
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_PET_C needs a command');
+  await poll(async () => (await petPage.locator('[data-testid="pet-surface"]').getAttribute('data-phase')) === 'waiting', { timeoutMs: 20000, label: 'waiting while the approval is pending' }).catch(async (err) => {
+    log('pet-debug', JSON.stringify(await page.evaluate(() => window.qoder.pet.getState())), (await mainText(page)).slice(-600), await page.locator('[data-testid="approval-allow-once"]').count());
+    throw err;
+  });
+  await approveUntil(page, async () => (await mainText(page)).includes('S25_PET_C answered'), 'C answered');
+  await waitTurnIdle(page);
+
+  // Drag moves the window with its cards (one window).
+  const before = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
+  const cursor = () => electronApp.evaluate(({ screen }) => screen.getCursorScreenPoint());
+  setCursor(before.x + before.width - 60, before.y + before.height - 60);
+  const c0 = await cursor();
+  await petPage.evaluate(() => window.qoder.pet.action({ action: 'dragStart' }));
+  setCursor(before.x + before.width - 160, before.y + before.height - 140);
+  const c1 = await cursor();
+  await petPage.evaluate(() => window.qoder.pet.action({ action: 'dragMove' }));
+  await petPage.evaluate(() => window.qoder.pet.action({ action: 'dragEnd' }));
+  const after = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
+  log('drag', JSON.stringify({ before, after, c0, c1 }));
+  setCursor(5, 5);
+  assert.ok(c1.x < c0.x && c1.y < c0.y, 'the cursor moved up-left');
+  // The real cursor may hover the stack while it moves (expand/collapse changes the height): compare the
+  // bottom-right corner, where the sprite sits.
+  assert.equal(after.x + after.width - (before.x + before.width), c1.x - c0.x, 'the window follows the cursor (x)');
+  assert.equal(after.y + after.height - (before.y + before.height), c1.y - c0.y, 'the window follows the cursor (y)');
+  assert.ok(after.width >= 440, 'one window: the cards moved with the pet');
+  assert.ok((await bubble.count()) === 1, 'the cards move with the pet');
+
+  // Activity hides the bubble and the window shrinks; again shows it.
+  await petPage.locator('[data-testid="pet-sprite"]').hover();
+  await petPage.locator('[data-testid="pet-toggle-activity"]').click();
+  await poll(async () => (await bubble.count()) === 0, { timeoutMs: 5000, label: 'bubble hidden' });
+  await poll(async () => (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds.width < 200, { timeoutMs: 5000, label: 'window shrinks' });
+  await petPage.locator('[data-testid="pet-toggle-activity"]').click();
+  await poll(async () => (await bubble.count()) === 1, { timeoutMs: 5000, label: 'bubble back' });
+
+  // Hide from the profile menu.
+  item = await profileMenuPet();
+  await item.click();
+  await poll(async () => !(await page.evaluate(() => window.qoder.pet.windowInfo())).open, { timeoutMs: 5000, label: 'menu hides the pet' });
+  assert.equal((await page.evaluate(() => window.qoder.settings.get())).desktopPet.enabled, false);
+  await page.evaluate(() => window.qoder.settings.update({ desktopPet: { activityWidth: 380 } }));
+  log('Scenario pet-activity PASS');
+}
+
 // ---------- reliability-regressions (S25) ----------
 MOCK_ROUTES.push(({ userText, stats, reply }) => {
   // goose merges a user message left without a reply (killed turn) with the next one: the newest marker wins
@@ -1432,6 +1620,7 @@ const SCENARIOS = [
   { id: 'permissions-page', run: scenarioPermissionsPage },
   { id: 'audit-regressions', run: scenarioAuditRegressions },
   { id: 'pet-window', run: scenarioPetWindow },
+  { id: 'pet-activity', run: scenarioPetActivity },
   { id: 'reliability-regressions', run: scenarioReliabilityRegressions },
   { id: 'provider-protocols', run: scenarioProviderProtocols },
   { id: 'process-manager', run: scenarioProcessManager },
