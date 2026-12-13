@@ -38,7 +38,7 @@ export function buildFolderManifest(dir: string, limit = FOLDER_MANIFEST_LIMIT):
         truncated = true;
         break;
       }
-      let size = 0;
+      let size: number;
       try {
         size = fs.statSync(path.join(dir, childRel)).size;
       } catch {

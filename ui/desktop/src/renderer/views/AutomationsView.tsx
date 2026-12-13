@@ -18,6 +18,7 @@ import { AUTOMATION_TEMPLATES, type AutomationsSnapshot } from '../../shared/aut
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
+import { Select } from '../components/ui/Select';
 
 export const AutomationsView: React.FC = () => {
   const { t } = useTranslation();
@@ -222,7 +223,7 @@ export const AutomationsView: React.FC = () => {
           {/* Sorting applies to the automations list only, and only matters with two or more. */}
           {tab === 'automations' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <select
+              <Select
                 className="qv-select"
                 style={{ height: 28, fontSize: 12 }}
                 value={sortBy}
@@ -233,7 +234,7 @@ export const AutomationsView: React.FC = () => {
               >
                 <option value="newest">{t('views.newestFirst')}</option>
                 <option value="name">Name (A–Z)</option>
-              </select>
+              </Select>
             </div>
           )}
         </div>
@@ -308,9 +309,9 @@ export const AutomationsView: React.FC = () => {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 500 }}>
                       {item.status === 'success' ? (
-                        <CheckCircle2 size={14} style={{ color: '#73cd94' }} />
+                        <CheckCircle2 size={14} style={{ color: 'var(--ok)' }} />
                       ) : item.status === 'error' ? (
-                        <XCircle size={14} style={{ color: '#f87171' }} />
+                        <XCircle size={14} style={{ color: 'var(--danger-soft)' }} />
                       ) : item.status === 'cancelled' ? (
                         <Square size={12} style={{ color: 'var(--text-muted)' }} />
                       ) : (
@@ -408,9 +409,9 @@ export const AutomationsView: React.FC = () => {
                             fontSize: 11,
                             color:
                               auto.lastStatus === 'success'
-                                ? '#73cd94'
+                                ? 'var(--ok)'
                                 : auto.lastStatus === 'error'
-                                  ? '#f87171'
+                                  ? 'var(--danger-soft)'
                                   : 'var(--accent)',
                           }}
                         >
@@ -430,7 +431,7 @@ export const AutomationsView: React.FC = () => {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
                     {auto.lastError && (
-                      <span style={{ fontSize: 11.5, color: '#f87171', maxWidth: 220 }} title={auto.lastError}>
+                      <span style={{ fontSize: 11.5, color: 'var(--danger-soft)', maxWidth: 220 }} title={auto.lastError}>
                         {auto.lastError.slice(0, 60)}
                       </span>
                     )}
@@ -462,7 +463,7 @@ export const AutomationsView: React.FC = () => {
                       <button
                         type="button"
                         className="qv-btn"
-                        style={{ height: 28, fontSize: 12, color: '#f87171' }}
+                        style={{ height: 28, fontSize: 12, color: 'var(--danger-soft)' }}
                         data-testid={`automation-cancel-${auto.id}`}
                         onClick={() => void window.qoder?.automations?.cancel(auto.id)}
                       >

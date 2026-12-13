@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ModalShell } from '../ui/Modal';
 import { Check, Eye, EyeOff, Plug, X } from 'lucide-react';
 import { checkApiKey, checkBaseUrl, checkModelId, isLocalBaseUrl, type EndpointProtocol } from '../../../shared/modelEndpoint';
 import type { SafeProviderView } from '../../../shared/models';
@@ -7,6 +8,7 @@ import { useAppStore } from '../../store/appStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { DEFAULT_CONTEXT_WINDOW } from '../../../shared/models';
 import { ContextWindowField } from './ContextWindowField';
+import { Select } from '../ui/Select';
 
 const labelStyle: React.CSSProperties = { fontSize: 12.5, fontWeight: 500 };
 const hintStyle: React.CSSProperties = { fontSize: 11.5, color: 'var(--text-muted)' };
@@ -171,16 +173,13 @@ export const AddModelModal: React.FC = () => {
   };
 
   return (
-    <div className="modal-backdrop" style={{ overflowY: 'auto', padding: '16px 0' }} onClick={() => setOpenModal('none')}>
-      <div
-        className="modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-model-title"
-        data-testid="add-model-modal"
-        style={{ width: 520, maxWidth: '94vw', padding: 20, gap: 14, overflow: 'visible', background: 'var(--bg-modal-outer)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalShell
+      label={editing ? t('settings.models.editModelTitle') : t('settings.models.addModelTitle')}
+      testId="add-model-modal"
+      backdropStyle={{ overflowY: 'auto', padding: '16px 0' }}
+      style={{ width: 520, maxWidth: '94vw', padding: 20, gap: 14, overflow: 'visible', background: 'var(--bg-modal-outer)' }}
+      onClose={() => setOpenModal('none')}
+    >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <h2 id="add-model-title" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
             {editing ? t('settings.models.editModelTitle') : t('settings.models.addModelTitle')}
@@ -229,10 +228,10 @@ export const AddModelModal: React.FC = () => {
             <label htmlFor="add-model-protocol" style={labelStyle}>
               {t('s25.models.protocol')}
             </label>
-            <select
+            <Select
               id="add-model-protocol"
               data-testid="add-model-protocol"
-              className="qv-input"
+              className="qv-select"
               value={protocol}
               onChange={(e) => {
                 setProtocol(e.target.value as EndpointProtocol);
@@ -242,7 +241,7 @@ export const AddModelModal: React.FC = () => {
               <option value="openai">{t('s25.models.protocolOpenai')}</option>
               <option value="openai-responses">{t('s25.models.protocolResponses')}</option>
               <option value="anthropic">{t('s25.models.protocolAnthropic')}</option>
-            </select>
+            </Select>
             <div style={hintStyle}>{t('s25.models.protocolHint')}</div>
           </div>
 
@@ -496,7 +495,6 @@ export const AddModelModal: React.FC = () => {
             {saving ? t('settings.models.saving') : t('settings.models.save')}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

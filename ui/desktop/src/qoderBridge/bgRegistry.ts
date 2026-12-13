@@ -48,7 +48,7 @@ export class BgRegistry {
   constructor(public readonly dir: string) {}
 
   public records(): BgRecord[] {
-    let names: string[] = [];
+    let names: string[];
     try {
       names = fs.readdirSync(this.dir).filter((f) => f.endsWith('.json'));
     } catch {

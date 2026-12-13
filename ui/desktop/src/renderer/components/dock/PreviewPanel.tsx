@@ -33,6 +33,7 @@ import { formatFileSize } from '../../../shared/dnd';
 import { addFileToChat, composerAvailable, runFileAction, usePreviewStore, type PreviewTab } from '../../store/previewStore';
 import { CodeBlock, MarkdownContent } from '../transcript/MarkdownContent';
 import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
+import { Select } from '../ui/Select';
 
 const ZOOM_STEP = 1.25;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -262,11 +263,19 @@ interface TextOptions {
   source: boolean;
 }
 
-function TextView({ grant, state, opts }: { grant: PreviewGrant; state: TextState; opts: TextOptions }) {
+function TextView({ grant, state, opts, line }: { grant: PreviewGrant; state: TextState; opts: TextOptions; line?: number }) {
   const { t } = useTranslation();
   const reload = usePreviewStore((s) => s.reloadTab);
   const bodyRef = useRef<HTMLDivElement>(null);
   const headings = useMemo(() => (state.status === 'ok' && grant.kind === 'markdown' ? markdownHeadings(state.text) : []), [state, grant.kind]);
+  const asSource = grant.kind !== 'markdown' || opts.source;
+  useEffect(() => {
+    if (!line || state.status !== 'ok' || !asSource) return;
+    const el = bodyRef.current?.querySelectorAll<HTMLElement>('.line')[line - 1];
+    if (!el) return;
+    el.classList.add('pv-line-target');
+    el.scrollIntoView({ block: 'center' });
+  }, [line, state, asSource, grant.grantId]);
 
   if (state.status === 'loading') return <div className="pv-skeleton" aria-busy="true" />;
   if (state.status === 'error') {
@@ -505,6 +514,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const closeOthers = usePreviewStore((s) => s.closeOthers);
   const closePanel = usePreviewStore((s) => s.closePanel);
   const active: PreviewTab | undefined = tabs.find((x) => x.grant.grantId === activeId) ?? tabs[tabs.length - 1];
+  const line = active?.line;
   const g = active?.grant;
   const panelRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -650,13 +660,13 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
             <label className="pv-readout pv-readout--muted" htmlFor="pv-speed">
               {t('preview.tools.speed')}
             </label>
-            <select id="pv-speed" className="pv-select" data-testid="preview-speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+            <Select id="pv-speed" variant="compact" data-testid="preview-speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
               {SPEEDS.map((s) => (
                 <option key={s} value={s}>
                   {s}×
                 </option>
               ))}
-            </select>
+            </Select>
           </>
         );
       default:
@@ -705,7 +715,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
       case 'markdown':
       case 'code':
       case 'text':
-        return <TextView key={g.grantId} grant={g} state={text} opts={textOpts} />;
+        return <TextView key={`${g.grantId}:${active?.line ?? ''}`} grant={g} state={text} opts={line ? { ...textOpts, source: true } : textOpts} line={line} />;
       default:
         return <TooLarge grant={g} sessionId={sid} />;
     }

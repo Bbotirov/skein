@@ -126,7 +126,7 @@ export class AskUserBridgeServer {
       return;
     }
 
-    let rawBody = '';
+    let rawBody: string;
     try {
       rawBody = await new Promise<string>((resolve, reject) => {
         let size = 0;

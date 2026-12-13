@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import type { HomeSelection } from '../../shared/agents';
 
+/** Below this window width the right dock collapses to icons and opens as a drawer. */
+export const RIGHT_DOCK_MIN_WIDTH = 1400;
+
 export type MainView =
   | 'new-task'
   | 'chat'
@@ -101,6 +104,9 @@ interface AppState {
   leftSidebarWidth: number;
   rightDockOpen: boolean;
   rightDockExpandedProcessId: string | null;
+  /** Under RIGHT_DOCK_MIN_WIDTH the dock opens as a drawer over the chat. */
+  rightDockDrawerOpen: boolean;
+  setRightDockDrawerOpen: (open: boolean) => void;
   layoutWideSplit: boolean;
   openModal: ModalId;
   /** Saved model the Add model dialog edits; null adds a new one. */
@@ -164,6 +170,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   leftSidebarWidth: 224,
   rightDockOpen: true,
   rightDockExpandedProcessId: null,
+  rightDockDrawerOpen: false,
   layoutWideSplit: false,
   openModal: 'none',
   editingModelProviderId: null,
@@ -256,7 +263,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ leftSidebarWidth: Math.max(190, Math.min(360, Math.round(width))) }),
 
   toggleRightDock: () =>
-    set((s) => ({ rightDockOpen: !s.rightDockOpen, rightDockExpandedProcessId: null })),
+    set((s) =>
+      s.windowWidth < RIGHT_DOCK_MIN_WIDTH
+        ? { rightDockOpen: true, rightDockDrawerOpen: !s.rightDockDrawerOpen, rightDockExpandedProcessId: null }
+        : { rightDockOpen: !s.rightDockOpen, rightDockExpandedProcessId: null },
+    ),
+
+  setRightDockDrawerOpen: (open) => set({ rightDockDrawerOpen: open }),
 
   setRightDockOpen: (open) => set({ rightDockOpen: open }),
 

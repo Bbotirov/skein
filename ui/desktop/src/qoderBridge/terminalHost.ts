@@ -35,7 +35,7 @@ let nodePty: NodePtyModule | null | undefined;
 function loadNodePty(): NodePtyModule | null {
   if (nodePty !== undefined) return nodePty;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
     nodePty = require('node-pty') as NodePtyModule;
   } catch (err) {
     console.warn('[terminal] node-pty unavailable, using the limited pipe terminal:', err);

@@ -8,6 +8,7 @@ import { ToolMedia } from './ToolMedia';
 import { PptArtifacts } from './PptArtifact';
 import { filePathsOfToolInput } from '../../../shared/filePreview';
 import { FileCard } from '../files/FileCard';
+import { JsonViewer } from './JsonViewer';
 
 function toolFiles(tool: ToolCallItem): string[] {
   const files = filePathsOfToolInput(tool.input);
@@ -130,6 +131,8 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
               <div key={tool.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <button
                   type="button"
+                  data-testid="tool-detail-toggle"
+                  aria-expanded={detailOpen}
                   onClick={() => toggleToolDetail(tool.id)}
                   style={{
                     display: 'flex',
@@ -186,11 +189,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                       gap: 6,
                     }}
                   >
-                    {tool.input && (
-                      <div style={{ color: 'var(--text-muted)' }}>
-                        {JSON.stringify(tool.input)}
-                      </div>
-                    )}
+                    {tool.input && <JsonViewer value={tool.input} testId="tool-input-json" />}
                     {tool.output && (
                       <div style={{ color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
                         {stripImagesMarker(tool.output)}

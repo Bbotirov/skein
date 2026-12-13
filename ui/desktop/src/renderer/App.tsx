@@ -2,7 +2,7 @@ import i18n from './i18n';
 import { Toasts } from './components/ui/Toasts';
 import { ConfirmDialogHost } from './components/ui/ConfirmDialog';
 import React, { useEffect } from 'react';
-import { useAppStore, type SettingsPageId } from './store/appStore';
+import { useAppStore, type ModalId, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
 import type { TranscriptMessage } from '../shared/chat';
@@ -70,6 +70,7 @@ export const App: React.FC = () => {
     if (!window.qoder?.app?.isE2E) return;
     (window as unknown as { __skeinTest?: unknown }).__skeinTest = {
       seedMessages: (taskId: string, messages: TranscriptMessage[]) => useSessionStore.getState().seedMessagesForTest(taskId, messages),
+      openModal: (id: ModalId) => useAppStore.getState().setOpenModal(id),
       taskStatus: (taskId: string) => useSessionStore.getState().tasks.find((t) => t.id === taskId)?.status ?? null,
       taskDebug: (taskId: string) => {
         const st = useSessionStore.getState();
@@ -171,6 +172,12 @@ export const App: React.FC = () => {
           }
         })
       : undefined;
+    const unsubFocusComposer = window.qoder.app?.onFocusComposer
+      ? window.qoder.app.onFocusComposer(() => {
+          const el = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-drop-zone"] textarea');
+          el?.focus();
+        })
+      : undefined;
     return () => {
       frameCoalescer.flushAll();
       unsubStream();
@@ -180,6 +187,7 @@ export const App: React.FC = () => {
       unsubTodos?.();
       unsubGoal?.();
       unsubDeepLink?.();
+      unsubFocusComposer?.();
       unsubSessions?.();
       unsubEngine?.();
     };

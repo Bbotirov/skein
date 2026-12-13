@@ -240,7 +240,9 @@ async function main() {
     await page.locator('[data-testid="settings-add-model"]').click();
     const modal = page.locator('[data-testid="add-model-modal"]');
     await modal.waitFor({ state: 'visible' });
-    assert.equal(await modal.locator('select, [role="combobox"]').count(), 0, 'no provider picker in Add model');
+    // S25 K-P1 added the wire-protocol select (OpenAI chat / Responses / Anthropic); a vendor picker is still not wanted.
+    assert.equal(await modal.locator('select:not([data-testid="add-model-protocol"]), [role="combobox"]').count(), 0, 'no provider picker in Add model');
+    assert.equal(await modal.locator('[data-testid="add-model-protocol"]').count(), 1, 'the protocol select is there');
     await modal.locator('[data-testid="add-model-base-url"]').fill('ftp://example.com');
     await modal.locator('[data-testid="add-model-api-key"]').fill('sk-wrong-key-123456');
     assert.equal(await modal.locator('[data-testid="add-model-connect"]').isEnabled(), false, 'Connect disabled for ftp://');

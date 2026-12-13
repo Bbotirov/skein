@@ -4,21 +4,66 @@ import i18n from '../i18n';
 import type { UsageAggregateRow, UsagePrice, UsageRange, UsageReport } from '../../shared/usage';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, sectionTitleStyle } from './SettingsPrimitives';
+import { Select } from '../components/ui/Select';
+import { fmtDay, fmtDuration as fmtDurationL, fmtInt as fmtIntL, fmtUsd } from '../utils/numberFormat';
 
-const RANGES: Array<{ id: UsageRange; label: string }> = [
-  { id: 'today', label: 'Today' },
-  { id: '7d', label: 'Last 7 days' },
-  { id: '30d', label: 'Last 30 days' },
-  { id: 'all', label: 'All time' },
-];
+const RANGES: UsageRange[] = ['today', '7d', '30d', 'all'];
 
-const fmtInt = (n: number) => n.toLocaleString(i18n.language);
-const fmtCost = (n: number | null) => (n === null ? '—' : `$${n < 0.01 && n > 0 ? n.toFixed(4) : n.toFixed(2)}`);
-const fmtDuration = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+const lng = () => i18n.language || 'en';
+const fmtInt = (n: number) => fmtIntL(n, lng());
+const fmtCost = (n: number | null) => fmtUsd(n, lng());
+const fmtDuration = (ms: number) => fmtDurationL(ms, lng());
+
+/** S25-J: tokens per day (input + output stacked), oldest on the left; the table below has the exact numbers. */
+const UsageChart: React.FC<{ rows: UsageAggregateRow[] }> = ({ rows }) => {
+  const { t } = useTranslation();
+  const days = [...rows].sort((a, b) => a.key.localeCompare(b.key)).slice(-30);
+  if (days.length === 0) return null;
+  const max = Math.max(1, ...days.map((d) => d.inputTokens + d.outputTokens));
+  const W = 640;
+  const H = 120;
+  const gap = 4;
+  const bw = Math.max(4, Math.min(28, (W - gap * (days.length - 1)) / days.length));
+  const total = days.reduce((a, d) => a + d.inputTokens + d.outputTokens, 0);
+  return (
+    <div>
+      <div style={{ ...sectionTitleStyle, display: 'flex', justifyContent: 'space-between' }}>
+        <span>{t('s25.usage.chartTitle')}</span>
+        <span style={{ display: 'inline-flex', gap: 12, fontWeight: 400, fontSize: 11.5 }}>
+          <span><span className="usage-swatch usage-swatch--in" /> {t('s25.usage.input')}</span>
+          <span><span className="usage-swatch usage-swatch--out" /> {t('s25.usage.output')}</span>
+        </span>
+      </div>
+      <div style={{ ...cardStyle, padding: '12px 14px 8px' }}>
+        <svg
+          data-testid="usage-chart"
+          data-days={days.length}
+          role="img"
+          aria-label={t('s25.usage.chartLabel', { days: days.length, tokens: fmtInt(total) })}
+          viewBox={`0 0 ${W} ${H + 18}`}
+          style={{ display: 'block', width: '100%', height: 'auto' }}
+        >
+          {days.map((d, i) => {
+            const x = i * (bw + gap);
+            const inH = (d.inputTokens / max) * H;
+            const outH = (d.outputTokens / max) * H;
+            return (
+              <g key={d.key} data-testid="usage-chart-bar">
+                <title>{`${fmtDay(d.key, lng())}: ${fmtInt(d.inputTokens)} ${t('s25.usage.input')} · ${fmtInt(d.outputTokens)} ${t('s25.usage.output')}`}</title>
+                <rect x={x} y={H - inH - outH} width={bw} height={Math.max(outH, d.outputTokens ? 1 : 0)} rx={2} className="usage-bar-out" />
+                <rect x={x} y={H - inH} width={bw} height={Math.max(inH, d.inputTokens ? 1 : 0)} rx={2} className="usage-bar-in" />
+                {(days.length <= 10 || i % Math.ceil(days.length / 8) === 0 || i === days.length - 1) && (
+                  <text x={x + bw / 2} y={H + 13} textAnchor="middle" className="usage-chart-label">
+                    {fmtDay(d.key, lng())}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
 };
 
 type TotalTile = { id: string; label: string; value: string };
@@ -58,7 +103,7 @@ const AggregateTable: React.FC<{ title: string; rows: UsageAggregateRow[]; testI
           {rows.length === 0 && (
             <tr>
               <td colSpan={showCost ? 6 : 5} style={{ ...cellStyle, textAlign: 'center', color: 'var(--text-muted)' }}>
-                No turns in this range
+                {i18n.t('s25.usage.noTurns')}
               </td>
             </tr>
           )}
@@ -106,8 +151,8 @@ const PriceEditor: React.FC<{
         className="qv-input"
         style={{ width: 90 }}
         inputMode="decimal"
-        placeholder="in $/1M"
-        aria-label={`Input price for ${modelKey}`}
+        placeholder={i18n.t('s25.usage.priceInPlaceholder')}
+        aria-label={i18n.t('s25.usage.priceInLabel', { model: modelKey })}
         data-testid={`usage-price-in-${modelKey}`}
         value={input}
         onChange={(e) => setInput(e.target.value)}
@@ -116,8 +161,8 @@ const PriceEditor: React.FC<{
         className="qv-input"
         style={{ width: 90 }}
         inputMode="decimal"
-        placeholder="out $/1M"
-        aria-label={`Output price for ${modelKey}`}
+        placeholder={i18n.t('s25.usage.priceOutPlaceholder')}
+        aria-label={i18n.t('s25.usage.priceOutLabel', { model: modelKey })}
         data-testid={`usage-price-out-${modelKey}`}
         value={output}
         onChange={(e) => setOutput(e.target.value)}
@@ -129,11 +174,11 @@ const PriceEditor: React.FC<{
         data-testid={`usage-price-save-${modelKey}`}
         onClick={() => void onSave({ inputPerMTok: inValue, outputPerMTok: outValue })}
       >
-        Save
+        {i18n.t('common.save')}
       </button>
       {price && (
         <button type="button" className="qv-btn" onClick={() => void onSave(null)}>
-          Clear
+          {i18n.t('s25.usage.clear')}
         </button>
       )}
     </div>
@@ -163,7 +208,7 @@ export const UsageSettingsPanel: React.FC = () => {
   const savePrice = async (modelKey: string, price: UsagePrice | null) => {
     try {
       await window.qoder.usage.setPrice(modelKey, price);
-      pushToast(price ? `Price saved for ${modelKey}` : `Price cleared for ${modelKey}`, 'success');
+      pushToast(t(price ? 's25.usage.priceSaved' : 's25.usage.priceCleared', { model: modelKey }), 'success');
       await reload();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
@@ -174,15 +219,15 @@ export const UsageSettingsPanel: React.FC = () => {
   const showCost = Boolean(totals && totals.pricedTurns > 0);
   const tiles: TotalTile[] = totals
     ? [
-        { id: 'turns', label: 'Turns', value: fmtInt(totals.turns) },
-        { id: 'input', label: 'Input tokens', value: fmtInt(totals.inputTokens) },
-        { id: 'output', label: 'Output tokens', value: fmtInt(totals.outputTokens) },
-        { id: 'time', label: 'Model time', value: fmtDuration(totals.durationMs) },
+        { id: 'turns', label: t('s25.usage.turns'), value: fmtInt(totals.turns) },
+        { id: 'input', label: t('s25.usage.inputTokens'), value: fmtInt(totals.inputTokens) },
+        { id: 'output', label: t('s25.usage.outputTokens'), value: fmtInt(totals.outputTokens) },
+        { id: 'time', label: t('s25.usage.modelTime'), value: fmtDuration(totals.durationMs) },
         ...(showCost
           ? [
               {
                 id: 'cost',
-                label: totals.pricedTurns < totals.turns ? `Cost (${totals.pricedTurns}/${totals.turns} priced)` : 'Cost',
+                label: totals.pricedTurns < totals.turns ? t('s25.usage.costPartial', { priced: totals.pricedTurns, turns: totals.turns }) : t('s25.usage.cost'),
                 value: fmtCost(totals.costUsd),
               },
             ]
@@ -195,7 +240,7 @@ export const UsageSettingsPanel: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.usage')}</h1>
         <div style={{ display: 'flex', gap: 8 }}>
-          <select
+          <Select
             className="qv-select"
             aria-label={t('s24i.usageSettingsPanel.range')}
             data-testid="usage-range"
@@ -203,12 +248,12 @@ export const UsageSettingsPanel: React.FC = () => {
             onChange={(e) => setRange(e.target.value as UsageRange)}
           >
             {RANGES.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
+              <option key={r} value={r}>
+                {t(`s25.usage.range.${r}`)}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             className="qv-select"
             aria-label={t('s24i.usageSettingsPanel.model')}
             data-testid="usage-model"
@@ -221,7 +266,7 @@ export const UsageSettingsPanel: React.FC = () => {
                 {m}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       </div>
 
@@ -235,21 +280,22 @@ export const UsageSettingsPanel: React.FC = () => {
       </div>
       {report && !showCost && (
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -10 }}>
-          Cost is shown only after you set a price for a model below.
+          {t('s25.usage.costHint')}
         </div>
       )}
 
       {report && (
         <>
+          <UsageChart rows={report.byDay} />
           <AggregateTable title={t('s24i.usageSettingsPanel.byDay')} rows={report.byDay} testId="usage-by-day" showCost={showCost} />
           <AggregateTable title={t('s24i.usageSettingsPanel.byModel')} rows={report.byModel} testId="usage-by-model" showCost={showCost} />
           <AggregateTable title={t('s24i.usageSettingsPanel.byTask')} rows={report.bySession} testId="usage-by-session" showCost={showCost} />
           <div>
-            <div style={sectionTitleStyle}>Prices (USD per 1M tokens)</div>
+            <div style={sectionTitleStyle}>{t('s25.usage.prices')}</div>
             <div style={{ ...cardStyle, padding: 0 }}>
               {report.models.length === 0 ? (
                 <div style={{ padding: 14, fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  Models appear here after their first turn.
+                  {t('s25.usage.noModels')}
                 </div>
               ) : (
                 report.models.map((m) => (
@@ -258,7 +304,7 @@ export const UsageSettingsPanel: React.FC = () => {
               )}
             </div>
           </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Stored in {report.filePath}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('s25.usage.storedIn', { path: report.filePath })}</div>
         </>
       )}
     </div>

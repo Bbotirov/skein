@@ -34,6 +34,25 @@ const noWindowLocationHref = {
   }
 };
 
+// S25-J: every select goes through components/ui/Select (one look, one keyboard model).
+const noRawSelect = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Use the Select primitive instead of a raw <select>', recommended: true },
+  },
+  create(context) {
+    const file = context.filename || context.getFilename();
+    if (/[\\/]components[\\/]ui[\\/]Select\.tsx$/.test(file)) return {};
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type === 'JSXIdentifier' && node.name.name === 'select') {
+          context.report({ node, message: 'Use <Select> from components/ui/Select instead of a raw <select>.' });
+        }
+      },
+    };
+  },
+};
+
 module.exports = [
   js.configs.recommended,
   {
@@ -133,7 +152,8 @@ module.exports = [
       'react-hooks': reactHooksPlugin,
       'custom': {
         rules: {
-          'no-window-location-href': noWindowLocationHref
+          'no-window-location-href': noWindowLocationHref,
+          'no-raw-select': noRawSelect,
         }
       }
     },
@@ -156,7 +176,8 @@ module.exports = [
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       '@typescript-eslint/no-var-requires': 'warn', // Downgrade to warning for Electron main process
-      'no-undef': 'error',
+      // tsc already checks names in TS; no-undef misreads DOM/Node types (typescript-eslint guidance).
+      'no-undef': 'off',
       'no-useless-catch': 'warn',
       'no-restricted-imports': ['error', {
         paths: [
@@ -164,12 +185,25 @@ module.exports = [
           { name: 'dotenv/config', message: 'Do not load .env files in the desktop app.' },
         ],
       }],
-      'custom/no-window-location-href': 'error'
+      'custom/no-window-location-href': 'error',
+      'no-restricted-properties': ['error',
+        { object: 'window', property: 'confirm', message: 'Use confirmDialog() from components/ui/ConfirmDialog.' },
+        { object: 'window', property: 'alert', message: 'Use a toast or confirmDialog().' },
+        { object: 'window', property: 'prompt', message: 'Use an in-app dialog.' },
+      ],
+      'no-restricted-globals': ['error',
+        { name: 'confirm', message: 'Use confirmDialog() from components/ui/ConfirmDialog.' },
+        { name: 'alert', message: 'Use a toast or confirmDialog().' },
+      ],
     },
     settings: {
       react: {
         version: '19.3',
       },
     },
+  },
+  {
+    files: ['src/renderer/**/*.tsx'],
+    rules: { 'custom/no-raw-select': 'error' },
   },
 ];

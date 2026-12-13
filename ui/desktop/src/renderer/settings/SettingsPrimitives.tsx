@@ -45,7 +45,7 @@ export const SettingRow: React.FC<{
 }> = ({ title, desc, icon, last, children }) => {
   const titleId = useId();
   return (
-    <div style={last ? lastRowStyle : rowStyle}>
+    <div data-setting-row="" style={last ? lastRowStyle : rowStyle}>
       <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
         {icon && <span className="settings-icon-box">{icon}</span>}
         <div style={{ minWidth: 0, flex: 1 }}>

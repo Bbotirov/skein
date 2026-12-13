@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import { PREVIEW_SCHEME } from './shared/filePreview';
+import { IPC_CHANNELS } from './shared/ipc';
 import {
   app,
   App,
@@ -14,7 +15,6 @@ import {
   Notification,
   powerMonitor,
   powerSaveBlocker,
-  screen,
   session,
   shell,
   Tray,
@@ -470,10 +470,9 @@ if (process.env.ENABLE_PLAYWRIGHT) {
 
 // Apply single instance lock on Windows and Linux where it's needed for deep links
 // macOS uses the 'open-url' event instead
-let gotTheLock = true;
 let openUrlHandledLaunch = false;
 if (process.platform !== 'darwin' && process.env.QODER_E2E !== '1') {
-  gotTheLock = app.requestSingleInstanceLock();
+  const gotTheLock = app.requestSingleInstanceLock();
 
   if (!gotTheLock) {
     app.quit();
@@ -657,8 +656,6 @@ async function handleProtocolUrl(url: string, parsedUrl: URL) {
   }
 }
 
-let coldRecipeLaunch: StartRecipePayload | undefined;
-
 async function handleRecipeDeepLink(url: string, parsedUrl: URL): Promise<void> {
   const recipe = parseRecipeDeeplink(url);
   const payload: StartRecipePayload | undefined = recipe && {
@@ -677,15 +674,10 @@ async function handleRecipeDeepLink(url: string, parsedUrl: URL): Promise<void> 
   }
 
   openUrlHandledLaunch = true;
-  coldRecipeLaunch = payload;
-  try {
-    await createChat(app, {
-      dir: loadRecentDirs()[0] || undefined,
-      ...payload,
-    });
-  } finally {
-    coldRecipeLaunch = undefined;
-  }
+  await createChat(app, {
+    dir: loadRecentDirs()[0] || undefined,
+    ...payload,
+  });
 }
 
 app.on('open-url', async (_event, url) => {
@@ -1400,7 +1392,7 @@ const createChat = async (
     gooseServeLease = null;
   }
 
-  let resolvedGooseBinary: string | null = null;
+  let resolvedGooseBinary: string | null;
   try {
     resolvedGooseBinary = findGooseBinaryPath({
       isPackaged: app.isPackaged,
@@ -1612,81 +1604,6 @@ const createChat = async (
   return mainWindow;
 };
 
-let activeLauncherWindow: BrowserWindow | null = null;
-
-const createLauncher = () => {
-  if (activeLauncherWindow && !activeLauncherWindow.isDestroyed()) {
-    activeLauncherWindow.focus();
-    return activeLauncherWindow;
-  }
-
-  const launcherWindow = new BrowserWindow({
-    width: 600,
-    height: 80,
-    frame: false,
-    transparent: process.platform === 'darwin',
-    backgroundColor: process.platform === 'darwin' ? '#00000000' : '#ffffff',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      additionalArguments: [
-        JSON.stringify({
-          ...appConfig,
-          GOOSE_LOCALE: getConfiguredGooseLocale(),
-        }),
-      ],
-      partition: 'persist:goose',
-    },
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    resizable: false,
-    movable: true,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    hasShadow: true,
-    vibrancy: process.platform === 'darwin' ? 'window' : undefined,
-  });
-
-  // Center on screen
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { width, height } = primaryDisplay.workAreaSize;
-  const windowBounds = launcherWindow.getBounds();
-
-  launcherWindow.setPosition(
-    Math.round(width / 2 - windowBounds.width / 2),
-    Math.round(height / 3 - windowBounds.height / 2)
-  );
-
-  // Load launcher window content
-  const url = getAppUrl();
-
-  url.hash = '/launcher';
-  launcherWindow.loadURL(formatUrl(url));
-  activeLauncherWindow = launcherWindow;
-
-  launcherWindow.on('closed', () => {
-    reactReadyWindows.delete(launcherWindow.id);
-    activeLauncherWindow = null;
-  });
-
-  // Destroy window when it loses focus
-  launcherWindow.on('blur', () => {
-    launcherWindow.destroy();
-  });
-
-  // Also destroy on escape key
-  launcherWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.key === 'Escape') {
-      launcherWindow.destroy();
-      event.preventDefault();
-    }
-  });
-
-  return launcherWindow;
-};
-
 // Track tray instance
 let tray: Tray | null = null;
 
@@ -1770,103 +1687,6 @@ const showWindow = async () => {
 
     win.focus();
   });
-};
-
-const buildRecentFilesMenu = () => {
-  const recentDirs = loadRecentDirs();
-  return recentDirs.map((dir) => ({
-    label: dir,
-    click: async () => {
-      await createChat(app, { dir });
-    },
-  }));
-};
-
-const openDirectoryDialog = async (): Promise<OpenDialogReturnValue> => {
-  // Get the current working directory from the focused window
-  let defaultPath: string | undefined;
-  const currentWindow = BrowserWindow.getFocusedWindow();
-
-  if (currentWindow) {
-    try {
-      const currentWorkingDir = await currentWindow.webContents.executeJavaScript(
-        `window.appConfig ? window.appConfig.get('GOOSE_WORKING_DIR') : null`
-      );
-
-      if (currentWorkingDir && typeof currentWorkingDir === 'string') {
-        // Verify the directory exists before using it as default
-        try {
-          const stats = fsSync.lstatSync(currentWorkingDir);
-          if (stats.isDirectory()) {
-            defaultPath = currentWorkingDir;
-          }
-        } catch (error) {
-          if (error && typeof error === 'object' && 'code' in error) {
-            const fsError = error as { code?: string; message?: string };
-            if (
-              fsError.code === 'ENOENT' ||
-              fsError.code === 'EACCES' ||
-              fsError.code === 'EPERM'
-            ) {
-              console.warn(
-                `Current working directory not accessible (${fsError.code}): ${currentWorkingDir}, falling back to home directory`
-              );
-              defaultPath = os.homedir();
-            } else {
-              console.warn(
-                `Unexpected filesystem error (${fsError.code}) for directory ${currentWorkingDir}:`,
-                fsError.message
-              );
-              defaultPath = os.homedir();
-            }
-          } else {
-            console.warn(`Unexpected error checking directory ${currentWorkingDir}:`, error);
-            defaultPath = os.homedir();
-          }
-        }
-      }
-    } catch (error) {
-      console.warn('Failed to get current working directory from window:', error);
-    }
-  }
-
-  if (!defaultPath) {
-    defaultPath = os.homedir();
-  }
-
-  const result = (await dialog.showOpenDialog({
-    properties: ['openFile', 'openDirectory', 'createDirectory'],
-    defaultPath: defaultPath,
-  })) as unknown as OpenDialogReturnValue;
-
-  if (!result.canceled && result.filePaths.length > 0) {
-    const selectedPath = result.filePaths[0];
-
-    // If a file was selected, use its parent directory
-    let dirToAdd = selectedPath;
-    try {
-      const stats = fsSync.lstatSync(selectedPath);
-
-      // Reject symlinks for security
-      if (stats.isSymbolicLink()) {
-        console.warn(`Selected path is a symlink, using parent directory for security`);
-        dirToAdd = path.dirname(selectedPath);
-      } else if (stats.isFile()) {
-        dirToAdd = path.dirname(selectedPath);
-      }
-    } catch {
-      console.warn(`Could not stat selected path, using parent directory`);
-      dirToAdd = path.dirname(selectedPath); // Fallback to parent directory
-    }
-
-    addRecentDir(dirToAdd);
-
-    await createChat(app, {
-      dir: dirToAdd,
-      ...coldRecipeLaunch,
-    });
-  }
-  return result;
 };
 
 interface RecipeDeeplinkData {
@@ -2481,7 +2301,9 @@ const focusWindow = () => {
     windows.forEach((win) => {
       win.show();
     });
-    windows[windows.length - 1].webContents.send('focus-input');
+    const target = windows[windows.length - 1];
+    target.focus();
+    target.webContents.send(IPC_CHANNELS.APP_FOCUS_COMPOSER);
   } else {
     createNewWindow(app);
   }
@@ -2503,15 +2325,6 @@ const registerGlobalShortcuts = () => {
     }
   }
 
-  if (shortcuts.quickLauncher) {
-    try {
-      globalShortcut.register(shortcuts.quickLauncher, () => {
-        createLauncher();
-      });
-    } catch (e) {
-      console.error('Error registering launcher hotkey:', e);
-    }
-  }
 };
 
 async function appMain() {
@@ -2610,170 +2423,22 @@ async function appMain() {
     }
   }, 2000);
 
-  if (process.platform === 'darwin') {
-    const dockMenu = Menu.buildFromTemplate([
-      {
-        label: menuT('New Window'),
-        click: () => {
-          createNewWindow(app);
-        },
-      },
-    ]);
-    app.dock?.setMenu(dockMenu);
-  }
-
   const menu = Menu.getApplicationMenu();
 
   const shortcuts = getKeyboardShortcuts(settings);
 
-  const appMenu = menu?.items.find((item) => item.label === 'Goose');
-  if (appMenu?.submenu) {
-    appMenu.submenu.insert(1, new MenuItem({ type: 'separator' }));
-    if (shortcuts.settings) {
-      appMenu.submenu.insert(
-        1,
-        new MenuItem({
-          label: menuT('Settings'),
-          accelerator: shortcuts.settings,
-          click() {
-            const focusedWindow = BrowserWindow.getFocusedWindow();
-            if (focusedWindow) focusedWindow.webContents.send('set-view', 'settings');
-          },
-        })
-      );
-    }
-    appMenu.submenu.insert(1, new MenuItem({ type: 'separator' }));
-  }
-
-  const editMenu = menu?.items.find((item) => item.label === 'Edit');
-  if (editMenu?.submenu) {
-    const selectAllIndex = editMenu.submenu.items.findIndex((item) => item.label === 'Select All');
-
-    const findSubmenu = Menu.buildFromTemplate([
-      {
-        label: menuT('Find…'),
-        accelerator: shortcuts.find || undefined,
-        click() {
-          const focusedWindow = BrowserWindow.getFocusedWindow();
-          if (focusedWindow) focusedWindow.webContents.send('find-command');
-        },
-      },
-      {
-        label: menuT('Find Next'),
-        accelerator: shortcuts.findNext || undefined,
-        click() {
-          const focusedWindow = BrowserWindow.getFocusedWindow();
-          if (focusedWindow) focusedWindow.webContents.send('find-next');
-        },
-      },
-      {
-        label: menuT('Find Previous'),
-        accelerator: shortcuts.findPrevious || undefined,
-        click() {
-          const focusedWindow = BrowserWindow.getFocusedWindow();
-          if (focusedWindow) focusedWindow.webContents.send('find-previous');
-        },
-      },
-      {
-        label: menuT('Use Selection for Find'),
-        accelerator: process.platform === 'darwin' ? 'Command+E' : undefined,
-        click() {
-          const focusedWindow = BrowserWindow.getFocusedWindow();
-          if (focusedWindow) focusedWindow.webContents.send('use-selection-find');
-        },
-        visible: process.platform === 'darwin', // Only show on Mac
-      },
-    ]);
-
-    editMenu.submenu.insert(
-      selectAllIndex + 1,
-      new MenuItem({
-        label: menuT('Find'),
-        submenu: findSubmenu,
-      })
-    );
-  }
-
   const fileMenu = menu?.items.find((item) => item.label === 'File');
 
-  if (fileMenu?.submenu) {
-    // Use a counter to track the actual insertion index
-    let menuIndex = 0;
-
-    if (shortcuts.newChat) {
-      fileMenu.submenu.insert(
-        menuIndex++,
-        new MenuItem({
-          label: menuT('New Chat'),
-          accelerator: shortcuts.newChat,
-          click() {
-            const focusedWindow = BrowserWindow.getFocusedWindow();
-            if (focusedWindow) focusedWindow.webContents.send('new-chat');
-          },
-        })
-      );
-    }
-
-    if (shortcuts.newChatWindow) {
-      fileMenu.submenu.insert(
-        menuIndex++,
-        new MenuItem({
-          label: menuT('New Chat Window'),
-          accelerator: shortcuts.newChatWindow,
-          click() {
-            ipcMain.emit('create-chat-window');
-          },
-        })
-      );
-    }
-
-    if (shortcuts.openDirectory) {
-      fileMenu.submenu.insert(
-        menuIndex++,
-        new MenuItem({
-          label: menuT('Open Directory...'),
-          accelerator: shortcuts.openDirectory,
-          click: () => openDirectoryDialog(),
-        })
-      );
-    }
-
-    const recentFilesSubmenu = buildRecentFilesMenu();
-    if (recentFilesSubmenu.length > 0) {
-      fileMenu.submenu.insert(
-        menuIndex++,
-        new MenuItem({
-          label: menuT('Recent Directories'),
-          submenu: recentFilesSubmenu,
-        })
-      );
-    }
-
-    fileMenu.submenu.insert(menuIndex, new MenuItem({ type: 'separator' }));
-
-    if (shortcuts.focusWindow) {
-      fileMenu.submenu.append(
-        new MenuItem({
-          label: menuT('Focus Goose Window'),
-          accelerator: shortcuts.focusWindow,
-          click() {
-            focusWindow();
-          },
-        })
-      );
-    }
-
-    if (shortcuts.quickLauncher) {
-      fileMenu.submenu.append(
-        new MenuItem({
-          label: menuT('Quick Launcher'),
-          accelerator: shortcuts.quickLauncher,
-          click() {
-            createLauncher();
-          },
-        })
-      );
-    }
+  if (fileMenu?.submenu && shortcuts.focusWindow) {
+    fileMenu.submenu.append(
+      new MenuItem({
+        label: menuT('Focus Goose Window'),
+        accelerator: shortcuts.focusWindow,
+        click() {
+          focusWindow();
+        },
+      })
+    );
   }
 
   if (menu) {
@@ -2819,23 +2484,6 @@ async function appMain() {
           })
         );
       }
-    }
-
-    const viewMenu = menu.items.find((item) => item.label === 'View');
-    if (viewMenu?.submenu && shortcuts.toggleNavigation) {
-      viewMenu.submenu.append(new MenuItem({ type: 'separator' }));
-      viewMenu.submenu.append(
-        new MenuItem({
-          label: menuT('Toggle Navigation'),
-          accelerator: shortcuts.toggleNavigation,
-          click() {
-            const focusedWindow = BrowserWindow.getFocusedWindow();
-            if (focusedWindow) {
-              focusedWindow.webContents.send('toggle-navigation');
-            }
-          },
-        })
-      );
     }
   }
 

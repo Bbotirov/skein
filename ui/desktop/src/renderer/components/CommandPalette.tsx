@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ModalShell } from './ui/Modal';
 import { Command } from 'lucide-react';
 import { filterPalette, moveSelection, type PaletteItem } from '../../shared/palette';
 import type { SkillDescriptor } from '../../shared/knowledge';
@@ -7,6 +8,7 @@ import type { LocalSubagentProfile } from '../../shared/subagents';
 import { BUILTIN_AGENTS } from './composer/slashItems';
 import { FILES_PANEL_NO_TASK, useAppStore } from '../store/appStore';
 import { isTaskBusy, useSessionStore } from '../store/sessionStore';
+import { usePreviewStore } from '../store/previewStore';
 import { useTaskContextActions } from './useTaskContextActions';
 
 type RunnableItem = PaletteItem & { run: () => void };
@@ -89,6 +91,7 @@ export const CommandPalette: React.FC = () => {
         disabledReason: inSettings,
         run: () => app.toggleFilesPanel(activeView === 'chat' && activeTaskId ? activeTaskId : FILES_PANEL_NO_TASK),
       },
+      { id: 'cmd:preview-file', group: 'commands', label: t('s25.preview.openFile'), keywords: ['preview', 'eye', 'open', 'view', 'file'], disabledReason: inSettings, run: () => void usePreviewStore.getState().pickAndPreview() },
       { id: 'cmd:terminal', group: 'commands', label: t('palette.terminal'), shortcut: 'Ctrl+Shift+J', keywords: ['shell', 'console'], disabledReason: inSettings, run: () => app.toggleTerminalPanel() },
       { id: 'cmd:search', group: 'commands', label: t('palette.search'), shortcut: 'Ctrl+Shift+F', keywords: ['find', 'grep'], run: () => app.setOpenModal('globalSearch') },
       { id: 'cmd:settings', group: 'commands', label: t('palette.settings'), shortcut: 'Ctrl+,', keywords: ['preferences', 'options'], run: () => app.navigate('settings', { settingsTab: 'general' }) },
@@ -155,8 +158,7 @@ export const CommandPalette: React.FC = () => {
 
   let lastGroup: string | null = null;
   return (
-    <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-      <div className="modal-card palette-card" data-testid="command-palette" onClick={(e) => e.stopPropagation()}>
+    <ModalShell className="modal-card palette-card" testId="command-palette" label={t('palette.placeholder')} onClose={() => setOpenModal('none')}>
         <div className="palette-input-row">
           <Command size={15} style={{ color: 'var(--text-muted)' }} />
           <input
@@ -176,10 +178,6 @@ export const CommandPalette: React.FC = () => {
               } else if (e.key === 'Enter') {
                 e.preventDefault();
                 runItem(visible[index]);
-              } else if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                setOpenModal('none');
               }
             }}
           />
@@ -220,7 +218,6 @@ export const CommandPalette: React.FC = () => {
           })}
         </div>
         <div className="palette-footer">{t('palette.hint')}</div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

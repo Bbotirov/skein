@@ -129,6 +129,10 @@ interface SessionState {
   refreshDailyCounts: () => Promise<void>;
   addWorkspace: (ws: Omit<WorkspaceItem, 'id'>) => Promise<WorkspaceItem>;
   setActiveWorkspaceId: (id: string | null) => void;
+  /** S25-J: rename / recolor a workspace (the folder and its tasks stay). */
+  updateWorkspace: (id: string, patch: Partial<Pick<WorkspaceItem, 'name' | 'color' | 'icon'>>) => Promise<void>;
+  /** S25-J: take a workspace off the list; its folder and tasks are not touched. */
+  removeWorkspace: (id: string) => Promise<void>;
   setActiveTaskId: (id: string | null) => void;
   loadTask: (taskId: string) => Promise<void>;
   forkTask: (taskId: string) => Promise<string | null>;
@@ -671,6 +675,19 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   setActiveWorkspaceId: (id) => set({ activeWorkspaceId: id }),
+
+  updateWorkspace: async (id, patch) => {
+    const saved = await window.qoder.workspace.update(id, patch);
+    set((s) => ({ workspaces: s.workspaces.map((w) => (w.id === id ? { ...w, ...saved } : w)) }));
+  },
+
+  removeWorkspace: async (id) => {
+    await window.qoder.workspace.remove(id);
+    set((s) => ({
+      workspaces: s.workspaces.filter((w) => w.id !== id),
+      activeWorkspaceId: s.activeWorkspaceId === id ? null : s.activeWorkspaceId,
+    }));
+  },
 
   setActiveTaskId: (id) => {
     set({ activeTaskId: id });

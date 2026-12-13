@@ -190,9 +190,10 @@ export const ExtensionsView: React.FC = () => {
   useEffect(() => {
     setPluginsOverride(null);
   }, [plugins.snapshot]);
+  const reloadPlugins = plugins.reload;
   useEffect(() => {
-    if (tab === 'plugins') void plugins.reload();
-  }, [tab, plugins.reload]);
+    if (tab === 'plugins') void reloadPlugins();
+  }, [tab, reloadPlugins]);
   const [query, setQuery] = useState('');
   const [packFilter, setPackFilter] = useState<string>('all');
   const [realSkills, setRealSkills] = useState<SkillDescriptor[]>([]);

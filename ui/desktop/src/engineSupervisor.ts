@@ -135,7 +135,7 @@ export class EngineSupervisor<B extends SupervisedBackend> {
     if (!backend || this.probing || this.restarting || this.disposed) return;
     if (this.opts.isStopping(backend) || backend.hasExited()) return;
     this.probing = true;
-    let ok = false;
+    let ok: boolean;
     try {
       ok = await this.opts.probe(backend.acpUrl);
     } catch {

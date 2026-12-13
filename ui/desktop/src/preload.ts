@@ -420,7 +420,6 @@ const qoderAPI: QoderApi = {
     toggleFullscreen: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_TOGGLE_FULLSCREEN),
     reload: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_RELOAD),
     forceReload: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_FORCE_RELOAD),
-    newWindow: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_NEW, sessionId),
     onStateChanged: (cb) => subscribeQoder(IPC_CHANNELS.WINDOW_STATE_CHANGED, cb),
   },
   settings: {
@@ -438,6 +437,7 @@ const qoderAPI: QoderApi = {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_LIST),
     add: (ws) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_ADD, ws),
     remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_REMOVE, id),
+    update: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACES_UPDATE, id, patch),
   },
   chat: {
     send: (req) => ipcRenderer.invoke(IPC_CHANNELS.CHAT_SEND, req),
@@ -624,6 +624,7 @@ const qoderAPI: QoderApi = {
   preview: {
     grant: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_GRANT, sessionId, filePath),
     revoke: (grantId) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_REVOKE, grantId),
+    pick: (sessionId, defaultDir) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_PICK, sessionId, defaultDir),
     fileAction: (sessionId, filePath, action) => ipcRenderer.invoke(IPC_CHANNELS.FILE_ACTION, sessionId, filePath, action),
   },
   files: {
@@ -692,6 +693,7 @@ const qoderAPI: QoderApi = {
     signalCaptureDone: (ok, error) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_DONE, ok, error),
     logRenderer: (level, message) => ipcRenderer.invoke(IPC_CHANNELS.APP_RENDERER_LOG, level, message),
     onDeepLink: (cb) => subscribeQoder<DeepLinkPayload>(IPC_CHANNELS.APP_DEEP_LINK, cb),
+    onFocusComposer: (cb) => subscribeQoder<void>(IPC_CHANNELS.APP_FOCUS_COMPOSER, () => cb()),
     setAttentionBadge: (count) => ipcRenderer.invoke(IPC_CHANNELS.ATTENTION_SET_BADGE, count),
   },
 };

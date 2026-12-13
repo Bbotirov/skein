@@ -5,6 +5,7 @@ import { KeyRound, RotateCcw, Search } from 'lucide-react';
 import type { WebSearchProvider, WebSearchStatus, WebSearchTestResult } from '../../shared/webSearch';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, sectionTitleStyle, SettingRow } from './SettingsPrimitives';
+import { Select } from '../components/ui/Select';
 
 const KEY_ROWS = [
   { provider: 'brave', env: 'BRAVE_API_KEY', label: 'braveKey' },
@@ -73,7 +74,7 @@ export function WebSearchSettingsSection() {
       <div style={sectionTitleStyle}>{t('s25.webSearch.title')}</div>
       <div style={cardStyle}>
         <SettingRow title={t('s25.webSearch.provider')} desc={t('s25.webSearch.providerDesc')}>
-          <select
+          <Select
             className="qv-select"
             data-testid="web-search-provider"
             value={status.provider}
@@ -83,7 +84,7 @@ export function WebSearchSettingsSection() {
             <option value="duckduckgo">{t('s25.webSearch.duckduckgo')}</option>
             <option value="brave">Brave Search</option>
             <option value="tavily">Tavily</option>
-          </select>
+          </Select>
         </SettingRow>
         {KEY_ROWS.map((row) => {
           const stored = status.keys[row.provider];
@@ -93,7 +94,7 @@ export function WebSearchSettingsSection() {
                 <span
                   data-testid={`web-search-key-state-${row.provider}`}
                   data-stored={stored ? 'true' : 'false'}
-                  style={{ fontSize: 11.5, color: stored ? '#73cd94' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  style={{ fontSize: 11.5, color: stored ? 'var(--ok)' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
                 >
                   <KeyRound size={12} />
                   {stored ? t('s25.webSearch.stored') : t('s25.webSearch.notSet')}

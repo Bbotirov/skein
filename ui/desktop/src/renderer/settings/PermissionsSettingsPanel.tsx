@@ -5,6 +5,7 @@ import type { PermissionAuditEntryDto } from '../../shared/tools';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { useAppStore } from '../store/appStore';
 import { SettingRow, cardStyle, sectionTitleStyle, type SettingsPanelProps } from './SettingsPrimitives';
+import { Select } from '../components/ui/Select';
 
 type Preset = 'askEveryTime' | 'autoApprove' | 'fullAccess';
 type Policy = 'allow' | 'ask' | 'deny';
@@ -111,7 +112,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
         <div style={sectionTitleStyle}>{t('s24.permissions.defaultsTitle')}</div>
         <div style={cardStyle}>
           <SettingRow title={t('s24.permissions.defaultPreset')} desc={t('s24.permissions.defaultPresetDesc')}>
-            <select
+            <Select
               className="qv-select"
               data-testid="permissions-default-preset"
               aria-label={t('s24.permissions.defaultPreset')}
@@ -123,7 +124,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                   {t(`s24.permissions.preset.${p}`)}
                 </option>
               ))}
-            </select>
+            </Select>
           </SettingRow>
           <SettingRow title={t('s24.permissions.timeout')} desc={t('s24.permissions.timeoutDesc')} last>
             <input
@@ -158,7 +159,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               {policyEntries.map(([name, policy]) => (
                 <li key={name} className="qv-policy-item" data-testid={`permissions-policy-${name}`}>
                   <code>{name}</code>
-                  <select
+                  <Select
                     className="qv-select"
                     aria-label={`${t('s24.permissions.policy')}: ${name}`}
                     value={policy}
@@ -169,7 +170,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                         {t(`s24.permissions.policyValue.${p}`)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <button
                     type="button"
                     className="qv-btn qv-btn-ghost"
@@ -195,7 +196,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 if (e.key === 'Enter') void addPolicy();
               }}
             />
-            <select
+            <Select
               className="qv-select"
               data-testid="permissions-new-policy"
               aria-label={t('s24.permissions.policy')}
@@ -207,7 +208,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                   {t(`s24.permissions.policyValue.${p}`)}
                 </option>
               ))}
-            </select>
+            </Select>
             <button type="button" className="qv-btn" data-testid="permissions-add-policy" disabled={!newTool.trim()} onClick={() => void addPolicy()}>
               <Plus size={13} /> {t('s24.permissions.add')}
             </button>

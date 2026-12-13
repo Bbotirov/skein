@@ -42,7 +42,7 @@ function moveFocus(root: HTMLElement | null, delta: number | 'first' | 'last') {
   const items = focusables(root);
   if (items.length === 0) return;
   const at = items.indexOf(document.activeElement as HTMLButtonElement);
-  let next = 0;
+  let next: number;
   if (delta === 'first') next = 0;
   else if (delta === 'last') next = items.length - 1;
   else next = at < 0 ? (delta > 0 ? 0 : items.length - 1) : (at + delta + items.length) % items.length;

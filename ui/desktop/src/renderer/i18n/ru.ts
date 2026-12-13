@@ -163,7 +163,6 @@ export const ru = {
     forkSession: 'Форкнуть сессию',
     forkedNotice: 'Создана ветка сессии',
     more: 'Ещё',
-    openInNewWindow: 'Открыть в новом окне',
     copyTaskId: 'Копировать ID задачи',
     exportHistory: 'Экспорт истории',
     archive: 'В архив',

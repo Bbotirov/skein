@@ -73,7 +73,6 @@ export const IPC_CHANNELS = {
   WINDOW_TOGGLE_FULLSCREEN: 'window:toggle-fullscreen',
   WINDOW_RELOAD: 'window:reload',
   WINDOW_FORCE_RELOAD: 'window:force-reload',
-  WINDOW_NEW: 'window:new',
 
   SETTINGS_GET: 'settings:get',
   SETTINGS_UPDATE: 'settings:update',
@@ -87,6 +86,7 @@ export const IPC_CHANNELS = {
   WORKSPACES_LIST: 'workspaces:list',
   WORKSPACES_ADD: 'workspaces:add',
   WORKSPACES_REMOVE: 'workspaces:remove',
+  WORKSPACES_UPDATE: 'workspaces:update',
 
   DND_INSPECT_PATHS: 'dnd:inspect-paths',
   DND_START_FILE_DRAG: 'dnd:start-file-drag',
@@ -129,6 +129,7 @@ export const IPC_CHANNELS = {
 
   PREVIEW_GRANT: 'preview:grant',
   PREVIEW_REVOKE: 'preview:revoke',
+  PREVIEW_PICK: 'preview:pick',
   FILE_ACTION: 'files:action',
 
   MODELS_LIST: 'models:list',
@@ -282,6 +283,7 @@ export const IPC_CHANNELS = {
   APP_CAPTURE_DONE: 'app:capture-done',
   APP_RENDERER_LOG: 'app:renderer-log',
   APP_DEEP_LINK: 'app:deep-link',
+  APP_FOCUS_COMPOSER: 'app:focus-composer',
 } as const;
 
 export interface AppInfo {
@@ -308,7 +310,6 @@ export interface WindowControlApi {
   toggleFullscreen: () => Promise<boolean>;
   reload: () => Promise<void>;
   forceReload: () => Promise<void>;
-  newWindow: (sessionId?: string) => Promise<void>;
   onStateChanged: (cb: (state: { isMaximized: boolean; isFullScreen: boolean; isFocused?: boolean }) => void) => () => void;
 }
 
@@ -363,6 +364,7 @@ export interface WorkspaceApi {
   list: () => Promise<WorkspaceRecordDto[]>;
   add: (ws: Omit<WorkspaceRecordDto, 'id'>) => Promise<WorkspaceRecordDto>;
   remove: (id: string) => Promise<boolean>;
+  update: (id: string, patch: Partial<Pick<WorkspaceRecordDto, 'name' | 'color' | 'icon'>>) => Promise<WorkspaceRecordDto>;
 }
 
 export interface DndApi {
@@ -667,6 +669,8 @@ export interface AppApi {
   signalCaptureDone: (ok: boolean, error?: string) => Promise<void>;
   logRenderer: (level: 'info' | 'warn' | 'error', message: string) => Promise<void>;
   onDeepLink: (cb: (payload: DeepLinkPayload) => void) => () => void;
+  /** Global "focus window" shortcut: bring the window forward and put the caret in the composer. */
+  onFocusComposer: (cb: () => void) => () => void;
   setAttentionBadge: (count: number) => Promise<void>;
 }
 
@@ -694,6 +698,8 @@ export interface AttachApi {
 export interface PreviewApi {
   grant: (sessionId: string, filePath: string) => Promise<PreviewGrant>;
   revoke: (grantId: string) => Promise<void>;
+  /** S25-J: a file dialog (starting in the task folder); the chosen file counts as one the user listed. */
+  pick: (sessionId: string, defaultDir?: string) => Promise<string | null>;
   fileAction: (sessionId: string, filePath: string, action: FileActionKind) => Promise<FileActionResult>;
 }
 

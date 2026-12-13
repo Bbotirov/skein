@@ -119,7 +119,7 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                   {p.manifest && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v{p.manifest.version}</span>}
                   {!p.registered && <span className="files-badge">not registered</span>}
                   {p.needsApproval && (
-                    <span className="files-badge" data-testid={`plugin-needs-approval-${p.id}`} style={{ color: '#e6ce6a' }}>
+                    <span className="files-badge" data-testid={`plugin-needs-approval-${p.id}`} style={{ color: 'var(--accent)' }}>
                       needs approval
                     </span>
                   )}
@@ -182,7 +182,7 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
             {(errors.length > 0 || warnings.length > 0) && (
               <ul data-testid={`plugin-issues-${p.id}`} style={{ margin: 0, paddingLeft: 62, fontSize: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {[...errors, ...warnings].map((i, idx) => (
-                  <li key={idx} style={{ color: i.level === 'error' ? 'var(--danger-soft)' : '#e6ce6a' }}>
+                  <li key={idx} style={{ color: i.level === 'error' ? 'var(--danger-soft)' : 'var(--accent)' }}>
                     <AlertTriangle size={11} style={{ verticalAlign: -1, marginRight: 4 }} />
                     <code>{i.field}</code>: {i.message}
                   </li>

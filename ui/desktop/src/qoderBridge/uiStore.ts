@@ -113,7 +113,7 @@ export class QoderUiStore {
   }
 
   public setFlag(name: string, value: boolean): void {
-    let state: Record<string, unknown> = {};
+    let state: Record<string, unknown>;
     try {
       state = JSON.parse(fs.readFileSync(path.join(this.uiDir, 'ui-flags.json'), 'utf8')) as Record<string, unknown>;
     } catch {
@@ -294,6 +294,29 @@ export class QoderUiStore {
     this.workspaces = [item, ...this.workspaces];
     this.saveWorkspaces();
     return item;
+  }
+
+  /** S25-J: rename / recolor / change the icon; the folder itself never changes. */
+  public updateWorkspace(id: string, patch: { name?: unknown; color?: unknown; icon?: unknown }): WorkspaceRecordDto {
+    const ws = this.workspaces.find((w) => w.id === id);
+    if (!ws) throw new Error(`Unknown workspace ${id}`);
+    const next = { ...ws };
+    if (patch.name !== undefined) {
+      const name = String(patch.name).replace(/\s+/g, ' ').trim();
+      if (!name || name.length > 80) throw new Error('A workspace name is 1–80 characters');
+      next.name = name;
+    }
+    if (patch.color !== undefined) {
+      if (typeof patch.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(patch.color)) throw new Error('Color must be #RRGGBB');
+      next.color = patch.color;
+    }
+    if (patch.icon !== undefined) {
+      if (typeof patch.icon !== 'string' || !/^[a-z-]{1,24}$/.test(patch.icon)) throw new Error('Unknown icon');
+      next.icon = patch.icon;
+    }
+    this.workspaces = this.workspaces.map((w) => (w.id === id ? next : w));
+    this.saveWorkspaces();
+    return next;
   }
 
   public removeWorkspace(id: string): boolean {

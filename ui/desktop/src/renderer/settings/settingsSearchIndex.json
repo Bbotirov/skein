@@ -1,0 +1,458 @@
+{
+  "agent": {
+    "i18n": [
+      "s25.engine.down",
+      "s25.engine.missing",
+      "s25.engine.ready",
+      "s25.engine.restart",
+      "s25.engine.restartDesc",
+      "s25.engine.restarting",
+      "s25.engine.restarts",
+      "s25.engine.running",
+      "settings.agent.engineDesc",
+      "settings.agent.engineGoose",
+      "settings.agent.engineTitle",
+      "settings.agent.runtimeTitle",
+      "settings.pages.agent",
+      "subagents.localDelegationNote",
+      "subagents.localDesc",
+      "subagents.localEmpty",
+      "subagents.localTitle"
+    ],
+    "keys": []
+  },
+  "appearance": {
+    "i18n": [
+      "s24i.settingsPages.fluid",
+      "s24i.settingsPages.large",
+      "s24i.settingsPages.medium",
+      "s24i.settingsPages.mono",
+      "s24i.settingsPages.sans",
+      "s24i.settingsPages.serif",
+      "s24i.settingsPages.small",
+      "s24i.settingsPages.standard",
+      "s24i.settingsPages.wide",
+      "settings.appearance.contentWidth",
+      "settings.appearance.contentWidthDesc",
+      "settings.appearance.dark",
+      "settings.appearance.fileIcons",
+      "settings.appearance.fileIconsDesc",
+      "settings.appearance.followTheme",
+      "settings.appearance.fontStyle",
+      "settings.appearance.fontStyleDesc",
+      "settings.appearance.interfaceStyle",
+      "settings.appearance.language",
+      "settings.appearance.languageDesc",
+      "settings.appearance.light",
+      "settings.appearance.terminalTheme",
+      "settings.appearance.terminalThemeDesc",
+      "settings.appearance.textSize",
+      "settings.appearance.textSizeDesc",
+      "settings.appearance.themeMode",
+      "settings.appearance.themeModeDesc",
+      "settings.appearance.title"
+    ],
+    "keys": [
+      "appearance.contentWidth",
+      "appearance.fileIcons",
+      "appearance.fontStyle",
+      "appearance.language",
+      "appearance.terminalTheme",
+      "appearance.textSize",
+      "appearance.theme",
+      "appearance.themeMode",
+      "appearance.themes"
+    ]
+  },
+  "archived": {
+    "i18n": [
+      "archive.confirmDeleteAll",
+      "archive.confirmDeleteOne",
+      "archive.deleteAll",
+      "archive.deleteOne",
+      "archive.deletedAll",
+      "archive.empty",
+      "archive.noMatches",
+      "archive.search",
+      "archive.tabTasks",
+      "settings.pages.archived"
+    ],
+    "keys": []
+  },
+  "codeSecurity": {
+    "i18n": [
+      "s24i.codingAndDevicesPanels.deepScan",
+      "s24i.codingAndDevicesPanels.detectUnsafeExecutionPatternsAnd",
+      "s24i.codingAndDevicesPanels.fastRegexPassForApi",
+      "s24i.codingAndDevicesPanels.free",
+      "s24i.codingAndDevicesPanels.inspectShellExecutionOptionsAnd",
+      "s24i.codingAndDevicesPanels.lightweightScan",
+      "s24i.codingAndDevicesPanels.scanningTiers",
+      "s24i.codingAndDevicesPanels.staticCheck",
+      "s24i.misc.runScan",
+      "s24i.misc.scanDone",
+      "s24i.misc.scanPickFolder",
+      "s24i.misc.scanning",
+      "settings.pages.codeSecurity"
+    ],
+    "keys": [
+      "security.scan"
+    ]
+  },
+  "computerUse": {
+    "i18n": [
+      "s24i.computerUseSettingsPanel.browser",
+      "s24i.computerUseSettingsPanel.computerUse",
+      "s24i.computerUseSettingsPanel.computerUse2",
+      "s24i.computerUseSettingsPanel.enableComputerUse",
+      "s24i.computerUseSettingsPanel.localChromeExtensionNativeMessaging",
+      "s24i.computerUseSettingsPanel.windowsNativeHelper",
+      "s24i.misc.cuError",
+      "s24i.misc.cuOnline",
+      "s24i.misc.cuReady",
+      "s24i.misc.cuUnavailable",
+      "s24i.misc.no",
+      "s24i.misc.yes"
+    ],
+    "keys": [
+      "computerUse.browser",
+      "computerUse.enabled"
+    ]
+  },
+  "desktopPet": {
+    "i18n": [
+      "s24i.desktopPetSettingsPanel.chatBubbleWidth",
+      "s24i.desktopPetSettingsPanel.onDesktop",
+      "s24i.desktopPetSettingsPanel.petSize",
+      "s24i.desktopPetSettingsPanel.showFloatingPet",
+      "settings.pages.desktopPet"
+    ],
+    "keys": [
+      "desktopPet.activityWidth",
+      "desktopPet.enabled",
+      "desktopPet.sizePercent"
+    ]
+  },
+  "extensionManagement": {
+    "i18n": [
+      "settings.pages.extensionManagement"
+    ],
+    "keys": []
+  },
+  "general": {
+    "i18n": [
+      "settings.general.always",
+      "settings.general.automationResult",
+      "settings.general.automationResultDesc",
+      "settings.general.dataLocation",
+      "settings.general.dataSharing",
+      "settings.general.dataSharingDesc",
+      "settings.general.goalLimit",
+      "settings.general.goalLimitDesc",
+      "settings.general.localData",
+      "settings.general.minimizeToTray",
+      "settings.general.never",
+      "settings.general.newTaskFileLocation",
+      "settings.general.notifications",
+      "settings.general.onWindowClose",
+      "settings.general.onlyWhenUnfocused",
+      "settings.general.openFolder",
+      "settings.general.permissionRequest",
+      "settings.general.permissionRequestDesc",
+      "settings.general.privacy",
+      "settings.general.quitApp",
+      "settings.general.title",
+      "settings.general.turnCompletion",
+      "settings.general.turnCompletionDesc",
+      "settings.general.waitingForAnswer",
+      "settings.general.waitingForAnswerDesc"
+    ],
+    "keys": [
+      "general.localData",
+      "general.newTaskFileLocation",
+      "general.notifications",
+      "general.tray"
+    ]
+  },
+  "git": {
+    "i18n": [
+      "s24i.codingAndDevicesPanels.branchPrefix",
+      "s24i.codingAndDevicesPanels.customCommitInstructions",
+      "s24i.codingAndDevicesPanels.repositoryStatus",
+      "s24i.codingAndDevicesPanels.sentToTheAgentWith",
+      "s24i.codingAndDevicesPanels.useConventionalCommitsFeatFix",
+      "settings.pages.git"
+    ],
+    "keys": [
+      "git.branchPrefix",
+      "git.commitInstructions"
+    ]
+  },
+  "hooks": {
+    "i18n": [
+      "hooks.test",
+      "hooks.testFailed",
+      "hooks.testOk",
+      "hooks.testing",
+      "settings.pages.hooks"
+    ],
+    "keys": []
+  },
+  "keyboardShortcuts": {
+    "i18n": [
+      "s24i.misc.shortcutSet",
+      "s24i.misc.shortcutsReset",
+      "s24i.voiceAndAttentionPanels.searchShortcutsByCommandOr",
+      "settings.pages.keyboardShortcuts"
+    ],
+    "keys": []
+  },
+  "memory": {
+    "i18n": [
+      "settings.pages.memory"
+    ],
+    "keys": [
+      "memory.backup"
+    ]
+  },
+  "models": {
+    "i18n": [
+      "settings.models.addModel",
+      "settings.models.defaultBadge",
+      "settings.models.deleteProvider",
+      "settings.models.deleteProviderConfirm",
+      "settings.models.edit",
+      "settings.models.emptyCta",
+      "settings.models.emptyDesc",
+      "settings.models.emptyTitle",
+      "settings.models.keyFromEnv",
+      "settings.models.makeDefault",
+      "settings.models.noKeyBadge",
+      "settings.models.subtitle",
+      "settings.models.test",
+      "settings.models.title"
+    ],
+    "keys": [
+      "model.customModels",
+      "model.defaultModelId"
+    ]
+  },
+  "myAttention": {
+    "i18n": [
+      "s24i.voiceAndAttentionPanels.clearArchivedHistory",
+      "s24i.voiceAndAttentionPanels.collectTasksAwaitingUserDecisions",
+      "s24i.voiceAndAttentionPanels.displayLiveAttentionBannersInside",
+      "s24i.voiceAndAttentionPanels.enableMyAttention",
+      "s24i.voiceAndAttentionPanels.groupActionableTasksThatRequire",
+      "s24i.voiceAndAttentionPanels.highlightWaitingCountInSidebar",
+      "s24i.voiceAndAttentionPanels.inAppNotifications",
+      "s24i.voiceAndAttentionPanels.localHistory",
+      "s24i.voiceAndAttentionPanels.myNotificationsStream",
+      "s24i.voiceAndAttentionPanels.myTasksSection",
+      "s24i.voiceAndAttentionPanels.removeArchivedTaskEntriesFrom",
+      "s24i.voiceAndAttentionPanels.sessionStorageOverview",
+      "s24i.voiceAndAttentionPanels.showUnreadBadge",
+      "s24i.voiceAndAttentionPanels.trackBackgroundCompletionsAndAgent",
+      "settings.pages.myAttention"
+    ],
+    "keys": [
+      "myAttention.enabled",
+      "myAttention.inAppNotifications",
+      "myAttention.myNotifications",
+      "myAttention.myTasks",
+      "myAttention.showBadge"
+    ]
+  },
+  "network": {
+    "i18n": [
+      "s25.engine.restart",
+      "s25.webSearch.auto",
+      "s25.webSearch.duckduckgo",
+      "s25.webSearch.keyDesc",
+      "s25.webSearch.noVault",
+      "s25.webSearch.notSet",
+      "s25.webSearch.placeholder",
+      "s25.webSearch.provider",
+      "s25.webSearch.providerDesc",
+      "s25.webSearch.removeKey",
+      "s25.webSearch.removedToast",
+      "s25.webSearch.restartNeeded",
+      "s25.webSearch.saveKey",
+      "s25.webSearch.savedToast",
+      "s25.webSearch.stored",
+      "s25.webSearch.test",
+      "s25.webSearch.testFail",
+      "s25.webSearch.testOk",
+      "s25.webSearch.testing",
+      "s25.webSearch.title",
+      "settings.images.auto",
+      "settings.images.baseUrl",
+      "settings.images.baseUrlDesc",
+      "settings.images.genProvider",
+      "settings.images.genProviderDesc",
+      "settings.images.model",
+      "settings.images.modelDesc",
+      "settings.images.off",
+      "settings.images.searchProvider",
+      "settings.images.searchProviderDesc",
+      "settings.images.title",
+      "settings.pages.network"
+    ],
+    "keys": [
+      "media.imageGen",
+      "media.imageSearch",
+      "network.proxy"
+    ]
+  },
+  "permissions": {
+    "i18n": [
+      "s24.permissions.add",
+      "s24.permissions.auditCleared",
+      "s24.permissions.auditEmpty",
+      "s24.permissions.auditTitle",
+      "s24.permissions.badTimeout",
+      "s24.permissions.badTool",
+      "s24.permissions.clearAudit",
+      "s24.permissions.clearAuditBody",
+      "s24.permissions.clearAuditTitle",
+      "s24.permissions.colOutcome",
+      "s24.permissions.colReason",
+      "s24.permissions.colTime",
+      "s24.permissions.colTool",
+      "s24.permissions.defaultPreset",
+      "s24.permissions.defaultPresetDesc",
+      "s24.permissions.defaultsTitle",
+      "s24.permissions.fullAccessBody",
+      "s24.permissions.fullAccessConfirm",
+      "s24.permissions.fullAccessTitle",
+      "s24.permissions.loading",
+      "s24.permissions.policiesDesc",
+      "s24.permissions.policiesEmpty",
+      "s24.permissions.policiesTitle",
+      "s24.permissions.policy",
+      "s24.permissions.refresh",
+      "s24.permissions.remove",
+      "s24.permissions.saved",
+      "s24.permissions.timeout",
+      "s24.permissions.timeoutDesc",
+      "s24.permissions.toolPlaceholder"
+    ],
+    "keys": [
+      "permissions.approvalTimeoutSec",
+      "permissions.defaultPreset",
+      "permissions.toolPolicies"
+    ]
+  },
+  "profile": {
+    "i18n": [
+      "s24.profile.avatar",
+      "s24.profile.avatarDesc",
+      "s24.profile.badge",
+      "s24.profile.local",
+      "s24.profile.name",
+      "s24.profile.nameDesc",
+      "s24.profile.reset",
+      "s24.profile.resetDesc",
+      "s24.profile.stored",
+      "s24.profile.you",
+      "settings.pages.profile"
+    ],
+    "keys": [
+      "profile.avatarId",
+      "profile.displayName"
+    ]
+  },
+  "taskRuntime": {
+    "i18n": [
+      "s24i.taskRuntimeSettingsPanel.animationStyle",
+      "s24i.taskRuntimeSettingsPanel.block",
+      "s24i.taskRuntimeSettingsPanel.collapseMultiStepFileReads",
+      "s24i.taskRuntimeSettingsPanel.compactToolCards",
+      "s24i.taskRuntimeSettingsPanel.controlCompactToolCardsTimestamps",
+      "s24i.taskRuntimeSettingsPanel.controlWhatHappensWhenSubmitting",
+      "s24i.taskRuntimeSettingsPanel.conversationDisplay",
+      "s24i.taskRuntimeSettingsPanel.displayHhMmTimeNext",
+      "s24i.taskRuntimeSettingsPanel.displayModeForTheRight",
+      "s24i.taskRuntimeSettingsPanel.displayPerTurnInputOutput",
+      "s24i.taskRuntimeSettingsPanel.feedSectionsVisibility",
+      "s24i.taskRuntimeSettingsPanel.fixDockedRight",
+      "s24i.taskRuntimeSettingsPanel.floatingPanel",
+      "s24i.taskRuntimeSettingsPanel.inputWhileRunning",
+      "s24i.taskRuntimeSettingsPanel.interrupt",
+      "s24i.taskRuntimeSettingsPanel.mainComposer",
+      "s24i.taskRuntimeSettingsPanel.matrixGridSoftPulseClassic",
+      "s24i.taskRuntimeSettingsPanel.noneMinimal",
+      "s24i.taskRuntimeSettingsPanel.off",
+      "s24i.taskRuntimeSettingsPanel.pulseRing",
+      "s24i.taskRuntimeSettingsPanel.queue",
+      "s24i.taskRuntimeSettingsPanel.showOrHideEachSection",
+      "s24i.taskRuntimeSettingsPanel.showTimestamps",
+      "s24i.taskRuntimeSettingsPanel.showTokenUsage",
+      "s24i.taskRuntimeSettingsPanel.taskFeed",
+      "s24i.taskRuntimeSettingsPanel.taskMonitorMode",
+      "s24i.taskRuntimeSettingsPanel.thinkingStatus",
+      "s24i.taskRuntimeSettingsPanel.threeDots",
+      "s24i.taskRuntimeSettingsPanel.visualIndicatorShownWhileThe",
+      "s25.taskRuntime.toolTimeout",
+      "s25.taskRuntime.toolTimeoutDesc",
+      "settings.pages.taskRuntime"
+    ],
+    "keys": [
+      "taskRuntime.conversationDisplay",
+      "taskRuntime.feed",
+      "taskRuntime.inputWhileRunning",
+      "taskRuntime.taskMonitor",
+      "taskRuntime.thinkingStatus",
+      "taskRuntime.toolTimeoutSec"
+    ]
+  },
+  "usage": {
+    "i18n": [
+      "s24i.usageSettingsPanel.allModels",
+      "s24i.usageSettingsPanel.byDay",
+      "s24i.usageSettingsPanel.byModel",
+      "s24i.usageSettingsPanel.byTask",
+      "s24i.usageSettingsPanel.model",
+      "s24i.usageSettingsPanel.range",
+      "s25.usage.cost",
+      "s25.usage.costHint",
+      "s25.usage.costPartial",
+      "s25.usage.inputTokens",
+      "s25.usage.modelTime",
+      "s25.usage.noModels",
+      "s25.usage.outputTokens",
+      "s25.usage.prices",
+      "s25.usage.storedIn",
+      "s25.usage.turns",
+      "settings.pages.usage"
+    ],
+    "keys": []
+  },
+  "workspaceIndex": {
+    "i18n": [
+      "s24i.codingAndDevicesPanels.enableLocalWorkspaceIndex",
+      "s24i.codingAndDevicesPanels.maintainAFastLocalSymbol",
+      "settings.pages.workspaceIndex"
+    ],
+    "keys": [
+      "workspaceIndex.enabled"
+    ]
+  },
+  "worktrees": {
+    "i18n": [
+      "s24i.codingAndDevicesPanels.autoDeleteIdleWorktrees",
+      "s24i.codingAndDevicesPanels.detectedGitWorktrees",
+      "s24i.codingAndDevicesPanels.ensureNewlyBranchedWorktreesStart",
+      "s24i.codingAndDevicesPanels.fetchUpstreamBeforeCreatingWorktrees",
+      "s24i.codingAndDevicesPanels.maximumTrackedWorktreesPerRepository",
+      "s24i.codingAndDevicesPanels.pruneEphemeralTaskWorktreesWhen",
+      "s24i.codingAndDevicesPanels.worktreeLimit",
+      "settings.pages.worktrees"
+    ],
+    "keys": [
+      "worktrees.autoDelete",
+      "worktrees.fetchUpstream",
+      "worktrees.limit"
+    ]
+  }
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, HelpCircle, X } from 'lucide-react';
 import { useSessionStore } from '../../store/sessionStore';
+import { ModalShell } from '../ui/Modal';
 
 export const AskUserModal: React.FC = () => {
   const { t } = useTranslation();
@@ -15,18 +16,6 @@ export const AskUserModal: React.FC = () => {
     setSelectedOptions([]);
     setCustomText('');
   }, [pending?.requestId]);
-
-  useEffect(() => {
-    if (!pending) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        void respondAskUser({ cancelled: true, selectedOptions: [] });
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pending, respondAskUser]);
 
   if (!pending) return null;
 
@@ -60,19 +49,14 @@ export const AskUserModal: React.FC = () => {
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      data-testid="ask-user-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label={pending.header || t('dialogs.askUserTitle')}
+    <ModalShell
+      testId="ask-user-modal"
+      label={pending.header || t('dialogs.askUserTitle')}
+      onClose={handleCancel}
+      dismissOnBackdrop={false}
+      style={{ width: 520, maxWidth: '92vw', padding: 0 }}
     >
-      <form
-        className="modal-card"
-        style={{ width: 520, maxWidth: '92vw', padding: 0 }}
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <form onSubmit={handleSubmit}>
         <div
           style={{
             display: 'flex',
@@ -227,6 +211,6 @@ export const AskUserModal: React.FC = () => {
           </button>
         </div>
       </form>
-    </div>
+    </ModalShell>
   );
 };

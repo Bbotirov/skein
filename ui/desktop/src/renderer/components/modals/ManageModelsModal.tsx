@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ModalShell } from '../ui/Modal';
 import { X, Info, Boxes, Plus, HelpCircle } from 'lucide-react';
 import { EFFORT_LABELS, normalizeContextWindow, type ModelDescriptor } from '../../../shared/models';
 import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
@@ -9,6 +10,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { ModelBrandIcon } from '../ModelBrandIcon';
 import { Toggle } from '../Toggle';
 import { ContextWindowField } from './ContextWindowField';
+import { Select } from '../ui/Select';
 
 export const ManageModelsModal: React.FC = () => {
   const { t } = useTranslation();
@@ -120,12 +122,12 @@ export const ManageModelsModal: React.FC = () => {
   const activeRows = customDescriptors;
 
   return (
-    <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-      <div
-        className="modal-card"
-        style={{ width: 780, maxWidth: '94vw', maxHeight: '84vh', background: 'var(--bg-modal-outer)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalShell
+      label={t('composer.manageModels')}
+      testId="manage-models-modal"
+      style={{ width: 780, maxWidth: '94vw', maxHeight: '84vh', background: 'var(--bg-modal-outer)' }}
+      onClose={() => setOpenModal('none')}
+    >
         {/* Top Tabs Header */}
         <div
           style={{
@@ -181,7 +183,7 @@ export const ManageModelsModal: React.FC = () => {
               {settings.model.customModels.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('s24.models.defaultEngine')}</div>
               ) : (
-                <select
+                <Select
                   id="manage-models-default-select"
                   className="qv-select"
                   data-testid="manage-models-default-select"
@@ -193,7 +195,7 @@ export const ManageModelsModal: React.FC = () => {
                       {cm.label || cm.model}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s24.models.defaultModelHint')}</div>
             </div>
@@ -337,7 +339,7 @@ export const ManageModelsModal: React.FC = () => {
 
                       <td style={{ padding: '12px 6px' }}>
                         {cap.thinking && row.thinking ? (
-                          <select
+                          <Select
                             className="qv-select"
                             style={{
                               height: 28,
@@ -363,7 +365,7 @@ export const ManageModelsModal: React.FC = () => {
                                 {EFFORT_LABELS[eff]}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         ) : (
                           <span style={{ color: 'var(--text-faint)' }}>-</span>
                         )}
@@ -435,7 +437,6 @@ export const ManageModelsModal: React.FC = () => {
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

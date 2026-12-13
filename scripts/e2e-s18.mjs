@@ -41,6 +41,15 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** S25-J: under 1500 px Share / Fork / Preview live in the task header's "⋯" menu (same test ids). */
+async function clickHeaderAction(page, testId) {
+  const direct = page.locator(`[data-testid="${testId}"]`).first();
+  if (!(await direct.isVisible().catch(() => false))) {
+    await page.locator('[data-testid="task-header-overflow"]').click();
+  }
+  await page.locator(`[data-testid="${testId}"]`).first().click();
+}
+
 async function poll(fn, { timeoutMs = 30000, intervalMs = 150, label = 'condition' } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastErr = null;
@@ -754,7 +763,7 @@ async function scenarioShare(ctx) {
   ctx.shareTaskId = await activeTaskId(page);
   const outDir = path.join(TMP_ROOT, 'exports');
   fs.mkdirSync(outDir, { recursive: true });
-  await page.locator('[data-testid="task-share-btn"]').click();
+  await clickHeaderAction(page, 'task-share-btn');
   const dialog = page.locator('[data-testid="share-dialog"]');
   await dialog.waitFor({ state: 'visible', timeout: 5000 });
   const saved = {};
@@ -795,7 +804,7 @@ async function scenarioShare(ctx) {
   assert.ok(calls.opened.some((p) => path.resolve(p) === path.resolve(outDir)), 'Open folder after saving opened the export folder');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached', timeout: 3000 });
-  await page.locator('[data-testid="task-share-btn"]').click();
+  await clickHeaderAction(page, 'task-share-btn');
   await dialog.waitFor({ state: 'visible', timeout: 3000 });
   await page.mouse.click(8, 400);
   await dialog.waitFor({ state: 'detached', timeout: 3000 });

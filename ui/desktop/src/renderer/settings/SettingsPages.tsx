@@ -47,6 +47,7 @@ import {
   WorkspaceIndexSettingsPanel,
   WorktreesSettingsPanel,
 } from './CodingAndDevicesPanels';
+import { Select } from '../components/ui/Select';
 
 const ThemePreviewCard: React.FC<{
   theme: ThemeName;
@@ -146,7 +147,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               title={t('settings.general.turnCompletion')}
               desc={t('settings.general.turnCompletionDesc')}
             >
-              <select
+              <Select
                 className="qv-select"
                 value={g.notifications.turnCompletion}
                 onChange={(e) => void update({ general: { notifications: { turnCompletion: e.target.value } } })}
@@ -154,7 +155,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                 <option value="onlyWhenUnfocused">{t('settings.general.onlyWhenUnfocused')}</option>
                 <option value="always">{t('settings.general.always')}</option>
                 <option value="never">{t('settings.general.never')}</option>
-              </select>
+              </Select>
             </SettingRow>
             <SettingRow
               icon={<ShieldCheck size={14} />}
@@ -245,14 +246,14 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               </button>
             </SettingRow>
             <SettingRow title={t('settings.general.onWindowClose')} last>
-              <select
+              <Select
                 className="qv-select"
                 value={g.tray.onWindowClose}
                 onChange={(e) => void update({ general: { tray: { onWindowClose: e.target.value } } })}
               >
                 <option value="quit">{t('settings.general.quitApp')}</option>
                 <option value="minimizeToTray">{t('settings.general.minimizeToTray')}</option>
-              </select>
+              </Select>
             </SettingRow>
           </div>
         </div>
@@ -302,7 +303,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
           </div>
 
           <SettingRow title={t('settings.appearance.terminalTheme')} desc={t('settings.appearance.terminalThemeDesc')}>
-            <select
+            <Select
               className="qv-select"
               value={a.terminalTheme}
               onChange={(e) => void update({ appearance: { terminalTheme: e.target.value } })}
@@ -310,22 +311,22 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               <option value="follow">{t('settings.appearance.followTheme')}</option>
               <option value="dark">{t('settings.appearance.dark')}</option>
               <option value="light">{t('settings.appearance.light')}</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <SettingRow title={t('settings.appearance.language')} desc={t('settings.appearance.languageDesc')}>
-            <select
+            <Select
               className="qv-select"
               value={a.language}
               onChange={(e) => void update({ appearance: { language: e.target.value as AppLanguage } })}
             >
               <option value="en">English</option>
               <option value="ru">Русский</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <SettingRow title={t('settings.appearance.fontStyle')} desc={t('settings.appearance.fontStyleDesc')}>
-            <select
+            <Select
               className="qv-select"
               value={a.fontStyle}
               onChange={(e) => void update({ appearance: { fontStyle: e.target.value } })}
@@ -333,11 +334,11 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               <option value="sans">{t('s24i.settingsPages.sans')}</option>
               <option value="serif">{t('s24i.settingsPages.serif')}</option>
               <option value="mono">{t('s24i.settingsPages.mono')}</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <SettingRow title={t('settings.appearance.textSize')} desc={t('settings.appearance.textSizeDesc')}>
-            <select
+            <Select
               className="qv-select"
               value={a.textSize}
               onChange={(e) => void update({ appearance: { textSize: e.target.value } })}
@@ -345,11 +346,11 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               <option value="small">{t('s24i.settingsPages.small')}</option>
               <option value="medium">{t('s24i.settingsPages.medium')}</option>
               <option value="large">{t('s24i.settingsPages.large')}</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <SettingRow title={t('settings.appearance.contentWidth')} desc={t('settings.appearance.contentWidthDesc')}>
-            <select
+            <Select
               className="qv-select"
               value={a.contentWidth}
               onChange={(e) => void update({ appearance: { contentWidth: e.target.value } })}
@@ -357,18 +358,18 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               <option value="standard">{t('s24i.settingsPages.standard')}</option>
               <option value="wide">{t('s24i.settingsPages.wide')}</option>
               <option value="fluid">{t('s24i.settingsPages.fluid')}</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <SettingRow title={t('settings.appearance.fileIcons')} desc={t('settings.appearance.fileIconsDesc')} last>
-            <select
+            <Select
               className="qv-select"
               value={a.fileIcons}
               onChange={(e) => void update({ appearance: { fileIcons: e.target.value } })}
             >
               <option value="qoder">Qoder</option>
               <option value="seti">Seti</option>
-            </select>
+            </Select>
           </SettingRow>
         </div>
       </div>

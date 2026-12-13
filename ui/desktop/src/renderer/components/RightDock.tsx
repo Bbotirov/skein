@@ -8,13 +8,14 @@ import {
   Eye,
   Feather,
   X,
+  PanelRight,
 } from 'lucide-react';
 import { usePreviewStore } from '../store/previewStore';
 import { PreviewPanel } from './dock/PreviewPanel';
 import type { McpServerStatus } from '../../shared/mcp';
 import type { FeedSectionKey } from '../../shared/settings';
 import type { TranscriptMessage } from '../../shared/chat';
-import { useAppStore } from '../store/appStore';
+import { RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../store/subagentStore';
@@ -56,7 +57,7 @@ function useNow(active: boolean): number {
   return now;
 }
 
-export const RIGHT_DOCK_MIN_WIDTH = 1400;
+export { RIGHT_DOCK_MIN_WIDTH };
 
 /** Narrow window: the dock is hidden, the recap stays reachable as an icon with the summary as its tooltip. */
 function CollapsedRecap({ recap, goal }: { recap: TaskRecap; goal: TaskGoal | null }) {
@@ -129,6 +130,19 @@ export const RightDock: React.FC = () => {
   const expandedProcessId = useAppStore((s) => s.rightDockExpandedProcessId);
   const setExpandedProcessId = useAppStore((s) => s.setRightDockExpandedProcessId);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
+  const drawerOpen = useAppStore((s) => s.rightDockDrawerOpen);
+  const setDrawerOpen = useAppStore((s) => s.setRightDockDrawerOpen);
+  const narrow = windowWidth < RIGHT_DOCK_MIN_WIDTH;
+  const drawer = narrow && drawerOpen;
+  useEffect(() => {
+    if (!drawer) return undefined;
+    document.querySelector<HTMLElement>('[data-testid="right-dock-drawer-close"]')?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawer, setDrawerOpen]);
 
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const backgroundProcesses = useSessionStore((s) => s.backgroundProcesses);
@@ -200,8 +214,23 @@ export const RightDock: React.FC = () => {
   if (!rightDockOpen || taskRuntime.taskMonitor.mode === 'off') {
     return null;
   }
-  if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
-    return recapShown && recap ? <CollapsedRecap recap={recap} goal={goal ?? null} /> : null;
+  if (narrow && !drawerOpen) {
+    return (
+      <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+        <button
+          type="button"
+          className="titlebar-icon-btn"
+          data-testid="right-dock-drawer-btn"
+          aria-expanded={false}
+          aria-label={t('s25.dock.openDrawer')}
+          title={t('s25.dock.openDrawer')}
+          onClick={() => setDrawerOpen(true)}
+        >
+          <PanelRight size={15} />
+        </button>
+        {recapShown && recap ? <CollapsedRecap recap={recap} goal={goal ?? null} /> : null}
+      </div>
+    );
   }
 
   const toggleSection = (key: string) => {
@@ -224,10 +253,36 @@ export const RightDock: React.FC = () => {
     killBackgroundProcess(id);
   };
 
+  const drawerProps = drawer
+    ? {
+        'data-drawer': 'true',
+        role: 'dialog',
+        'aria-label': t('s25.dock.drawer'),
+      }
+    : {};
+  const drawerStyle: React.CSSProperties = drawer
+    ? { position: 'fixed', top: 44, right: 0, bottom: 0, zIndex: 60, background: 'var(--bg-container)', borderLeft: '1px solid var(--border-subtle)', boxShadow: '-12px 0 32px rgba(0, 0, 0, 0.35)' }
+    : {};
+  const drawerClose = drawer ? (
+    <button
+      type="button"
+      className="titlebar-icon-btn"
+      data-testid="right-dock-drawer-close"
+      aria-label={t('s25.dock.closeDrawer')}
+      title={t('s25.dock.closeDrawer')}
+      style={{ alignSelf: 'flex-end', flexShrink: 0 }}
+      onClick={() => setDrawerOpen(false)}
+    >
+      <X size={15} />
+    </button>
+  ) : null;
+
   if (expandedProcess) {
     return (
       <aside
+        {...drawerProps}
         style={{
+          ...drawerStyle,
           width: 360,
           borderLeft: '1px solid var(--border-subtle)',
           background: 'var(--bg-container)',
@@ -323,8 +378,10 @@ export const RightDock: React.FC = () => {
     <aside
       data-testid="right-dock"
       data-monitor-mode={taskRuntime.taskMonitor.mode}
+      {...drawerProps}
       style={{
-        width: 234,
+        ...drawerStyle,
+        width: drawer ? 300 : 234,
         boxShadow:
           taskRuntime.taskMonitor.mode === 'floating' ? '-8px 0 24px rgba(0, 0, 0, 0.28)' : undefined,
         padding: '10px 16px 14px',
@@ -335,6 +392,7 @@ export const RightDock: React.FC = () => {
         flexShrink: 0,
       }}
     >
+      {drawerClose}
       {recapShown && recap && (
         <RecapSection recap={recap} goal={goal} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />
       )}

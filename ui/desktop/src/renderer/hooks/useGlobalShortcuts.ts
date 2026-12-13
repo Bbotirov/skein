@@ -65,11 +65,6 @@ export function useGlobalShortcuts(): void {
         store.navigate('new-task');
         return;
       }
-      if (matches('task.newWindow', 'Ctrl+Shift+N')) {
-        e.preventDefault();
-        void window.qoder.window.newWindow();
-        return;
-      }
       if (matches('nav.sidebar', 'Ctrl+B')) {
         e.preventDefault();
         store.toggleLeftSidebar();

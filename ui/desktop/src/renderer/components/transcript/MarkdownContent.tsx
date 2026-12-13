@@ -6,6 +6,9 @@ import { Check, Copy, FileCode2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useAppStore } from '../../store/appStore';
+import { usePreviewStore } from '../../store/previewStore';
+import { useSessionStore } from '../../store/sessionStore';
+import { parseFileRef, resolveFileRef } from '../../../shared/fileRef';
 import { getShikiHighlighter, normalizeLanguage } from './shikiSingleton';
 
 /** S20-H: while a message streams, a block is highlighted only after its code stops changing for this long. */
@@ -390,9 +393,18 @@ const MarkdownContentImpl: React.FC<{ content: string; streaming?: boolean }> = 
     [content],
   );
 
+  // S25-J: `src/a.ts:12` opens in Preview at that line (inside the task folder); without a task it is copied.
   const handleFileRefClick = (ref: string) => {
-    void navigator.clipboard.writeText(ref);
-    pushToast(`Copied path reference: ${ref}`);
+    const st = useSessionStore.getState();
+    const task = st.tasks.find((x) => x.id === st.activeTaskId);
+    const parsed = parseFileRef(ref);
+    const abs = parsed && task?.cwd ? resolveFileRef(task.cwd, parsed.path) : null;
+    if (!abs || !task) {
+      void navigator.clipboard.writeText(ref);
+      pushToast(`Copied path reference: ${ref}`);
+      return;
+    }
+    void usePreviewStore.getState().openPreview(abs, task.id, parsed?.line);
   };
 
   return (

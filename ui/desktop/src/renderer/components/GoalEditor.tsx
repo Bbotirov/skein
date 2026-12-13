@@ -5,6 +5,7 @@ import { formatGoalProgress, type GoalLimitKind } from '../../shared/goal';
 import { useGoalLoop, useGoalStore, useTaskGoal } from '../store/goalStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
+import { Select } from './ui/Select';
 
 interface GoalChipProps {
   taskId: string;
@@ -135,9 +136,9 @@ export const GoalEditor: React.FC<GoalEditorProps> = ({ taskId, onClose }) => {
       />
       <div className="goal-editor-row">
         <label htmlFor="goal-limit-kind">{t('goal.limit')}</label>
-        <select
+        <Select
           id="goal-limit-kind"
-          className="qv-input"
+          className="qv-select"
           data-testid="goal-editor-kind"
           value={kind}
           onChange={(e) => setKind(e.target.value as 'none' | GoalLimitKind)}
@@ -145,7 +146,7 @@ export const GoalEditor: React.FC<GoalEditorProps> = ({ taskId, onClose }) => {
           <option value="none">{t('goal.noLimit')}</option>
           <option value="turns">{t('goal.turns')}</option>
           <option value="tokens">{t('goal.tokens')}</option>
-        </select>
+        </Select>
         {kind !== 'none' && (
           <input
             className="qv-input"

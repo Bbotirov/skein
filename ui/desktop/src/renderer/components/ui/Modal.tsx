@@ -31,8 +31,8 @@ type Props = {
  * S24-J: the one modal primitive. Portal to <body>, role=dialog + aria-modal, focus trap, Esc, the app root made
  * inert while open, focus returned to the opener on close.
  */
-export function Modal({ open, onClose, label, title, children, footer, width = 'md', testId, initialFocusRef, tone = 'default', zLayer = 'modal' }: Props) {
-  const ref = useRef<HTMLDivElement>(null);
+/** Focus trap, Esc, inert app root and focus return shared by every modal surface. */
+export function useModalBehavior(open: boolean, ref: React.RefObject<HTMLElement | null>, onClose: () => void, initialFocusRef?: React.RefObject<HTMLElement | null>): void {
   const id = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -80,9 +80,53 @@ export function Modal({ open, onClose, label, title, children, footer, width = '
       const i = stack.lastIndexOf(id);
       if (i >= 0) stack.splice(i, 1);
       if (root && !wasInert && stack.length === 0) root.removeAttribute('inert');
-      if (opener && document.contains(opener)) opener.focus();
+      // Return focus to the opener unless an action already moved it somewhere else in the app.
+      const now = document.activeElement;
+      const focusLeftModal = Boolean(now && now !== document.body && document.contains(now));
+      if (opener && document.contains(opener) && !focusLeftModal) opener.focus();
     };
-  }, [open, id, initialFocusRef]);
+  }, [open, id, ref, initialFocusRef]);
+}
+
+type ShellProps = {
+  open?: boolean;
+  onClose: () => void;
+  label: string;
+  children: React.ReactNode;
+  role?: 'dialog' | 'alertdialog';
+  testId?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  backdropStyle?: React.CSSProperties;
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
+  cardRef?: React.RefObject<HTMLDivElement | null>;
+  /** A click on the backdrop closes it (off for dialogs that need an explicit answer). */
+  dismissOnBackdrop?: boolean;
+};
+
+/**
+ * S25-J: the same behaviour as Modal for surfaces that keep their own card layout (palette, model dialogs, share,
+ * ask-user, file-access risk): portal, role=dialog + aria-modal, focus trap, Esc, inert root, focus return.
+ */
+export function ModalShell({ open = true, onClose, label, children, role = 'dialog', testId, className = 'modal-card', style, backdropStyle, initialFocusRef, cardRef, dismissOnBackdrop = true }: ShellProps) {
+  const ownRef = useRef<HTMLDivElement>(null);
+  const ref = cardRef ?? ownRef;
+  useModalBehavior(open, ref, onClose, initialFocusRef);
+  if (!open) return null;
+  return createPortal(
+    <div className="modal-backdrop" style={backdropStyle} onMouseDown={(e) => dismissOnBackdrop && e.target === e.currentTarget && onClose()}>
+      <div ref={ref} className={className} role={role} aria-modal="true" aria-label={label} tabIndex={-1} data-testid={testId} style={style}>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export function Modal({ open, onClose, label, title, children, footer, width = 'md', testId, initialFocusRef, tone = 'default', zLayer = 'modal' }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useModalBehavior(open, ref, onClose, initialFocusRef);
 
   if (!open) return null;
   const headingId = `${id}-title`;

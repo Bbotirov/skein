@@ -15,6 +15,8 @@ import { useSessionStore, type TaskItem } from '../store/sessionStore';
 import { handleWorkspaceFolderDrop } from '../utils/dndFiles';
 import { LeftRail } from './LeftRail';
 import { TaskContextMenu } from './TaskContextMenu';
+import { WorkspaceMenu } from './WorkspaceMenu';
+import { confirmDialog } from './ui/ConfirmDialog';
 
 export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
@@ -36,6 +38,12 @@ export const Sidebar: React.FC = () => {
   const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
 
   const [menuState, setMenuState] = useState<{ task: TaskItem; left: number; top: number } | null>(null);
+  const [wsMenu, setWsMenu] = useState<{ id: string; left: number; top: number } | null>(null);
+  const [wsRenamingId, setWsRenamingId] = useState<string | null>(null);
+  const [wsRenameText, setWsRenameText] = useState('');
+  const updateWorkspace = useSessionStore((s) => s.updateWorkspace);
+  const removeWorkspace = useSessionStore((s) => s.removeWorkspace);
+  const pushToast = useAppStore((s) => s.pushToast);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [wsDragOver, setWsDragOver] = useState(false);
@@ -66,6 +74,24 @@ export const Sidebar: React.FC = () => {
     !leftSidebarCollapsed &&
     windowWidth >= 1100 &&
     (activeView === 'new-task' || activeView === 'chat' || activeView === 'automations');
+
+  const commitWsRename = async (id: string) => {
+    const name = wsRenameText.trim();
+    setWsRenamingId(null);
+    const ws = workspaces.find((w) => w.id === id);
+    if (!ws || !name || name === ws.name) return;
+    try {
+      await updateWorkspace(id, { name });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
+    }
+  };
+
+  const openTask = (taskId: string) => {
+    setActiveTaskId(taskId);
+    toggleUnreadTask(taskId, false);
+    navigate('chat', { taskId });
+  };
 
   const handleDragStart = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -249,21 +275,78 @@ export const Sidebar: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 4 }}>
                 {workspaces.map((ws) => {
                   const selected = activeWorkspaceId === ws.id;
+                  const renamingWs = wsRenamingId === ws.id;
                   return (
-                    <button
+                    <div
                       key={ws.id}
-                      type="button"
                       className="task-row"
+                      data-testid={`sidebar-workspace-${ws.id}`}
                       data-active={selected && activeView === 'new-task'}
-                      onClick={() => setActiveWorkspaceId(selected ? null : ws.id)}
+                      role={renamingWs ? undefined : 'button'}
+                      tabIndex={renamingWs ? -1 : 0}
+                      aria-pressed={selected}
+                      onClick={() => !renamingWs && setActiveWorkspaceId(selected ? null : ws.id)}
+                      onKeyDown={(e) => {
+                        if (renamingWs || e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveWorkspaceId(selected ? null : ws.id);
+                        } else if (e.key === 'F2') {
+                          e.preventDefault();
+                          setWsRenamingId(ws.id);
+                          setWsRenameText(ws.name);
+                        } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                          e.preventDefault();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setWsMenu({ id: ws.id, left: rect.right + 4, top: rect.top });
+                        }
+                      }}
                     >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <Folder size={14} style={{ color: ws.color || 'var(--accent)', flexShrink: 0 }} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {ws.name}
-                        </span>
-                      </span>
-                    </button>
+                      {renamingWs ? (
+                        <input
+                          autoFocus
+                          className="qv-input"
+                          data-testid="sidebar-workspace-rename"
+                          aria-label={t('s25.workspaces.rename')}
+                          style={{ height: 24, fontSize: 12.5, width: '100%' }}
+                          value={wsRenameText}
+                          maxLength={80}
+                          onChange={(e) => setWsRenameText(e.target.value)}
+                          onBlur={() => void commitWsRename(ws.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void commitWsRename(ws.id);
+                            else if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setWsRenamingId(null);
+                            }
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      ) : (
+                        <>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <Folder size={14} style={{ color: ws.color || 'var(--accent)', flexShrink: 0 }} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ws.path}>
+                              {ws.name}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="task-row-more"
+                            data-testid={`sidebar-workspace-menu-${ws.id}`}
+                            aria-label={t('s25.workspaces.menu')}
+                            aria-haspopup="menu"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setWsMenu({ id: ws.id, left: rect.right + 4, top: rect.top });
+                            }}
+                          >
+                            <MoreHorizontal size={14} />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -292,11 +375,23 @@ export const Sidebar: React.FC = () => {
                     data-status={task.status}
                     className="task-row"
                     data-active={isActive}
+                    role="button"
+                    tabIndex={isRenaming ? -1 : 0}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       if (isRenaming) return;
-                      setActiveTaskId(task.id);
-                      toggleUnreadTask(task.id, false);
-                      navigate('chat', { taskId: task.id });
+                      openTask(task.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (isRenaming || e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openTask(task.id);
+                      } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                        e.preventDefault();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setMenuState({ task, left: rect.right + 4, top: rect.top });
+                      }
                     }}
                   >
                     {isRenaming ? (
@@ -410,6 +505,34 @@ export const Sidebar: React.FC = () => {
           cursor: 'col-resize',
         }}
       />
+
+      {wsMenu && (() => {
+        const ws = workspaces.find((w) => w.id === wsMenu.id);
+        if (!ws) return null;
+        return (
+          <WorkspaceMenu
+            ws={ws}
+            position={{ left: wsMenu.left, top: wsMenu.top }}
+            onClose={() => setWsMenu(null)}
+            onRename={() => {
+              setWsRenamingId(ws.id);
+              setWsRenameText(ws.name);
+            }}
+            onColor={(color) => void updateWorkspace(ws.id, { color })}
+            onReveal={() => void window.qoder.app.showInFolder(ws.path)}
+            onRemove={async () => {
+              const ok = await confirmDialog({
+                title: t('s25.workspaces.removeTitle', { name: ws.name }),
+                body: t('s25.workspaces.removeBody', { path: ws.path }),
+                confirmLabel: t('s25.workspaces.remove'),
+                danger: true,
+                testId: 'workspace-remove-dialog',
+              });
+              if (ok) await removeWorkspace(ws.id);
+            }}
+          />
+        );
+      })()}
 
       {menuState && (
         <TaskContextMenu

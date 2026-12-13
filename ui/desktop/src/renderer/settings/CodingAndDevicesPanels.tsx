@@ -365,7 +365,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
           <div style={sectionTitleStyle}>Scan report ({scan.securityFindings.length} findings)</div>
           <div style={cardStyle}>
             {scan.securityFindings.length === 0 ? (
-              <div style={{ padding: 20, display: 'flex', alignItems: 'center', gap: 8, color: '#73cd94', fontSize: 13 }}>
+              <div style={{ padding: 20, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontSize: 13 }}>
                 <CheckCircle2 size={15} />
                 <span>No issues detected across {scan.indexedFiles} scanned files.</span>
               </div>
@@ -384,7 +384,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
                         f.severity === 'high'
                           ? 'rgba(248, 113, 113, 0.16)'
                           : 'rgba(230, 206, 106, 0.16)',
-                      color: f.severity === 'high' ? '#fca5a5' : 'var(--accent)',
+                      color: f.severity === 'high' ? 'var(--danger-soft)' : 'var(--accent)',
                     }}
                   >
                     {f.severity}

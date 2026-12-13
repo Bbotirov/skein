@@ -97,7 +97,7 @@ export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: Realpath
       try {
         const r = fsIn.realpathSync.native(cur);
         return tail.length ? path.join(r, ...tail.reverse()) : r;
-      } catch (e) {
+      } catch {
         const parent = path.dirname(cur);
         if (parent === cur) return p;
         tail.push(path.basename(cur));

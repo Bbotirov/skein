@@ -39,6 +39,15 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** S25-J: under 1500 px Share / Fork / Preview live in the task header's "⋯" menu (same test ids). */
+async function clickHeaderAction(page, testId) {
+  const direct = page.locator(`[data-testid="${testId}"]`).first();
+  if (!(await direct.isVisible().catch(() => false))) {
+    await page.locator('[data-testid="task-header-overflow"]').click();
+  }
+  await page.locator(`[data-testid="${testId}"]`).first().click();
+}
+
 async function poll(fn, { timeoutMs = 30000, intervalMs = 150, label = 'condition' } = {}) {
   const deadline = Date.now() + timeoutMs;
   let lastErr = null;
@@ -648,7 +657,7 @@ async function main() {
       await sleep(250);
 
       // Fork via TaskHeader button
-      await mainPage.locator('[data-testid="task-fork-btn"]').click();
+      await clickHeaderAction(mainPage, 'task-fork-btn');
       await poll(
         async () => {
           const list = await mainPage.evaluate(() => window.qoder.sessions.list());

@@ -4,6 +4,7 @@ import { Send, Timer } from 'lucide-react';
 import { DOCK_FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
+import { Select } from '../components/ui/Select';
 
 const FEED_SECTION_META: Partial<Record<FeedSectionKey, { label: string; desc: string }>> = {
   recap: { label: 'Recap', desc: 'Condensed end-of-turn summary card' },
@@ -71,7 +72,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             title={t('s24i.taskRuntimeSettingsPanel.inputWhileRunning')}
             desc={t('s24i.taskRuntimeSettingsPanel.controlWhatHappensWhenSubmitting')}
           >
-            <select
+            <Select
               className="qv-select"
               data-testid="taskRuntime-inputWhileRunning"
               value={tr.inputWhileRunning}
@@ -80,7 +81,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               <option value="queue">{t('s24i.taskRuntimeSettingsPanel.queue')}</option>
               <option value="interrupt">{t('s24i.taskRuntimeSettingsPanel.interrupt')}</option>
               <option value="block">{t('s24i.taskRuntimeSettingsPanel.block')}</option>
-            </select>
+            </Select>
           </SettingRow>
           <SettingRow icon={<Timer size={14} />} title={t('s25.taskRuntime.toolTimeout')} desc={t('s25.taskRuntime.toolTimeoutDesc')} last>
             <ToolTimeoutField value={tr.toolTimeoutSec} onCommit={(v) => void update({ taskRuntime: { toolTimeoutSec: v } })} />
@@ -133,7 +134,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             last
           >
             <SettingRow title={t('s24i.taskRuntimeSettingsPanel.animationStyle')} desc={t('s24i.taskRuntimeSettingsPanel.matrixGridSoftPulseClassic')} last>
-              <select
+              <Select
                 className="qv-select"
                 data-testid="taskRuntime-thinkingAnimation"
                 value={tr.thinkingStatus.animation}
@@ -145,7 +146,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 <option value="pulse">{t('s24i.taskRuntimeSettingsPanel.pulseRing')}</option>
                 <option value="dots">{t('s24i.taskRuntimeSettingsPanel.threeDots')}</option>
                 <option value="none">{t('s24i.taskRuntimeSettingsPanel.noneMinimal')}</option>
-              </select>
+              </Select>
             </SettingRow>
           </ExpanderCard>
 
@@ -162,7 +163,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
         </div>
         <div style={cardStyle}>
           <SettingRow title={t('s24i.taskRuntimeSettingsPanel.taskMonitorMode')} desc={t('s24i.taskRuntimeSettingsPanel.displayModeForTheRight')}>
-            <select
+            <Select
               className="qv-select"
               data-testid="taskRuntime-taskMonitorMode"
               value={tr.taskMonitor.mode}
@@ -173,7 +174,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               <option value="fix">{t('s24i.taskRuntimeSettingsPanel.fixDockedRight')}</option>
               <option value="floating">{t('s24i.taskRuntimeSettingsPanel.floatingPanel')}</option>
               <option value="off">{t('s24i.taskRuntimeSettingsPanel.off')}</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <ExpanderCard

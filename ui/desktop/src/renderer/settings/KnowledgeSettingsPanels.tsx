@@ -10,6 +10,7 @@ import { useSessionStore } from '../store/sessionStore';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, lastRowStyle, rowStyle, SettingRow } from './SettingsPrimitives';
+import { Select } from '../components/ui/Select';
 
 export const MemoryAndRulesPanel: React.FC<{
   settings: AppSettings;
@@ -216,7 +217,7 @@ export const MemoryAndRulesPanel: React.FC<{
             }}
           >
             <div style={{ display: 'flex', gap: 8 }}>
-              <select
+              <Select
                 data-testid="memory-form-scope"
                 className="qv-select"
                 style={{ width: 120 }}
@@ -226,7 +227,7 @@ export const MemoryAndRulesPanel: React.FC<{
               >
                 <option value="global">Global</option>
                 <option value="project">Project</option>
-              </select>
+              </Select>
               <input
                 data-testid="memory-form-title"
                 className="qv-input"
@@ -235,7 +236,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
               />
-              <select
+              <Select
                 data-testid="memory-form-category"
                 className="qv-select"
                 style={{ width: 150 }}
@@ -249,7 +250,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 <option value="project_facts">project_facts</option>
                 <option value="fact">fact</option>
                 <option value="lesson">lesson</option>
-              </select>
+              </Select>
             </div>
             <input
               data-testid="memory-form-summary"

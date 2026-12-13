@@ -986,6 +986,18 @@ class QoderBridgeRuntime {
       this.preview.grant(String(sessionId ?? ''), String(filePath ?? '')),
     );
     ipcMain.handle(IPC_CHANNELS.PREVIEW_REVOKE, (_ev, grantId: string) => this.preview.revoke(String(grantId ?? '')));
+    ipcMain.handle(IPC_CHANNELS.PREVIEW_PICK, async (_ev, sessionId: unknown, defaultDir: unknown) => {
+      const sid = String(sessionId ?? '');
+      const win = this.getMainWindow();
+      const dir = typeof defaultDir === 'string' && path.isAbsolute(defaultDir) && fs.existsSync(defaultDir) ? defaultDir : undefined;
+      const opts: Electron.OpenDialogOptions = { properties: ['openFile'], ...(dir ? { defaultPath: dir } : {}) };
+      const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      if (res.canceled || res.filePaths.length === 0) return null;
+      const picked = res.filePaths[0];
+      // The user chose it in the OS dialog: previewable for this task like an attachment.
+      this.preview.registerVisible(sid || COMPOSER_SCOPE, [picked], 'user');
+      return picked;
+    });
     ipcMain.handle(IPC_CHANNELS.FILE_ACTION, (_ev, sessionId: string, filePath: string, action: FileActionKind) =>
       this.preview.fileAction(String(sessionId ?? ''), String(filePath ?? ''), action),
     );
@@ -2972,10 +2984,6 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.WINDOW_FORCE_RELOAD, () => {
       this.getMainWindow()?.webContents.reloadIgnoringCache();
     });
-    ipcMain.handle(IPC_CHANNELS.WINDOW_NEW, () => {
-      // Single-window focus in S16-1
-      this.getMainWindow()?.focus();
-    });
 
     // Settings
     ipcMain.handle(IPC_CHANNELS.SETTINGS_GET, () => this.uiStore.getSettings());
@@ -3032,7 +3040,10 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.WORKSPACES_LIST, () => this.uiStore.listWorkspaces());
     ipcMain.handle(IPC_CHANNELS.WORKSPACES_ADD, (_ev, ws) => this.uiStore.addWorkspace(ws));
     ipcMain.handle(IPC_CHANNELS.WORKSPACES_REMOVE, (_ev, id: string) =>
-      this.uiStore.removeWorkspace(id),
+      this.uiStore.removeWorkspace(String(id ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.WORKSPACES_UPDATE, (_ev, id: unknown, patch: unknown) =>
+      this.uiStore.updateWorkspace(String(id ?? ''), (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>),
     );
 
     // Sessions & Chat -> Goose ACP

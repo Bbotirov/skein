@@ -8,6 +8,8 @@ import { useSessionStore } from './sessionStore';
 export interface PreviewTab {
   grant: PreviewGrant;
   sessionId: string;
+  /** S25-J: `file.ts:12` from the transcript — the text view scrolls to this 1-based line. */
+  line?: number;
 }
 
 /** S20-A: target of the file context menu. */
@@ -33,7 +35,9 @@ interface PreviewState {
   /** Element focused before the panel opened; Esc goes back there. */
   returnTo: HTMLElement | null;
   fileMenu: FileMenuTarget | null;
-  openPreview: (path: string, sessionId?: string) => Promise<boolean>;
+  openPreview: (path: string, sessionId?: string, line?: number) => Promise<boolean>;
+  /** S25-J: Eye button / palette: choose a file in the OS dialog and preview it. */
+  pickAndPreview: (sessionId?: string) => Promise<boolean>;
   activate: (grantId: string) => void;
   closeTab: (grantId: string) => void;
   /** S20-J: overflow "Close others". */
@@ -70,7 +74,19 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
   returnTo: null,
   fileMenu: null,
 
-  openPreview: async (path, sessionId) => {
+  pickAndPreview: async (sessionId) => {
+    const sid = currentSessionId(sessionId);
+    const cwd = useSessionStore.getState().tasks.find((t) => t.id === sid)?.cwd;
+    try {
+      const picked = await window.qoder.preview.pick(sid, cwd);
+      return picked ? await get().openPreview(picked, sid) : false;
+    } catch (err) {
+      useAppStore.getState().pushToast(cleanError(err), 'error');
+      return false;
+    }
+  },
+
+  openPreview: async (path, sessionId, line) => {
     const sid = currentSessionId(sessionId);
     const existing = get().tabs.find((t) => samePath(t.grant.path, path));
     const returnTo = get().open ? get().returnTo : (document.activeElement as HTMLElement | null);
@@ -78,8 +94,8 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
       const grant = await window.qoder.preview.grant(sid, path);
       set((s) => {
         let tabs = existing
-          ? s.tabs.map((t) => (t.grant.grantId === existing.grant.grantId ? { grant, sessionId: sid } : t))
-          : [...s.tabs, { grant, sessionId: sid }];
+          ? s.tabs.map((t) => (t.grant.grantId === existing.grant.grantId ? { grant, sessionId: sid, line } : t))
+          : [...s.tabs, { grant, sessionId: sid, line }];
         while (tabs.length > PREVIEW_MAX_TABS) {
           const [dropped, ...rest] = tabs;
           void window.qoder.preview.revoke(dropped.grant.grantId);

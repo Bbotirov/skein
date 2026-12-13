@@ -15,6 +15,7 @@ import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { WebSearchSettingsSection } from './WebSearchSettingsSection';
 import { cardStyle, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
+import { Select } from '../components/ui/Select';
 
 export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, update }) => {
   const { t } = useTranslation();
@@ -49,7 +50,7 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
             title="Proxy mode"
             desc="Applies immediately to Electron defaultSession and outbound BYOK / MCP requests"
           >
-            <select
+            <Select
               className="qv-select"
               value={proxy.mode}
               onChange={(e) => void update({ network: { proxy: { mode: e.target.value } } })}
@@ -57,7 +58,7 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
               <option value="system">System proxy</option>
               <option value="manual">Manual proxy</option>
               <option value="off">Off (Direct)</option>
-            </select>
+            </Select>
           </SettingRow>
 
           <SettingRow
@@ -83,7 +84,7 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
         <div style={sectionTitleStyle}>{t('settings.images.title')}</div>
         <div style={cardStyle}>
           <SettingRow title={t('settings.images.searchProvider')} desc={t('settings.images.searchProviderDesc')}>
-            <select
+            <Select
               className="qv-select"
               data-testid="settings-image-search-provider"
               value={settings.media.imageSearch.provider}
@@ -93,10 +94,10 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
               <option value="duckduckgo">DuckDuckGo</option>
               <option value="brave">Brave Search (BRAVE_SEARCH_API_KEY)</option>
               <option value="serpapi">SerpAPI (SERPAPI_API_KEY)</option>
-            </select>
+            </Select>
           </SettingRow>
           <SettingRow title={t('settings.images.genProvider')} desc={t('settings.images.genProviderDesc')}>
-            <select
+            <Select
               className="qv-select"
               data-testid="settings-image-gen-provider"
               value={settings.media.imageGen.provider}
@@ -108,7 +109,7 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
               <option value="a1111">Stable Diffusion WebUI (local)</option>
               <option value="comfyui">ComfyUI (local)</option>
               <option value="none">{t('settings.images.off')}</option>
-            </select>
+            </Select>
           </SettingRow>
           <SettingRow title={t('settings.images.baseUrl')} desc={t('settings.images.baseUrlDesc')}>
             <input
@@ -158,7 +159,7 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
                   style={{
                     fontFamily: 'var(--font-mono)',
                     fontSize: 11.5,
-                    color: item.ok ? '#73cd94' : '#f87171',
+                    color: item.ok ? 'var(--ok)' : 'var(--danger-soft)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,

@@ -5,6 +5,7 @@ import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe
 import type { McpServerStatus } from '../../shared/mcp';
 import { Toggle } from './Toggle';
 import { useAppStore } from '../store/appStore';
+import { Select } from './ui/Select';
 
 export interface McpConnectorsPanelProps {
   activeCwd?: string;
@@ -142,7 +143,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               value={srvName}
               onChange={(e) => setSrvName(e.target.value)}
             />
-            <select
+            <Select
               className="qv-select"
               style={{ width: 130 }}
               value={srvType}
@@ -151,7 +152,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               <option value="stdio">stdio</option>
               <option value="http">http</option>
               <option value="sse">sse</option>
-            </select>
+            </Select>
           </div>
 
           {srvType === 'stdio' ? (

@@ -8,7 +8,6 @@ import {
   GitBranch,
   MoreHorizontal,
   ChevronRight,
-  ExternalLink,
   Copy,
   Download,
   Archive,
@@ -185,19 +184,6 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
 
         {moreOpen && (
           <div className="menu-popup" style={{ position: 'absolute', left: '100%', top: -4, marginLeft: 4, minWidth: 185 }}>
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
-                void window.qoder.window.newWindow(task.id);
-                onClose();
-              }}
-            >
-              <span className="menu-item-left">
-                <ExternalLink size={14} />
-                <span>{t('taskMenu.openInNewWindow')}</span>
-              </span>
-            </button>
             <button
               type="button"
               className="menu-item"

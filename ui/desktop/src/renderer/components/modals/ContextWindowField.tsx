@@ -7,6 +7,7 @@ import {
   checkContextWindowThousands,
   formatTokensShort,
 } from '../../../shared/models';
+import { Select } from '../ui/Select';
 
 type Choice = 'auto' | 'custom' | `${number}`;
 
@@ -54,7 +55,7 @@ export const ContextWindowField: React.FC<Props> = ({ value, onChange, testId, c
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }} data-testid={testId}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <select
+        <Select
           className="qv-select"
           data-testid={`${testId}-select`}
           aria-label={t('settings.models.colContextWindow')}
@@ -69,7 +70,7 @@ export const ContextWindowField: React.FC<Props> = ({ value, onChange, testId, c
             </option>
           ))}
           <option value="custom">{t('settings.models.contextCustom')}</option>
-        </select>
+        </Select>
         {choice === 'custom' && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <input

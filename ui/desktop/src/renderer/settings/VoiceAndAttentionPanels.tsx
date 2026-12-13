@@ -109,7 +109,6 @@ export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'tools.files', category: 'Navigation', label: 'Toggle workspace files', defaultCombo: 'Ctrl+Alt+E', editable: true },
   { id: 'tools.terminal', category: 'Navigation', label: 'Toggle terminal', defaultCombo: 'Ctrl+Shift+J', editable: true },
   { id: 'task.new', category: 'Task', label: 'New task', defaultCombo: 'Ctrl+N', editable: true },
-  { id: 'task.newWindow', category: 'Task', label: 'New window', defaultCombo: 'Ctrl+Shift+N', editable: true },
   { id: 'task.switchModel', category: 'Task', label: 'Switch model / Effort', defaultCombo: 'Ctrl+/', editable: true },
   { id: 'task.search', category: 'Task', label: 'Global search', defaultCombo: 'Ctrl+Shift+F', editable: true },
   { id: 'task.planMode', category: 'Task', label: 'Toggle plan mode', defaultCombo: 'Shift+Tab', editable: true },
@@ -242,7 +241,7 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
             borderRadius: 10,
             border: '1px solid rgba(248, 113, 113, 0.45)',
             background: 'rgba(248, 113, 113, 0.1)',
-            color: '#fca5a5',
+            color: 'var(--danger-soft)',
             fontSize: 12.5,
           }}
         >

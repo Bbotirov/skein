@@ -650,7 +650,7 @@ export function writeProxiedProviderFile(
  * goose re-reads the file when it opens a session, so this works while goose serve runs.
  */
 export function setGooseDefaultModelInConfig(configPath: string, provider?: string, model?: string): void {
-  let lines: string[] = [];
+  let lines: string[];
   try {
     lines = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
   } catch {

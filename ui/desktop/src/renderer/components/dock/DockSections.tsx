@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Feather, Globe, Sparkles, Wrench } from 'lucide-react';
 import type { TranscriptMessage } from '../../../shared/chat';
@@ -183,29 +183,95 @@ export function SkillsMcpSection({
             </>
           )}
           {(availableSkills.length > 0 || availableMcp.length > 0) && (
-            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: used.length ? 4 : 0 }}>{t('dock.available')}</div>
+            <AvailableToolsPopover skills={availableSkills} mcp={availableMcp} spaced={used.length > 0} />
           )}
-          {availableSkills.map((sk) => (
-            <div key={sk} data-testid="right-dock-available-skill" style={rowStyle}>
-              <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--accent)', flexShrink: 0 }} />
-              <span style={ellipsis}>skill:{sk}</span>
-            </div>
-          ))}
-          {availableMcp.map((srv) => (
-            <div key={srv.name} data-testid="right-dock-available-mcp" style={{ ...rowStyle, justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--ok)', flexShrink: 0 }} />
-                <span style={ellipsis}>mcp:{srv.name}</span>
-              </span>
-              <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{srv.tools.length}</span>
-            </div>
-          ))}
           {used.length === 0 && availableSkills.length === 0 && availableMcp.length === 0 && (
             <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noSkillsOrMcp')}</div>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+/** S25-J: the long "available" list is a counter; the names open in a popover with a filter. */
+function AvailableToolsPopover({ skills, mcp, spaced }: { skills: string[]; mcp: McpServerStatus[]; spaced: boolean }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState('');
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+  const q = filter.trim().toLowerCase();
+  const shownSkills = q ? skills.filter((s) => s.toLowerCase().includes(q)) : skills;
+  const shownMcp = q ? mcp.filter((s) => s.name.toLowerCase().includes(q)) : mcp;
+  return (
+    <div ref={wrapRef} style={{ position: 'relative', marginTop: spaced ? 4 : 0 }}>
+      <button
+        type="button"
+        className="dock-available-btn"
+        data-testid="right-dock-available-btn"
+        data-skills={skills.length}
+        data-mcp={mcp.length}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{t('dock.available')}</span>
+        <span className="dock-available-counts">
+          {t('s25.dock.availableCounts', { skills: skills.length, mcp: mcp.length })}
+        </span>
+      </button>
+      {open && (
+        <div className="dock-available-pop" role="dialog" aria-label={t('dock.available')} data-testid="right-dock-available-pop">
+          <input
+            autoFocus
+            className="qv-input"
+            style={{ height: 26, fontSize: 12, width: '100%' }}
+            placeholder={t('s25.dock.filter')}
+            aria-label={t('s25.dock.filter')}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', maxHeight: 280 }}>
+            {shownSkills.map((sk) => (
+              <div key={sk} data-testid="right-dock-available-skill" style={rowStyle}>
+                <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--accent)', flexShrink: 0 }} />
+                <span style={ellipsis}>skill:{sk}</span>
+              </div>
+            ))}
+            {shownMcp.map((srv) => (
+              <div key={srv.name} data-testid="right-dock-available-mcp" style={{ ...rowStyle, justifyContent: 'space-between' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--ok)', flexShrink: 0 }} />
+                  <span style={ellipsis}>mcp:{srv.name}</span>
+                </span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{srv.tools.length}</span>
+              </div>
+            ))}
+            {shownSkills.length === 0 && shownMcp.length === 0 && (
+              <div style={{ fontSize: 12, color: 'var(--text-faint)', padding: '4px 2px' }}>{t('s25.dock.noMatch')}</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

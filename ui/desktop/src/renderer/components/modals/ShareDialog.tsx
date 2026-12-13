@@ -1,3 +1,4 @@
+import { ModalShell } from '../ui/Modal';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, FolderOpen, Share2, X } from 'lucide-react';
@@ -53,17 +54,6 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      if (preview) setPreview(null);
-      else onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose, preview]);
-
-  useEffect(() => {
     setSavedPath(null);
     setError(null);
   }, [format, includeImages, folder]);
@@ -104,14 +94,13 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
   const empty = task.messages.length === 0;
 
   return (
-    <div
-      className="modal-backdrop"
-      data-testid="share-dialog-backdrop"
-      onMouseDown={(e) => {
-        if (cardRef.current && !cardRef.current.contains(e.target as Node)) onClose();
-      }}
+    <ModalShell
+      cardRef={cardRef}
+      label={t('share.title')}
+      testId="share-dialog"
+      style={{ width: preview ? 760 : 460 }}
+      onClose={() => (preview ? setPreview(null) : onClose())}
     >
-      <div ref={cardRef} className="modal-card" role="dialog" aria-label={t('share.title')} data-testid="share-dialog" style={{ width: preview ? 760 : 460 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 6px' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 14.5 }}>
             <Share2 size={16} />
@@ -220,7 +209,6 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </ModalShell>
   );
 }

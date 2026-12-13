@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ModalShell } from '../ui/Modal';
 import {
   FolderPlus,
   X,
@@ -26,11 +27,9 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { Toggle } from '../Toggle';
 import { ManageModelsModal } from './ManageModelsModal';
 import { AddModelModal } from './AddModelModal';
+import { Select } from '../ui/Select';
 
-const WORKSPACE_COLORS = [
-  '#E6CE6A', '#73CD94', '#3B81E9', '#EC5B56', '#F472B6', '#A78BFA', '#F59E0B', '#14B8A6',
-  '#5EBCFF', '#C1BFB1', '#D8DEE9', '#F04E6E', '#615CED', '#8E6FF7', '#62C9A8', '#E08A68',
-];
+import { WORKSPACE_COLORS } from '../workspaceColors';
 
 const WORKSPACE_ICONS = [
   { id: 'folder', Icon: Folder },
@@ -160,15 +159,10 @@ export const CoreModals: React.FC = () => {
 
   if (openModal === 'newWorkspace') {
     return (
-      <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-        <div
-          className="modal-card"
-          style={{ width: 520, maxWidth: '92vw', padding: 20, gap: 14, background: 'var(--bg-modal-outer)' }}
-          onClick={(e) => e.stopPropagation()}
-        >
+      <ModalShell testId="core-modal-newWorkspace" label={t('dialogs.newWorkspace')} style={{ width: 520, maxWidth: '92vw', padding: 20, gap: 14, background: 'var(--bg-modal-outer)' }} onClose={() => setOpenModal('none')}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{t('dialogs.newWorkspace')}</h2>
-            <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}><X size={16} /></button>
+            <button type="button" className="titlebar-icon-btn" aria-label={t('common.close')} onClick={() => setOpenModal('none')}><X size={16} /></button>
           </div>
 
           <div
@@ -358,20 +352,14 @@ export const CoreModals: React.FC = () => {
               {t('common.create')}
             </button>
           </div>
-        </div>
-      </div>
+      </ModalShell>
     );
   }
 
   if (openModal === 'createAutomation') {
     const chosenWs = workspaces.find((w) => w.id === autoWorkspaceId) ?? null;
     return (
-      <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-        <div
-          className="modal-card"
-          style={{ width: 800, maxWidth: '94vw', padding: 20, gap: 16, background: 'var(--bg-modal-outer)' }}
-          onClick={(e) => e.stopPropagation()}
-        >
+      <ModalShell testId="core-modal-createAutomation" label={editingAutomationId ? t('s25.automations.editTitle') : t('dialogs.createAutomation')} style={{ width: 800, maxWidth: '94vw', padding: 20, gap: 16, background: 'var(--bg-modal-outer)' }} onClose={() => setOpenModal('none')}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
               <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }} data-testid="automation-dialog-title">
@@ -379,7 +367,7 @@ export const CoreModals: React.FC = () => {
               </h2>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('dialogs.createAutomationDesc')}</div>
             </div>
-            <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}><X size={16} /></button>
+            <button type="button" className="titlebar-icon-btn" aria-label={t('common.close')} onClick={() => setOpenModal('none')}><X size={16} /></button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 18 }}>
@@ -410,7 +398,7 @@ export const CoreModals: React.FC = () => {
                 onChange={(e) => setAutoPrompt(e.target.value)}
               />
               <div style={{ display: 'flex', gap: 8 }}>
-                <select
+                <Select
                   className="qv-select"
                   style={{ flex: 1 }}
                   value={autoWorkspaceId}
@@ -422,8 +410,8 @@ export const CoreModals: React.FC = () => {
                       {ws.name}
                     </option>
                   ))}
-                </select>
-                <select
+                </Select>
+                <Select
                   className="qv-select"
                   style={{ flex: 1 }}
                   value={autoModelId}
@@ -438,7 +426,7 @@ export const CoreModals: React.FC = () => {
                       </option>
                     ))
                   )}
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -455,7 +443,7 @@ export const CoreModals: React.FC = () => {
               <div>
                 <div style={{ fontWeight: 500, marginBottom: 6 }}>{t('dialogs.schedule')}</div>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                  <select
+                  <Select
                     className="qv-select"
                     style={{ flex: 1 }}
                     value={autoScheduleType}
@@ -468,7 +456,7 @@ export const CoreModals: React.FC = () => {
                     <option value="hourly">{t('dialogs.scheduleHourly')}</option>
                     <option value="cron">Custom cron</option>
                     <option value="once">One-time</option>
-                  </select>
+                  </Select>
                   {(autoScheduleType === 'daily' || autoScheduleType === 'weekly') && (
                     <input
                       className="qv-input"
@@ -479,7 +467,7 @@ export const CoreModals: React.FC = () => {
                   )}
                 </div>
                 {autoScheduleType === 'weekly' && (
-                  <select
+                  <Select
                     className="qv-select"
                     style={{ width: '100%', marginBottom: 8 }}
                     value={autoWeekday}
@@ -492,7 +480,7 @@ export const CoreModals: React.FC = () => {
                     <option value={5}>Friday</option>
                     <option value={6}>Saturday</option>
                     <option value={0}>Sunday</option>
-                  </select>
+                  </Select>
                 )}
                 {autoScheduleType === 'interval' && (
                   <input
@@ -616,22 +604,16 @@ export const CoreModals: React.FC = () => {
               {editingAutomationId ? t('s25.automations.save') : t('common.create')}
             </button>
           </div>
-        </div>
-      </div>
+      </ModalShell>
     );
   }
 
   if (openModal === 'quickNotes') {
     return (
-      <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-        <div
-          className="modal-card"
-          style={{ width: 480, maxWidth: '92vw', padding: 18, gap: 12 }}
-          onClick={(e) => e.stopPropagation()}
-        >
+      <ModalShell testId="core-modal-quickNotes" label={t('dialogs.quickNotesTitle')} style={{ width: 480, maxWidth: '92vw', padding: 18, gap: 12 }} onClose={() => setOpenModal('none')}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t('dialogs.quickNotesTitle')}</h2>
-            <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}><X size={16} /></button>
+            <button type="button" className="titlebar-icon-btn" aria-label={t('common.close')} onClick={() => setOpenModal('none')}><X size={16} /></button>
           </div>
           <textarea
             className="qv-textarea"
@@ -644,22 +626,16 @@ export const CoreModals: React.FC = () => {
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="button" className="qv-btn qv-btn-accent" onClick={() => setOpenModal('none')}>{t('common.close')}</button>
           </div>
-        </div>
-      </div>
+      </ModalShell>
     );
   }
 
   if (openModal === 'about') {
     return (
-      <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-        <div
-          className="modal-card"
-          style={{ width: 440, maxWidth: '90vw', padding: 20, gap: 14 }}
-          onClick={(e) => e.stopPropagation()}
-        >
+      <ModalShell testId="core-modal-about" label={t('dialogs.aboutTitle')} style={{ width: 440, maxWidth: '90vw', padding: 20, gap: 14 }} onClose={() => setOpenModal('none')}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{t('dialogs.aboutTitle')}</h2>
-            <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}><X size={16} /></button>
+            <button type="button" className="titlebar-icon-btn" aria-label={t('common.close')} onClick={() => setOpenModal('none')}><X size={16} /></button>
           </div>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>{t('dialogs.aboutDesc')}</p>
           <p style={{ margin: 0, fontSize: 12, color: 'var(--accent)', fontWeight: 500 }}>
@@ -695,8 +671,7 @@ export const CoreModals: React.FC = () => {
               {t('common.close')}
             </button>
           </div>
-        </div>
-      </div>
+      </ModalShell>
     );
   }
 

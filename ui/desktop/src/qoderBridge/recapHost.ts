@@ -147,7 +147,7 @@ export async function requestModelRecap(
   });
   if (!resp.ok) throw new Error(`recap request failed: HTTP ${resp.status}`);
   const json = (await resp.json()) as Record<string, unknown>;
-  let text = '';
+  let text: string;
   if (target.engine === 'anthropic') {
     const content = Array.isArray(json.content) ? json.content : [];
     text = content.map((c) => (c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string' ? (c as { text: string }).text : '')).join('\n');

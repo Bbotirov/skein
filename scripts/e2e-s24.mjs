@@ -1963,6 +1963,237 @@ async function scenarioDeadSettings(ctx) {
   log('Scenario j-p1-settings PASS');
 }
 
+// ---------- S25 J-P1: sidebar from the keyboard, dock drawer under 1400 px, modals on one primitive ----------
+async function setMainWidthS25(electronApp, width) {
+  await electronApp.evaluate(({ BrowserWindow }, w) => {
+    const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    const b = win.getBounds();
+    win.setBounds({ ...b, width: w });
+  }, width);
+  await sleep(500);
+}
+
+async function scenarioA11yJ1(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario j-p1-a11y: sidebar rows are buttons (Enter/Space/Shift+F10), the dock is a drawer under 1400 px, modals trap focus and close on Esc');
+  await widenMainWindow(electronApp);
+
+  // Sidebar: two tasks, switch between them from the keyboard only.
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_ENGINE_A11Y_ONE ping', 'S25_ENGINE reply a11y_one');
+  const first = await activeTaskId(page);
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_ENGINE_A11Y_TWO ping', 'S25_ENGINE reply a11y_two');
+  const second = await activeTaskId(page);
+  assert.notEqual(first, second);
+  const row = page.locator(`[data-testid="sidebar-task-${first}"]`);
+  assert.equal(await row.getAttribute('role'), 'button');
+  assert.equal(await row.getAttribute('tabindex'), '0');
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await poll(async () => (await activeTaskId(page)) === first, { timeoutMs: 5000, label: 'Enter opens the task' });
+  assert.equal(await row.getAttribute('aria-current'), 'page');
+  const row2 = page.locator(`[data-testid="sidebar-task-${second}"]`);
+  await row2.focus();
+  await page.keyboard.press('Space');
+  await poll(async () => (await activeTaskId(page)) === second, { timeoutMs: 5000, label: 'Space opens the task' });
+  await row2.focus();
+  await page.keyboard.press('Shift+F10');
+  const menu = page.locator('[data-testid="task-context-menu"], [role="menu"]').first();
+  await menu.waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden', timeout: 5000 });
+
+  // Dock under 1400 px: icon column, then a drawer with Esc and a close button.
+  await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { taskMonitor: { mode: 'fix' } } }));
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  await setMainWidthS25(electronApp, 1300);
+  await poll(async () => (await page.locator('[data-testid="right-dock"]').count()) === 0, { timeoutMs: 5000, label: 'no docked monitor under 1400' });
+  const drawerBtn = page.locator('[data-testid="right-dock-drawer-btn"]');
+  await drawerBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await drawerBtn.click();
+  const dock = page.locator('[data-testid="right-dock"][data-drawer="true"]');
+  await dock.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await dock.evaluate((el) => getComputedStyle(el).position), 'fixed', 'the drawer floats over the chat');
+  await page.evaluate(() => window.qoder.app.capturePage('S25-07-dock-drawer.png')).catch(() => undefined);
+  await page.keyboard.press('Escape');
+  await dock.waitFor({ state: 'detached', timeout: 5000 });
+  await drawerBtn.click();
+  await dock.waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="right-dock-drawer-close"]').click();
+  await dock.waitFor({ state: 'detached', timeout: 5000 });
+  await widenMainWindow(electronApp);
+  await page.locator('[data-testid="right-dock"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="right-dock"]').getAttribute('data-drawer'), null, 'wide again: docked, not a drawer');
+
+  // Modals: palette, Manage models, Add model and About share role=dialog + aria-modal, Esc and focus return.
+  const checkModal = async (open, testId, label) => {
+    const opener = await open();
+    const dlg = page.locator(`[data-testid="${testId}"]`);
+    await dlg.waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await dlg.getAttribute('role'), 'dialog', `${label}: role`);
+    assert.equal(await dlg.getAttribute('aria-modal'), 'true', `${label}: aria-modal`);
+    assert.ok((await dlg.getAttribute('aria-label'))?.length, `${label}: accessible name`);
+    assert.equal(await page.evaluate(() => document.getElementById('root')?.hasAttribute('inert')), true, `${label}: app behind is inert`);
+    for (let i = 0; i < 25; i += 1) await page.keyboard.press('Tab');
+    assert.equal(await dlg.evaluate((el) => el.contains(document.activeElement)), true, `${label}: Tab stays inside`);
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await page.evaluate(() => document.getElementById('root')?.hasAttribute('inert')), false, `${label}: inert removed`);
+    if (opener) assert.equal(await page.evaluate((sel) => document.activeElement === document.querySelector(sel), opener), true, `${label}: focus returns to the opener`);
+  };
+  await checkModal(async () => {
+    await page.locator('[data-testid="composer-drop-zone"] textarea').focus();
+    await page.keyboard.press('Control+k');
+    return null;
+  }, 'command-palette', 'palette');
+  await checkModal(async () => {
+    await page.evaluate(() => window.__skeinTest?.openModal?.('manageModels'));
+    return null;
+  }, 'manage-models-modal', 'manage models');
+  await checkModal(async () => {
+    await page.evaluate(() => window.__skeinTest?.openModal?.('about'));
+    return null;
+  }, 'core-modal-about', 'about');
+  log('Scenario j-p1-a11y PASS');
+}
+
+// ---------- S25 J-P1: settings search + save status, dock counter, Preview entry + file:line, workspace CRUD, usage, ⋯, JSON input ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, reply }) => {
+  if (userText.includes('S25_JUI_REF')) {
+    reply.text('Entry point: `src/app.ts:1` — S25_JUI_REF_DONE');
+    return true;
+  }
+  if (!userText.includes('S25_JUI_TOOL')) return false;
+  if (toolTurns.length === 0) shellToolCall(body, reply, 'echo S25_JUI_TOOL_RAN');
+  else reply.text('S25_JUI_TOOL done');
+  return true;
+});
+
+async function scenarioUiJ1(ctx) {
+  const { mainPage: page, electronApp, defaultCwd } = ctx;
+  log('Scenario j-p1-ui: settings search/save status, dock Available popover, Preview entry and file:line, workspace CRUD, usage chart, ⋯ overflow, JSON tool input');
+  await widenMainWindow(electronApp);
+
+  // Settings search by key and by label; Enter opens the page and highlights the row; save status after an edit.
+  await openSettingsNav(page, 'general');
+  const search = page.locator('[data-testid="settings-search"]');
+  await search.fill('terminalTheme');
+  await page.locator('[data-testid="settings-search-hit"][data-kind="key"]').first().waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="settings-nav-appearance"]').count(), 1, 'the page with the key stays in the nav');
+  assert.equal(await page.locator('[data-testid="settings-nav-git"]').count(), 0, 'other pages are filtered out');
+  await search.fill('terminal theme');
+  const hit = page.locator('[data-testid="settings-search-hit"][data-page="appearance"][data-kind="label"]').first();
+  await hit.waitFor({ state: 'visible', timeout: 5000 });
+  await hit.click();
+  await page.locator('[data-testid="settings-nav-appearance"][data-active="true"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('.settings-search-flash').first().waitFor({ state: 'attached', timeout: 5000 });
+  await page.evaluate(() => window.qoder.app.capturePage('S25-08-settings-search.png')).catch(() => undefined);
+  await search.fill('');
+  await openSettingsNav(page, 'git');
+  const prefix = page.locator('[data-testid="settings-page-root"], .settings-page-root').locator('input').first();
+  await prefix.fill('s25j/');
+  const status = page.locator('[data-testid="settings-save-status"]');
+  await poll(async () => ['pending', 'saving'].includes(await status.getAttribute('data-status')), { timeoutMs: 2000, label: 'save pending' });
+  await poll(async () => (await status.getAttribute('data-status')) === 'saved', { timeoutMs: 5000, label: 'saved after the debounce' });
+  assert.equal((await page.evaluate(() => window.qoder.settings.get())).git.branchPrefix, 's25j/');
+  await backToApp(page);
+
+  // A task in the seeded folder: file:line opens Preview at that line; Eye/palette pick a file; JSON input viewer.
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_JUI_REF where is the entry?', 'S25_JUI_REF_DONE');
+  await page.locator('main button', { hasText: 'src/app.ts:1' }).first().click();
+  await page.locator('[data-testid="preview-code"]').waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('[data-testid="preview-code"] .pv-line-target').waitFor({ state: 'attached', timeout: 5000 });
+  assert.match(await page.locator('[data-testid="preview-code"] .pv-line-target').innerText(), /S16_4_NEEDLE/);
+  const readme = path.join(defaultCwd, 'README.md');
+  await electronApp.evaluate(({ dialog }, file) => {
+    globalThis.__s25OpenDialog = dialog.showOpenDialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, readme);
+  await page.locator('[data-testid="task-preview-btn"]').click();
+  await poll(async () => (await page.locator('[data-testid="preview-markdown"], [data-testid="preview-code"]').allInnerTexts()).some((x) => x.includes('S16_4_README_LINE')), { timeoutMs: 10000, label: 'picked README in preview' });
+  await page.keyboard.press('Control+k');
+  await page.locator('[data-testid="command-palette-input"]').fill('Preview a file');
+  await page.locator('.palette-item', { hasText: 'Preview a file' }).first().waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await electronApp.evaluate(({ dialog }) => {
+    if (globalThis.__s25OpenDialog) dialog.showOpenDialog = globalThis.__s25OpenDialog;
+  });
+
+  await sendPromptFromComposer(page, 'S25_JUI_TOOL run it');
+  await approveUntil(page, async () => (await mainText(page)).includes('S25_JUI_TOOL done'), 'tool answered');
+  await waitTurnIdle(page);
+  const toggle = page.locator('[data-testid="tool-detail-toggle"]').last();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const json = page.locator('[data-testid="tool-input-json"]').last();
+  await json.waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await json.innerText(), /command:\s*"echo S25_JUI_TOOL_RAN"/, 'input shown as key: value');
+
+  // Dock: Available is a counter that opens a filterable popover.
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  const avail = page.locator('[data-testid="right-dock-available-btn"]');
+  if (await avail.count()) {
+    await avail.click();
+    const pop = page.locator('[data-testid="right-dock-available-pop"]');
+    await pop.waitFor({ state: 'visible', timeout: 5000 });
+    const total = Number(await avail.getAttribute('data-skills')) + Number(await avail.getAttribute('data-mcp'));
+    assert.equal(await pop.locator('[data-testid="right-dock-available-skill"], [data-testid="right-dock-available-mcp"]').count(), total);
+    await pop.locator('input').fill('zz-no-such-thing');
+    assert.equal(await pop.locator('[data-testid="right-dock-available-skill"], [data-testid="right-dock-available-mcp"]').count(), 0);
+    await page.keyboard.press('Escape');
+    await pop.waitFor({ state: 'detached', timeout: 3000 });
+  }
+
+  // ⋯ overflow under 1500 px: Share/Fork/Preview move into the menu.
+  await setMainWidthS25(electronApp, 1450);
+  await page.locator('[data-testid="task-header-overflow"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="task-share-btn"]').count(), 0);
+  await page.locator('[data-testid="task-header-overflow"]').click();
+  await page.locator('[data-testid="task-header-overflow-menu"] [data-testid="task-share-btn"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.evaluate(() => window.qoder.app.capturePage('S25-09-header-overflow.png')).catch(() => undefined);
+  await page.keyboard.press('Escape');
+  await widenMainWindow(electronApp);
+
+  // Workspace CRUD in the sidebar.
+  const wsDir = path.join(TMP_ROOT, 's25-ws-crud');
+  fs.mkdirSync(wsDir, { recursive: true });
+  const ws = await page.evaluate((dir) => window.qoder.workspace.add({ name: 's25-ws', path: dir, icon: 'folder', color: '#E6CE6A', indexed: false }), wsDir);
+  await page.evaluate(() => window.location.reload());
+  await page.locator(`[data-testid="sidebar-workspace-${ws.id}"]`).waitFor({ state: 'visible', timeout: 20000 });
+  const openWsMenu = async () => {
+    await page.locator(`[data-testid="sidebar-workspace-${ws.id}"]`).hover();
+    await page.locator(`[data-testid="sidebar-workspace-menu-${ws.id}"]`).click();
+    await page.locator('[data-testid="workspace-menu"]').waitFor({ state: 'visible', timeout: 5000 });
+  };
+  await openWsMenu();
+  await page.locator('[data-testid="workspace-menu-rename"]').click();
+  await page.locator('[data-testid="sidebar-workspace-rename"]').fill('S25 renamed');
+  await page.keyboard.press('Enter');
+  await poll(async () => (await page.evaluate(() => window.qoder.workspace.list())).some((w) => w.name === 'S25 renamed'), { timeoutMs: 5000, label: 'renamed on disk' });
+  await openWsMenu();
+  await page.locator('[data-testid="workspace-color-3B81E9"]').click();
+  await poll(async () => (await page.evaluate(() => window.qoder.workspace.list())).find((w) => w.id === ws.id)?.color === '#3B81E9', { timeoutMs: 5000, label: 'recolored' });
+  await openWsMenu();
+  await page.locator('[data-testid="workspace-menu-remove"]').click();
+  await page.locator('[data-testid="workspace-remove-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="confirm-ok"]').click();
+  await page.locator(`[data-testid="sidebar-workspace-${ws.id}"]`).waitFor({ state: 'detached', timeout: 5000 });
+  assert.ok(fs.existsSync(wsDir), 'removing from the list keeps the folder');
+
+  // Usage: chart by day, numbers in the UI language.
+  await openSettingsNav(page, 'usage');
+  await page.locator('[data-testid="usage-range"]').selectOption('all');
+  await page.locator('[data-testid="usage-chart"]').waitFor({ state: 'visible', timeout: 10000 });
+  assert.ok(Number(await page.locator('[data-testid="usage-chart"]').getAttribute('data-days')) >= 1);
+  await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'ru' } }));
+  await poll(async () => /Ходы/.test(await page.locator('[data-testid="usage-total-turns"]').innerText()), { timeoutMs: 5000, label: 'usage in Russian' });
+  await page.evaluate(() => window.qoder.app.capturePage('S25-10-usage-chart-ru.png')).catch(() => undefined);
+  await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'en' } }));
+  await backToApp(page);
+  log('Scenario j-p1-ui PASS');
+}
+
 async function approveUntil(page, done, label, timeoutMs = 45000) {
   await poll(async () => {
     const allow = page.locator('[data-testid="approval-allow-once"]');
@@ -2048,6 +2279,8 @@ const SCENARIOS = [
   { id: 'k-p1-tools', run: scenarioAgentToolsK },
   { id: 'l-p1-security', run: scenarioSecurityL1 },
   { id: 'j-p1-settings', run: scenarioDeadSettings },
+  { id: 'j-p1-a11y', run: scenarioA11yJ1 },
+  { id: 'j-p1-ui', run: scenarioUiJ1 },
 ];
 
 async function main() {

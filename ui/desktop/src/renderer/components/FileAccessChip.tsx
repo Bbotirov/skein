@@ -4,6 +4,7 @@ import { Check, FolderLock, FolderOpen, ShieldAlert } from 'lucide-react';
 import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
+import { ModalShell } from './ui/Modal';
 
 type Mode = 'workspace' | 'all';
 
@@ -14,6 +15,7 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
   const pushToast = useAppStore((s) => s.pushToast);
   const [open, setOpen] = useState(false);
   const [riskOpen, setRiskOpen] = useState(false);
+  const riskCancelRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const mode: Mode = task.fileAccess === 'all' ? 'all' : 'workspace';
   const [enforcement, setEnforcement] = useState<'app' | 'hooks'>('app');
@@ -122,16 +124,7 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
         </div>
       )}
       {riskOpen && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setRiskOpen(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setRiskOpen(false);
-          }}
-        >
-          <div className="modal-card" role="alertdialog" aria-label={t('fileAccess.riskTitle')} data-testid="file-access-risk" style={{ width: 440 }}>
+        <ModalShell role="alertdialog" label={t('fileAccess.riskTitle')} testId="file-access-risk" style={{ width: 440 }} initialFocusRef={riskCancelRef} onClose={() => setRiskOpen(false)}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 14 }}>
               <ShieldAlert size={16} style={{ color: 'var(--warning, var(--accent))' }} />
               {t('fileAccess.riskTitle')}
@@ -139,7 +132,7 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, margin: '10px 0 6px' }}>{t('fileAccess.riskBody')}</p>
             <p style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5, margin: '0 0 14px' }}>{t('fileAccess.riskWrites', { cwd: task.cwd })}</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="qv-btn" data-testid="file-access-risk-cancel" autoFocus onClick={() => setRiskOpen(false)}>
+              <button type="button" className="qv-btn" data-testid="file-access-risk-cancel" ref={riskCancelRef} onClick={() => setRiskOpen(false)}>
                 {t('common.cancel')}
               </button>
               <button
@@ -154,8 +147,7 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
                 {t('fileAccess.riskConfirm')}
               </button>
             </div>
-          </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );
