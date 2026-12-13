@@ -187,6 +187,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const setActiveWorkspaceId = useSessionStore((s) => s.setActiveWorkspaceId);
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
+  const taskDisabledSkills = useSessionStore((s) => s.taskDisabledSkills);
   const permissionMode = useSessionStore((s) => s.permissionMode);
   const setPermissionMode = useSessionStore((s) => s.setPermissionMode);
   const planMode = useSessionStore((s) => s.planMode);
@@ -281,10 +282,19 @@ export const Composer: React.FC<ComposerProps> = ({
     };
   }, [loadSlashSources, slashCwd]);
 
+  const taskDisabledSet = useMemo(
+    () => new Set(activeTaskId ? (taskDisabledSkills[activeTaskId] ?? []) : []),
+    [activeTaskId, taskDisabledSkills],
+  );
+  const activeSkillsForTask = useMemo(
+    () => slashSources.skills.filter((s) => s.enabled && !taskDisabledSet.has(s.slug)),
+    [slashSources.skills, taskDisabledSet],
+  );
+
   const slashItems = useMemo(() => {
     const actions = SLASH_ACTIONS.filter((a) => (a.action === 'compact' ? Boolean(onCompact) : Boolean(onClear)));
-    return buildSlashItems(slashSources.skills, slashSources.agents, actions);
-  }, [slashSources, onCompact, onClear]);
+    return buildSlashItems(activeSkillsForTask, slashSources.agents, actions);
+  }, [activeSkillsForTask, slashSources.agents, onCompact, onClear]);
   const slashDisplay = useSettingsStore((s) => s.settings.taskRuntime.slashCommandDisplay);
   const [slashRecents, setSlashRecents] = useState<string[]>(() => readSlashRecents());
   const effectiveSlashCategory = slashDisplay === 'flat' ? 'all' : slashCategory;
@@ -1400,7 +1410,7 @@ export const Composer: React.FC<ComposerProps> = ({
           )}
 
           {plusSubmenu === 'skill' && (() => {
-            const enabledSkills = slashSources.skills.filter((s) => s.enabled);
+            const enabledSkills = activeSkillsForTask;
             const q = skillFilter.trim().toLowerCase();
             const filteredSkills = q
               ? enabledSkills.filter(

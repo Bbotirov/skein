@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CreateSkillInput, SkillDescriptor } from '../shared/knowledge';
+import type { CreateSkillInput, SkillDescriptor, UpdateSkillInput } from '../shared/knowledge';
 import { resolveResourcePath, writeUtf8NoBom } from './providerConfig';
 
 const STATE_FILE = 'skills-state.json';
@@ -401,6 +401,39 @@ export function createSkill(
     throw new Error(`Failed to create skill ${slug}`);
   }
   return created;
+}
+
+export function updateSkill(
+  dataDir: string,
+  input: UpdateSkillInput,
+  gooseRoot?: string,
+): SkillDescriptor {
+  const slug = toSafeSkillSlug(input.slug || input.name);
+  const existing = getSkill(dataDir, slug, input.cwd);
+  const skillDir = existing?.dirPath ?? path.join(getSkillsRootDir(dataDir), 'custom', slug);
+  const skillMdPath = existing?.skillMdPath ?? path.join(skillDir, 'SKILL.md');
+  const content = formatSkillMarkdown({
+    name: input.name.trim() || slug,
+    description: input.description,
+    body: input.body,
+    allowedTools: existing?.allowedTools,
+  });
+  writeUtf8NoBom(skillMdPath, content);
+
+  const state = readSkillsState(dataDir);
+  syncSkillsToGooseRoot(dataDir, gooseRoot);
+
+  const updated = readSkillDescriptor(
+    skillDir,
+    slug,
+    existing?.pack ?? 'custom',
+    existing?.source ?? 'global',
+    state,
+  );
+  if (!updated) {
+    throw new Error(`Failed to update skill ${slug}`);
+  }
+  return updated;
 }
 
 function collectImportableSkillDirs(

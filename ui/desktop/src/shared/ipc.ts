@@ -180,9 +180,11 @@ export const IPC_CHANNELS = {
   MEMORY_SEARCH: 'knowledge:memory-search',
   RULES_LOAD: 'knowledge:rules-load',
   RULES_SAVE_GLOBAL: 'knowledge:rules-save-global',
+  RULES_SAVE_PROJECT: 'knowledge:rules-save-project',
   SKILLS_LIST: 'knowledge:skills-list',
   SKILLS_GET: 'knowledge:skills-get',
   SKILLS_CREATE: 'knowledge:skills-create',
+  SKILLS_UPDATE: 'knowledge:skills-update',
   SKILLS_SET_ENABLED: 'knowledge:skills-set-enabled',
   SKILLS_IMPORT_FOLDER: 'knowledge:skills-import-folder',
   SKILLS_OPEN_DIR: 'knowledge:skills-open-dir',
@@ -509,9 +511,11 @@ export interface KnowledgeApi {
   searchMemories: (query: string, cwd?: string) => Promise<MemoryEntry[]>;
   loadRules: (cwd?: string) => Promise<RuleDoc[]>;
   saveGlobalRules: (content: string) => Promise<RuleDoc>;
+  saveProjectRules: (cwd: string, content: string) => Promise<RuleDoc>;
   listSkills: (cwd?: string) => Promise<SkillDescriptor[]>;
   getSkill: (nameOrSlug: string, cwd?: string) => Promise<SkillDescriptor | null>;
   createSkill: (input: CreateSkillInput) => Promise<SkillDescriptor>;
+  updateSkill: (input: import('./knowledge').UpdateSkillInput) => Promise<SkillDescriptor>;
   setSkillEnabled: (slug: string, enabled: boolean, cwd?: string) => Promise<SkillDescriptor[]>;
   importSkillsFolder: (
     folderPath?: string,

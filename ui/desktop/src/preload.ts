@@ -542,9 +542,11 @@ const qoderAPI: QoderApi = {
     searchMemories: (query, cwd) => ipcRenderer.invoke(IPC_CHANNELS.MEMORY_SEARCH, query, cwd),
     loadRules: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.RULES_LOAD, cwd),
     saveGlobalRules: (content) => ipcRenderer.invoke(IPC_CHANNELS.RULES_SAVE_GLOBAL, content),
+    saveProjectRules: (cwd, content) => ipcRenderer.invoke(IPC_CHANNELS.RULES_SAVE_PROJECT, cwd, content),
     listSkills: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_LIST, cwd),
     getSkill: (nameOrSlug, cwd) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_GET, nameOrSlug, cwd),
     createSkill: (input) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_CREATE, input),
+    updateSkill: (input) => ipcRenderer.invoke(IPC_CHANNELS.SKILLS_UPDATE, input),
     setSkillEnabled: (slug, enabled, cwd) =>
       ipcRenderer.invoke(IPC_CHANNELS.SKILLS_SET_ENABLED, slug, enabled, cwd),
     importSkillsFolder: (folderPath, cwd) =>

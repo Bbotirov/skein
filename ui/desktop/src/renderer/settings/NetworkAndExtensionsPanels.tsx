@@ -7,6 +7,8 @@ import {
   Terminal,
   Wifi,
   XCircle,
+  Pencil,
+  Play,
 } from 'lucide-react';
 import type { NetworkCheckItem, ProxyStatusDto } from '../../shared/ipc';
 import { validateProxyUrl } from '../../proxy';
@@ -14,6 +16,7 @@ import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
+import { useSessionStore } from '../store/sessionStore';
 import { WebSearchSettingsSection } from './WebSearchSettingsSection';
 import { cardStyle, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 import { Select } from '../components/ui/Select';
@@ -254,9 +257,20 @@ export const ExtensionManagementPanel: React.FC<
   SettingsPanelProps & { activeCwd?: string }
 > = ({ settings, update, activeCwd }) => {
   const { t } = useTranslation();
+  const navigate = useAppStore((s) => s.navigate);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const activeTaskId = useSessionStore((s) => s.activeTaskId);
+  const setComposerPrefill = useSessionStore((s) => s.setComposerPrefill);
+  const taskDisabledSkills = useSessionStore((s) => s.taskDisabledSkills);
+  const toggleTaskSkill = useSessionStore((s) => s.toggleTaskSkill);
   const [tab, setTab] = useState<'plugins' | 'commands' | 'skills' | 'connectors'>('plugins');
   const [search, setSearch] = useState('');
   const [skills, setSkills] = useState<SkillDescriptor[]>([]);
+  const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editBody, setEditBody] = useState('');
+  const [savingSkill, setSavingSkill] = useState(false);
 
   useEffect(() => {
     void window.qoder.knowledge
@@ -373,22 +387,162 @@ export const ExtensionManagementPanel: React.FC<
           ) : (
             skills
               .filter((s) => `${s.name} ${s.pack} ${s.description}`.toLowerCase().includes(q))
-              .map((skill, idx, arr) => (
-                <SettingRow
-                  key={`${skill.source}:${skill.slug}`}
-                  title={`${skill.name} (${skill.pack})`}
-                  desc={skill.description}
-                  last={idx === arr.length - 1}
-                >
-                  <Toggle
-                    checked={skill.enabled}
-                    onChange={async (v) => {
-                      const next = await window.qoder.knowledge.setSkillEnabled(skill.slug, v, activeCwd);
-                      setSkills(next);
+              .map((skill, idx, arr) => {
+                const isEditing = editingSlug === skill.slug;
+                const disabledForTask = Boolean(
+                  activeTaskId && (taskDisabledSkills[activeTaskId] ?? []).includes(skill.slug),
+                );
+                return (
+                  <div
+                    key={`${skill.source}:${skill.slug}`}
+                    data-testid={`skill-row-${skill.slug}`}
+                    style={{
+                      borderBottom: idx === arr.length - 1 ? 'none' : '1px solid var(--border-subtle)',
                     }}
-                  />
-                </SettingRow>
-              ))
+                  >
+                    <SettingRow
+                      title={`${skill.name} (${skill.pack})`}
+                      desc={skill.description}
+                      last
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {activeTaskId && (
+                          <button
+                            type="button"
+                            className="qv-btn"
+                            data-testid={`skill-task-toggle-${skill.slug}`}
+                            aria-pressed={!disabledForTask}
+                            style={{
+                              height: 26,
+                              padding: '0 8px',
+                              fontSize: 11,
+                              opacity: disabledForTask ? 0.6 : 1,
+                            }}
+                            title={t('extensionsUi.taskToggleTitle')}
+                            onClick={() => toggleTaskSkill(activeTaskId, skill.slug)}
+                          >
+                            {disabledForTask ? t('extensionsUi.taskOff') : t('extensionsUi.taskOn')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="qv-btn"
+                          data-testid={`skill-test-btn-${skill.slug}`}
+                          style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+                          title={t('extensionsUi.testSkill')}
+                          onClick={() => {
+                            setComposerPrefill(`/${skill.slug} `);
+                            navigate(activeTaskId ? 'chat' : 'new-task', activeTaskId ? { taskId: activeTaskId } : undefined);
+                          }}
+                        >
+                          <Play size={11} />
+                          <span>{t('common.test')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="qv-btn"
+                          data-testid={`skill-edit-btn-${skill.slug}`}
+                          style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+                          title={t('common.edit')}
+                          onClick={() => {
+                            if (isEditing) {
+                              setEditingSlug(null);
+                            } else {
+                              setEditingSlug(skill.slug);
+                              setEditName(skill.name);
+                              setEditDesc(skill.description);
+                              setEditBody(skill.body);
+                            }
+                          }}
+                        >
+                          <Pencil size={11} />
+                          <span>{t('common.edit')}</span>
+                        </button>
+                        <Toggle
+                          checked={skill.enabled}
+                          onChange={async (v) => {
+                            const next = await window.qoder.knowledge.setSkillEnabled(skill.slug, v, activeCwd);
+                            setSkills(next);
+                          }}
+                        />
+                      </div>
+                    </SettingRow>
+                    {isEditing && (
+                      <div
+                        data-testid={`skill-editor-${skill.slug}`}
+                        style={{
+                          padding: '10px 18px 14px',
+                          background: 'var(--bg-app)',
+                          borderTop: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <input
+                          className="qv-input"
+                          data-testid="skill-edit-name"
+                          value={editName}
+                          placeholder={t('extensionsUi.skillNamePlaceholder')}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                        <input
+                          className="qv-input"
+                          data-testid="skill-edit-desc"
+                          value={editDesc}
+                          placeholder={t('extensionsUi.skillDescPlaceholder')}
+                          onChange={(e) => setEditDesc(e.target.value)}
+                        />
+                        <textarea
+                          className="qv-textarea"
+                          data-testid="skill-edit-body"
+                          rows={4}
+                          style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                          value={editBody}
+                          placeholder={t('extensionsUi.skillBodyPlaceholder')}
+                          onChange={(e) => setEditBody(e.target.value)}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="qv-btn"
+                            onClick={() => setEditingSlug(null)}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                          <button
+                            type="button"
+                            className="qv-btn qv-btn-primary"
+                            data-testid="skill-edit-save"
+                            disabled={savingSkill || !editName.trim()}
+                            onClick={async () => {
+                              setSavingSkill(true);
+                              try {
+                                const updated = await window.qoder.knowledge.updateSkill({
+                                  slug: skill.slug,
+                                  name: editName.trim(),
+                                  description: editDesc.trim(),
+                                  body: editBody,
+                                  cwd: activeCwd,
+                                });
+                                setSkills((prev) => prev.map((x) => (x.slug === skill.slug ? updated : x)));
+                                setEditingSlug(null);
+                                pushToast(t('extensionsUi.skillSavedToast', { name: updated.name }), 'success');
+                              } catch (err) {
+                                pushToast(err instanceof Error ? err.message : String(err), 'error');
+                              } finally {
+                                setSavingSkill(false);
+                              }
+                            }}
+                          >
+                            {t('common.save')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
           )}
         </div>
       )}

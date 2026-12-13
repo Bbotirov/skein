@@ -3249,6 +3249,84 @@ async function scenarioS26A4Recovery(ctx) {
   log('Scenario s26-a4-recovery PASS');
 }
 
+// ---------- S26 F2.13 D2/D3: project AGENTS.md editor/validation/preview + skill editor/test/per-task toggle ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S26_D2_SEED')) return false;
+  reply.text('S26_D2_ACK');
+  return true;
+});
+
+async function scenarioS26D2D3RulesSkills(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-d2-d3-rules-skills: project AGENTS.md, validation/preview, skill edit/test/task toggle');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S26_D2_SEED', 'S26_D2_ACK');
+
+  // 1. D2: Memory & Rules settings -> Project AGENTS.md + validation + preview
+  await openSettingsNav(page, 'memory');
+  const projectTa = page.locator('[data-testid="rules-project-textarea"]');
+  await projectTa.waitFor({ state: 'visible', timeout: 5000 });
+  await projectTa.fill('# S26 Unclosed Fence\n```ts\nconst broken = true;');
+  await poll(
+    async () => (await page.locator('[data-testid="rules-validation-summary"]').innerText()).includes('```'),
+    { timeoutMs: 5000, label: 'validation warns on unclosed fence' },
+  );
+
+  await projectTa.fill('# S26 Project Rules\nAlways inspect diffs and run vitest.');
+  await poll(
+    async () => (await page.locator('[data-testid="rules-validation-summary"]').innerText()).includes('Validation OK'),
+    { timeoutMs: 5000, label: 'validation reports OK after closing fence' },
+  );
+  await page.locator('[data-testid="rules-project-save"]').click();
+  await poll(
+    async () => fs.existsSync(path.join(ctx.defaultCwd, 'AGENTS.md')) &&
+      fs.readFileSync(path.join(ctx.defaultCwd, 'AGENTS.md'), 'utf8').includes('Always inspect diffs'),
+    { timeoutMs: 8000, label: 'project AGENTS.md persisted on disk' },
+  );
+  const previewText = await page.locator('[data-testid="rules-influence-preview"]').innerText();
+  assert.ok(previewText.includes('S26 Project Rules'), 'influence preview includes project AGENTS.md');
+
+  const shotPath = await shot(page, 'S26-15-d2-d3-rules-skills.png');
+  ctx.shots.push(shotPath);
+
+  // 2. D3: Extensions -> Skills -> Edit, per-task toggle, Test button
+  await page.locator('[data-testid="settings-nav-extensionManagement"]').click();
+  const skillsTab = page.locator('button', { hasText: 'Skills' }).first();
+  await skillsTab.waitFor({ state: 'visible', timeout: 5000 });
+  await skillsTab.click();
+
+  const firstEditBtn = page.locator('[data-testid^="skill-edit-btn-"]').first();
+  await firstEditBtn.waitFor({ state: 'visible', timeout: 8000 });
+  const editTestId = await firstEditBtn.getAttribute('data-testid');
+  const slug = editTestId.replace('skill-edit-btn-', '');
+
+  await firstEditBtn.click();
+  const descInput = page.locator('[data-testid="skill-edit-desc"]');
+  await descInput.waitFor({ state: 'visible', timeout: 5000 });
+  await descInput.fill('S26 edited skill description');
+  await page.locator('[data-testid="skill-edit-save"]').click();
+  await poll(
+    async () => (await page.locator(`[data-testid="skill-row-${slug}"]`).innerText()).includes('S26 edited skill description'),
+    { timeoutMs: 5000, label: 'updated skill description renders in row' },
+  );
+
+  // Toggle skill off for current task -> test button re-navigates with /slug in composer
+  const taskToggle = page.locator(`[data-testid="skill-task-toggle-${slug}"]`);
+  await taskToggle.waitFor({ state: 'visible', timeout: 5000 });
+  await taskToggle.click();
+  assert.equal(await taskToggle.getAttribute('aria-pressed'), 'false', 'skill disabled for current task');
+  await taskToggle.click();
+  assert.equal(await taskToggle.getAttribute('aria-pressed'), 'true', 'skill re-enabled for current task');
+
+  await page.locator(`[data-testid="skill-test-btn-${slug}"]`).click();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 8000 });
+  await poll(
+    async () => (await page.locator('[data-testid="composer-drop-zone"] textarea').inputValue()).includes(`/${slug}`),
+    { timeoutMs: 5000, label: 'Test button inserts /slug into composer' },
+  );
+  log('Scenario s26-d2-d3-rules-skills PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3329,6 +3407,7 @@ const SCENARIOS = [
   { id: 's26-a3-budget', run: scenarioS26A3Budget },
   { id: 's26-e6-sites', run: scenarioS26E6Sites },
   { id: 's26-a4-recovery', run: scenarioS26A4Recovery },
+  { id: 's26-d2-d3-rules-skills', run: scenarioS26D2D3RulesSkills },
 ];
 
 async function main() {

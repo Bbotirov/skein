@@ -51,3 +51,37 @@ export interface CreateSkillInput {
   allowedTools?: string[];
 }
 
+export interface UpdateSkillInput {
+  slug: string;
+  name: string;
+  description: string;
+  body: string;
+  cwd?: string;
+}
+
+export interface RulesValidationResult {
+  ok: boolean;
+  warnings: string[];
+  charCount: number;
+  lineCount: number;
+}
+
+export function validateRulesContent(content: string): RulesValidationResult {
+  const warnings: string[] = [];
+  const charCount = content.length;
+  const lineCount = content ? content.split(/\r?\n/).length : 0;
+  if (charCount > 32000) {
+    warnings.push('lengthExceeded');
+  }
+  const fenceMatches = content.match(/```/g);
+  if (fenceMatches && fenceMatches.length % 2 !== 0) {
+    warnings.push('unclosedFence');
+  }
+  return {
+    ok: warnings.length === 0,
+    warnings,
+    charCount,
+    lineCount,
+  };
+}
+

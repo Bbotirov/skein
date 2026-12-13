@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, Save, Search, Brain, BookText, Cpu, Pencil, Bot } from 'lucide-react';
 import type { EngineStatusDto } from '../../shared/ipc';
-import type { MemoryEntry, MemoryScope, RuleDoc } from '../../shared/knowledge';
+import { validateRulesContent, type MemoryEntry, type MemoryScope, type RuleDoc } from '../../shared/knowledge';
 import type { AppSettings } from '../../shared/settings';
 import type { LocalSubagentProfile } from '../../shared/subagents';
 import { useSessionStore } from '../store/sessionStore';
@@ -33,17 +33,26 @@ export const MemoryAndRulesPanel: React.FC<{
   const [newContent, setNewContent] = useState('');
   const [newSource, setNewSource] = useState('manual');
 
+  const effectiveCwd = useSessionStore(
+    (s) =>
+      activeCwd ??
+      s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.path ??
+      s.tasks.find((x) => x.id === s.activeTaskId)?.cwd,
+  );
   const [rulesDocs, setRulesDocs] = useState<RuleDoc[]>([]);
   const [globalRulesDraft, setGlobalRulesDraft] = useState('');
+  const [projectRulesDraft, setProjectRulesDraft] = useState('');
   const [savingRules, setSavingRules] = useState(false);
+  const [savingProjectRules, setSavingProjectRules] = useState(false);
+  const [showInfluencePreview, setShowInfluencePreview] = useState(true);
 
   const reloadKnowledge = useCallback(async () => {
     if (!window.qoder?.knowledge) return;
     const [mems, docs] = await Promise.all([
       searchQuery.trim()
-        ? window.qoder.knowledge.searchMemories(searchQuery.trim(), activeCwd)
-        : window.qoder.knowledge.listMemories(scopeFilter === 'all' ? undefined : scopeFilter, activeCwd),
-      window.qoder.knowledge.loadRules(activeCwd),
+        ? window.qoder.knowledge.searchMemories(searchQuery.trim(), effectiveCwd)
+        : window.qoder.knowledge.listMemories(scopeFilter === 'all' ? undefined : scopeFilter, effectiveCwd),
+      window.qoder.knowledge.loadRules(effectiveCwd),
     ]);
     setMemories(
       scopeFilter === 'all' ? mems : mems.filter((m) => m.scope === scopeFilter),
@@ -51,7 +60,9 @@ export const MemoryAndRulesPanel: React.FC<{
     setRulesDocs(docs);
     const gDoc = docs.find((d) => d.source === 'global');
     setGlobalRulesDraft(gDoc?.content ?? '');
-  }, [activeCwd, scopeFilter, searchQuery]);
+    const pRoot = docs.find((d) => d.source === 'project' && (!d.relPath || d.relPath === 'AGENTS.md'));
+    setProjectRulesDraft(pRoot?.content ?? '');
+  }, [effectiveCwd, scopeFilter, searchQuery]);
 
   useEffect(() => {
     void reloadKnowledge();
@@ -68,7 +79,7 @@ export const MemoryAndRulesPanel: React.FC<{
       summary: newSummary.trim() || newContent.trim().slice(0, 96),
       content: newContent.trim(),
       source: newSource.trim() || 'manual',
-      cwd: activeCwd,
+      cwd: effectiveCwd,
     });
     setEditingSlug(undefined);
     setNewTitle('');
@@ -94,7 +105,7 @@ export const MemoryAndRulesPanel: React.FC<{
   const handleDeleteMemory = async (m: MemoryEntry) => {
     if (!window.qoder?.knowledge) return;
     if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('common.confirmDeleteMemory', { name: m.slug }), confirmLabel: t('s24.confirm.actionDelete'), danger: true }))) return;
-    await window.qoder.knowledge.deleteMemory(m.slug, m.scope, activeCwd);
+    await window.qoder.knowledge.deleteMemory(m.slug, m.scope, effectiveCwd);
     pushToast(t('s24.confirm.memoryDeleted', { name: m.slug }), 'info');
     await reloadKnowledge();
   };
@@ -110,6 +121,29 @@ export const MemoryAndRulesPanel: React.FC<{
       setSavingRules(false);
     }
   };
+
+  const handleSaveProjectRules = async () => {
+    if (!window.qoder?.knowledge || !effectiveCwd) return;
+    setSavingProjectRules(true);
+    try {
+      await window.qoder.knowledge.saveProjectRules(effectiveCwd, projectRulesDraft);
+      pushToast(t('memoryUi.projectRulesSavedToast'), 'success');
+      await reloadKnowledge();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setSavingProjectRules(false);
+    }
+  };
+
+  const globalValidation = validateRulesContent(globalRulesDraft);
+  const projectValidation = validateRulesContent(projectRulesDraft);
+  const combinedPreview = [
+    globalRulesDraft.trim() ? `# Global Skein Rules\n${globalRulesDraft.trim()}` : '',
+    projectRulesDraft.trim() ? `# Project Rules (AGENTS.md)\n${projectRulesDraft.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -417,18 +451,120 @@ export const MemoryAndRulesPanel: React.FC<{
           </button>
         </div>
 
-        <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <textarea
             data-testid="rules-global-textarea"
             className="qv-textarea"
-            rows={5}
+            rows={4}
             style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}
             placeholder={t('memoryUi.rulesPlaceholder')}
             value={globalRulesDraft}
             onChange={(e) => setGlobalRulesDraft(e.target.value)}
           />
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingTop: 4,
+              borderTop: '1px solid var(--border-subtle)',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{t('memoryUi.projectRulesTitle')}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                {effectiveCwd
+                  ? t('memoryUi.activeWorkspaceRules', { path: `${effectiveCwd}/AGENTS.md` })
+                  : t('memoryUi.projectRulesNoWorkspace')}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="rules-project-save"
+              className="qv-btn qv-btn-primary"
+              style={{ height: 28, whiteSpace: 'nowrap', flexShrink: 0 }}
+              disabled={savingProjectRules || !effectiveCwd}
+              onClick={() => void handleSaveProjectRules()}
+            >
+              <Save size={12} />
+              <span>{savingProjectRules ? t('memoryUi.rulesSaving') : t('memoryUi.projectRulesSave')}</span>
+            </button>
+          </div>
+
+          <textarea
+            data-testid="rules-project-textarea"
+            className="qv-textarea"
+            rows={4}
+            style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}
+            disabled={!effectiveCwd}
+            placeholder={t('memoryUi.projectRulesPlaceholder')}
+            value={projectRulesDraft}
+            onChange={(e) => setProjectRulesDraft(e.target.value)}
+          />
+
+          <div
+            data-testid="rules-validation-summary"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              padding: '6px 10px',
+              borderRadius: 6,
+              background: 'var(--bg-raised)',
+              border:
+                !globalValidation.ok || !projectValidation.ok
+                  ? '1px solid var(--warn)'
+                  : '1px solid var(--border-subtle)',
+              fontSize: 11.5,
+              color: !globalValidation.ok || !projectValidation.ok ? 'var(--warn)' : 'var(--text-muted)',
+            }}
+          >
+            <span>
+              {t('memoryUi.validationStats', {
+                globalChars: globalValidation.charCount,
+                projectChars: projectValidation.charCount,
+                warnings:
+                  [...globalValidation.warnings, ...projectValidation.warnings]
+                    .map((w) => t(`memoryUi.validationWarn.${w}`))
+                    .join(', ') || t('memoryUi.validationOk'),
+              })}
+            </span>
+            <button
+              type="button"
+              className="qv-btn"
+              style={{ height: 24, fontSize: 11 }}
+              onClick={() => setShowInfluencePreview((v) => !v)}
+            >
+              {showInfluencePreview ? t('memoryUi.hideInfluence') : t('memoryUi.showInfluence')}
+            </button>
+          </div>
+
+          {showInfluencePreview && (
+            <div
+              data-testid="rules-influence-preview"
+              style={{
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: 'var(--bg-app)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: 12,
+              }}
+            >
+              <div style={{ color: 'var(--text-secondary)', fontWeight: 500, marginBottom: 4 }}>
+                {t('memoryUi.influenceTitle')}
+              </div>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', maxHeight: 140, overflowY: 'auto' }}>
+                {combinedPreview || t('memoryUi.influenceEmpty')}
+              </pre>
+            </div>
+          )}
+
           {rulesDocs
-            .filter((d) => d.source === 'project')
+            .filter((d) => d.source === 'project' && d.relPath && d.relPath !== 'AGENTS.md')
             .map((d) => (
               <div
                 key={d.path}

@@ -138,6 +138,7 @@ import {
   composeRulesSystemPrompt,
   loadRules,
   saveGlobalRules,
+  saveProjectRules,
 } from './rulesHost';
 import {
   createSkill,
@@ -148,6 +149,7 @@ import {
   listSkills,
   setSkillEnabled,
   syncSkillsToGooseRoot,
+  updateSkill,
 } from './skillsHost';
 import {
   extractLatestTodosFromReplay,
@@ -4676,6 +4678,20 @@ class QoderBridgeRuntime {
       }
       return saved;
     });
+    ipcMain.handle(IPC_CHANNELS.RULES_SAVE_PROJECT, async (_ev, cwd: string, content: string) => {
+      const targetCwd = this.resolveEffectiveCwd(cwd);
+      const saved = saveProjectRules(targetCwd, content);
+      if (this.lastActiveSessionId && this.acpHost?.isConnected()) {
+        const meta = this.uiStore.getSessionMeta(this.lastActiveSessionId);
+        await this.injectRulesIntoSession(
+          this.acpHost,
+          this.lastActiveSessionId,
+          meta?.cwd ?? targetCwd,
+          meta?.systemPrompt,
+        );
+      }
+      return saved;
+    });
     ipcMain.handle(IPC_CHANNELS.SKILLS_LIST, (_ev, cwd?: string) =>
       listSkills(this.getDataDir(), cwd),
     );
@@ -4686,6 +4702,11 @@ class QoderBridgeRuntime {
       IPC_CHANNELS.SKILLS_CREATE,
       (_ev, input: import('../shared/knowledge').CreateSkillInput) =>
         createSkill(this.getDataDir(), input, this.gooseRoot),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SKILLS_UPDATE,
+      (_ev, input: import('../shared/knowledge').UpdateSkillInput) =>
+        updateSkill(this.getDataDir(), input, this.gooseRoot),
     );
     ipcMain.handle(
       IPC_CHANNELS.SKILLS_SET_ENABLED,

@@ -209,6 +209,8 @@ interface SessionState {
   addAutomation: (item: Omit<AutomationItem, 'id'>) => void;
   toggleAutomation: (id: string) => void;
   deleteAutomation: (id: string) => void;
+  taskDisabledSkills: Record<string, string[]>;
+  toggleTaskSkill: (taskId: string, slug: string) => void;
 }
 
 export const TURN_RUNNING_ERROR = 'Stop the current turn first';
@@ -1519,6 +1521,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((s) => ({
       automations: s.automations.filter((a) => a.id !== id),
     })),
+
+  taskDisabledSkills: {},
+
+  toggleTaskSkill: (taskId, slug) =>
+    set((s) => {
+      const prevList = s.taskDisabledSkills[taskId] ?? [];
+      const exists = prevList.includes(slug);
+      const nextList = exists ? prevList.filter((x) => x !== slug) : [...prevList, slug];
+      return {
+        taskDisabledSkills: {
+          ...s.taskDisabledSkills,
+          [taskId]: nextList,
+        },
+      };
+    }),
 }));
 
 // S20-I: when a model's context window changes in Add model / Manage Models, its tasks follow at once

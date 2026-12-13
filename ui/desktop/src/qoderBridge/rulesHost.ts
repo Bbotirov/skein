@@ -130,6 +130,24 @@ export function saveGlobalRules(dataDir: string, content: string): RuleDoc {
   };
 }
 
+export function saveProjectRules(cwd: string, content: string): RuleDoc {
+  if (!cwd || !fs.existsSync(cwd)) {
+    throw new Error('Workspace path does not exist');
+  }
+  const realCwd = fs.realpathSync(cwd);
+  if (!fs.statSync(realCwd).isDirectory()) {
+    throw new Error('Workspace path is not a directory');
+  }
+  const targetPath = path.join(realCwd, 'AGENTS.md');
+  writeUtf8NoBom(targetPath, content);
+  return {
+    source: 'project',
+    path: targetPath,
+    relPath: 'AGENTS.md',
+    content: content.charCodeAt(0) === 0xfeff ? content.slice(1) : content,
+  };
+}
+
 export function composeRulesSystemPrompt(
   dataDir: string,
   cwd?: string,
