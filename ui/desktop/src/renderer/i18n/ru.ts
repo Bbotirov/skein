@@ -1095,6 +1095,13 @@ export const ru = {
       agentTaskTitle: 'Создать сайт: {{name}}',
       agentPrompt: 'Создай адаптивный локальный сайт в sites/{{name}}/index.html в текущем рабочем каталоге.',
     },
+    recovery: {
+      retryTool: 'Повторить инструмент',
+      resume: 'Продолжить',
+      editLast: 'Изменить и переотправить сообщение',
+      sendEdited: 'Отправить заново',
+      editedSentToast: 'Обновлённое сообщение отправлено',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',

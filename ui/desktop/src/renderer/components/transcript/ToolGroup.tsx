@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash, Copy, Check } from 'lucide-react';
+import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash, Copy, Check, RotateCcw } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
@@ -34,9 +34,11 @@ export interface ToolGroupProps {
   startedAt: number;
   tools: ToolCallItem[];
   turnModel?: string;
+  onRetryTool?: (tool: ToolCallItem) => void;
+  busy?: boolean;
 }
 
-export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, turnModel }) => {
+export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, turnModel, onRetryTool, busy }) => {
   const { t } = useTranslation();
   const hasImages = tools.some((x) => Boolean(x.images?.length));
   const compactTools = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay.compactTools);
@@ -262,7 +264,34 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                       gap: 6,
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                      {tool.status === 'failed' && onRetryTool && (
+                        <button
+                          type="button"
+                          data-testid="tool-retry-btn"
+                          disabled={busy}
+                          aria-label={t('s26.recovery.retryTool')}
+                          title={busy ? t('taskActions.stopFirst') : t('s26.recovery.retryTool')}
+                          onClick={() => onRetryTool(tool)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            border: '1px solid var(--danger)',
+                            background: 'var(--bg-panel)',
+                            color: 'var(--danger-soft)',
+                            fontSize: 10.5,
+                            fontFamily: 'var(--font-sans)',
+                            cursor: busy ? 'not-allowed' : 'pointer',
+                            opacity: busy ? 0.5 : 1,
+                          }}
+                        >
+                          <RotateCcw size={11} />
+                          <span>{t('s26.recovery.retryTool')}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid="tool-copy-btn"

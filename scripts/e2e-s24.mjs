@@ -3168,6 +3168,87 @@ async function scenarioS26E6Sites(ctx) {
   log('Scenario s26-e6-sites PASS');
 }
 
+// ---------- S26 F2.12 A4: retry failed tool, resume after stop, edit last user message ----------
+MOCK_ROUTES.push(({ userText, toolTurns, reply }) => {
+  if (userText.includes('Retry failed tool')) {
+    reply.text('S26_A4_TOOL_RETRIED_OK');
+    return true;
+  }
+  if (userText.includes('Continue from where you were interrupted')) {
+    reply.text('S26_A4_RESUMED_OK');
+    return true;
+  }
+  if (userText.includes('S26_A4_EDITED_PROMPT')) {
+    reply.text('S26_A4_EDITED_OK');
+    return true;
+  }
+  if (userText.includes('S26_A4_FAIL_TOOL')) {
+    if (toolTurns.length === 0) {
+      reply.tool('nonexistent__fail_tool', { reason: 's26-a4-retry' });
+      return true;
+    }
+    reply.text('S26_A4_INITIAL_FAIL_DONE');
+    return true;
+  }
+  if (userText.includes('S26_A4_SLOW_STOP')) {
+    reply.stream(['Streaming', ' step', ' one', ' step', ' two', ' step', ' three'], 400, 1);
+    return true;
+  }
+  return false;
+});
+
+async function scenarioS26A4Recovery(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-a4-recovery: retry failed tool, resume after Stop, edit last user message');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+
+  // 1. Trigger a failed tool call -> click Retry tool button
+  await sendAndWait(page, 'S26_A4_FAIL_TOOL', 'S26_A4_INITIAL_FAIL_DONE');
+  const retryBtn = page.locator('[data-testid="tool-retry-btn"]').first();
+  await retryBtn.waitFor({ state: 'visible', timeout: 10000 });
+  await retryBtn.click();
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('S26_A4_TOOL_RETRIED_OK'),
+    { timeoutMs: 20000, label: 'retry failed tool produced reply' },
+  );
+  await waitTurnIdle(page, 15000);
+
+  // 2. Slow turn -> Stop -> Resume
+  await sendPromptFromComposer(page, 'S26_A4_SLOW_STOP');
+  const stopBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]');
+  await stopBtn.waitFor({ state: 'visible', timeout: 8000 });
+  await stopBtn.click();
+  await waitTurnIdle(page, 15000);
+
+  const resumeBtn = page.locator('[data-testid="turn-resume-btn"]').last();
+  await resumeBtn.waitFor({ state: 'visible', timeout: 8000 });
+  await resumeBtn.click();
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('S26_A4_RESUMED_OK'),
+    { timeoutMs: 20000, label: 'resume after stop produced reply' },
+  );
+  await waitTurnIdle(page, 15000);
+
+  // 3. Edit last user message
+  const editBtn = page.locator('[data-testid="message-edit-btn"]').last();
+  await editBtn.waitFor({ state: 'visible', timeout: 8000 });
+  await editBtn.click();
+  const editInput = page.locator('[data-testid="message-edit-input"]');
+  await editInput.waitFor({ state: 'visible', timeout: 5000 });
+  await editInput.fill('S26_A4_EDITED_PROMPT');
+
+  const shotPath = await shot(page, 'S26-14-a4-recovery.png');
+  ctx.shots.push(shotPath);
+
+  await page.locator('[data-testid="message-edit-send"]').click();
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('S26_A4_EDITED_OK'),
+    { timeoutMs: 20000, label: 'edited user prompt resent and answered' },
+  );
+  log('Scenario s26-a4-recovery PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3247,6 +3328,7 @@ const SCENARIOS = [
   { id: 's26-e1-e2-tasks-snippets', run: scenarioS26E1E2TasksSnippets },
   { id: 's26-a3-budget', run: scenarioS26A3Budget },
   { id: 's26-e6-sites', run: scenarioS26E6Sites },
+  { id: 's26-a4-recovery', run: scenarioS26A4Recovery },
 ];
 
 async function main() {

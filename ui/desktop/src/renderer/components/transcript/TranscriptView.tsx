@@ -18,7 +18,8 @@ import { MessageActions } from './MessageActions';
 import { MessageContextMenu } from './MessageContextMenu';
 import { InlineSources } from './InlineSources';
 import { TurnSummary } from './TurnSummary';
-import { useSessionStore } from '../../store/sessionStore';
+import { isTaskBusy, useSessionStore } from '../../store/sessionStore';
+import { RESUME_AFTER_STOP_PROMPT, buildRetryToolPrompt } from '../../../shared/turnRecovery';
 
 export interface TranscriptViewHandle {
   scrollToBottom: () => void;
@@ -101,6 +102,23 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
     };
 
     useImperativeHandle(ref, () => ({ scrollToBottom }));
+
+    const pushToast = useAppStore((s) => s.pushToast);
+    const activeTask = useSessionStore((s) => (sessionId ? s.tasks.find((x) => x.id === sessionId) : undefined));
+    const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
+    const turnBusy = !activeTask || isTaskBusy(activeTask);
+    const retryTool = (tool: Parameters<typeof buildRetryToolPrompt>[0]) => {
+      if (!sessionId || turnBusy) return;
+      void sendMessageToTask(sessionId, buildRetryToolPrompt(tool)).catch((err: unknown) =>
+        pushToast(err instanceof Error ? err.message : String(err), 'error'),
+      );
+    };
+    const resumeStoppedTurn = () => {
+      if (!sessionId || turnBusy) return;
+      void sendMessageToTask(sessionId, RESUME_AFTER_STOP_PROMPT).catch((err: unknown) =>
+        pushToast(err instanceof Error ? err.message : String(err), 'error'),
+      );
+    };
 
     const searchFocus = useSessionStore((s) => s.searchFocus);
     // The needle, not a message id: replaying a session after navigation gives messages new ids.
@@ -256,6 +274,8 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                               startedAt={block.startedAt}
                               tools={block.tools}
                               turnModel={msg.metrics?.modelId || modelId}
+                              onRetryTool={sessionId ? retryTool : undefined}
+                              busy={turnBusy}
                             />
                           );
                         }
@@ -267,6 +287,8 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                 startedAt={block.startedAt}
                                 tools={otherTools}
                                 turnModel={msg.metrics?.modelId || modelId}
+                                onRetryTool={sessionId ? retryTool : undefined}
+                                busy={turnBusy}
                               />
                             )}
                             <div data-testid="subagents-inline" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -316,8 +338,20 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                       />
                     )}
                     {msg.status === 'aborted' && (
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                        {t('s24i.misc.generationStopped')}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        <span>{t('s24i.misc.generationStopped')}</span>
+                        {sessionId && (
+                          <button
+                            type="button"
+                            className="qv-btn"
+                            data-testid="turn-resume-btn"
+                            disabled={turnBusy}
+                            style={{ height: 24, padding: '0 8px', fontSize: 11.5, fontStyle: 'normal' }}
+                            onClick={resumeStoppedTurn}
+                          >
+                            {t('s26.recovery.resume')}
+                          </button>
+                        )}
                       </div>
                     )}
                     {msg.status === 'error' && msg.errorMessage && (

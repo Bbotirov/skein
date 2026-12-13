@@ -1081,6 +1081,13 @@ export const en = {
       agentTaskTitle: 'Create site: {{name}}',
       agentPrompt: 'Create a responsive local site in sites/{{name}}/index.html in the current workspace.',
     },
+    recovery: {
+      retryTool: 'Retry tool',
+      resume: 'Resume',
+      editLast: 'Edit and resend message',
+      sendEdited: 'Send updated',
+      editedSentToast: 'Updated message sent as next turn',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
