@@ -20,6 +20,7 @@
 | `052a431` | J-P1 | Клавиатурный сайдбар; drawer дока при ширине < 1400; модалки на одном примитиве; Select; lint 0/0; поиск по настройкам; CRUD workspace; график использования и др. |
 | `3c304d5` | M-P1 и паритет taskRuntime | Статус-пилюля; видимая очередь; slash-меню в любом месте строки; реальная проверка и правка MCP; проверка computer-use helper; прокси для приложения и движка; честные Sharing и data location; папка новой задачи; фильтр задач по workspace; нативные меню без мёртвых каналов; режим slash-меню; Preview в доке или модальном окне; монитор при старте. |
 | `db9b393` | Handoff | S26-HANDOFF. |
+| `5dec722` | Паритет: hooks + E2E | Редактор своих hooks на 7 событий Goose; скрипт на каждый хук; кнопка «Перезапустить движок», потому что goose читает hooks при старте. Новые E2E: parity-gaps (slash-меню, Preview в модальном окне, монитор закрыт при старте) и user-hooks. |
 
 ### Проверено (реальные прогоны, логи в `Agent-Workspace\_tmp\s25\`)
 - Новые E2E-сценарии этапов P1 прошли: provider-protocols, process-manager, pet-activity, automation-runs, j-p1-settings, j-p1-a11y, j-p1-ui, l-p1-security, native-menus, slash-menu, m-p1-ui.
@@ -28,10 +29,17 @@
 - s16-2 после M-P1 сначала падал. Причина — гонка в тесте: меню открывалось до переключения задачи. После фикса s16-2 — 8/8 PASS.
 - vitest: 711 тестов прошли, один упал — известный флейк `checkpointsHost`, тот же тест при отдельном запуске проходит. tsc чистый, eslint 0/0.
 
+### Догоняющий прогон после отчёта (13.12, вечер)
+- E2E native-menus, slash-menu, m-p1-ui, parity-gaps (с фазой B) и user-hooks — PASS.
+- Логи: `e2e-par-3.log`, `e2e-uh-3.log`.
+- Исправлено в тестах:
+  - m-p1-ui удлинён мок-стрим;
+  - m-p1-ui после удаления workspace делает reload, иначе следующая задача создавалась в удалённой папке.
+- Аудит блоков A–I по коду: DONE 4, PARTIAL 31, MISSING 21. Таблица и порядок работ — в `docs/S26-HANDOFF.md`.
+
 ### Не сделано или не проверено
-- Последние правки паритета (модальный Preview, монитор при старте, селекты) не собраны и не прогнаны в E2E.
 - Не сделано:
-  - редактор хуков, CRUD агентов, системные уведомления;
+  - CRUD агентов; проверка потребителей 4 тумблеров уведомлений;
   - блоки A–I;
   - весь P2;
   - полный регресс s16…s24;
@@ -41,7 +49,8 @@
 
 ### Находки и решения
 - В goose обнаружен `secrets.yaml`. Секреты Skein хранятся в собственном vault.
-- Новые секреты MCP применяются только после перезапуска движка.
+- Новые секреты MCP и свои hooks применяются только после перезапуска движка: goose читает hooks плагинов при старте `goose serve`.
+- PermissionRequest и StopFailure есть в схеме hooks, но Goose их не отправляет. В редакторе их нет.
 - После переноса одобрений в vault плагины нужно одобрить заново.
 - Неизвестные имена env-переменных по умолчанию считаются секретами и в renderer не попадают.
 - Скрыт пункт «Open in New Window»: модель приложения однооконная.
@@ -70,6 +79,7 @@ One commit per stage:
 | `a98ef8a` | L-P1 |
 | `052a431` | J-P1 |
 | `3c304d5` | M-P1 and the taskRuntime parity keys |
+| `5dec722` | User hooks editor (7 Goose events, engine restart to apply); E2E parity-gaps and user-hooks |
 | `db9b393` | S26 handoff |
 
 ### Verified
@@ -80,9 +90,9 @@ One commit per stage:
 - tsc is clean and eslint reports 0/0.
 
 ### Open
-- The latest parity edits are not built and have no E2E.
+- The block A–I audit found 4 done, 31 partial and 21 missing items; the table is in `docs/S26-HANDOFF.md`.
 - Not done:
-  - hooks editor, agent CRUD, system notifications;
+  - agent CRUD; consumers of the 4 notification toggles;
   - blocks A–I;
   - P2;
   - the full s16…s24 regression;
