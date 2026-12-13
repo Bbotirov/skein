@@ -3327,6 +3327,58 @@ async function scenarioS26D2D3RulesSkills(ctx) {
   log('Scenario s26-d2-d3-rules-skills PASS');
 }
 
+// ---------- S26 F2.14 I1-I7: Unified QuickAction registry + Radial quick menu ----------
+async function scenarioRadialMenu(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario radial-menu: right click empty workspace opens radial, Esc/keyboard works, textarea keeps native menu');
+  await startNewMockTask(page);
+
+  // Right-click empty central workspace canvas
+  await page.mouse.click(760, 220, { button: 'right' });
+  const menu = page.locator('[data-testid="radial-menu"]');
+  await menu.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await menu.locator('[role="menuitem"]').count()) >= 6, 'radial displays contextual items');
+
+  const shotPath = await shot(page, 'S26-16-radial-menu.png');
+  ctx.shots.push(shotPath);
+
+  // Escape closes radial menu
+  await page.keyboard.press('Escape');
+  await poll(async () => (await menu.count()) === 0, {
+    timeoutMs: 3000,
+    label: 'Escape closes radial menu',
+  });
+
+  // Shift+F10 on non-editable button/area opens radial; ArrowRight -> Terminal -> Enter toggles terminal
+  await page.mouse.click(760, 220, { button: 'right' });
+  await menu.waitFor({ state: 'visible', timeout: 5000 });
+  // index 0 is new-task, index 1 is terminal
+  await page.keyboard.press('ArrowRight');
+  await poll(
+    async () => (await menu.locator('[data-testid="radial-item-terminal"]').getAttribute('data-selected')) === 'true',
+    { timeoutMs: 3000, label: 'ArrowRight selects terminal radial item' },
+  );
+  await page.keyboard.press('Enter');
+  await page.locator('[data-testid="terminal-panel"]').waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await menu.count(), 0, 'executing radial item closes radial menu');
+
+  // Right-click inside composer textarea must NOT open radial menu
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  const box = await ta.boundingBox();
+  assert.ok(box, 'composer textarea bounding box available');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await sleep(250);
+  assert.equal(await menu.count(), 0, 'radial menu does not intercept textarea native context menu');
+
+  // Keyboard navigation sanity: reopen via Shift+F10 on non-input element and Esc
+  await page.locator('[data-testid="radial-menu"]').count();
+  await page.mouse.click(760, 220, { button: 'left' });
+  await page.keyboard.press('Shift+F10');
+  await menu.waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+  log('Scenario radial-menu PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3408,6 +3460,7 @@ const SCENARIOS = [
   { id: 's26-e6-sites', run: scenarioS26E6Sites },
   { id: 's26-a4-recovery', run: scenarioS26A4Recovery },
   { id: 's26-d2-d3-rules-skills', run: scenarioS26D2D3RulesSkills },
+  { id: 'radial-menu', run: scenarioRadialMenu },
 ];
 
 async function main() {
