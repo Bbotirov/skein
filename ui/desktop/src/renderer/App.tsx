@@ -193,6 +193,13 @@ export const App: React.FC = () => {
           el?.focus();
         })
       : undefined;
+    const unsubJumpParent = window.qoder.subagents?.onJumpParent
+      ? window.qoder.subagents.onJumpParent(({ parentSessionId }) => {
+          if (!parentSessionId) return;
+          useSessionStore.getState().setActiveTaskId(parentSessionId);
+          useAppStore.getState().navigate('chat', { taskId: parentSessionId });
+        })
+      : undefined;
     return () => {
       frameCoalescer.flushAll();
       unsubStream();
@@ -203,6 +210,7 @@ export const App: React.FC = () => {
       unsubGoal?.();
       unsubDeepLink?.();
       unsubFocusComposer?.();
+      unsubJumpParent?.();
       unsubSessions?.();
       unsubEngine?.();
     };

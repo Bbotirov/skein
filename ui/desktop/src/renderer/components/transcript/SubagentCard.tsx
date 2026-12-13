@@ -1,7 +1,7 @@
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, ChevronDown, ChevronRight, CircleSlash, Download, Loader2, MessageSquareText, Square, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, CircleSlash, Download, ExternalLink, Loader2, MessageSquareText, Square, Trash2, XCircle } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import type { SubagentActivityItem, SubagentStatus } from '../../../shared/subagents';
 import {
@@ -270,19 +270,47 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
           {expanded ? <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} /> : <ChevronRight size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />}
         </button>
         {view.status === 'running' ? (
-          <button
-            type="button"
-            className="qv-btn"
-            data-testid="subagent-stop"
-            onClick={() => void stop()}
-            title={t('subagents.stop')}
-            style={{ height: 24, padding: '0 8px', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--danger-soft)', fontSize: 12, flexShrink: 0 }}
-          >
-            <Square size={10} fill="currentColor" />
-            {t('subagents.stop')}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {subId && (
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="subagent-open-window-btn"
+                title={t('s26.subagentWindow.openInWindow')}
+                aria-label={t('s26.subagentWindow.openInWindow')}
+                onClick={() => void window.qoder?.subagents?.openWindow?.(parentSessionId, subId, title || name)}
+                style={{ height: 24, padding: '0 7px' }}
+              >
+                <ExternalLink size={12} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="qv-btn"
+              data-testid="subagent-stop"
+              onClick={() => void stop()}
+              title={t('subagents.stop')}
+              style={{ height: 24, padding: '0 8px', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--danger-soft)', fontSize: 12, flexShrink: 0 }}
+            >
+              <Square size={10} fill="currentColor" />
+              {t('subagents.stop')}
+            </button>
+          </div>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {subId && (
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="subagent-open-window-btn"
+                title={t('s26.subagentWindow.openInWindow')}
+                aria-label={t('s26.subagentWindow.openInWindow')}
+                onClick={() => void window.qoder?.subagents?.openWindow?.(parentSessionId, subId, title || name)}
+                style={{ height: 24, padding: '0 7px' }}
+              >
+                <ExternalLink size={12} />
+              </button>
+            )}
             <button
               type="button"
               className="qv-btn"

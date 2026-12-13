@@ -3379,6 +3379,101 @@ async function scenarioRadialMenu(ctx) {
   log('Scenario radial-menu PASS');
 }
 
+// ---------- S26 F2.15 H1/H2: Subagents dock panel, singleton window, Jump to parent ----------
+MOCK_ROUTES.unshift(({ body, userText, toolTurns, messages, reply }) => {
+  const users = (messages ?? []).filter((m) => m.role === 'user').map((m) => contentToText(m.content));
+  const first = users[0] ?? '';
+  if (/^Subagent ID:/.test(first) && first.includes('S26_H1_SUB_INSTR')) {
+    const toolNames = (body.tools ?? []).map((t) => t?.function?.name).filter(Boolean);
+    if (toolTurns.length === 0) {
+      const grepSpec = pickToolSpec(body.tools, ['grep__grep']);
+      reply.tool(grepSpec?.name ?? 'grep__grep', { pattern: 'S26_SUB_MARKER' });
+      return true;
+    }
+    if (toolNames.includes('final_output')) {
+      reply.tool('final_output', { summary: 'S26 H1/H2 subagent live tool completed' });
+    } else {
+      reply.text('S26 H1/H2 subagent live tool completed');
+    }
+    return true;
+  }
+  const last = users[users.length - 1] ?? '';
+  if (/(^|\n)Subagent \S+ (completed|failed):/.test(last) && users.some((u) => u.includes('S26_H1_WINDOW'))) {
+    reply.text('S26_H1_WINDOW_DONE');
+    return true;
+  }
+  if (!userText.includes('S26_H1_WINDOW')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['delegate', 'summon__delegate']);
+    reply.tool(spec?.name ?? 'delegate', { instructions: 'S26_H1_SUB_INSTR inspect repo' });
+    return true;
+  }
+  reply.text('S26_H1_WINDOW_DONE');
+  return true;
+});
+
+async function scenarioSubagentWindow(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario subagent-window: dock filter, singleton BrowserWindow per subagent, live tool, Jump to parent');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+  await sendAndWait(page, 'S26_H1_WINDOW launch delegate', 'S26_H1_WINDOW_DONE', 30000);
+
+  // Ensure right dock is open & subagent is listed
+  if ((await page.locator('[data-testid="right-dock"]').count()) === 0) {
+    await page.keyboard.press('Control+Alt+b');
+  }
+  const dockSub = page.locator('[data-testid="right-dock-subagent"]').first();
+  await dockSub.waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('[data-testid="dock-subagents-search"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  const initialWinCount = electronApp.windows().length;
+  await dockSub.locator('[data-testid="subagent-open-window-btn"]').click();
+
+  let subWin = null;
+  await poll(
+    async () => {
+      const wins = electronApp.windows();
+      subWin = wins.find((w) => w.url().includes('surface=subagent')) ?? null;
+      return Boolean(subWin);
+    },
+    { timeoutMs: 10000, label: 'subagent standalone window opens' },
+  );
+  await subWin.locator('[data-testid="subagent-window"]').waitFor({ state: 'visible', timeout: 10000 });
+  await poll(
+    async () => (await subWin.locator('[data-testid="subagent-window-item"][data-kind="tool"]').count()) >= 1,
+    { timeoutMs: 15000, label: 'live tool call item shown inside subagent window' },
+  );
+
+  // Singleton check: clicking open-window again reuses existing window instead of opening a third window
+  await dockSub.locator('[data-testid="subagent-open-window-btn"]').click();
+  await sleep(300);
+  assert.equal(
+    electronApp.windows().filter((w) => w.url().includes('surface=subagent')).length,
+    1,
+    'openWindow is singleton per subagent',
+  );
+  assert.equal(electronApp.windows().length, initialWinCount + 1, 'no duplicate BrowserWindow spawned');
+
+  const subShotPath = path.join(SHOTS_DIR, 'S26-17-subagent-window.png');
+  await subWin.screenshot({ path: subShotPath, animations: 'disabled', timeout: 15000 });
+  ctx.shots.push(subShotPath);
+
+  // Jump to parent focuses parent task cleanly
+  await subWin.locator('[data-testid="subagent-jump-parent"]').click();
+  await sleep(250);
+  await page.locator('[data-testid="subagent-card"]').first().waitFor({ state: 'visible', timeout: 5000 });
+
+  // Closing the subagent window leaves main app & transcript intact
+  await subWin.close();
+  await poll(
+    async () => electronApp.windows().filter((w) => w.url().includes('surface=subagent')).length === 0,
+    { timeoutMs: 5000, label: 'subagent window closed cleanly' },
+  );
+  assert.equal(await page.locator('[data-testid="subagent-card"]').first().getAttribute('data-status'), 'completed');
+  log('Scenario subagent-window PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3461,6 +3556,7 @@ const SCENARIOS = [
   { id: 's26-a4-recovery', run: scenarioS26A4Recovery },
   { id: 's26-d2-d3-rules-skills', run: scenarioS26D2D3RulesSkills },
   { id: 'radial-menu', run: scenarioRadialMenu },
+  { id: 'subagent-window', run: scenarioSubagentWindow },
 ];
 
 async function main() {

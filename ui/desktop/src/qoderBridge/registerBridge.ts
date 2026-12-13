@@ -316,6 +316,9 @@ class QoderBridgeRuntime {
   private sendStartedAt = new Map<string, number>();
   private overlayManager: ComputerUseOverlayManager;
   private overlayHooks: OverlayBridgeHooks | null = null;
+  private appUrlResolver: (() => URL) | null = null;
+  private subagentWindows = new Map<string, BrowserWindow>();
+  private subagentWindowBounds = new Map<string, Electron.Rectangle>();
   private ipcRegistered = false;
   private lastActiveSessionId: string | null = null;
   private trustedExtensions = new Set<string>(['developer']);
@@ -876,6 +879,7 @@ class QoderBridgeRuntime {
     this.lease = lease;
     this.attention.attachWindow(win);
     if (appUrlResolver) {
+      this.appUrlResolver = appUrlResolver;
       this.overlayManager.setAppUrlResolver(appUrlResolver);
       this.overlayManager.setOnPetHidden(() => {
         const next = this.uiStore.updateSettings({ desktopPet: { enabled: false } });
@@ -1433,6 +1437,8 @@ class QoderBridgeRuntime {
     this.bgRegistryInstance?.killAllRunning();
     for (const w of this.pluginUiWindows.values()) if (!w.isDestroyed()) w.destroy();
     this.pluginUiWindows.clear();
+    for (const w of this.subagentWindows.values()) if (!w.isDestroyed()) w.destroy();
+    this.subagentWindows.clear();
     this.automations.stop();
     for (const sessionId of [...this.activeRuns.keys()]) {
       await this.abortSession(sessionId).catch(() => undefined);
@@ -4534,6 +4540,73 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_STOP, (_ev, parentSessionId: string) =>
       this.abortSession(parentSessionId),
     );
+    ipcMain.handle(
+      IPC_CHANNELS.SUBAGENTS_OPEN_WINDOW,
+      async (_ev, parentSessionId: string, subagentSessionId: string, title?: string) => {
+        const key = `${parentSessionId}:${subagentSessionId}`;
+        const existing = this.subagentWindows.get(key);
+        if (existing && !existing.isDestroyed()) {
+          if (existing.isMinimized()) existing.restore();
+          existing.show();
+          existing.focus();
+          return { ok: true, reused: true };
+        }
+        const savedBounds = this.subagentWindowBounds.get(key);
+        const win = new BrowserWindow({
+          width: savedBounds?.width ?? 760,
+          height: savedBounds?.height ?? 640,
+          ...(savedBounds ? { x: savedBounds.x, y: savedBounds.y } : {}),
+          minWidth: 480,
+          minHeight: 380,
+          title: title?.trim() || `Subagent · ${subagentSessionId}`,
+          backgroundColor: '#141513',
+          autoHideMenuBar: true,
+          webPreferences: {
+            preload: path.join(__dirname, 'preload.js'),
+            contextIsolation: true,
+            nodeIntegration: false,
+          },
+        });
+        this.subagentWindows.set(key, win);
+        const persistBounds = () => {
+          if (!win.isDestroyed() && !win.isMinimized() && !win.isMaximized()) {
+            this.subagentWindowBounds.set(key, win.getBounds());
+          }
+        };
+        win.on('resize', persistBounds);
+        win.on('move', persistBounds);
+        win.on('closed', () => {
+          // Closing a subagent inspector window never aborts the underlying subagent run.
+          this.subagentWindows.delete(key);
+        });
+        const baseUrl =
+          this.appUrlResolver?.() ??
+          (() => {
+            const raw = this.mainWindow?.webContents.getURL();
+            return raw ? new URL(raw.split('?')[0]) : null;
+          })();
+        if (!baseUrl) {
+          throw new Error('Application URL unavailable for subagent window');
+        }
+        const targetUrl = new URL(baseUrl.toString());
+        targetUrl.searchParams.set('surface', 'subagent');
+        targetUrl.searchParams.set('parent', parentSessionId);
+        targetUrl.searchParams.set('subagent', subagentSessionId);
+        if (title) targetUrl.searchParams.set('title', title);
+        await win.loadURL(targetUrl.toString());
+        return { ok: true, reused: false };
+      },
+    );
+    ipcMain.handle(IPC_CHANNELS.SUBAGENTS_FOCUS_PARENT, (_ev, parentSessionId: string) => {
+      const mainWin = this.getMainWindow();
+      if (mainWin && !mainWin.isDestroyed()) {
+        if (mainWin.isMinimized()) mainWin.restore();
+        mainWin.show();
+        mainWin.focus();
+      }
+      this.emitToRenderer(IPC_CHANNELS.SUBAGENTS_JUMP_PARENT, { parentSessionId });
+      return true;
+    });
     ipcMain.handle(IPC_CHANNELS.HOOKS_SNAPSHOT, (_ev, cwd?: string) => this.hooks.snapshot(cwd ? this.resolveEffectiveCwd(cwd) : undefined));
     ipcMain.handle(IPC_CHANNELS.HOOKS_TURNS, (_ev, sessionId: string) => this.hooks.turnsForSession(sessionId));
     ipcMain.handle(IPC_CHANNELS.HOOKS_SET_ENABLED, (_ev, name: string, enabled: boolean) => {

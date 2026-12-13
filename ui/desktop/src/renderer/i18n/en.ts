@@ -1136,6 +1136,13 @@ export const en = {
         addedToChat: 'File attached to composer',
       },
     },
+    subagentWindow: {
+      openInWindow: 'Open in separate window',
+      jumpToParent: 'Jump to parent',
+      waitingActivity: 'Waiting for subagent activity...',
+      searchDock: 'Filter subagents...',
+      stoppedToast: 'Parent turn stop requested',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',

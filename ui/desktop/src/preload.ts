@@ -511,6 +511,12 @@ const qoderAPI: QoderApi = {
     listLocal: (cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, cwd),
     saveLocal: (input, cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_SAVE_LOCAL, input, cwd),
     deleteLocal: (file: string, cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_DELETE_LOCAL, file, cwd),
+    openWindow: (parentSessionId, subagentSessionId, title) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_OPEN_WINDOW, parentSessionId, subagentSessionId, title),
+    focusParent: (parentSessionId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_FOCUS_PARENT, parentSessionId),
+    onJumpParent: (cb) =>
+      subscribeQoder<{ parentSessionId: string }>(IPC_CHANNELS.SUBAGENTS_JUMP_PARENT, cb),
   },
   recap: {
     get: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.RECAP_GET, sessionId),

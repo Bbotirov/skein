@@ -1150,6 +1150,13 @@ export const ru = {
         addedToChat: 'Файл добавлен в композер',
       },
     },
+    subagentWindow: {
+      openInWindow: 'Открыть в отдельном окне',
+      jumpToParent: 'К родительской задаче',
+      waitingActivity: 'Ожидание активности субагента...',
+      searchDock: 'Фильтр субагентов...',
+      stoppedToast: 'Отправлен запрос остановки родительского хода',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',

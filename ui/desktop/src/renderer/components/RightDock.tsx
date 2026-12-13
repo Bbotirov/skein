@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Terminal,
   ArrowUpRight,
+  ExternalLink,
   CircleX,
   Eye,
   Feather,
@@ -165,6 +166,7 @@ export const RightDock: React.FC = () => {
   const subagentColors = activeMessages ? subagentColorsForMessages(activeMessages) : new Map<string, SubagentColor>();
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [dockSubFilter, setDockSubFilter] = useState('');
   const [skillNames, setSkillNames] = useState<string[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([]);
   const taskRuntime = useSettingsStore((s) => s.settings.taskRuntime);
@@ -489,23 +491,45 @@ export const RightDock: React.FC = () => {
       )}
 
       {/* Subagents */}
-      {isSectionVisible('subagents') && subagentTools.length > 0 && (
+      {isSectionVisible('subagents') && subagentTools.length > 0 && (() => {
+        const subFilter = dockSubFilter.trim().toLowerCase();
+        const visibleSubagents = subFilter
+          ? subagentTools.filter(({ tool }) => {
+              const id = tool.subagent?.subagentSessionId;
+              const view = resolveSubagentView(tool, id ? subagentEntries[id] : undefined);
+              const hay = `${subagentTaskTitle(tool, view.activity?.instructions)} ${subagentDisplayName(tool, '')} ${view.status}`.toLowerCase();
+              return hay.includes(subFilter);
+            })
+          : subagentTools;
+        return (
         <section data-testid="right-dock-subagents">
-          <button
-            type="button"
-            onClick={() => toggleSection('subagents')}
-            style={{ width: '100%', textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
-          >
-            <span>{t('subagents.section')} ({subagentTools.length})</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
+            <button
+              type="button"
+              onClick={() => toggleSection('subagents')}
+              style={{ textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}
+            >
+              <span>{t('subagents.section')} ({subagentTools.length})</span>
+            </button>
+          </div>
           {!collapsed.subagents && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {subagentTools.map(({ tool, startedAt }) => {
+              <input
+                type="search"
+                className="qv-input"
+                data-testid="dock-subagents-search"
+                style={{ height: 26, fontSize: 11.5 }}
+                placeholder={t('s26.subagentWindow.searchDock')}
+                value={dockSubFilter}
+                onChange={(e) => setDockSubFilter(e.target.value)}
+              />
+              {visibleSubagents.map(({ tool, startedAt }) => {
                 const id = tool.subagent?.subagentSessionId;
                 const view = resolveSubagentView(tool, id ? subagentEntries[id] : undefined);
                 const sec = subagentDurationSec(view.activity, now, startedAt);
                 const identityColor = pickSubagentColor(subagentColors, tool);
                 const identity = identityColor.hex;
+                const displayTitle = subagentTaskTitle(tool, view.activity?.instructions) || subagentDisplayName(tool, t('subagents.adHoc'));
                 return (
                   <div
                     key={tool.id}
@@ -525,15 +549,30 @@ export const RightDock: React.FC = () => {
                       minWidth: 0,
                     }}
                   >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                      <span
-                        data-testid="right-dock-subagent-identity"
-                        aria-hidden
-                        style={{ width: 8, height: 8, borderRadius: 9999, flexShrink: 0, background: subagentGradient(identityColor) }}
-                      />
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {subagentTaskTitle(tool, view.activity?.instructions) || subagentDisplayName(tool, t('subagents.adHoc'))}
+                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <span
+                          data-testid="right-dock-subagent-identity"
+                          aria-hidden
+                          style={{ width: 8, height: 8, borderRadius: 9999, flexShrink: 0, background: subagentGradient(identityColor) }}
+                        />
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {displayTitle}
+                        </span>
                       </span>
+                      {id && activeTaskId && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          data-testid="subagent-open-window-btn"
+                          title={t('s26.subagentWindow.openInWindow')}
+                          aria-label={t('s26.subagentWindow.openInWindow')}
+                          style={{ width: 20, height: 20, flexShrink: 0, color: 'var(--text-muted)' }}
+                          onClick={() => void window.qoder?.subagents?.openWindow?.(activeTaskId, id, displayTitle)}
+                        >
+                          <ExternalLink size={11} />
+                        </button>
+                      )}
                     </span>
                     <span style={{ fontSize: 11, color: 'var(--text-faint)', paddingLeft: 14, display: 'flex', alignItems: 'center', gap: 5 }}>
                       <span
@@ -572,7 +611,8 @@ export const RightDock: React.FC = () => {
             </div>
           )}
         </section>
-      )}
+        );
+      })()}
 
       {/* Plan / Todos */}
       {isSectionVisible('plan') && activeTodos.length > 0 && (

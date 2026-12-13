@@ -159,6 +159,9 @@ export const IPC_CHANNELS = {
   SUBAGENTS_LIST_LOCAL: 'subagents:list-local',
   SUBAGENTS_SAVE_LOCAL: 'subagents:save-local',
   SUBAGENTS_DELETE_LOCAL: 'subagents:delete-local',
+  SUBAGENTS_OPEN_WINDOW: 'subagents:open-window',
+  SUBAGENTS_FOCUS_PARENT: 'subagents:focus-parent',
+  SUBAGENTS_JUMP_PARENT: 'subagents:jump-parent',
   RECAP_GET: 'recap:get',
   RECAP_UPDATED: 'recap:updated',
   GOAL_GET: 'goal:get',
@@ -497,6 +500,9 @@ export interface SubagentsApi {
   listLocal: (cwd?: string) => Promise<LocalSubagentProfile[]>;
   saveLocal: (input: LocalSubagentProfileInput, cwd?: string) => Promise<LocalSubagentProfile>;
   deleteLocal: (file: string, cwd?: string) => Promise<boolean>;
+  openWindow: (parentSessionId: string, subagentSessionId: string, title?: string) => Promise<{ ok: boolean; reused: boolean }>;
+  focusParent: (parentSessionId: string) => Promise<boolean>;
+  onJumpParent: (cb: (payload: { parentSessionId: string }) => void) => () => void;
 }
 
 export interface TodosApi {
