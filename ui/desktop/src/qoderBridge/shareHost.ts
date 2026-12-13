@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { guardShareSavePath } from './pathGuards';
 import {
   redactShareDoc,
   serializeShare,
@@ -79,7 +80,12 @@ export class ShareHost {
     const folder = (req.folder ?? '').trim() || this.deps.exportsDir;
     if (!path.isAbsolute(folder)) return { ok: false, error: `Choose an absolute folder path (got "${folder}")` };
     const doc = prepareShareDoc(req.doc, req.includeImages, this.deps.knownSecrets());
-    const target = path.join(folder, shareFileName(doc.title, doc.taskId, req.format));
+    let target: string;
+    try {
+      target = guardShareSavePath(folder, shareFileName(doc.title, doc.taskId, req.format));
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
     try {
       fs.mkdirSync(folder, { recursive: true });
       let bytes: Buffer;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { systemFileOps } from './systemFileOps';
+import { guardAttachPaths, guardRevealPath, guardShotPath } from './pathGuards';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import { checkUiAutomation, probeMcpServer, type McpProbeTarget } from './mcpHealth';
@@ -1074,11 +1075,9 @@ class QoderBridgeRuntime {
       this.branchSession(sessionId, uiIndex, uiRoles),
     );
     const fromPaths = (paths: unknown, kind: unknown): IncomingAttachmentCandidate[] => {
-      if (!Array.isArray(paths)) throw new Error('Expected a list of paths');
+      const guarded = guardAttachPaths(paths, 20);
       const out: IncomingAttachmentCandidate[] = [];
-      for (const raw of paths.slice(0, 20)) {
-        const abs = path.resolve(String(raw ?? ''));
-        if (!path.isAbsolute(String(raw ?? ''))) throw new Error(`Not an absolute path: ${String(raw)}`);
+      for (const abs of guarded) {
         if (kind === 'folder') {
           out.push(folderAttachment(abs));
           continue;
@@ -2943,11 +2942,7 @@ class QoderBridgeRuntime {
   }
 
   public resolveShotPath(filename: string): string {
-    if (path.isAbsolute(filename)) {
-      fs.mkdirSync(path.dirname(filename), { recursive: true });
-      return filename;
-    }
-    return path.join(this.getShotsDirectory(), path.basename(filename));
+    return guardShotPath(filename, this.getShotsDirectory(), this.getDataDir());
   }
 
   /** Registry → Goose: plugin skills into the skills dir, hook mirrors into the isolated data root. */
@@ -4495,8 +4490,9 @@ class QoderBridgeRuntime {
       await shell.openPath(this.gooseRoot ?? this.uiStore.getUiDir());
     });
     ipcMain.handle(IPC_CHANNELS.APP_SHOW_IN_FOLDER, (_ev, filePath: string) => {
-      if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || !fs.existsSync(filePath)) return false;
-      shell.showItemInFolder(path.normalize(filePath));
+      const guarded = guardRevealPath(filePath);
+      if (!guarded) return false;
+      shell.showItemInFolder(guarded);
       return true;
     });
     ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string) => {
