@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { _electron as electron } from '../ui/node_modules/@playwright/test/index.mjs';
 import { startShortcutHygiene } from './lib/shortcut-hygiene.mjs';
-import { clickMenuItem, startNewMockTaskSteady } from './lib/menu.mjs';
+import { clickMenuItem, closeMenus, startNewMockTaskSteady } from './lib/menu.mjs';
 import { clickAndConfirm } from './lib/confirm.mjs';
 
 const require = createRequire(import.meta.url);
@@ -3658,6 +3658,100 @@ async function scenarioS26G5G2G3(ctx) {
   log('Scenario s26-g5-g2-g3 PASS');
 }
 
+// ---------- S26 F2.17 G6/E5/E4: Approval dry-run, Model fallback chain + actual model, Terminal profiles/history/cwd ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, reply }) => {
+  if (userText.includes('S26_G6_PING')) {
+    reply.text('S26_G6_PONG');
+    return true;
+  }
+  if (!userText.includes('S26_G6_DRYRUN')) return false;
+  if (toolTurns.length === 0) {
+    shellToolCall(body, reply, 'echo S26_DRY_RUN_CHECK');
+    return true;
+  }
+  reply.text('S26_G6_DRYRUN_DONE');
+  return true;
+});
+
+async function scenarioS26G6E5E4(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario s26-g6-e5-e4: approval dry-run, fallback controls + actual model, terminal profile/cwd/history/run-selection');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+
+  // 1) E5: Actual model indicator in TurnSummary + Model fallback controls in Composer model popover
+  try {
+    await sendAndWait(page, 'S26_G6_PING', 'S26_G6_PONG', 20000);
+  } catch (err) {
+    const bodyText = await page.locator('body').innerText({ timeout: 3000 }).catch((e) => String(e));
+    log(
+      `[diag] usageCalls=${mock.stats.usageCalls}, menuPopups=${await page.locator('.menu-popup').count()}, body=${JSON.stringify(bodyText.slice(0, 800))}`,
+    );
+    throw err;
+  }
+  const actualModel = page.locator('[data-testid="actual-model-indicator"]').last();
+  await actualModel.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await actualModel.innerText()).length > 0, 'actual model indicator populated');
+
+  await page.locator('[data-testid="composer-model-btn"]').click();
+  await page.locator('[data-testid="composer-fallback-controls"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="composer-fallback-select"]').waitFor({ state: 'visible', timeout: 5000 });
+  const autoToggle = page.locator('[data-testid="composer-auto-model-toggle"]');
+  await autoToggle.waitFor({ state: 'visible', timeout: 5000 });
+  await autoToggle.check();
+  assert.equal(await autoToggle.isChecked(), true, 'auto model fallback toggle checked');
+  await page.locator('[data-testid="composer-model-btn"]').click();
+  await closeMenus(page);
+
+  // 2) E4: Terminal profile selector, cwd chip, run selection & command history
+  await page.keyboard.press('Control+Shift+j');
+  const termPanel = page.locator('[data-testid="terminal-panel"]');
+  await termPanel.waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="terminal-profile-select"]').selectOption('cmd');
+  await page.locator('[data-testid="terminal-new"]').click();
+  await poll(
+    async () => (await page.locator('[data-testid="terminal-tab"]').allInnerTexts()).some((txt) => /cmd/i.test(txt)),
+    { timeoutMs: 8000, label: 'cmd terminal tab opened' },
+  );
+  await page.locator('[data-testid="terminal-cwd-chip"]').click();
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="actual-model-indicator"]');
+    if (!el || !el.firstChild) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  });
+  await page.locator('[data-testid="terminal-run-selection-btn"]').click();
+  await page.locator('[data-testid="terminal-history-btn"]').click();
+  const histPopover = page.locator('[data-testid="terminal-history-popover"]');
+  await histPopover.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await histPopover.innerText()).length > 0, 'terminal command history populated');
+  await page.locator('[data-testid="terminal-close"]').click();
+  await termPanel.waitFor({ state: 'hidden', timeout: 5000 });
+
+  // 3) G6: Approval Dry-run inspection without executing tool yet
+  await setComposerPreset(page, 'askEveryTime');
+  const textarea = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await textarea.fill('S26_G6_DRYRUN');
+  await textarea.press('Enter');
+  await banner(page).waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('[data-testid="approval-dry-run-btn"]').click();
+  const dryRunPanel = page.locator('[data-testid="approval-dry-run-panel"]');
+  await dryRunPanel.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await dryRunPanel.innerText()).includes('S26_DRY_RUN_CHECK'), 'dry-run panel shows command preview');
+
+  const shotPath = await shot(page, 'S26-20-g6-e5-e4.png');
+  ctx.shots.push(shotPath);
+
+  await page.locator('[data-testid="approval-allow-once"]').click();
+  await waitForText(page, 'S26_G6_DRYRUN_DONE');
+  await waitTurnIdle(page);
+  await setComposerPreset(page, 'fullAccess');
+  log('Scenario s26-g6-e5-e4 PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3743,6 +3837,7 @@ const SCENARIOS = [
   { id: 'subagent-window', run: scenarioSubagentWindow },
   { id: 'opencode-go', run: scenarioOpenCodeGo },
   { id: 's26-g5-g2-g3', run: scenarioS26G5G2G3 },
+  { id: 's26-g6-e5-e4', run: scenarioS26G6E5E4 },
 ];
 
 async function main() {
@@ -3781,6 +3876,9 @@ async function main() {
       for (const s of selected) await s.run(ctx);
       allErrors.push(...instA.errors);
     } finally {
+      if (instA.errors.length > 0) {
+        log(`Instance A errors (${instA.errors.length}):\n${instA.errors.join('\n')}`);
+      }
       await closeAndVerifyCleanExit(instA.electronApp, baselinePids, 'Instance A');
     }
 

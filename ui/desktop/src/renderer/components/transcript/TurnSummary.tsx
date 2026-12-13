@@ -64,7 +64,8 @@ export const TurnSummary: React.FC<{ message: TranscriptMessage }> = ({ message 
   if (s.retryCount > 0) {
     parts.push(t('transcript.turnSummaryRetries', { count: s.retryCount }));
   }
-  if (parts.length === 0) return null;
+  const actualModelId = message.metrics?.modelId;
+  if (parts.length === 0 && !actualModelId) return null;
 
   return (
     <div
@@ -79,6 +80,12 @@ export const TurnSummary: React.FC<{ message: TranscriptMessage }> = ({ message 
         paddingTop: 2,
       }}
     >
+      {actualModelId && (
+        <span className="qv-turn-model-actual" data-testid="actual-model-indicator">
+          {t('s26.fallback.actualModel', { model: actualModelId })}
+        </span>
+      )}
+      {actualModelId && parts.length > 0 && <span aria-hidden="true">·</span>}
       {parts.map((part, idx) => (
         <React.Fragment key={idx}>
           {idx > 0 && <span aria-hidden="true">·</span>}

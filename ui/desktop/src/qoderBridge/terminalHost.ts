@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { TerminalInfo } from '../shared/workspaceTools';
+import type { TerminalInfo, TerminalShellProfile } from '../shared/workspaceTools';
 
 interface PtyLike {
   pid: number;
@@ -44,9 +44,37 @@ function loadNodePty(): NodePtyModule | null {
   return nodePty;
 }
 
+export function resolveShellProfile(
+  profile: TerminalShellProfile = 'default',
+  platform: NodeJS.Platform = process.platform,
+): { file: string; args: string[]; profile: TerminalShellProfile } {
+  if (platform === 'win32') {
+    if (profile === 'cmd') {
+      return { file: 'cmd.exe', args: ['/Q'], profile: 'cmd' };
+    }
+    if (profile === 'bash') {
+      const candidates = [
+        'C:\\Program Files\\Git\\bin\\bash.exe',
+        'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
+      ];
+      const gitBash = candidates.find((p) => fs.existsSync(p));
+      if (gitBash) return { file: gitBash, args: ['--login'], profile: 'bash' };
+    }
+    return {
+      file: 'powershell.exe',
+      args: ['-NoLogo'],
+      profile: profile === 'default' ? 'powershell' : profile,
+    };
+  }
+  if (profile === 'bash') {
+    return { file: '/bin/bash', args: ['-l'], profile: 'bash' };
+  }
+  return { file: process.env.SHELL || '/bin/bash', args: ['-l'], profile };
+}
+
 export function defaultShell(): { file: string; args: string[] } {
-  if (process.platform === 'win32') return { file: 'powershell.exe', args: ['-NoLogo'] };
-  return { file: process.env.SHELL || '/bin/bash', args: ['-l'] };
+  const resolved = resolveShellProfile('default');
+  return { file: resolved.file, args: resolved.args };
 }
 
 /** Kills the whole process tree (`taskkill /T` on Windows) so shells leave no orphans behind. */
@@ -130,9 +158,10 @@ export class TerminalHost {
     return (this.opts.ptyModule !== undefined ? this.opts.ptyModule : loadNodePty()) !== null;
   }
 
-  public create(cwd: string, cols: number, rows: number): TerminalInfo {
+  public create(cwd: string, cols: number, rows: number, profile: TerminalShellProfile = 'default'): TerminalInfo {
     const safeCwd = cwd && fs.existsSync(cwd) && fs.statSync(cwd).isDirectory() ? cwd : process.cwd();
-    const { file, args } = defaultShell();
+    const resolved = resolveShellProfile(profile);
+    const { file, args } = resolved;
     const env = sanitizedEnv();
     const ptyMod = this.opts.ptyModule !== undefined ? this.opts.ptyModule : loadNodePty();
     let proc: PtyLike;
@@ -160,7 +189,7 @@ export class TerminalHost {
         onExit: (cb) => void p.onExit((e) => cb(e.exitCode)),
       };
     } else {
-      proc = spawnPipe(file, args.filter((a) => a !== '-l'), safeCwd, env);
+      proc = spawnPipe(file, args.filter((a) => a !== '-l' && a !== '--login'), safeCwd, env);
     }
     this.counter += 1;
     const id = `term-${Date.now().toString(36)}-${this.counter}`;
@@ -171,6 +200,7 @@ export class TerminalHost {
       shell: path.basename(file),
       title: path.basename(safeCwd) || safeCwd,
       pty: Boolean(ptyMod),
+      profile: resolved.profile,
     };
     const rec: TerminalRecord = { info, proc, buffer: '', seq: 0, exited: false };
     this.terms.set(id, rec);

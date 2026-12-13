@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, ShieldAlert, Check, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, ShieldAlert, Check, ShieldCheck, X, Eye } from 'lucide-react';
 import { useSessionStore } from '../store/sessionStore';
+import { buildDryRunSummary } from '../../shared/dryRun';
 
 export interface ApprovalBannerProps {
   taskId: string;
@@ -40,6 +41,8 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
   const respondApproval = useSessionStore((s) => s.respondApproval);
   const ref = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [showDryRun, setShowDryRun] = useState(false);
+  const dryRun = useMemo(() => (approval ? buildDryRunSummary(approval) : null), [approval]);
 
   useEffect(() => {
     if (!approval?.expiresAt) return;
@@ -118,7 +121,40 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
         </ul>
       </div>
 
+      {showDryRun && dryRun && (
+        <div className="qv-approval-section qv-dry-run-panel" data-testid="approval-dry-run-panel">
+          <div className="qv-dry-run-head">
+            <span className="qv-approval-label">{t('s26.dryRun.title')}</span>
+            <span className="qv-dry-run-badge" data-reversible={dryRun.reversible}>
+              {dryRun.reversible ? t('s26.dryRun.reversible') : t('s26.dryRun.irreversible')}
+            </span>
+          </div>
+          <div className="qv-dry-run-meta">
+            <span>{t('s26.dryRun.operation', { op: dryRun.operation })}</span>
+            {dryRun.targets.length > 0 && (
+              <span className="qv-approval-cwd">
+                {t('s26.dryRun.targets', { targets: dryRun.targets.join(', ') })}
+              </span>
+            )}
+          </div>
+          {dryRun.commandPreview && (
+            <pre className="qv-approval-preview">{dryRun.commandPreview}</pre>
+          )}
+          <div className="qv-dry-run-note">{t('s26.dryRun.note')}</div>
+        </div>
+      )}
+
       <div className="qv-approval-actions">
+        <button
+          type="button"
+          data-testid="approval-dry-run-btn"
+          className="qv-btn qv-btn-ghost"
+          aria-expanded={showDryRun}
+          onClick={() => setShowDryRun((v) => !v)}
+        >
+          <Eye size={14} aria-hidden="true" />
+          <span>{t('s26.dryRun.toggleBtn')}</span>
+        </button>
         <button
           type="button"
           data-testid="approval-allow-once"

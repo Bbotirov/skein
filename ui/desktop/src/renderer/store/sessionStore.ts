@@ -40,6 +40,15 @@ import {
   type PlanState,
 } from '../../shared/planMode';
 import { useSettingsStore } from './settingsStore';
+import { loadFallbackConfig, selectNextFallbackModel } from '../../shared/modelFallback';
+
+interface FallbackTurnContext {
+  prompt: string;
+  attachments?: MessageAttachment[];
+  triedModels: string[];
+}
+
+const activeTurnFallbackContext = new Map<string, FallbackTurnContext>();
 
 export type PermissionMode = 'askEveryTime' | 'autoApprove' | 'fullAccess';
 
@@ -166,7 +175,7 @@ interface SessionState {
     taskId: string,
     prompt: string,
     attachments?: MessageAttachment[],
-    opts?: { approvedPlan?: string; goalAuto?: boolean },
+    opts?: { approvedPlan?: string; goalAuto?: boolean; modelId?: string; skipResetFallback?: boolean },
   ) => Promise<void>;
   stopTask: (taskId: string) => void;
   compactTask: (taskId: string) => Promise<void>;
@@ -1008,10 +1017,19 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         : {}),
     }));
 
+    const effectiveModelId = opts?.modelId || task.modelId || state.selectedModelId;
+    if (!opts?.skipResetFallback) {
+      activeTurnFallbackContext.set(taskId, {
+        prompt: trimmed,
+        attachments,
+        triedModels: effectiveModelId ? [effectiveModelId] : [],
+      });
+    }
+
     const req = {
       sessionId: taskId,
       prompt: trimmed,
-      modelId: task.modelId || state.selectedModelId,
+      modelId: effectiveModelId,
       effort: task.effort || state.selectedEffort,
       cwd: task.cwd,
       permissionMode: state.permissionMode,
@@ -1280,9 +1298,44 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       }
     }
 
+    if (ev.type === 'done' || ev.type === 'aborted') {
+      activeTurnFallbackContext.delete(ev.sessionId);
+    }
+
     if (nextQueuedToRun) {
       const queued: { prompt: string; attachments?: MessageAttachment[] } = nextQueuedToRun;
       void get().sendMessageToTask(ev.sessionId, queued.prompt, queued.attachments);
+    } else if (ev.type === 'error') {
+      const fbCtx = activeTurnFallbackContext.get(ev.sessionId);
+      const errText = String(ev.error ?? '').toLowerCase();
+      if (fbCtx && fbCtx.triedModels.length < 3 && !errText.includes('budget')) {
+        const modelSettings = useSettingsStore.getState().settings.model;
+        const availableIds = modelSettings.customModels
+          .filter((m) => modelSettings.overrides[m.id]?.enabled !== false)
+          .map((m) => m.id);
+        const taskModelId = get().tasks.find((t) => t.id === ev.sessionId)?.modelId || get().selectedModelId;
+        const nextModel = selectNextFallbackModel(taskModelId, fbCtx.triedModels, availableIds, loadFallbackConfig());
+        if (nextModel) {
+          fbCtx.triedModels.push(nextModel);
+          set((s) => ({
+            ...(s.activeTaskId === ev.sessionId ? { selectedModelId: nextModel } : {}),
+            tasks: s.tasks.map((t) => (t.id === ev.sessionId ? { ...t, modelId: nextModel } : t)),
+          }));
+          useAppStore
+            .getState()
+            .pushToast(i18n.t('s26.fallback.switchedToast', { from: taskModelId || 'default', to: nextModel }), 'info');
+          queueMicrotask(() => {
+            void get().sendMessageToTask(ev.sessionId, fbCtx.prompt, fbCtx.attachments, {
+              modelId: nextModel,
+              skipResetFallback: true,
+            });
+          });
+        } else {
+          activeTurnFallbackContext.delete(ev.sessionId);
+        }
+      } else {
+        activeTurnFallbackContext.delete(ev.sessionId);
+      }
     }
   },
 

@@ -51,6 +51,11 @@ import {
 } from '../../shared/dnd';
 import { EFFORT_LABELS, type ModelDescriptor } from '../../shared/models';
 import { hostOf } from '../../shared/modelEndpoint';
+import {
+  loadFallbackConfig,
+  saveFallbackConfig,
+  type ModelFallbackConfig,
+} from '../../shared/modelFallback';
 import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settings';
 import { useAppStore } from '../store/appStore';
 import { fileSurfaceProps } from '../store/previewStore';
@@ -63,6 +68,7 @@ import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { ContextMeter } from './ContextMeter';
 import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
 import { ContextPopover } from './composer/ContextPopover';
+import { Select } from './ui/Select';
 import {
   SLASH_ACTIONS,
   buildSlashItems,
@@ -138,6 +144,7 @@ export const Composer: React.FC<ComposerProps> = ({
     else composerDrafts.delete(key);
   }, [text]);
   const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
+  const [fallbackCfg, setFallbackCfg] = useState<ModelFallbackConfig>(() => loadFallbackConfig());
   const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | 'snippets' | null>(null);
   const [historyFilter, setHistoryFilter] = useState('');
   const [skillFilter, setSkillFilter] = useState('');
@@ -1770,6 +1777,78 @@ export const Composer: React.FC<ComposerProps> = ({
                 </button>
               );
             })}
+          </div>
+          <div
+            data-testid="composer-fallback-controls"
+            style={{
+              borderTop: '1px solid var(--border-subtle)',
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                fontSize: 11.5,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>{t('s26.fallback.label')}</span>
+              <Select
+                data-testid="composer-fallback-select"
+                variant="compact"
+                style={{ maxWidth: 160, fontSize: 11.5, padding: '2px 6px' }}
+                value={fallbackCfg.fallbackChain[0] ?? ''}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  const next: ModelFallbackConfig = {
+                    ...fallbackCfg,
+                    fallbackChain: nextId ? [nextId] : [],
+                  };
+                  setFallbackCfg(next);
+                  saveFallbackConfig(next);
+                }}
+              >
+                <option value="">{t('s26.fallback.none')}</option>
+                {availableModels
+                  .filter((m) => m.id !== activeModel?.id)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 11.5,
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid="composer-auto-model-toggle"
+                checked={fallbackCfg.autoSelect}
+                onChange={(e) => {
+                  const next: ModelFallbackConfig = {
+                    ...fallbackCfg,
+                    autoSelect: e.target.checked,
+                  };
+                  setFallbackCfg(next);
+                  saveFallbackConfig(next);
+                }}
+              />
+              <span>{t('s26.fallback.autoSelect')}</span>
+            </label>
           </div>
           <div style={{ borderTop: '1px solid var(--border-subtle)', padding: 5 }}>
             <button

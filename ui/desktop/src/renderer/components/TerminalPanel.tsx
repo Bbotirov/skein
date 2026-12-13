@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronUp, Plus, SquareTerminal, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, History, Play, Plus, SquareTerminal, Trash2, X } from 'lucide-react';
+import type { TerminalShellProfile } from '../../shared/workspaceTools';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { useAppStore } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { attachTerminal, ensureTerminalEvents, useTerminalStore, type TerminalTab } from '../store/terminalStore';
+import { Select } from './ui/Select';
 
 const XTERM_DARK = {
   background: '#141517',
@@ -34,10 +36,46 @@ export function xtermThemeFor(terminalTheme: 'follow' | 'dark' | 'light', themeM
   return mode === 'light' ? XTERM_LIGHT : XTERM_DARK;
 }
 
-function XtermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
+const TERMINAL_HISTORY_KEY = 'skein.terminalHistory';
+const MAX_HISTORY = 25;
+
+function loadTerminalHistory(): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(TERMINAL_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTerminalHistory(items: string[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(TERMINAL_HISTORY_KEY, JSON.stringify(items.slice(0, MAX_HISTORY)));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function XtermView({
+  tab,
+  visible,
+  onCommandSubmitted,
+}: {
+  tab: TerminalTab;
+  visible: boolean;
+  onCommandSubmitted?: (cmd: string) => void;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const lineBufferRef = useRef('');
+  const onCommandSubmittedRef = useRef(onCommandSubmitted);
+  onCommandSubmittedRef.current = onCommandSubmitted;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -81,7 +119,22 @@ function XtermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
       host.dataset.terminalTheme = next === XTERM_LIGHT ? 'light' : 'dark';
     });
     const unsub = attachTerminal(tab.id, (data) => term.write(data));
-    const input = term.onData((data) => void window.qoder.terminal.write(tab.id, data));
+    const input = term.onData((data) => {
+      for (const ch of data) {
+        if (ch === '\r' || ch === '\n') {
+          const submitted = lineBufferRef.current.trim();
+          lineBufferRef.current = '';
+          if (submitted && onCommandSubmittedRef.current) onCommandSubmittedRef.current(submitted);
+        } else if (ch === '\u007f' || ch === '\b') {
+          lineBufferRef.current = lineBufferRef.current.slice(0, -1);
+        } else if (ch === '\u0003') {
+          lineBufferRef.current = '';
+        } else if (ch >= ' ') {
+          lineBufferRef.current += ch;
+        }
+      }
+      void window.qoder.terminal.write(tab.id, data);
+    });
     const resize = term.onResize(({ cols, rows }) => void window.qoder.terminal.resize(tab.id, cols, rows));
 
     const ro = new ResizeObserver(() => {
@@ -141,19 +194,40 @@ export function TerminalPanel({ cwd }: Props) {
   const tabs = useTerminalStore((s) => s.tabs);
   const activeId = useTerminalStore((s) => s.activeId);
   const creating = useRef(false);
+  const [profile, setProfile] = useState<TerminalShellProfile>('default');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<string[]>(() => loadTerminalHistory());
 
-  const newTerminal = useCallback(async () => {
-    if (creating.current) return;
-    creating.current = true;
-    try {
-      const info = await window.qoder.terminal.create({ cwd, cols: 100, rows: 24 });
-      useTerminalStore.getState().addTab(info);
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error');
-    } finally {
-      creating.current = false;
-    }
-  }, [cwd, pushToast]);
+  const recordCommand = useCallback((cmd: string) => {
+    const clean = cmd.trim();
+    if (!clean) return;
+    setHistory((prev) => {
+      const next = [clean, ...prev.filter((item) => item !== clean)].slice(0, MAX_HISTORY);
+      saveTerminalHistory(next);
+      return next;
+    });
+  }, []);
+
+  const newTerminal = useCallback(
+    async (explicitProfile?: TerminalShellProfile) => {
+      if (creating.current) return;
+      creating.current = true;
+      try {
+        const info = await window.qoder.terminal.create({
+          cwd,
+          cols: 100,
+          rows: 24,
+          profile: explicitProfile ?? profile,
+        });
+        useTerminalStore.getState().addTab(info);
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : String(err), 'error');
+      } finally {
+        creating.current = false;
+      }
+    },
+    [cwd, profile, pushToast],
+  );
 
   useEffect(() => {
     ensureTerminalEvents();
@@ -198,6 +272,42 @@ export function TerminalPanel({ cwd }: Props) {
   if (panel === 'closed') return null;
   const minimized = panel === 'minimized';
   const active = tabs.find((x) => x.id === activeId) ?? tabs[0];
+  const displayCwd = active?.cwd || cwd;
+  const shortCwd = displayCwd ? displayCwd.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || displayCwd : '';
+
+  const copyCwd = async () => {
+    if (!displayCwd) return;
+    try {
+      await navigator.clipboard.writeText(displayCwd);
+      pushToast(t('s26.terminal.cwdCopied'), 'info');
+    } catch {
+      pushToast(displayCwd, 'info');
+    }
+  };
+
+  const runSelection = () => {
+    const selected = window.getSelection()?.toString().trim() ?? '';
+    if (!selected) {
+      pushToast(t('s26.terminal.noSelection'), 'info');
+      return;
+    }
+    if (!active) {
+      pushToast(t('s26.terminal.noActiveTab'), 'info');
+      return;
+    }
+    if (minimized) setPanel('open');
+    recordCommand(selected);
+    void window.qoder.terminal.write(active.id, `${selected}\r`);
+    pushToast(t('s26.terminal.ranSelection'), 'success');
+  };
+
+  const replayHistory = (cmd: string) => {
+    setHistoryOpen(false);
+    if (!active) return;
+    if (minimized) setPanel('open');
+    recordCommand(cmd);
+    void window.qoder.terminal.write(active.id, `${cmd}\r`);
+  };
 
   return (
     <section
@@ -215,6 +325,7 @@ export function TerminalPanel({ cwd }: Props) {
               <button type="button" className="terminal-tab-label" title={`${tab.shell} · ${tab.cwd}`} onClick={() => { useTerminalStore.getState().setActive(tab.id); if (minimized) setPanel('open'); }}>
                 <SquareTerminal size={13} />
                 <span>{tab.title}</span>
+                {tab.profile && tab.profile !== 'default' && <span className="terminal-limited">{tab.profile}</span>}
                 {!tab.pty && <span className="terminal-limited">{t('tools.limitedTerminal')}</span>}
                 {tab.exitCode !== undefined && <span className="terminal-limited">exit {tab.exitCode}</span>}
               </button>
@@ -224,7 +335,86 @@ export function TerminalPanel({ cwd }: Props) {
             </div>
           ))}
         </div>
-        <div className="terminal-actions">
+        <div className="terminal-actions" style={{ position: 'relative' }}>
+          {shortCwd && (
+            <button
+              type="button"
+              className="terminal-cwd-chip"
+              data-testid="terminal-cwd-chip"
+              title={t('s26.terminal.copyCwdTitle', { cwd: displayCwd })}
+              onClick={() => void copyCwd()}
+            >
+              <Copy size={11} aria-hidden="true" />
+              <span>{shortCwd}</span>
+            </button>
+          )}
+          <Select
+            className="terminal-profile-select"
+            variant="compact"
+            data-testid="terminal-profile-select"
+            aria-label={t('s26.terminal.profileLabel')}
+            value={profile}
+            onChange={(e) => setProfile(e.target.value as TerminalShellProfile)}
+          >
+            <option value="default">{t('s26.terminal.profiles.default')}</option>
+            <option value="powershell">{t('s26.terminal.profiles.powershell')}</option>
+            <option value="cmd">{t('s26.terminal.profiles.cmd')}</option>
+            <option value="bash">{t('s26.terminal.profiles.bash')}</option>
+          </Select>
+          <button
+            type="button"
+            className="titlebar-icon-btn"
+            data-testid="terminal-run-selection-btn"
+            title={t('s26.terminal.runSelection')}
+            aria-label={t('s26.terminal.runSelection')}
+            onClick={runSelection}
+          >
+            <Play size={13} />
+          </button>
+          <button
+            type="button"
+            className="titlebar-icon-btn"
+            data-testid="terminal-history-btn"
+            title={t('s26.terminal.history')}
+            aria-label={t('s26.terminal.history')}
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((v) => !v)}
+          >
+            <History size={13} />
+          </button>
+          {historyOpen && (
+            <div className="menu-popup terminal-history-popover" data-testid="terminal-history-popover">
+              <div className="terminal-history-head">
+                <span>{t('s26.terminal.history')}</span>
+                {history.length > 0 && (
+                  <button
+                    type="button"
+                    className="qv-link-btn"
+                    onClick={() => {
+                      setHistory([]);
+                      saveTerminalHistory([]);
+                    }}
+                  >
+                    {t('common.clearAll')}
+                  </button>
+                )}
+              </div>
+              {history.length === 0 ? (
+                <div className="terminal-history-empty">{t('s26.terminal.historyEmpty')}</div>
+              ) : (
+                history.map((cmd) => (
+                  <button
+                    key={cmd}
+                    type="button"
+                    className="menu-item terminal-history-item"
+                    onClick={() => replayHistory(cmd)}
+                  >
+                    <code>{cmd}</code>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
           <button type="button" className="titlebar-icon-btn" title={t('tools.newTerminal')} aria-label={t('tools.newTerminal')} data-testid="terminal-new" onClick={() => void newTerminal()}>
             <Plus size={14} />
           </button>
@@ -250,7 +440,7 @@ export function TerminalPanel({ cwd }: Props) {
       </div>
       <div className="terminal-body" style={{ display: minimized ? 'none' : 'block' }}>
         {tabs.map((tab) => (
-          <XtermView key={tab.id} tab={tab} visible={!minimized && tab.id === active?.id} />
+          <XtermView key={tab.id} tab={tab} visible={!minimized && tab.id === active?.id} onCommandSubmitted={recordCommand} />
         ))}
       </div>
     </section>

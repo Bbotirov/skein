@@ -27,10 +27,13 @@ export type WorkspacePreview =
   | { kind: 'binary'; rel: string; absPath: string; size: number }
   | { kind: 'error'; rel: string; message: string };
 
+export type TerminalShellProfile = 'default' | 'powershell' | 'cmd' | 'bash';
+
 export interface TerminalCreateRequest {
   cwd?: string | null;
   cols: number;
   rows: number;
+  profile?: TerminalShellProfile;
 }
 
 export interface TerminalInfo {
@@ -41,6 +44,7 @@ export interface TerminalInfo {
   title: string;
   /** false only when node-pty could not be loaded and the pipe fallback is used. */
   pty: boolean;
+  profile?: TerminalShellProfile;
 }
 
 export interface TerminalDataEvent {

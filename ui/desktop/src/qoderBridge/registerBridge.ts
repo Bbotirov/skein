@@ -3039,7 +3039,7 @@ class QoderBridgeRuntime {
     });
 
     ipcMain.handle(IPC_CHANNELS.TERMINAL_CREATE, (_ev, req: TerminalCreateRequest) =>
-      this.terminals.create(root(req?.cwd), Number(req?.cols) || 80, Number(req?.rows) || 24),
+      this.terminals.create(root(req?.cwd), Number(req?.cols) || 80, Number(req?.rows) || 24, req?.profile),
     );
     ipcMain.handle(IPC_CHANNELS.TERMINAL_WRITE, (_ev, id: string, data: string) => this.terminals.write(id, data));
     ipcMain.handle(IPC_CHANNELS.TERMINAL_RESIZE, (_ev, id: string, cols: number, rows: number) =>
