@@ -127,6 +127,8 @@ export function PreviewSlot() {
 export const RightDock: React.FC = () => {
   const { t } = useTranslation();
   const rightDockOpen = useAppStore((s) => s.rightDockOpen);
+  const rightDockWidth = useAppStore((s) => s.rightDockWidth);
+  const setRightDockWidth = useAppStore((s) => s.setRightDockWidth);
   const windowWidth = useAppStore((s) => s.windowWidth);
   const expandedProcessId = useAppStore((s) => s.rightDockExpandedProcessId);
   const setExpandedProcessId = useAppStore((s) => s.setRightDockExpandedProcessId);
@@ -376,14 +378,28 @@ export const RightDock: React.FC = () => {
     );
   }
 
+  const startDockResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = rightDockWidth;
+    const onMove = (ev: PointerEvent) => setRightDockWidth(startW + (startX - ev.clientX));
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   return (
     <aside
       data-testid="right-dock"
       data-monitor-mode={taskRuntime.taskMonitor.mode}
       {...drawerProps}
       style={{
+        position: drawer ? 'fixed' : 'relative',
         ...drawerStyle,
-        width: drawer ? 300 : 234,
+        width: drawer ? 300 : rightDockWidth,
         boxShadow:
           taskRuntime.taskMonitor.mode === 'floating' ? '-8px 0 24px rgba(0, 0, 0, 0.28)' : undefined,
         padding: '10px 16px 14px',
@@ -394,6 +410,16 @@ export const RightDock: React.FC = () => {
         flexShrink: 0,
       }}
     >
+      {!drawer && (
+        <div
+          className="qv-dock-resizer"
+          data-testid="right-dock-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('s26.dock.resizeLabel')}
+          onPointerDown={startDockResize}
+        />
+      )}
       {drawerClose}
       {recapShown && recap && (
         <RecapSection recap={recap} goal={goal} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />

@@ -1205,6 +1205,21 @@ export const en = {
       history: 'Command history',
       historyEmpty: 'No commands recorded yet.',
     },
+    notifications: {
+      title: 'Notifications',
+      empty: 'No recent notifications.',
+    },
+    dock: {
+      resizeLabel: 'Resize right dock',
+    },
+    selection: {
+      toolbarLabel: 'Selection quick actions',
+      copy: 'Copy',
+      quote: 'Quote',
+      explain: 'Explain',
+      copiedToast: 'Selection copied to clipboard',
+      explainPrefix: 'Explain this excerpt:',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',

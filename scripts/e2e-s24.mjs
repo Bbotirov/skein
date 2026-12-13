@@ -3752,6 +3752,87 @@ async function scenarioS26G6E5E4(ctx) {
   log('Scenario s26-g6-e5-e4 PASS');
 }
 
+// ---------- S26 F2.18 Polish F + B2: NotificationCenter, persistent RightDock resize, SelectionQuickActions ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S26_FPOLISH_PING')) return false;
+  reply.text('S26_FPOLISH_REPLY_EXCERPT line for selection actions');
+  return true;
+});
+
+async function scenarioS26FPolish(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-f-polish: notification center, persistent right dock resize, selection quick actions');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+
+  await sendAndWait(page, 'S26_FPOLISH_PING', 'S26_FPOLISH_REPLY_EXCERPT');
+
+  // 1) Persistent RightDock resize handle
+  const resizer = page.locator('[data-testid="right-dock-resize"]');
+  await resizer.waitFor({ state: 'visible', timeout: 5000 });
+  const box = await resizer.boundingBox();
+  assert.ok(box, 'right-dock-resize bounding box available');
+  const widthBefore = await page.locator('[data-testid="right-dock"]').evaluate((el) => el.getBoundingClientRect().width);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 70, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const widthAfter = await page.locator('[data-testid="right-dock"]').evaluate((el) => el.getBoundingClientRect().width);
+  assert.ok(widthAfter > widthBefore + 40, `right dock widened (${widthBefore} -> ${widthAfter})`);
+  const persistedWidth = await page.evaluate(() => Number(localStorage.getItem('skein.rightDockWidth')));
+  assert.ok(persistedWidth >= widthBefore + 40, `rightDockWidth persisted (${persistedWidth})`);
+
+  // 2) NotificationCenter popover & clear
+  await page.locator('[data-testid="toggle-right-dock"], button[aria-label="Toggle dock"]').first().isVisible().catch(() => false);
+  await page.locator('[data-testid="status-bar-debug-export"]').click();
+  const notifBtn = page.locator('[data-testid="notification-center-btn"]');
+  await notifBtn.waitFor({ state: 'visible', timeout: 5000 });
+  const badge = page.locator('[data-testid="notification-center-badge"]');
+  await badge.waitFor({ state: 'visible', timeout: 5000 });
+  await notifBtn.click();
+  const popover = page.locator('[data-testid="notification-center-popover"]');
+  await popover.waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => (await badge.count()) === 0, { timeoutMs: 3000, label: 'opening notifications marks unread read' });
+  assert.ok((await popover.innerText()).includes('Redacted debug bundle'), 'notification history contains toast');
+  await page.locator('[data-testid="notification-center-clear"]').click();
+  assert.ok((await popover.innerText()).length > 0, 'popover shows empty state');
+  await notifBtn.click();
+  await popover.waitFor({ state: 'hidden', timeout: 3000 });
+
+  // 3) SelectionQuickActions inside TranscriptView
+  await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector('[data-testid="transcript-view"]') || document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.textContent && node.textContent.includes('S26_FPOLISH_REPLY_EXCERPT')) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        break;
+      }
+    }
+  });
+  const selBar = page.locator('[data-testid="selection-quick-actions"]');
+  await selBar.waitFor({ state: 'visible', timeout: 5000 });
+
+  const shotPath = await shot(page, 'S26-21-f-polish.png');
+  ctx.shots.push(shotPath);
+
+  await selBar.locator('[data-testid="selection-action-quote"]').click();
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await poll(async () => (await ta.inputValue()).includes('> S26_FPOLISH_REPLY_EXCERPT'), {
+    timeoutMs: 3000,
+    label: 'selection quoted into composer',
+  });
+
+  // Restore default dock width cleanly so subsequent scenarios keep default geometry
+  await page.evaluate(() => localStorage.removeItem('skein.rightDockWidth'));
+  log('Scenario s26-f-polish PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3838,6 +3919,7 @@ const SCENARIOS = [
   { id: 'opencode-go', run: scenarioOpenCodeGo },
   { id: 's26-g5-g2-g3', run: scenarioS26G5G2G3 },
   { id: 's26-g6-e5-e4', run: scenarioS26G6E5E4 },
+  { id: 's26-f-polish', run: scenarioS26FPolish },
 ];
 
 async function main() {

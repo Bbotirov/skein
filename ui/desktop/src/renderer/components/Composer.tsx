@@ -165,6 +165,19 @@ export const Composer: React.FC<ComposerProps> = ({
   const [caret, setCaret] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const onInsert = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ text?: string; focus?: boolean }>).detail;
+      const incoming = detail?.text;
+      if (!incoming) return;
+      setText((prev) => (prev ? `${prev.trimEnd()}\n\n${incoming}` : incoming));
+      if (detail?.focus) {
+        window.requestAnimationFrame(() => textareaRef.current?.focus());
+      }
+    };
+    window.addEventListener('skein:composer-insert', onInsert);
+    return () => window.removeEventListener('skein:composer-insert', onInsert);
+  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);

@@ -18,6 +18,7 @@ import { MessageActions } from './MessageActions';
 import { MessageContextMenu } from './MessageContextMenu';
 import { InlineSources } from './InlineSources';
 import { TurnSummary } from './TurnSummary';
+import { SelectionQuickActions } from './SelectionQuickActions';
 import { isTaskBusy, useSessionStore } from '../../store/sessionStore';
 import { RESUME_AFTER_STOP_PROMPT, buildRetryToolPrompt } from '../../../shared/turnRecovery';
 
@@ -392,6 +393,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
             onClose={() => setContextMenu(null)}
           />
         )}
+        <SelectionQuickActions containerRef={parentRef} sessionId={sessionId} />
       </div>
     );
   },

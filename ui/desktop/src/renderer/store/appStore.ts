@@ -146,6 +146,8 @@ interface AppState {
   goForward: () => HistoryEntry | null;
   toggleLeftSidebar: () => void;
   setLeftSidebarWidth: (width: number) => void;
+  rightDockWidth: number;
+  setRightDockWidth: (width: number) => void;
   toggleRightDock: () => void;
   setRightDockOpen: (open: boolean) => void;
   setRightDockExpandedProcessId: (id: string | null) => void;
@@ -158,8 +160,26 @@ interface AppState {
   pushToast: (message: string, tone?: ToastItem['tone'], opts?: ToastOptions) => string;
   /** S24-F: notification center (last 50 toasts, this run only). */
   toastHistory: ToastItem[];
+  unreadNotifications: number;
+  markNotificationsRead: () => void;
+  clearNotifications: () => void;
   clearToastHistory: () => void;
   dismissToast: (id: string) => void;
+}
+
+const DOCK_WIDTH_KEY = 'skein.rightDockWidth';
+const clampDockWidth = (w: number): number => Math.max(260, Math.min(560, Math.round(w)));
+
+function loadRightDockWidth(): number {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = Number(localStorage.getItem(DOCK_WIDTH_KEY));
+      if (Number.isFinite(raw) && raw > 0) return clampDockWidth(raw);
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return 320;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -170,6 +190,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   historyIndex: 0,
   leftSidebarCollapsed: false,
   leftSidebarWidth: 224,
+  rightDockWidth: loadRightDockWidth(),
   rightDockOpen: true,
   rightDockExpandedProcessId: null,
   rightDockDrawerOpen: false,
@@ -264,6 +285,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   setLeftSidebarWidth: (width) =>
     set({ leftSidebarWidth: Math.max(190, Math.min(360, Math.round(width))) }),
 
+  setRightDockWidth: (width) => {
+    const next = clampDockWidth(width);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(DOCK_WIDTH_KEY, String(next));
+    } catch {
+      // ignore storage failures
+    }
+    set({ rightDockWidth: next });
+  },
+
   toggleRightDock: () =>
     set((s) =>
       s.windowWidth < RIGHT_DOCK_MIN_WIDTH
@@ -299,11 +330,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     const durationMs = opts?.durationMs ?? (tone === 'error' ? 6000 : opts?.action ? 5000 : 3000);
     const item: ToastItem = { id, message, tone, action: opts?.action, detail: opts?.detail, durationMs, createdAt: new Date().toISOString() };
     // Timers live in the Toasts host (pause on hover); the store only keeps the list.
-    set((s) => ({ toasts: [...s.toasts, item].slice(-5), toastHistory: [item, ...s.toastHistory].slice(0, 50) }));
+    set((s) => ({
+      toasts: [...s.toasts, item].slice(-5),
+      toastHistory: [item, ...s.toastHistory].slice(0, 50),
+      unreadNotifications: s.unreadNotifications + 1,
+    }));
     return id;
   },
   toastHistory: [],
-  clearToastHistory: () => set({ toastHistory: [] }),
+  unreadNotifications: 0,
+  markNotificationsRead: () => set({ unreadNotifications: 0 }),
+  clearNotifications: () => set({ toastHistory: [], unreadNotifications: 0 }),
+  clearToastHistory: () => set({ toastHistory: [], unreadNotifications: 0 }),
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));

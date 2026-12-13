@@ -1219,6 +1219,21 @@ export const ru = {
       history: 'История команд',
       historyEmpty: 'История команд пока пуста.',
     },
+    notifications: {
+      title: 'Уведомления',
+      empty: 'Пока нет уведомлений.',
+    },
+    dock: {
+      resizeLabel: 'Изменить ширину правой панели',
+    },
+    selection: {
+      toolbarLabel: 'Быстрые действия с выделением',
+      copy: 'Копировать',
+      quote: 'Цитировать',
+      explain: 'Объяснить',
+      copiedToast: 'Выделение скопировано в буфер',
+      explainPrefix: 'Объясни этот фрагмент:',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',
