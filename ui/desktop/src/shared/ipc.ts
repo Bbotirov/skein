@@ -235,6 +235,8 @@ export const IPC_CHANNELS = {
 
 
   ENGINE_STATUS: 'engine:status',
+  ENGINE_RESTART: 'engine:restart',
+  ENGINE_STATE_CHANGED: 'engine:state-changed',
 
   FILES_ROOT: 'files:root',
   FILES_LIST: 'files:list',
@@ -575,6 +577,12 @@ export interface EngineStatusDto {
   opencodeAvailable: boolean;
   dataRoot: string;
   lastError?: string;
+  /** S25 supervisor: running | restarting | down; external backends are not supervised. */
+  supervisor?: 'running' | 'restarting' | 'down' | 'external';
+  restarts?: number;
+  canRestart?: boolean;
+  /** Set once after a restart: the task that was loaded into the new backend. */
+  reloadedSessionId?: string | null;
 }
 
 export interface FilesApi {
@@ -619,6 +627,8 @@ export interface PluginsApi {
 
 export interface EngineApi {
   getStatus: () => Promise<EngineStatusDto>;
+  restart: () => Promise<EngineStatusDto>;
+  onStateChanged: (cb: (status: EngineStatusDto) => void) => () => void;
 }
 
 export interface AppApi {

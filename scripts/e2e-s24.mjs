@@ -1044,6 +1044,42 @@ async function scenarioPetWindow(ctx) {
   log('Scenario pet-window PASS');
 }
 
+// ---------- reliability-regressions (S25) ----------
+MOCK_ROUTES.push(({ userText, stats, reply }) => {
+  const m = /S25_ENGINE_(\w+)/.exec(userText);
+  if (!m) return false;
+  stats.engineTurns = (stats.engineTurns ?? 0) + 1;
+  reply.text(`S25_ENGINE reply ${m[1].toLowerCase()}`);
+  return true;
+});
+
+async function scenarioReliabilityRegressions(ctx) {
+  const { mainPage: page, baselinePids } = ctx;
+  log('Scenario reliability-regressions: kill goose.exe → the supervisor restarts it and the chat keeps working');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_ENGINE_BEFORE ping', 'S25_ENGINE reply before');
+  const taskId = await activeTaskId(page);
+  const victims = getNewGoosePids(baselinePids);
+  assert.ok(victims.length > 0, 'the app runs its own goose serve');
+  for (const pid of victims) {
+    try {
+      execFileSync('taskkill', ['/pid', String(pid), '/f', '/t'], { windowsHide: true, stdio: 'ignore' });
+    } catch {
+      // already gone with its parent
+    }
+  }
+  await poll(async () => {
+    const st = await page.evaluate(() => window.qoder.engine.getStatus());
+    return st.supervisor === 'running' && (st.restarts ?? 0) >= 1 && st.running === true;
+  }, { timeoutMs: 45000, label: 'engine restarted by the supervisor' });
+  const fresh = getNewGoosePids(baselinePids);
+  assert.ok(fresh.length > 0 && fresh.every((pid) => !victims.includes(pid)), `a new goose serve runs (${victims} → ${fresh})`);
+  assert.equal(await activeTaskId(page), taskId, 'the same task stays open');
+  await sendAndWait(page, 'S25_ENGINE_AFTER ping', 'S25_ENGINE reply after');
+  assert.ok((await mainText(page)).includes('S25_ENGINE reply before'), 'the earlier turn is still shown after session/load');
+  log('Scenario reliability-regressions PASS');
+}
+
 // ---------------------------------------------------------------------------
 const SCENARIOS = [
   { id: 'agent-power-ask', run: scenarioAgentPowerAsk },
@@ -1054,6 +1090,7 @@ const SCENARIOS = [
   { id: 'permissions-page', run: scenarioPermissionsPage },
   { id: 'audit-regressions', run: scenarioAuditRegressions },
   { id: 'pet-window', run: scenarioPetWindow },
+  { id: 'reliability-regressions', run: scenarioReliabilityRegressions },
 ];
 
 async function main() {
@@ -1075,7 +1112,7 @@ async function main() {
   seedWorkspace(defaultCwd);
   const mock = await startMockOpenAiServer(MOCK_HANDLERS);
   Object.assign(mock.stats, { cwd: defaultCwd });
-  const ctx = { mock, defaultCwd, shots: [] };
+  const ctx = { mock, defaultCwd, shots: [], baselinePids };
   const selected = SCENARIOS.filter((s) => want(s.id));
   assert.ok(selected.length > 0, `No scenarios match S24_ONLY=${ONLY.join(',')}`);
 

@@ -435,9 +435,32 @@ export const AgentsSettingsPanel: React.FC = () => {
       .getStatus()
       .then(setEngineStatus)
       .catch(() => undefined);
+    return window.qoder.engine.onStateChanged?.(setEngineStatus);
   }, []);
 
+  const [restarting, setRestarting] = useState(false);
   const running = Boolean(engineStatus?.running && engineStatus.runningEngine === 'goose');
+  const supervisor = engineStatus?.supervisor;
+  const statusLabel =
+    supervisor === 'restarting' || restarting
+      ? t('s25.engine.restarting')
+      : supervisor === 'down'
+        ? t('s25.engine.down')
+        : running
+          ? t('s25.engine.running')
+          : engineStatus?.gooseAvailable === false
+            ? t('s25.engine.missing')
+            : t('s25.engine.ready');
+  const restartEngine = async () => {
+    setRestarting(true);
+    try {
+      setEngineStatus(await window.qoder.engine.restart());
+    } catch {
+      // the state event carries the error; the row shows it
+    } finally {
+      setRestarting(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-agent">
@@ -454,7 +477,7 @@ export const AgentsSettingsPanel: React.FC = () => {
         <SettingRow
           title={t('settings.agent.runtimeTitle')}
           desc={engineStatus?.dataRoot ?? ''}
-          last
+          last={!engineStatus?.canRestart}
         >
           <span
             data-testid="agent-engine-status"
@@ -467,9 +490,27 @@ export const AgentsSettingsPanel: React.FC = () => {
               color: engineStatus && !engineStatus.gooseAvailable ? 'var(--danger-soft)' : 'var(--text-secondary)',
             }}
           >
-            {running ? 'Goose ACP running' : engineStatus?.gooseAvailable === false ? 'goose.exe missing' : 'Goose ACP ready'}
+            {statusLabel}
+            {engineStatus?.restarts ? ` · ${t('s25.engine.restarts', { count: engineStatus.restarts })}` : ''}
           </span>
         </SettingRow>
+        {engineStatus?.canRestart && (
+          <SettingRow
+            title={t('s25.engine.restart')}
+            desc={engineStatus.lastError ? `${t('s25.engine.restartDesc')} ${engineStatus.lastError}` : t('s25.engine.restartDesc')}
+            last
+          >
+            <button
+              type="button"
+              className="qv-btn"
+              data-testid="agent-engine-restart"
+              disabled={restarting || supervisor === 'restarting'}
+              onClick={() => void restartEngine()}
+            >
+              {t('s25.engine.restart')}
+            </button>
+          </SettingRow>
+        )}
       </div>
 
       <div style={cardStyle} data-testid="local-subagents-card">

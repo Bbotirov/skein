@@ -48,6 +48,7 @@ export interface AcpHostListeners {
   onSessionUpdate: (sessionId: string, update: Record<string, unknown>) => void;
   onPermissionRequest: (approvalId: string, request: RequestPermissionRequest) => void;
   onElicitationRequest?: (requestId: string, request: CreateElicitationRequest) => void;
+  onDisconnected?: () => void;
 }
 
 interface PendingPermission {
@@ -132,7 +133,35 @@ export class AcpHostClient {
     });
 
     this.client = client;
+    // S25 supervisor: a dropped socket (goose serve crashed or restarted) clears the client, so the
+    // next request reconnects instead of writing into a dead connection forever.
+    void client.connection.closed.then(() => {
+      if (this.client !== client) return;
+      this.dropConnection();
+      this.listeners.onDisconnected?.();
+    });
     return client;
+  }
+
+  /** Forgets the connection and everything bound to it; pending approvals are cancelled. */
+  private dropConnection(): void {
+    this.activeSessionIds.clear();
+    for (const pending of this.pendingPermissions.values()) {
+      pending.resolve({ outcome: { outcome: 'cancelled' } });
+    }
+    this.pendingPermissions.clear();
+    for (const pending of this.pendingElicitations.values()) {
+      pending.resolve({ action: 'cancel' });
+    }
+    this.pendingElicitations.clear();
+    this.replayBuffers.clear();
+    this.client = null;
+    this.connectPromise = null;
+  }
+
+  /** True when this connection has loaded or created the session (a fresh backend has none). */
+  public isSessionLoaded(sessionId: string): boolean {
+    return this.activeSessionIds.has(sessionId);
   }
 
   private async handleSessionNotification(notification: SessionNotification): Promise<void> {

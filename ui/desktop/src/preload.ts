@@ -11,7 +11,7 @@ import type { StartRecipePayload } from './types/recipeDeepLink';
 import type { Settings, SettingKey } from './utils/settings';
 import { defaultSettings } from './utils/settings';
 import type { OpenExternalUrlResult } from './utils/urlSecurity';
-import { IPC_CHANNELS, type DeepLinkPayload, type QoderApi } from './shared/ipc';
+import { IPC_CHANNELS, type DeepLinkPayload, type EngineStatusDto, type QoderApi } from './shared/ipc';
 import type { AutomationsSnapshot } from './shared/automations';
 import type { TaskGoal } from './shared/goal';
 import type { TaskRecap } from './shared/recap';
@@ -609,6 +609,8 @@ const qoderAPI: QoderApi = {
   },
   engine: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_STATUS),
+    restart: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_RESTART),
+    onStateChanged: (cb) => subscribeQoder<EngineStatusDto>(IPC_CHANNELS.ENGINE_STATE_CHANGED, cb),
   },
   preview: {
     grant: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_GRANT, sessionId, filePath),

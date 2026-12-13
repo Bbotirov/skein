@@ -170,6 +170,20 @@ export class GooseServeLeaseRegistry {
     }
   }
 
+  /**
+   * S25 supervisor: the restarted backend takes over every window of the previous lease.
+   * The previous lease is marked cleaned up so its late exit is not reported as a crash.
+   */
+  replaceLease(previous: GooseServeLease, next: GooseServeLease): GooseServeLease {
+    previous.cleanedUp = true;
+    for (const windowId of previous.windowIds) {
+      next.windowIds.add(windowId);
+      this.leasesByWindowId.set(windowId, next);
+    }
+    previous.windowIds.clear();
+    return next;
+  }
+
   activeLeaseCount(): number {
     return this.uniqueLeases().length + this.pendingCleanups.size;
   }

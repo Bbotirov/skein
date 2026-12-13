@@ -4,11 +4,12 @@ import { en } from './en';
 import { ru } from './ru';
 import { s24En, s24Ru } from './s24';
 import { s24iEn, s24iRu } from './s24i';
+import { s25En, s25Ru } from './s25';
 
 void i18n.use(initReactI18next).init({
   resources: {
-    en: { translation: { ...en, s24: s24En, s24i: s24iEn } },
-    ru: { translation: { ...ru, s24: s24Ru, s24i: s24iRu } },
+    en: { translation: { ...en, s24: s24En, s24i: s24iEn, s25: s25En } },
+    ru: { translation: { ...ru, s24: s24Ru, s24i: s24iRu, s25: s25Ru } },
   },
   lng: 'en',
   fallbackLng: 'en',

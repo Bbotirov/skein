@@ -63,6 +63,7 @@ import {
   scanSecrets,
 } from '../../resources/mcp-servers/code-index-core.mjs';
 import { AcpHostClient } from './acpHost';
+import type { EngineSupervisorSnapshot } from '../engineSupervisor';
 import { CheckpointsHost } from './checkpointsHost';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
@@ -237,6 +238,8 @@ class QoderBridgeRuntime {
   private mainWindow: BrowserWindow | null = null;
   private lease: GooseServeLease | null = null;
   private acpHost: AcpHostClient | null = null;
+  private engineSupervisor: EngineSupervisorSnapshot | null = null;
+  private engineRestart: (() => Promise<void>) | null = null;
   private uiStore: QoderUiStore;
   private gooseRoot: string | undefined;
   private defaultWorkingDir: string;
@@ -658,6 +661,7 @@ class QoderBridgeRuntime {
           onSessionUpdate: (sessionId, update) => this.handleLiveSessionUpdate(sessionId, update),
           onPermissionRequest: (approvalId, req) => this.handlePermissionRequest(approvalId, req),
           onElicitationRequest: (requestId, req) => this.handleElicitationRequest(requestId, req),
+          onDisconnected: () => this.handleAcpDisconnected(),
         });
       }
       // Pre-warm ACP handshake in background so engine status & session list are instant
@@ -1661,11 +1665,64 @@ class QoderBridgeRuntime {
         onSessionUpdate: (sessionId, update) => this.handleLiveSessionUpdate(sessionId, update),
         onPermissionRequest: (approvalId, req) => this.handlePermissionRequest(approvalId, req),
         onElicitationRequest: (requestId, req) => this.handleElicitationRequest(requestId, req),
+        onDisconnected: () => this.handleAcpDisconnected(),
       });
     }
     await this.acpHost.getClient();
     await this.trustReadOnlySessionTools(this.acpHost);
     return this.acpHost;
+  }
+
+  /** S25: the ACP socket dropped; approvals bound to it are gone, the renderer hides their banners. */
+  private handleAcpDisconnected(): void {
+    for (const [id, g] of this.gatedApprovals) {
+      if (g.timer) clearTimeout(g.timer);
+      this.gatedApprovals.delete(id);
+      this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, { type: 'approval_resolved', sessionId: g.request.sessionId, approvalId: id, outcome: 'cancelled' } satisfies StreamEvent);
+    }
+    this.emitToRenderer(IPC_CHANNELS.ENGINE_STATE_CHANGED, this.engineStatus());
+  }
+
+  /** S25 supervisor state; main.ts pushes it, Settings → Engine and the chat banner show it. */
+  public setEngineSupervisorState(snapshot: EngineSupervisorSnapshot, restart?: () => Promise<void>): void {
+    this.engineSupervisor = snapshot;
+    if (restart) this.engineRestart = restart;
+    this.emitToRenderer(IPC_CHANNELS.ENGINE_STATE_CHANGED, this.engineStatus());
+  }
+
+  /** S25 supervisor: the restarted goose serve replaces the lease; the active task is loaded into it. */
+  public async onEngineRestarted(previous: GooseServeLease, lease: GooseServeLease): Promise<void> {
+    if (this.lease && this.lease !== previous) return;
+    this.lease = lease;
+    if (this.acpHost) this.acpHost.updateUrl(lease.acpUrl);
+    const active = this.lastActiveSessionId;
+    let reloaded: string | null = null;
+    if (active) {
+      try {
+        await this.loadSessionDetail(active);
+        reloaded = active;
+      } catch (err) {
+        console.warn('[engine] session/load after restart failed:', err);
+      }
+    }
+    this.emitToRenderer(IPC_CHANNELS.ENGINE_STATE_CHANGED, { ...this.engineStatus(), reloadedSessionId: reloaded });
+  }
+
+  private engineStatus(): EngineStatusDto {
+    const sup = this.engineSupervisor;
+    return {
+      configuredEngine: 'goose',
+      runningEngine: this.lease && !this.lease.exited ? 'goose' : null,
+      running: Boolean(this.lease && !this.lease.exited) && sup?.state !== 'restarting' && sup?.state !== 'down',
+      gooseAvailable: Boolean(this.gooseBinaryPath),
+      gooseBinaryPath: this.gooseBinaryPath,
+      opencodeAvailable: false,
+      dataRoot: this.gooseRoot ?? this.uiStore.getUiDir(),
+      supervisor: sup?.state ?? (this.lease?.isManagedBackend === false ? 'external' : 'running'),
+      restarts: sup?.restarts ?? 0,
+      canRestart: Boolean(this.engineRestart),
+      ...(sup?.lastError ? { lastError: sup.lastError } : {}),
+    };
   }
 
   private appendMcpLog(name: string, message: string): void {
@@ -1962,6 +2019,10 @@ class QoderBridgeRuntime {
         if (req.planMode) {
           run.plan = { blocked: [] };
           this.hooks?.setPlanLock(req.sessionId, true);
+        }
+        if (!host.isSessionLoaded(req.sessionId)) {
+          // S25 supervisor: after a backend restart the task is not loaded in the new goose serve yet
+          await this.loadSessionDetail(req.sessionId).catch(() => undefined);
         }
         await host.setSessionMode(
           req.sessionId,
@@ -3653,18 +3714,12 @@ class QoderBridgeRuntime {
     });
 
     // Engine Status
-    ipcMain.handle(
-      IPC_CHANNELS.ENGINE_STATUS,
-      (): EngineStatusDto => ({
-        configuredEngine: 'goose',
-        runningEngine: this.lease && !this.lease.exited ? 'goose' : null,
-        running: Boolean(this.lease && !this.lease.exited),
-        gooseAvailable: Boolean(this.gooseBinaryPath),
-        gooseBinaryPath: this.gooseBinaryPath,
-        opencodeAvailable: false,
-        dataRoot: this.gooseRoot ?? this.uiStore.getUiDir(),
-      }),
-    );
+    ipcMain.handle(IPC_CHANNELS.ENGINE_STATUS, (): EngineStatusDto => this.engineStatus());
+    ipcMain.handle(IPC_CHANNELS.ENGINE_RESTART, async (): Promise<EngineStatusDto> => {
+      if (!this.engineRestart) throw new Error('The engine is external; restart it where it runs.');
+      await this.engineRestart();
+      return this.engineStatus();
+    });
 
     // Computer Use & Pet / Companion (§4a)
     ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_STATUS, () => ({

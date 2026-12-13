@@ -1,3 +1,4 @@
+import i18n from './i18n';
 import { Toasts } from './components/ui/Toasts';
 import { ConfirmDialogHost } from './components/ui/ConfirmDialog';
 import React, { useEffect } from 'react';
@@ -126,6 +127,21 @@ export const App: React.FC = () => {
           pushToast(`AppShot captured: ${payload.window.title || payload.window.processName || 'Window'}`);
         })
       : undefined;
+    // S25 supervisor: the engine state reaches every window; the active task reloads after a restart.
+    let lastEngineState: string | undefined;
+    const unsubEngine = window.qoder.engine?.onStateChanged
+      ? window.qoder.engine.onStateChanged((st) => {
+          const state = st.supervisor;
+          if (state === 'restarting' && lastEngineState !== 'restarting') pushToast(i18n.t('s25.engine.restartingToast'), 'info');
+          if (state === 'down' && lastEngineState !== 'down') pushToast(i18n.t('s25.engine.downToast', { error: st.lastError ?? '' }), 'error');
+          if (st.reloadedSessionId !== undefined) {
+            pushToast(i18n.t('s25.engine.restartedToast'), 'success');
+            const sess = useSessionStore.getState();
+            if (sess.activeTaskId) void sess.loadTask(sess.activeTaskId);
+          }
+          lastEngineState = state;
+        })
+      : undefined;
     const unsubDeepLink = window.qoder.app?.onDeepLink
       ? window.qoder.app.onDeepLink((dl) => {
           const appStore = useAppStore.getState();
@@ -161,6 +177,7 @@ export const App: React.FC = () => {
       unsubGoal?.();
       unsubAppShot?.();
       unsubDeepLink?.();
+      unsubEngine?.();
     };
   }, [applyStreamEvent, enqueueComposerAttachment, pushToast, setPendingApproval, setPendingAskUser, setProcessesSnapshot, setSessionTodos]);
 

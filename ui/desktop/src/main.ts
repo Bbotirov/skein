@@ -41,6 +41,7 @@ import {
 } from './qoderBridge/registerBridge';
 import { getLoginShellPath } from './loginShellPath';
 import { GooseServeLeaseRegistry, type GooseServeLease } from './gooseServeLeaseRegistry';
+import { EngineSupervisor, statusUrlFromAcpUrl, type SupervisedBackend } from './engineSupervisor';
 import { normalizeAcpHttpBaseUrl } from './acp/url';
 import { expandTilde, sanitizeGoosePathRoot } from './utils/pathUtils';
 import log from './utils/logger';
@@ -1006,6 +1007,34 @@ function getRegularWindows(): BrowserWindow[] {
 
 const gooseServeLeases = new GooseServeLeaseRegistry(log);
 
+interface SupervisedLocalBackend extends SupervisedBackend {
+  result: Awaited<ReturnType<typeof startGooseServe>>;
+  lease: GooseServeLease;
+  killedBySupervisor: boolean;
+}
+
+function toSupervisedBackend(
+  result: Awaited<ReturnType<typeof startGooseServe>>,
+  lease: GooseServeLease
+): SupervisedLocalBackend {
+  const backend: SupervisedLocalBackend = {
+    result,
+    lease,
+    killedBySupervisor: false,
+    acpUrl: lease.acpUrl,
+    hasExited: () => lease.exited || result.hasExited(),
+    onExit: (cb) => {
+      result.process.once('exit', () => cb());
+    },
+    cleanup: async () => {
+      backend.killedBySupervisor = true;
+      lease.cleanedUp = true;
+      await result.cleanup();
+    },
+  };
+  return backend;
+}
+
 const windowPowerSaveBlockers = new Map<number, number>(); // windowId -> blockerId
 // Track pending initial messages per window
 const pendingInitialMessages = new Map<number, string>(); // windowId -> initialMessage
@@ -1188,48 +1217,65 @@ const createChat = async (
       return;
     }
   } else {
-    const localCertificateTrust = trustBackendCertificate('127.0.0.1', null);
-
     const loginShellPath = await getLoginShellPath(log);
-    const isolatedDefaults = ensureIsolatedGooseProviders(
-      appConfig.GOOSE_PATH_ROOT as string | undefined
-    );
-    const bridgeRuntime = getQoderBridgeRuntime();
-    // Added models reach goose through Skein's key proxy; their provider files must name this run's port.
-    await bridgeRuntime.prepareModelProviders().catch((err) => log.warn('model proxy setup failed', err));
-    const secretEnvMap = bridgeRuntime.getSecretEnvMap();
-    const gooseServeEnv: Record<string, string | undefined> = {
-      ...secretEnvMap,
-      GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
-      ...(appConfig.GOOSE_PATH_ROOT
-        ? { GOOSE_DISABLE_KEYRING: process.env.GOOSE_DISABLE_KEYRING ?? '1' }
-        : {}),
-      ...(isolatedDefaults.defaultProvider
-        ? { GOOSE_PROVIDER: isolatedDefaults.defaultProvider }
-        : {}),
-      ...(isolatedDefaults.defaultModel
-        ? { GOOSE_MODEL: isolatedDefaults.defaultModel }
-        : {}),
+    // S25 supervisor: the same launch is reused for restarts after a crash or a hung /status.
+    const launchLocal = async (): Promise<SupervisedLocalBackend> => {
+      const localCertificateTrust = trustBackendCertificate('127.0.0.1', null);
+      const isolatedDefaults = ensureIsolatedGooseProviders(
+        appConfig.GOOSE_PATH_ROOT as string | undefined
+      );
+      const bridgeRuntime = getQoderBridgeRuntime();
+      // Added models reach goose through Skein's key proxy; their provider files must name this run's port.
+      await bridgeRuntime.prepareModelProviders().catch((err) => log.warn('model proxy setup failed', err));
+      const secretEnvMap = bridgeRuntime.getSecretEnvMap();
+      const gooseServeEnv: Record<string, string | undefined> = {
+        ...secretEnvMap,
+        GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
+        ...(appConfig.GOOSE_PATH_ROOT
+          ? { GOOSE_DISABLE_KEYRING: process.env.GOOSE_DISABLE_KEYRING ?? '1' }
+          : {}),
+        ...(isolatedDefaults.defaultProvider
+          ? { GOOSE_PROVIDER: isolatedDefaults.defaultProvider }
+          : {}),
+        ...(isolatedDefaults.defaultModel
+          ? { GOOSE_MODEL: isolatedDefaults.defaultModel }
+          : {}),
+      };
+      // hooks.json must name this run's hook handler before goose serve reads plugins.
+      await getQoderBridgeRuntime().whenHooksReady();
+      let result: Awaited<ReturnType<typeof startGooseServe>>;
+      try {
+        result = await startGooseServe({
+          serverSecret,
+          dir: workingDir,
+          tls: false,
+          env: gooseServeEnv,
+          loginShellPath,
+          isPackaged: app.isPackaged,
+          resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+          logger: log,
+          diagnosticsDir: STARTUP_LOGS_DIR,
+          readinessFetch: net.fetch as unknown as typeof globalThis.fetch,
+        });
+      } catch (error) {
+        localCertificateTrust.release();
+        throw error;
+      }
+      const cleanupGooseServe = result.cleanup;
+      result.cleanup = async () => {
+        try {
+          await cleanupGooseServe();
+        } finally {
+          localCertificateTrust.release();
+        }
+      };
+      return toSupervisedBackend(result, gooseServeLeases.create(result, serverSecret));
     };
 
-    let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
-    // hooks.json must name this run's hook handler before goose serve reads plugins.
-    await getQoderBridgeRuntime().whenHooksReady();
+    let firstBackend: SupervisedLocalBackend;
     try {
-      gooseServeResult = await startGooseServe({
-        serverSecret,
-        dir: workingDir,
-        tls: false,
-        env: gooseServeEnv,
-        loginShellPath,
-        isPackaged: app.isPackaged,
-        resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
-        logger: log,
-        diagnosticsDir: STARTUP_LOGS_DIR,
-        readinessFetch: net.fetch as unknown as typeof globalThis.fetch,
-      });
+      firstBackend = await launchLocal();
     } catch (error) {
-      localCertificateTrust.release();
       log.error('goose serve failed to start', error);
       if (process.env.QODER_E2E !== '1') {
         dialog.showMessageBoxSync({
@@ -1248,16 +1294,33 @@ const createChat = async (
       return;
     }
 
-    workingDir = gooseServeResult.workingDir;
-    const cleanupGooseServe = gooseServeResult.cleanup;
-    gooseServeResult.cleanup = async () => {
-      try {
-        await cleanupGooseServe();
-      } finally {
-        localCertificateTrust.release();
-      }
-    };
-    gooseServeLease = gooseServeLeases.create(gooseServeResult, serverSecret);
+    workingDir = firstBackend.result.workingDir;
+    gooseServeLease = firstBackend.lease;
+    const supervisor = new EngineSupervisor<SupervisedLocalBackend>({
+      start: launchLocal,
+      probe: async (acpUrl) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const res = await net.fetch(statusUrlFromAcpUrl(acpUrl), { signal: controller.signal });
+          return res.ok;
+        } catch {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      isStopping: (backend) => qoderQuitting || (backend.lease.cleanedUp && !backend.killedBySupervisor),
+      onRestarted: async (next, previous) => {
+        gooseServeLeases.replaceLease(previous.lease, next.lease);
+        await getQoderBridgeRuntime().onEngineRestarted(previous.lease, next.lease);
+      },
+      onStateChange: (snapshot) => getQoderBridgeRuntime().setEngineSupervisorState(snapshot),
+      logger: log,
+      healthIntervalMs: Number(process.env.SKEIN_ENGINE_HEALTH_MS) || undefined,
+    });
+    supervisor.watch(firstBackend);
+    getQoderBridgeRuntime().setEngineSupervisorState(supervisor.snapshot(), () => supervisor.restartNow());
   }
 
   const cleanupUnregisteredGooseServeLease = async () => {
