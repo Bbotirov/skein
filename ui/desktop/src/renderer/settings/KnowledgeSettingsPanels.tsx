@@ -73,7 +73,7 @@ export const MemoryAndRulesPanel: React.FC<{
     setNewSummary('');
     setNewContent('');
     setShowNewForm(false);
-    pushToast('Memory entry saved', 'success');
+    pushToast(t('memoryUi.savedToast'), 'success');
     await reloadKnowledge();
   };
 
@@ -100,7 +100,7 @@ export const MemoryAndRulesPanel: React.FC<{
     setSavingRules(true);
     try {
       await window.qoder.knowledge.saveGlobalRules(globalRulesDraft);
-      pushToast('Saved global AGENTS.md rules', 'success');
+      pushToast(t('memoryUi.rulesSavedToast'), 'success');
       await reloadKnowledge();
     } finally {
       setSavingRules(false);
@@ -114,18 +114,18 @@ export const MemoryAndRulesPanel: React.FC<{
       <div style={cardStyle}>
         <div style={rowStyle}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>Global memory</div>
+            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('memoryUi.globalTitle')}</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Remember preferences and facts across projects (Goose Memory extension)
+              {t('memoryUi.globalDesc')}
             </div>
           </div>
           <Toggle checked={settings.autoMemoryEnabled} onChange={(v) => void update({ autoMemoryEnabled: v })} />
         </div>
         <div style={rowStyle}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>Project memory</div>
+            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('memoryUi.projectTitle')}</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Store repository-specific memory per workspace
+              {t('memoryUi.projectDesc')}
             </div>
           </div>
           <Toggle
@@ -135,9 +135,9 @@ export const MemoryAndRulesPanel: React.FC<{
         </div>
         <div style={lastRowStyle}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>Local memory backups</div>
+            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('memoryUi.backupTitle')}</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Keep local snapshot backups instead of cloud sync
+              {t('memoryUi.backupDesc')}
             </div>
           </div>
           <Toggle
@@ -152,7 +152,7 @@ export const MemoryAndRulesPanel: React.FC<{
         <div style={{ ...rowStyle, justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Brain size={15} style={{ color: 'var(--accent)' }} />
-            <span style={{ fontSize: 14, fontWeight: 600 }}>Stored Memories ({memories.length})</span>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>{t('memoryUi.storedTitle', { count: memories.length })}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {(['all', 'global', 'project'] as const).map((sc) => (
@@ -170,7 +170,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 }}
                 onClick={() => setScopeFilter(sc)}
               >
-                {sc === 'all' ? 'All' : sc === 'global' ? 'Global' : 'Project'}
+                {sc === 'all' ? t('memoryUi.scopeAll') : sc === 'global' ? t('memoryUi.scopeGlobal') : t('memoryUi.scopeProject')}
               </button>
             ))}
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -179,7 +179,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 data-testid="memory-search-input"
                 className="qv-input"
                 style={{ height: 28, width: 170, paddingLeft: 28 }}
-                placeholder="Search memories..."
+                placeholder={t('memoryUi.searchPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -198,7 +198,7 @@ export const MemoryAndRulesPanel: React.FC<{
               }}
             >
               <Plus size={13} />
-              <span>New memory</span>
+              <span>{t('memoryUi.newMemory')}</span>
             </button>
           </div>
         </div>
@@ -225,14 +225,14 @@ export const MemoryAndRulesPanel: React.FC<{
                 disabled={Boolean(editingSlug)}
                 onChange={(e) => setNewScope(e.target.value as MemoryScope)}
               >
-                <option value="global">Global</option>
-                <option value="project">Project</option>
+                <option value="global">{t('memoryUi.scopeGlobal')}</option>
+                <option value="project">{t('memoryUi.scopeProject')}</option>
               </Select>
               <input
                 data-testid="memory-form-title"
                 className="qv-input"
                 style={{ flex: 1 }}
-                placeholder="Memory title / slug (e.g. coding-conventions)"
+                placeholder={t('memoryUi.titlePlaceholder')}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
               />
@@ -255,7 +255,7 @@ export const MemoryAndRulesPanel: React.FC<{
             <input
               data-testid="memory-form-summary"
               className="qv-input"
-              placeholder="One-line summary"
+              placeholder={t('memoryUi.summaryPlaceholder')}
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
             />
@@ -263,7 +263,7 @@ export const MemoryAndRulesPanel: React.FC<{
               data-testid="memory-form-content"
               className="qv-textarea"
               rows={3}
-              placeholder="Memory text..."
+              placeholder={t('memoryUi.contentPlaceholder')}
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
             />
@@ -276,11 +276,11 @@ export const MemoryAndRulesPanel: React.FC<{
                   setShowNewForm(false);
                 }}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button type="submit" data-testid="memory-form-save" className="qv-btn qv-btn-primary">
                 <Save size={13} />
-                <span>{editingSlug ? 'Update memory' : 'Save memory'}</span>
+                <span>{editingSlug ? t('memoryUi.updateMemory') : t('memoryUi.saveMemory')}</span>
               </button>
             </div>
           </form>
@@ -288,7 +288,7 @@ export const MemoryAndRulesPanel: React.FC<{
 
         {memories.length === 0 ? (
           <div style={{ padding: '16px 18px', fontSize: 12.5, color: 'var(--text-faint)' }}>
-            No memories found for this scope yet.
+            {t('memoryUi.empty')}
           </div>
         ) : (
           <div>
@@ -308,7 +308,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: 13.5, fontWeight: 500 }}>{m.title}</span>
-                    <span className="qv-badge-beta">{m.scope}</span>
+                    <span className="qv-badge-beta">{m.scope === 'global' ? t('memoryUi.scopeGlobal') : t('memoryUi.scopeProject')}</span>
                     <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{m.category}</span>
                   </div>
                   <div
@@ -330,7 +330,7 @@ export const MemoryAndRulesPanel: React.FC<{
                     data-testid={`memory-edit-${m.slug}`}
                     className="qv-btn"
                     style={{ height: 28 }}
-                    aria-label={`Edit ${m.slug}`}
+                    aria-label={t('memoryUi.editAria', { slug: m.slug })}
                     onClick={() => handleStartEditMemory(m)}
                   >
                     <Pencil size={13} />
@@ -340,7 +340,7 @@ export const MemoryAndRulesPanel: React.FC<{
                     data-testid={`memory-delete-${m.slug}`}
                     className="qv-btn"
                     style={{ height: 28, color: 'var(--danger-soft)' }}
-                    aria-label={`Delete ${m.slug}`}
+                    aria-label={t('memoryUi.deleteAria', { slug: m.slug })}
                     onClick={() => void handleDeleteMemory(m)}
                   >
                     <Trash2 size={13} />
@@ -358,9 +358,9 @@ export const MemoryAndRulesPanel: React.FC<{
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BookText size={15} style={{ color: 'var(--ok)' }} />
             <div>
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Agent Rules (AGENTS.md)</div>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>{t('memoryUi.rulesTitle')}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Injected into every Goose session from Skein global rules and active workspace AGENTS.md
+                {t('memoryUi.rulesDesc')}
               </div>
             </div>
           </div>
@@ -373,7 +373,7 @@ export const MemoryAndRulesPanel: React.FC<{
             onClick={() => void handleSaveGlobalRules()}
           >
             <Save size={13} />
-            <span>{savingRules ? 'Saving...' : 'Save AGENTS.md'}</span>
+            <span>{savingRules ? t('memoryUi.rulesSaving') : t('memoryUi.rulesSave')}</span>
           </button>
         </div>
 
@@ -383,7 +383,7 @@ export const MemoryAndRulesPanel: React.FC<{
             className="qv-textarea"
             rows={5}
             style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}
-            placeholder="# Global Skein rules (AGENTS.md)..."
+            placeholder={t('memoryUi.rulesPlaceholder')}
             value={globalRulesDraft}
             onChange={(e) => setGlobalRulesDraft(e.target.value)}
           />
@@ -401,7 +401,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 }}
               >
                 <div style={{ color: 'var(--text-secondary)', fontWeight: 500, marginBottom: 4 }}>
-                  Active Workspace Rules: {d.path}
+                  {t('memoryUi.activeWorkspaceRules', { path: d.path })}
                 </div>
                 <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                   {d.content.slice(0, 400)}

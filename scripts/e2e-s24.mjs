@@ -2783,6 +2783,50 @@ async function scenarioS26B4SkillSubmenu(ctx) {
   log('Scenario s26-b4-skill-submenu PASS');
 }
 
+// ---------- S26 F2.5 F8/F12: Russian i18n in Memory / Rules / MCP ----------
+async function scenarioS26F8I18nTails(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-f8-i18n-tails: RU strings in Memory, Rules, and Extensions/MCP');
+  await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'ru' } }));
+  try {
+    await page.locator('button[aria-label="Profile & Settings"]').click();
+    await page.locator('.menu-popup button').last().click().catch(() => undefined);
+    // Open Settings via nav if popup used localized text
+    if ((await page.locator('[data-testid="settings-nav-memory"]').count()) === 0) {
+      await page.keyboard.press('Escape').catch(() => undefined);
+      await page.keyboard.press('Control+,');
+    }
+    await page.locator('[data-testid="settings-nav-memory"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="settings-nav-memory"]').click();
+    await page.locator('[data-testid="memory-new-btn"]').waitFor({ state: 'visible', timeout: 5000 });
+    const bodyText = await page.locator('main, [data-testid="settings-content"]').first().innerText().catch(async () => page.locator('body').innerText());
+    assert.ok(bodyText.includes('Глобальная память') && bodyText.includes('Сохранённая память'), 'RU Memory labels shown');
+    assert.ok(!bodyText.includes('Stored Memories') && !bodyText.includes('Global memory'), 'no leftover EN strings in Memory');
+    const shotPath = path.join(SHOTS_DIR, 'S26-07-f8-i18n-ru.png');
+    await page.screenshot({ path: shotPath });
+    ctx.shots.push(shotPath);
+
+    await page.locator('[data-testid="settings-nav-extensionManagement"]').click();
+    await poll(
+      async () => (await page.locator('body').innerText()).includes('Плагины'),
+      { timeoutMs: 5000, label: 'RU Extensions tabs shown' },
+    );
+    await page.locator('button', { hasText: 'Коннекторы' }).click();
+    await poll(
+      async () => (await page.locator('body').innerText()).includes('Настроенные MCP-серверы'),
+      { timeoutMs: 5000, label: 'RU MCP header shown' },
+    );
+  } finally {
+    await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'en' } }));
+    await page.locator('aside button').first().click().catch(() => undefined);
+    await poll(
+      async () => (await page.locator('[data-testid="settings-nav-memory"]').count()) === 0,
+      { timeoutMs: 5000, label: 'returned to app after RU i18n check' },
+    ).catch(() => undefined);
+  }
+  log('Scenario s26-f8-i18n-tails PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2855,6 +2899,7 @@ const SCENARIOS = [
   { id: 's26-c2-shortcuts', run: scenarioS26C2Shortcuts },
   { id: 's26-c1-palette', run: scenarioS26C1Palette },
   { id: 's26-b4-skill-submenu', run: scenarioS26B4SkillSubmenu },
+  { id: 's26-f8-i18n-tails', run: scenarioS26F8I18nTails },
 ];
 
 async function main() {

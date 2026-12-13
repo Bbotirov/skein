@@ -126,7 +126,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
       setServers(next);
       resetForm();
       setAddOpen(false);
-      pushToast(wasEditing ? t('s25.mcp.updated', { name: payload.name }) : `MCP server "${payload.name}" added`, 'success');
+      pushToast(wasEditing ? t('s25.mcp.updated', { name: payload.name }) : t('mcpUi.addedToast', { name: payload.name }), 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -146,7 +146,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
       {showHeaderBar && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-            Configured MCP Servers ({servers.length})
+            {t('mcpUi.configuredTitle', { count: servers.length })}
           </div>
           <button
             type="button"
@@ -155,7 +155,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             onClick={() => setAddOpen(!isAddOpen)}
           >
             <Plus size={13} />
-            <span>Add MCP Server</span>
+            <span>{t('mcpUi.addServer')}</span>
           </button>
         </div>
       )}
@@ -176,14 +176,14 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
           }}
         >
           <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-            {editingName ? t('s25.mcp.editTitle', { name: editingName }) : 'Connect MCP Server (Goose Extensions)'}
+            {editingName ? t('s25.mcp.editTitle', { name: editingName }) : t('mcpUi.connectTitle')}
           </div>
           {editingName && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s25.mcp.editSecretsHint')}</div>}
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               className="qv-input"
               style={{ flex: 1 }}
-              placeholder="Server name (e.g. agent-bus)"
+              placeholder={t('mcpUi.namePlaceholder')}
               data-testid="mcp-add-name"
               value={srvName}
               onChange={(e) => setSrvName(e.target.value)}
@@ -206,7 +206,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 <input
                   className="qv-input"
                   style={{ flex: 1 }}
-                  placeholder="Command (e.g. node)"
+                  placeholder={t('mcpUi.commandPlaceholder')}
                   data-testid="mcp-add-command"
                   value={srvCommand}
                   onChange={(e) => setSrvCommand(e.target.value)}
@@ -214,7 +214,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 <input
                   className="qv-input"
                   style={{ flex: 2 }}
-                  placeholder="Arguments (space-separated path/flags)"
+                  placeholder={t('mcpUi.argsPlaceholder')}
                   data-testid="mcp-add-args"
                   value={srvArgs}
                   onChange={(e) => setSrvArgs(e.target.value)}
@@ -226,7 +226,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 rows={2}
                 spellCheck={false}
                 style={{ fontFamily: 'var(--font-mono)', fontSize: 12, resize: 'vertical', height: 'auto' }}
-                placeholder={'Environment, one KEY=value per line (API keys and tokens go to the encrypted vault; config.yaml keeps only their names)'}
+                placeholder={t('mcpUi.envPlaceholder')}
                 value={srvEnv}
                 onChange={(e) => setSrvEnv(e.target.value)}
               />
@@ -236,7 +236,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               <input
                 className="qv-input"
                 style={{ flex: 2 }}
-                placeholder="https://example.com/mcp"
+                placeholder={t('mcpUi.urlPlaceholder')}
                 value={srvUrl}
                 onChange={(e) => setSrvUrl(e.target.value)}
               />
@@ -244,7 +244,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 type="password"
                 className="qv-input"
                 style={{ flex: 1 }}
-                placeholder="Bearer / OAuth token (saved in Vault)"
+                placeholder={t('mcpUi.oauthPlaceholder')}
                 value={srvOAuthToken}
                 onChange={(e) => setSrvOAuthToken(e.target.value)}
               />
@@ -258,7 +258,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 checked={srvTrusted}
                 onChange={(e) => setSrvTrusted(e.target.checked)}
               />
-              <span>Trust mutating tools on this server under Full access</span>
+              <span>{t('mcpUi.trustFullAccess')}</span>
             </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -269,10 +269,10 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                   setAddOpen(false);
                 }}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button type="submit" className="qv-btn qv-btn-primary" data-testid="mcp-add-submit" disabled={busy}>
-                {busy ? 'Connecting...' : editingName ? t('s25.mcp.saveChanges') : 'Save & Connect'}
+                {busy ? t('mcpUi.connecting') : editingName ? t('s25.mcp.saveChanges') : t('mcpUi.saveAndConnect')}
               </button>
             </div>
           </div>
@@ -290,7 +290,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             color: 'var(--text-faint)',
           }}
         >
-          No MCP servers registered yet. Add one via UI to configure it in Goose Extensions.
+          {t('mcpUi.empty')}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -345,11 +345,11 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                     type="button"
                     className="qv-btn"
                     style={{ height: 28, color: srv.trusted ? 'var(--ok)' : 'var(--text-muted)' }}
-                    title={srv.trusted ? 'Server trusted' : 'Server untrusted (prompts on tool use)'}
+                    title={srv.trusted ? t('mcpUi.trustedTitle') : t('mcpUi.untrustedTitle')}
                     onClick={async () => setServers(await window.qoder.mcp.setTrusted(srv.name, !srv.trusted))}
                   >
                     {srv.trusted ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-                    <span>{srv.trusted ? 'Trusted' : 'Untrusted'}</span>
+                    <span>{srv.trusted ? t('mcpUi.trusted') : t('mcpUi.untrusted')}</span>
                   </button>
 
                   {(srv.type === 'http' || srv.type === 'sse') && (
@@ -367,7 +367,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                       }}
                     >
                       <Key size={13} />
-                      <span>{srv.hasOAuthToken ? 'OAuth Stored' : 'Set Token'}</span>
+                      <span>{srv.hasOAuthToken ? t('mcpUi.oauthStored') : t('mcpUi.setToken')}</span>
                     </button>
                   )}
 
@@ -402,7 +402,8 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                     type="button"
                     className="qv-btn"
                     style={{ height: 28, padding: '0 8px' }}
-                    title="Restart server"
+                    title={t('mcpUi.restartTitle')}
+                    aria-label={t('mcpUi.restartTitle')}
                     onClick={async () => setServers(await window.qoder.mcp.restart(srv.name))}
                   >
                     <RefreshCw size={13} />
@@ -411,7 +412,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                   <Toggle
                     checked={srv.enabled}
                     testId={`mcp-toggle-${srv.name}`}
-                    ariaLabel={`Enable ${srv.name}`}
+                    ariaLabel={t('mcpUi.enableAria', { name: srv.name })}
                     onChange={async (v) => setServers(await window.qoder.mcp.setEnabled(srv.name, v))}
                   />
 
@@ -420,7 +421,8 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                       type="button"
                       className="qv-btn"
                       style={{ height: 28, padding: '0 8px', color: 'var(--danger-soft)' }}
-                      title={`Remove ${srv.name}`}
+                      title={t('mcpUi.removeTitle', { name: srv.name })}
+                      aria-label={t('mcpUi.removeTitle', { name: srv.name })}
                       onClick={async () => {
                         if (!(await confirmDialog({ title: t('s24.confirm.genericTitle'), body: t('common.confirmRemoveServer', { name: srv.name }), confirmLabel: t('s24.confirm.actionRemove'), danger: true }))) return;
                         setServers(await window.qoder.mcp.removeServer(srv.name));
@@ -438,7 +440,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                     type="password"
                     className="qv-input"
                     style={{ flex: 1, height: 28 }}
-                    placeholder="Paste OAuth Bearer token (stored encrypted in Vault)..."
+                    placeholder={t('mcpUi.tokenPlaceholder')}
                     value={tokenInput}
                     onChange={(e) => setTokenInput(e.target.value)}
                   />
@@ -453,7 +455,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                       setTokenInput('');
                     }}
                   >
-                    Save to Vault
+                    {t('mcpUi.saveToVault')}
                   </button>
                   {srv.hasOAuthToken && (
                     <button
@@ -465,7 +467,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                         setTokenEditingFor(null);
                       }}
                     >
-                      Logout
+                      {t('mcpUi.logout')}
                     </button>
                   )}
                 </div>
@@ -513,7 +515,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                       setExpandedLogs((prev) => ({ ...prev, [srv.name]: !prev[srv.name] }))
                     }
                   >
-                    {expandedLogs[srv.name] ? 'Hide server logs' : `Show server logs (${srv.logs.length})`}
+                    {expandedLogs[srv.name] ? t('mcpUi.hideLogs') : t('mcpUi.showLogs', { count: srv.logs.length })}
                   </button>
                   {expandedLogs[srv.name] && (
                     <pre

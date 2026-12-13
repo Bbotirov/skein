@@ -282,7 +282,7 @@ export const ExtensionManagementPanel: React.FC<
               aria-pressed={tab === k}
               onClick={() => setTab(k)}
             >
-              {k.charAt(0).toUpperCase() + k.slice(1)}
+              {t(`extensionsUi.tabs.${k}`)}
             </button>
           ))}
         </div>
@@ -302,7 +302,7 @@ export const ExtensionManagementPanel: React.FC<
             <input
               className="qv-input"
               style={{ width: '100%', paddingLeft: 30 }}
-              placeholder={`Filter ${tab}...`}
+              placeholder={t('extensionsUi.filterPlaceholder', { tab: t(`extensionsUi.tabs.${tab}`) })}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -338,7 +338,7 @@ export const ExtensionManagementPanel: React.FC<
           {BUILTIN_COMMANDS.filter((c) => `${c.cmd} ${c.desc}`.toLowerCase().includes(q)).map((c, idx, arr) => (
             <SettingRow key={c.cmd} title={c.cmd} desc={c.desc} last={idx === arr.length - 1}>
               <span className="qv-btn" style={{ height: 24, fontSize: 11.5 }}>
-                <Terminal size={12} /> Slash
+                <Terminal size={12} /> {t('extensionsUi.slashBadge')}
               </span>
             </SettingRow>
           ))}
@@ -356,19 +356,19 @@ export const ExtensionManagementPanel: React.FC<
                 setSkills(res.skills);
               }}
             >
-              Import folder
+              {t('extensionsUi.importFolder')}
             </button>
             <button
               type="button"
               className="qv-btn"
               onClick={() => void window.qoder.knowledge.openSkillsDir()}
             >
-              Open skills folder
+              {t('extensionsUi.openSkillsFolder')}
             </button>
           </div>
           {skills.filter((s) => `${s.name} ${s.pack} ${s.description}`.toLowerCase().includes(q)).length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-              No skills match filter
+              {t('extensionsUi.noSkillsMatch')}
             </div>
           ) : (
             skills
