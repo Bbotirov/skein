@@ -466,6 +466,12 @@ export const ru = {
     scrollToBottom: 'Вниз',
     emptyWelcome: 'Готово к работе в теме {{theme}}.',
     stop: 'Стоп',
+    errorsOnly: 'Только ошибки',
+    copyDetail: 'Копировать детали вызова',
+    turnSummaryTokens: '{{in}} вх / {{out}} исх',
+    turnSummaryTtfb: 'TTFB {{ms}}мс',
+    turnSummaryTools: 'Инструменты {{ms}}мс',
+    turnSummaryRetries: 'Повторы {{count}}',
   },
   home: {
     beyondCoding: 'Beyond Coding',

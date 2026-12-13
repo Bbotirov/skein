@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash } from 'lucide-react';
+import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash, Copy, Check } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
@@ -24,13 +24,19 @@ const ToolFileChips: React.FC<{ files: string[] }> = ({ files }) => (
   </div>
 );
 
+function shortBadgeLabel(raw: string): string {
+  const parts = raw.split('/');
+  return parts[parts.length - 1] || raw;
+}
+
 export interface ToolGroupProps {
   status: 'running' | 'done';
   startedAt: number;
   tools: ToolCallItem[];
+  turnModel?: string;
 }
 
-export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }) => {
+export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, turnModel }) => {
   const { t } = useTranslation();
   const hasImages = tools.some((x) => Boolean(x.images?.length));
   const compactTools = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay.compactTools);
@@ -42,6 +48,8 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
     if (status !== 'running' && !hasImages) setExpanded(!compactTools);
   }, [compactTools, status, hasImages]);
   const [expandedToolIds, setExpandedToolIds] = useState<Record<string, boolean>>({});
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [copiedToolId, setCopiedToolId] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(1);
 
   useEffect(() => {
@@ -75,37 +83,78 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
     setExpandedToolIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const copyToolDetail = (tool: ToolCallItem) => {
+    const payload = JSON.stringify(
+      {
+        name: tool.name,
+        ...(tool.input !== undefined ? { input: tool.input } : {}),
+        ...(tool.output !== undefined ? { output: tool.output } : {}),
+        ...(tool.error !== undefined ? { error: tool.error } : {}),
+      },
+      null,
+      2,
+    );
+    void navigator.clipboard?.writeText(payload).catch(() => undefined);
+    setCopiedToolId(tool.id);
+    setTimeout(() => {
+      setCopiedToolId((cur) => (cur === tool.id ? null : cur));
+    }, 1500);
+  };
+
+  const visibleTools = errorsOnly && failedCount > 0 ? tools.filter((x) => x.status === 'failed') : tools;
+
   return (
     <div data-testid="tool-group" data-expanded={expanded} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 8,
-          width: 'fit-content',
-          fontSize: 13,
-          color: failedCount > 0 && status === 'done' ? 'var(--danger-soft)' : 'var(--text-muted)',
-        }}
-      >
-        <span
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
           style={{
-            width: 20,
-            height: 20,
-            borderRadius: 6,
-            border: '1px solid var(--border-default)',
-            display: 'grid',
-            placeItems: 'center',
-            color: 'var(--text-secondary)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            width: 'fit-content',
+            fontSize: 13,
+            color: failedCount > 0 && status === 'done' ? 'var(--danger-soft)' : 'var(--text-muted)',
           }}
         >
-          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-        </span>
-        <span>{headerLabel}</span>
-      </button>
+          <span
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: 6,
+              border: '1px solid var(--border-default)',
+              display: 'grid',
+              placeItems: 'center',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+          <span>{headerLabel}</span>
+        </button>
 
-      {expanded && tools.length > 0 && (
+        {expanded && failedCount > 0 && (
+          <button
+            type="button"
+            data-testid="tool-filter-errors"
+            aria-pressed={errorsOnly}
+            onClick={() => setErrorsOnly((v) => !v)}
+            style={{
+              fontSize: 11,
+              padding: '2px 8px',
+              borderRadius: 9999,
+              border: `1px solid ${errorsOnly ? 'var(--danger)' : 'var(--border-subtle)'}`,
+              background: errorsOnly ? 'var(--danger-dim)' : 'var(--bg-raised)',
+              color: errorsOnly ? 'var(--danger-soft)' : 'var(--text-muted)',
+            }}
+          >
+            {t('transcript.errorsOnly')} ({failedCount})
+          </button>
+        )}
+      </div>
+
+      {expanded && visibleTools.length > 0 && (
         <div
           style={{
             marginLeft: 10,
@@ -116,19 +165,20 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
             gap: 6,
           }}
         >
-          {tools.map((tool) => {
+          {visibleTools.map((tool) => {
             const detailOpen =
               Boolean(expandedToolIds[tool.id]) ||
               tool.status === 'failed' ||
               Boolean(tool.diff) ||
               Boolean(tool.images?.length);
+            const badgeRaw = tool.subagent?.source || tool.subagent?.model || tool.model || turnModel;
             const beforeLines = tool.diff ? tool.diff.before.split(/\r?\n/) : [];
             const afterLines = tool.diff ? tool.diff.after.split(/\r?\n/) : [];
             const removedLines = tool.diff ? beforeLines.filter((l) => !afterLines.includes(l)) : [];
             const addedLines = tool.diff ? afterLines.filter((l) => !beforeLines.includes(l)) : [];
 
             return (
-              <div key={tool.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div key={tool.id} data-testid="tool-call-row" data-status={tool.status} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <button
                   type="button"
                   data-testid="tool-detail-toggle"
@@ -152,7 +202,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                   ) : (
                     <Loader2 size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
                   )}
-                  <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>
+                  <span style={{ fontWeight: 500, color: 'var(--text-primary)', flexShrink: 0 }}>
                     {t('s24i.misc.runTool', { name: tool.name })}
                   </span>
                   <span
@@ -161,12 +211,35 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
+                      minWidth: 0,
                     }}
                   >
                     {tool.summary}
                   </span>
+                  {badgeRaw && (
+                    <span
+                      data-testid="tool-call-badge"
+                      title={badgeRaw}
+                      style={{
+                        fontSize: 10.5,
+                        padding: '1px 6px',
+                        borderRadius: 9999,
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-raised)',
+                        color: 'var(--text-muted)',
+                        maxWidth: 140,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        marginLeft: tool.durationMs === undefined ? 'auto' : 0,
+                      }}
+                    >
+                      {shortBadgeLabel(badgeRaw)}
+                    </span>
+                  )}
                   {tool.durationMs !== undefined && (
-                    <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: 'auto' }}>
+                    <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: badgeRaw ? 4 : 'auto', flexShrink: 0 }}>
                       {tool.durationMs}ms
                     </span>
                   )}
@@ -189,6 +262,30 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools }
                       gap: 6,
                     }}
                   >
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        data-testid="tool-copy-btn"
+                        aria-label={copiedToolId === tool.id ? t('transcript.copied') : t('transcript.copyDetail')}
+                        title={copiedToolId === tool.id ? t('transcript.copied') : t('transcript.copyDetail')}
+                        onClick={() => copyToolDetail(tool)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '2px 6px',
+                          borderRadius: 6,
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-panel)',
+                          color: copiedToolId === tool.id ? 'var(--ok)' : 'var(--text-muted)',
+                          fontSize: 10.5,
+                          fontFamily: 'var(--font-sans)',
+                        }}
+                      >
+                        {copiedToolId === tool.id ? <Check size={11} /> : <Copy size={11} />}
+                        <span>{copiedToolId === tool.id ? t('transcript.copied') : t('transcript.copyCode')}</span>
+                      </button>
+                    </div>
                     {tool.input && <JsonViewer value={tool.input} testId="tool-input-json" />}
                     {tool.output && (
                       <div style={{ color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>

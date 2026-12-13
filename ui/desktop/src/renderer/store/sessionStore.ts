@@ -288,12 +288,19 @@ export function rebuildRunningTurn(messages: TranscriptMessage[], run: ActiveRun
 export function reduceStreamEventOnMessages(
   messages: TranscriptMessage[],
   ev: StreamEvent,
+  context?: { modelId?: string },
 ): TranscriptMessage[] {
   if (ev.type === 'session_title' || ev.type === 'config_options' || ev.type === 'plan_ready' || ev.type === 'approval_resolved' || ev.type === 'goal_loop') return messages;
   const next = [...messages];
   // The streaming message is the last one: search from the end.
   let idx = next.length - 1;
   while (idx >= 0 && next[idx].id !== ev.messageId) idx--;
+
+  const initialMetrics = () => ({
+    startedAt: Date.now(),
+    retryCount: 0,
+    ...(context?.modelId ? { modelId: context.modelId } : {}),
+  });
 
   if (ev.type === 'run_start') {
     if (idx === -1) {
@@ -303,6 +310,7 @@ export function reduceStreamEventOnMessages(
         timestamp: new Date().toISOString(),
         status: 'streaming',
         blocks: [],
+        metrics: initialMetrics(),
       });
     }
     return next;
@@ -313,10 +321,29 @@ export function reduceStreamEventOnMessages(
     // approval): the first content event of that turn opens its message so the rest of the reply is shown.
     const opensMessage = ev.type === 'thinking_start' || ev.type === 'tool_start' || ev.type === 'text_delta' || ev.type === 'notice';
     if (!opensMessage) return messages;
-    next.push({ id: ev.messageId, role: 'assistant', timestamp: new Date().toISOString(), status: 'streaming', blocks: [] });
+    next.push({
+      id: ev.messageId,
+      role: 'assistant',
+      timestamp: new Date().toISOString(),
+      status: 'streaming',
+      blocks: [],
+      metrics: initialMetrics(),
+    });
     idx = next.length - 1;
   }
-  const msg: TranscriptMessage = { ...next[idx], blocks: [...next[idx].blocks] };
+  const msg: TranscriptMessage = {
+    ...next[idx],
+    blocks: [...next[idx].blocks],
+  };
+  const prevMetrics = next[idx].metrics;
+  if (prevMetrics) {
+    msg.metrics = { ...prevMetrics };
+  }
+  const markFirstToken = () => {
+    if (msg.metrics && msg.metrics.firstTokenAt === undefined) {
+      msg.metrics.firstTokenAt = Date.now();
+    }
+  };
 
   switch (ev.type) {
     case 'thinking_start': {
@@ -330,6 +357,7 @@ export function reduceStreamEventOnMessages(
       break;
     }
     case 'thinking_delta': {
+      markFirstToken();
       const thIdx = msg.blocks.findIndex((b) => b.type === 'thinking');
       if (thIdx !== -1) {
         const prev = msg.blocks[thIdx] as Extract<TranscriptMessage['blocks'][number], { type: 'thinking' }>;
@@ -338,6 +366,7 @@ export function reduceStreamEventOnMessages(
       break;
     }
     case 'tool_start': {
+      markFirstToken();
       msg.blocks = msg.blocks.map((b) => (b.type === 'thinking' ? { ...b, active: false } : b));
       const tgIdx = msg.blocks.findIndex((b) => b.type === 'tool_group' && b.id === ev.groupId);
       if (tgIdx === -1) {
@@ -394,6 +423,7 @@ export function reduceStreamEventOnMessages(
       break;
     }
     case 'text_delta': {
+      markFirstToken();
       msg.blocks = msg.blocks.map((b) => (b.type === 'thinking' ? { ...b, active: false } : b));
       const last = msg.blocks[msg.blocks.length - 1];
       if (last && last.type === 'text') {
@@ -407,6 +437,12 @@ export function reduceStreamEventOnMessages(
       msg.usage = ev.usage;
       break;
     case 'notice': {
+      if (ev.kind === 'retry') {
+        msg.metrics = {
+          ...(msg.metrics ?? initialMetrics()),
+          retryCount: (msg.metrics?.retryCount ?? 0) + 1,
+        };
+      }
       const retryIdx =
         ev.kind === 'retry'
           ? msg.blocks.findIndex((b) => b.type === 'notice' && b.kind === 'retry')
@@ -425,6 +461,7 @@ export function reduceStreamEventOnMessages(
       );
       msg.status = 'done';
       if (ev.usage) msg.usage = ev.usage;
+      if (msg.metrics) msg.metrics.finishedAt = Date.now();
       break;
     case 'aborted':
       msg.blocks = msg.blocks.map((b) =>
@@ -439,11 +476,13 @@ export function reduceStreamEventOnMessages(
             : b,
       );
       msg.status = 'aborted';
+      if (msg.metrics) msg.metrics.finishedAt = Date.now();
       break;
     case 'error':
       msg.blocks = msg.blocks.map((b) => (b.type === 'thinking' ? { ...b, active: false } : b));
       msg.status = 'error';
       msg.errorMessage = ev.error;
+      if (msg.metrics) msg.metrics.finishedAt = Date.now();
       break;
   }
 
@@ -1141,7 +1180,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         pendingApprovals: nextApprovals,
         tasks: s.tasks.map((t) => {
           if (t.id !== ev.sessionId) return t;
-          const nextMessages = reduceStreamEventOnMessages(t.messages, ev);
+          const nextMessages = reduceStreamEventOnMessages(t.messages, ev, { modelId: t.modelId || undefined });
           let nextStatus = t.status;
           let nextPct = t.contextPercent;
           let nextQueue = t.queuedPrompts;

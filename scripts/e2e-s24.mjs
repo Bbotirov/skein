@@ -2603,6 +2603,67 @@ async function scenarioParityGaps(ctx) {
   log('Scenario parity-gaps PASS');
 }
 
+// ---------- S26 F2.1 A1: tool timeline add-ons (badge, copy, error filter, turn summary) ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, reply }) => {
+  if (!userText.includes('S26_A1_TIMELINE')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['grep__grep']);
+    reply.tool(spec?.name ?? 'grep__grep', { pattern: 'S16_4_README_LINE' });
+    return true;
+  }
+  if (toolTurns.length === 1) {
+    reply.tool('nonexistent__fail_tool', { reason: 's26-a1-error-filter' });
+    return true;
+  }
+  reply.text('S26_A1_TIMELINE_DONE');
+  return true;
+});
+
+async function scenarioS26A1Timeline(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-a1-timeline: model badge, copy, error filter, turn summary');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S26_A1_TIMELINE run', 'S26_A1_TIMELINE_DONE');
+
+  const toolGroup = page.locator('[data-testid="tool-group"]').last();
+  await toolGroup.waitFor({ state: 'visible', timeout: 5000 });
+  if ((await toolGroup.getAttribute('data-expanded')) !== 'true') {
+    await toolGroup.locator('button').first().click();
+  }
+
+  const rows = toolGroup.locator('[data-testid="tool-call-row"]');
+  await poll(async () => (await rows.count()) === 2, { timeoutMs: 5000, label: '2 tool call rows visible' });
+  const badges = await toolGroup.locator('[data-testid="tool-call-badge"]').count();
+  assert.ok(badges >= 2, `expected model badge on each tool row, got ${badges}`);
+
+  const filterBtn = toolGroup.locator('[data-testid="tool-filter-errors"]');
+  await filterBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await filterBtn.click();
+  assert.equal(await filterBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(await rows.count(), 1, 'error filter leaves only the failed tool row');
+  assert.equal(await rows.first().getAttribute('data-status'), 'failed');
+  await filterBtn.click();
+  assert.equal(await rows.count(), 2, 'clearing filter restores all tool rows');
+
+  const copyBtn = toolGroup.locator('[data-testid="tool-copy-btn"]').first();
+  await copyBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await copyBtn.click();
+  await poll(
+    async () => (await copyBtn.innerText()).toLowerCase().includes('copied'),
+    { timeoutMs: 3000, label: 'copy button shows copied feedback' },
+  );
+
+  const summary = page.locator('[data-testid="turn-summary"]').last();
+  await summary.waitFor({ state: 'visible', timeout: 5000 });
+  const summaryText = await summary.innerText();
+  assert.ok(summaryText.includes('TTFB') && summaryText.includes('in /'), `turn summary shows metrics: ${summaryText}`);
+
+  const shotPath = path.join(SHOTS_DIR, 'S26-03-a1-timeline.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+  log('Scenario s26-a1-timeline PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2671,6 +2732,7 @@ const SCENARIOS = [
   { id: 'm-p1-ui', run: scenarioUiM1 },
   { id: 'parity-gaps', run: scenarioParityGaps },
   { id: 'user-hooks', run: scenarioUserHooks },
+  { id: 's26-a1-timeline', run: scenarioS26A1Timeline },
 ];
 
 async function main() {

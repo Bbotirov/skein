@@ -17,6 +17,7 @@ import { SKEIN_HOOKS_PLUGIN_NAME } from '../../../shared/hooks';
 import { MessageActions } from './MessageActions';
 import { MessageContextMenu } from './MessageContextMenu';
 import { InlineSources } from './InlineSources';
+import { TurnSummary } from './TurnSummary';
 import { useSessionStore } from '../../store/sessionStore';
 
 export interface TranscriptViewHandle {
@@ -26,12 +27,13 @@ export interface TranscriptViewHandle {
 export interface TranscriptViewProps {
   messages: TranscriptMessage[];
   sessionId?: string;
+  modelId?: string;
   /** Called when the reader scrolls away from the newest message or comes back to it. */
   onAwayFromBottomChange?: (away: boolean) => void;
 }
 
 export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptViewProps>(
-  ({ messages, sessionId, onAwayFromBottomChange }, ref) => {
+  ({ messages, sessionId, modelId, onAwayFromBottomChange }, ref) => {
     const { t } = useTranslation();
     const parentRef = useRef<HTMLDivElement>(null);
     const stickToBottomRef = useRef(true);
@@ -253,6 +255,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                               status={block.status}
                               startedAt={block.startedAt}
                               tools={block.tools}
+                              turnModel={msg.metrics?.modelId || modelId}
                             />
                           );
                         }
@@ -263,6 +266,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                 status={otherTools.some((x) => x.status === 'running') ? 'running' : 'done'}
                                 startedAt={block.startedAt}
                                 tools={otherTools}
+                                turnModel={msg.metrics?.modelId || modelId}
                               />
                             )}
                             <div data-testid="subagents-inline" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -304,6 +308,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                     })}
 
                     <InlineSources message={msg} />
+                    <TurnSummary message={msg} />
                     {hookTurnByMessage.has(msg.id) && (
                       <TurnHooks
                         turn={hookTurnByMessage.get(msg.id) ?? null}

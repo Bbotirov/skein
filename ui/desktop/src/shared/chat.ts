@@ -43,6 +43,16 @@ export interface ToolCallItem {
   startedAt?: number;
   /** First `locations[].path` of the result (file the tool touched). */
   artifactPath?: string;
+  /** Model id that executed this tool call (when reported or inherited from turn). */
+  model?: string;
+}
+
+export interface TurnMetrics {
+  startedAt: number;
+  firstTokenAt?: number;
+  finishedAt?: number;
+  retryCount?: number;
+  modelId?: string;
 }
 
 export type ContentBlock =
@@ -119,6 +129,7 @@ export interface TranscriptMessage {
   status?: 'streaming' | 'done' | 'aborted' | 'error';
   errorMessage?: string;
   isSidechain?: boolean;
+  metrics?: TurnMetrics;
 }
 
 export interface SendChatRequest {

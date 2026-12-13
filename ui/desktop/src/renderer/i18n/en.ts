@@ -458,6 +458,12 @@ export const en = {
     scrollToBottom: 'Scroll to bottom',
     emptyWelcome: 'Ready to start a task in {{theme}} theme.',
     stop: 'Stop',
+    errorsOnly: 'Errors only',
+    copyDetail: 'Copy tool details',
+    turnSummaryTokens: '{{in}} in / {{out}} out',
+    turnSummaryTtfb: 'TTFB {{ms}}ms',
+    turnSummaryTools: 'Tools {{ms}}ms',
+    turnSummaryRetries: 'Retries {{count}}',
   },
   home: {
     beyondCoding: 'Beyond Coding',
