@@ -1,8 +1,18 @@
 import { useEffect } from 'react';
 import { DEFAULT_SHORTCUTS } from '../settings/VoiceAndAttentionPanels';
 import { FILES_PANEL_NO_TASK, useAppStore } from '../store/appStore';
-import { useSessionStore } from '../store/sessionStore';
+import { isTaskBusy, useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { usePreviewStore } from '../store/previewStore';
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('.xterm')) return true;
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+    return true;
+  }
+  return Boolean((target as HTMLElement).isContentEditable || target.closest('[contenteditable="true"]'));
+}
 
 function normalizeEventKey(rawKey: string): string {
   if (rawKey === ' ') return 'space';
@@ -130,6 +140,59 @@ export function useGlobalShortcuts(): void {
       if (matches('task.planMode', 'Shift+Tab')) {
         e.preventDefault();
         session.togglePlanMode();
+        return;
+      }
+      if (matches('input.focus', 'Ctrl+L')) {
+        e.preventDefault();
+        if (store.activeView !== 'chat' && store.activeView !== 'new-task') {
+          if (session.activeTaskId) store.navigate('chat', { taskId: session.activeTaskId });
+          else store.navigate('new-task');
+        }
+        requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLTextAreaElement>(
+              '[data-testid="composer-drop-zone"] textarea, [data-testid="new-task-drop-zone"] textarea',
+            )
+            ?.focus();
+        });
+        return;
+      }
+      if (matches('tools.preview', 'Ctrl+Shift+V')) {
+        e.preventDefault();
+        if (store.activeView === 'settings') return;
+        const preview = usePreviewStore.getState();
+        if (preview.open) preview.closePanel();
+        else void preview.pickAndPreview();
+        return;
+      }
+      if (matches('task.stop', 'Ctrl+Shift+X')) {
+        const taskId = session.activeTaskId;
+        const task = taskId ? session.tasks.find((t) => t.id === taskId) : undefined;
+        if (taskId && task && isTaskBusy(task)) {
+          e.preventDefault();
+          session.stopTask(taskId);
+        }
+        return;
+      }
+      if (matches('task.compact', 'Ctrl+Shift+K')) {
+        const taskId = session.activeTaskId;
+        const task = taskId ? session.tasks.find((t) => t.id === taskId) : undefined;
+        if (taskId && task && !isTaskBusy(task)) {
+          e.preventDefault();
+          void session.compactTask(taskId);
+        }
+        return;
+      }
+      if (
+        e.key === '?' &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        !isEditableTarget(e.target) &&
+        (store.openModal === 'none' || store.openModal === 'shortcutsHelp')
+      ) {
+        e.preventDefault();
+        store.setOpenModal(store.openModal === 'shortcutsHelp' ? 'none' : 'shortcutsHelp');
         return;
       }
       if (e.key === 'F11') {

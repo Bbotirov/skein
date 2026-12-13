@@ -39,6 +39,7 @@ export type ModalId =
   | 'none'
   | 'globalSearch'
   | 'commandPalette'
+  | 'shortcutsHelp'
   | 'newWorkspace'
   | 'createAutomation'
   | 'manageModels'

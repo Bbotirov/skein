@@ -2664,6 +2664,40 @@ async function scenarioS26A1Timeline(ctx) {
   log('Scenario s26-a1-timeline PASS');
 }
 
+// ---------- S26 F2.2 C2: global shortcuts (focus, preview, stop, compact) and ? cheat sheet ----------
+async function scenarioS26C2Shortcuts(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-c2-shortcuts: ? cheat sheet and Ctrl+L focus composer');
+  await startNewMockTask(page);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+
+  await page.keyboard.press('?');
+  const modal = page.locator('[data-testid="shortcuts-help-modal"]');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+  for (const id of ['input.focus', 'tools.preview', 'task.stop', 'task.compact', 'help.shortcuts']) {
+    await modal.locator(`[data-shortcut-id="${id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  }
+  const shotPath = path.join(SHOTS_DIR, 'S26-04-c2-shortcuts.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+
+  await page.keyboard.press('Escape');
+  await poll(async () => (await modal.count()) === 0, { timeoutMs: 5000, label: 'Esc closes shortcuts cheat sheet' });
+
+  await page.keyboard.press('Control+l');
+  await poll(
+    async () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return Boolean(active && active.tagName === 'TEXTAREA' && active.closest('[data-testid="composer-drop-zone"]'));
+      }),
+    { timeoutMs: 5000, label: 'Ctrl+L focuses composer textarea' },
+  );
+  log('Scenario s26-c2-shortcuts PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2733,6 +2767,7 @@ const SCENARIOS = [
   { id: 'parity-gaps', run: scenarioParityGaps },
   { id: 'user-hooks', run: scenarioUserHooks },
   { id: 's26-a1-timeline', run: scenarioS26A1Timeline },
+  { id: 's26-c2-shortcuts', run: scenarioS26C2Shortcuts },
 ];
 
 async function main() {

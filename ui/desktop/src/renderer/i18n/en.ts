@@ -465,6 +465,20 @@ export const en = {
     turnSummaryTools: 'Tools {{ms}}ms',
     turnSummaryRetries: 'Retries {{count}}',
   },
+  shortcutsHelp: {
+    title: 'Keyboard shortcuts',
+    customize: 'Customize in Settings',
+    searchPlaceholder: 'Filter shortcuts...',
+    empty: 'No matching shortcuts',
+    footer: 'Press ? anywhere outside text inputs to toggle this cheat sheet. Esc closes.',
+    categories: {
+      Input: 'Input',
+      Navigation: 'Navigation',
+      Task: 'Task',
+      System: 'System',
+      Help: 'Help',
+    },
+  },
   home: {
     beyondCoding: 'Beyond Coding',
     whatCanBuild: 'What can',

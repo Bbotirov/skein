@@ -38,6 +38,20 @@ export const HelpButton: React.FC = () => {
             className="menu-item"
             onClick={() => {
               setOpen(false);
+              setOpenModal('shortcutsHelp');
+            }}
+          >
+            <span className="menu-item-left">
+              <Keyboard size={14} />
+              <span>{t('shortcutsHelp.title')}</span>
+            </span>
+            <kbd className="palette-kbd">?</kbd>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
               navigate('settings', { settingsTab: 'keyboardShortcuts' });
             }}
           >

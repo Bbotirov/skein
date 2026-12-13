@@ -473,6 +473,20 @@ export const ru = {
     turnSummaryTools: 'Инструменты {{ms}}мс',
     turnSummaryRetries: 'Повторы {{count}}',
   },
+  shortcutsHelp: {
+    title: 'Горячие клавиши',
+    customize: 'Настроить в настройках',
+    searchPlaceholder: 'Поиск по шорткатам...',
+    empty: 'Подходящих шорткатов не найдено',
+    footer: 'Нажмите ? вне поля ввода, чтобы открыть или закрыть шпаргалку. Esc — закрыть.',
+    categories: {
+      Input: 'Ввод',
+      Navigation: 'Навигация',
+      Task: 'Задача',
+      System: 'Система',
+      Help: 'Справка',
+    },
+  },
   home: {
     beyondCoding: 'Beyond Coding',
     whatCanBuild: 'Что',

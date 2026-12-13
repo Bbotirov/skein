@@ -99,6 +99,7 @@ export interface ShortcutDefinition {
 
 export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'input.send', category: 'Input', label: 'Send message', defaultCombo: 'Enter', editable: false },
+  { id: 'input.focus', category: 'Input', label: 'Focus composer', defaultCombo: 'Ctrl+L', editable: true },
   { id: 'nav.palette', category: 'Navigation', label: 'Command palette (also Ctrl+Shift+P)', defaultCombo: 'Ctrl+K', editable: true },
   { id: 'nav.settings', category: 'Navigation', label: 'Open Settings', defaultCombo: 'Ctrl+,', editable: true },
   { id: 'nav.back', category: 'Navigation', label: 'Navigate back', defaultCombo: 'Ctrl+[', editable: true },
@@ -108,13 +109,17 @@ export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'nav.rightDock', category: 'Navigation', label: 'Toggle right panel', defaultCombo: 'Ctrl+Alt+B', editable: true },
   { id: 'tools.files', category: 'Navigation', label: 'Toggle workspace files', defaultCombo: 'Ctrl+Alt+E', editable: true },
   { id: 'tools.terminal', category: 'Navigation', label: 'Toggle terminal', defaultCombo: 'Ctrl+Shift+J', editable: true },
+  { id: 'tools.preview', category: 'Navigation', label: 'Toggle Preview panel', defaultCombo: 'Ctrl+Shift+V', editable: true },
   { id: 'task.new', category: 'Task', label: 'New task', defaultCombo: 'Ctrl+N', editable: true },
   { id: 'task.switchModel', category: 'Task', label: 'Switch model / Effort', defaultCombo: 'Ctrl+/', editable: true },
   { id: 'task.search', category: 'Task', label: 'Global search', defaultCombo: 'Ctrl+Shift+F', editable: true },
   { id: 'task.planMode', category: 'Task', label: 'Toggle plan mode', defaultCombo: 'Shift+Tab', editable: true },
+  { id: 'task.stop', category: 'Task', label: 'Stop current generation', defaultCombo: 'Ctrl+Shift+X', editable: true },
+  { id: 'task.compact', category: 'Task', label: 'Compact context', defaultCombo: 'Ctrl+Shift+K', editable: true },
   { id: 'system.quickNote', category: 'System', label: 'Open Quick Note', defaultCombo: 'Ctrl+9', editable: true },
   { id: 'system.appshot', category: 'System', label: 'AppShot capture', defaultCombo: 'Shift+Shift', editable: false },
   { id: 'system.close', category: 'System', label: 'Close window', defaultCombo: 'Ctrl+W', editable: true },
+  { id: 'help.shortcuts', category: 'Help', label: 'Keyboard shortcuts cheat sheet', defaultCombo: '?', editable: false },
 ];
 
 export function formatShortcutFromEvent(e: React.KeyboardEvent): string | null {

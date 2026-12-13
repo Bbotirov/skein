@@ -15,6 +15,7 @@ import { Sidebar } from './components/Sidebar';
 import { HelpButton } from './components/HelpButton';
 import { CoreModals } from './components/modals/CoreModals';
 import { CommandPalette } from './components/CommandPalette';
+import { ShortcutsHelpModal } from './components/ShortcutsHelpModal';
 import { GlobalSearch } from './components/GlobalSearch';
 import { CheckpointsModal } from './components/modals/CheckpointsModal';
 import { AskUserModal } from './components/modals/AskUserModal';
@@ -1229,6 +1230,7 @@ export const App: React.FC = () => {
 
       <CoreModals />
       <CommandPalette />
+      <ShortcutsHelpModal />
       <GlobalSearch />
       <CheckpointsModal />
       <AskUserModal />
