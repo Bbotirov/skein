@@ -2698,6 +2698,47 @@ async function scenarioS26C2Shortcuts(ctx) {
   log('Scenario s26-c2-shortcuts PASS');
 }
 
+// ---------- S26 F2.3 C1: Command palette (files, settings, models, MCP, Preview, recents) ----------
+async function scenarioS26C1Palette(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-c1-palette: files, settings, models, MCP, Preview commands, recents');
+  await startNewMockTask(page);
+
+  // 1. Open file from palette -> opens Preview
+  await page.keyboard.press('Control+k');
+  const palette = page.locator('[data-testid="command-palette"]');
+  await palette.waitFor({ state: 'visible', timeout: 5000 });
+  const input = palette.locator('[data-testid="command-palette-input"]');
+  await input.fill('src/app.ts');
+  const fileItem = palette.locator('[data-testid="command-palette-item"][data-id="file:src/app.ts"]');
+  await fileItem.waitFor({ state: 'visible', timeout: 5000 });
+  await fileItem.click();
+  await page.locator('[data-testid="preview-code"]').waitFor({ state: 'visible', timeout: 10000 });
+
+  // 2. Open Settings -> Permissions from palette
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ state: 'visible', timeout: 5000 });
+  await input.fill('Permissions');
+  const settingItem = palette.locator('[data-testid="command-palette-item"][data-id="setting:permissions"]');
+  await settingItem.waitFor({ state: 'visible', timeout: 5000 });
+  await settingItem.click();
+  await page.locator('[data-testid="settings-nav-permissions"]').waitFor({ state: 'visible', timeout: 5000 });
+  await backToApp(page);
+
+  // 3. Re-open palette with empty query -> Recent section contains recently used items
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ state: 'visible', timeout: 5000 });
+  await palette.locator('[data-testid="palette-group-recent"]').waitFor({ state: 'visible', timeout: 5000 });
+  const recentFile = palette.locator('[data-testid="command-palette-item"][data-id="recent:file:src/app.ts"]');
+  await recentFile.waitFor({ state: 'visible', timeout: 5000 });
+  const shotPath = path.join(SHOTS_DIR, 'S26-05-c1-palette.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+  await page.keyboard.press('Escape');
+  await poll(async () => (await palette.count()) === 0, { timeoutMs: 5000, label: 'Esc closes command palette' });
+  log('Scenario s26-c1-palette PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2768,6 +2809,7 @@ const SCENARIOS = [
   { id: 'user-hooks', run: scenarioUserHooks },
   { id: 's26-a1-timeline', run: scenarioS26A1Timeline },
   { id: 's26-c2-shortcuts', run: scenarioS26C2Shortcuts },
+  { id: 's26-c1-palette', run: scenarioS26C1Palette },
 ];
 
 async function main() {

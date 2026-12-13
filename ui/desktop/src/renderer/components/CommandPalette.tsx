@@ -2,16 +2,50 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalShell } from './ui/Modal';
 import { Command } from 'lucide-react';
-import { filterPalette, moveSelection, type PaletteItem } from '../../shared/palette';
+import {
+  filterPalette,
+  loadPaletteRecents,
+  moveSelection,
+  recordPaletteRecent,
+  type PaletteItem,
+} from '../../shared/palette';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import type { LocalSubagentProfile } from '../../shared/subagents';
+import type { McpServerStatus } from '../../shared/mcp';
+import type { ModelDescriptor } from '../../shared/models';
+import type { WorkspaceFileEntry } from '../../shared/workspaceTools';
 import { BUILTIN_AGENTS } from './composer/slashItems';
-import { FILES_PANEL_NO_TASK, useAppStore } from '../store/appStore';
+import { FILES_PANEL_NO_TASK, useAppStore, type SettingsPageId } from '../store/appStore';
 import { isTaskBusy, useSessionStore } from '../store/sessionStore';
 import { usePreviewStore } from '../store/previewStore';
+import { useSettingsStore } from '../store/settingsStore';
 import { useTaskContextActions } from './useTaskContextActions';
 
 type RunnableItem = PaletteItem & { run: () => void };
+
+const SETTINGS_PAGES: SettingsPageId[] = [
+  'profile',
+  'general',
+  'myAttention',
+  'keyboardShortcuts',
+  'appearance',
+  'desktopPet',
+  'taskRuntime',
+  'models',
+  'memory',
+  'computerUse',
+  'permissions',
+  'network',
+  'usage',
+  'extensionManagement',
+  'agent',
+  'hooks',
+  'git',
+  'worktrees',
+  'workspaceIndex',
+  'codeSecurity',
+  'archived',
+];
 
 function focusComposer(): void {
   requestAnimationFrame(() => {
@@ -22,7 +56,13 @@ function focusComposer(): void {
   });
 }
 
-/** Ctrl+K / Ctrl+Shift+P: every app action, task, skill and agent in one searchable list. */
+function joinWorkspacePath(root: string, rel: string): string {
+  const cleanRoot = root.replace(/[\\/]+$/, '');
+  const cleanRel = rel.replace(/^[\\/]+/, '');
+  return cleanRoot.includes('\\') ? `${cleanRoot}\\${cleanRel.replace(/\//g, '\\')}` : `${cleanRoot}/${cleanRel}`;
+}
+
+/** Ctrl+K / Ctrl+Shift+P: every app action, file, setting, model, MCP, task, skill and agent in one searchable list. */
 export const CommandPalette: React.FC = () => {
   const { t } = useTranslation();
   const openModal = useAppStore((s) => s.openModal);
@@ -32,12 +72,23 @@ export const CommandPalette: React.FC = () => {
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
+  const customModels = useSettingsStore((s) => s.settings.model.customModels);
+  const previewOpen = usePreviewStore((s) => s.open);
+  const previewTabCount = usePreviewStore((s) => s.tabs.length);
   const open = openModal === 'commandPalette';
   const activeTask = activeView === 'chat' ? tasks.find((x) => x.id === activeTaskId) ?? null : null;
   const context = useTaskContextActions(activeTask?.id);
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
-  const [sources, setSources] = useState<{ skills: SkillDescriptor[]; agents: LocalSubagentProfile[] }>({ skills: [], agents: [] });
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [sources, setSources] = useState<{
+    skills: SkillDescriptor[];
+    agents: LocalSubagentProfile[];
+    mcp: McpServerStatus[];
+    models: ModelDescriptor[];
+    fileRoot: string;
+    files: WorkspaceFileEntry[];
+  }>({ skills: [], agents: [], mcp: [], models: [], fileRoot: '', files: [] });
   const listRef = useRef<HTMLDivElement>(null);
   const cwd = activeTask?.cwd || workspaces.find((w) => w.id === activeWorkspaceId)?.path;
 
@@ -45,17 +96,90 @@ export const CommandPalette: React.FC = () => {
     if (!open) return;
     setQuery('');
     setIndex(0);
+    setRecentIds(loadPaletteRecents());
     let cancelled = false;
+
+    const loadInitialFiles = async (): Promise<{ root: string; files: WorkspaceFileEntry[] }> => {
+      if (!window.qoder?.files) return { root: '', files: [] };
+      try {
+        const top = await window.qoder.files.list(cwd);
+        const collected: WorkspaceFileEntry[] = top.entries.filter((e) => e.kind === 'file');
+        const dirs = top.entries.filter((e) => e.kind === 'dir').slice(0, 6);
+        if (dirs.length > 0 && collected.length < 80) {
+          const nested = await Promise.all(
+            dirs.map((d) => window.qoder.files.list(cwd, d.rel).catch(() => null)),
+          );
+          for (const res of nested) {
+            if (!res) continue;
+            for (const entry of res.entries) {
+              if (entry.kind === 'file') collected.push(entry);
+            }
+          }
+        }
+        return { root: top.root, files: collected.slice(0, 80) };
+      } catch {
+        return { root: '', files: [] };
+      }
+    };
+
     void Promise.all([
       window.qoder?.knowledge?.listSkills(cwd).catch(() => [] as SkillDescriptor[]) ?? Promise.resolve([] as SkillDescriptor[]),
       window.qoder?.subagents?.listLocal(cwd).catch(() => [] as LocalSubagentProfile[]) ?? Promise.resolve([] as LocalSubagentProfile[]),
-    ]).then(([skills, agents]) => {
-      if (!cancelled) setSources({ skills, agents });
+      window.qoder?.mcp?.list(cwd).catch(() => [] as McpServerStatus[]) ?? Promise.resolve([] as McpServerStatus[]),
+      window.qoder?.models?.list().then((r) => r.models).catch(() => [] as ModelDescriptor[]) ?? Promise.resolve([] as ModelDescriptor[]),
+      loadInitialFiles(),
+    ]).then(([skills, agents, mcp, models, fileRes]) => {
+      if (!cancelled) {
+        setSources({
+          skills,
+          agents,
+          mcp,
+          models,
+          fileRoot: fileRes.root,
+          files: fileRes.files,
+        });
+      }
     });
     return () => {
       cancelled = true;
     };
   }, [open, cwd]);
+
+  useEffect(() => {
+    if (!open || !window.qoder?.files?.search) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return;
+    const needle = trimmed.split(/[\\/]/).pop()?.trim() || trimmed;
+    if (needle.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void window.qoder.files
+        .search(cwd, needle)
+        .then((res) => {
+          if (cancelled) return;
+          setSources((prev) => {
+            const seen = new Set(prev.files.map((f) => f.rel));
+            const merged = [...prev.files];
+            for (const hit of res.hits) {
+              if (hit.kind === 'file' && !seen.has(hit.rel)) {
+                seen.add(hit.rel);
+                merged.push(hit);
+              }
+            }
+            return {
+              ...prev,
+              fileRoot: prev.fileRoot || res.root,
+              files: merged.slice(0, 120),
+            };
+          });
+        })
+        .catch(() => undefined);
+    }, 100);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, cwd, query]);
 
   const items = useMemo<RunnableItem[]>(() => {
     const app = useAppStore.getState();
@@ -73,6 +197,7 @@ export const CommandPalette: React.FC = () => {
         id: 'cmd:focus-composer',
         group: 'commands',
         label: t('palette.focusComposer'),
+        shortcut: 'Ctrl+L',
         keywords: ['input', 'message', 'type'],
         run: () => {
           if (activeView !== 'chat' && activeView !== 'new-task') {
@@ -92,12 +217,34 @@ export const CommandPalette: React.FC = () => {
         run: () => app.toggleFilesPanel(activeView === 'chat' && activeTaskId ? activeTaskId : FILES_PANEL_NO_TASK),
       },
       { id: 'cmd:preview-file', group: 'commands', label: t('s25.preview.openFile'), keywords: ['preview', 'eye', 'open', 'view', 'file'], disabledReason: inSettings, run: () => void usePreviewStore.getState().pickAndPreview() },
+      {
+        id: 'cmd:preview-toggle',
+        group: 'commands',
+        label: t('palette.previewToggle'),
+        shortcut: 'Ctrl+Shift+V',
+        keywords: ['preview', 'panel', 'toggle'],
+        disabledReason: inSettings,
+        run: () => {
+          const preview = usePreviewStore.getState();
+          if (preview.open) preview.closePanel();
+          else void preview.pickAndPreview();
+        },
+      },
+      {
+        id: 'cmd:preview-close-all',
+        group: 'commands',
+        label: t('palette.previewCloseAll'),
+        keywords: ['preview', 'close', 'tabs'],
+        disabledReason: !previewOpen && previewTabCount === 0 ? t('palette.noPreviewTabs') : undefined,
+        run: () => usePreviewStore.getState().closePanel(),
+      },
       { id: 'cmd:terminal', group: 'commands', label: t('palette.terminal'), shortcut: 'Ctrl+Shift+J', keywords: ['shell', 'console'], disabledReason: inSettings, run: () => app.toggleTerminalPanel() },
       { id: 'cmd:search', group: 'commands', label: t('palette.search'), shortcut: 'Ctrl+Shift+F', keywords: ['find', 'grep'], run: () => app.setOpenModal('globalSearch') },
       { id: 'cmd:settings', group: 'commands', label: t('palette.settings'), shortcut: 'Ctrl+,', keywords: ['preferences', 'options'], run: () => app.navigate('settings', { settingsTab: 'general' }) },
+      { id: 'cmd:shortcuts-help', group: 'commands', label: t('palette.shortcutsHelp'), shortcut: '?', keywords: ['help', 'keys', 'hotkeys'], run: () => app.setOpenModal('shortcutsHelp') },
       { id: 'cmd:right-dock', group: 'commands', label: t('palette.rightDock'), shortcut: 'Ctrl+Alt+B', keywords: ['recap', 'panel'], run: () => app.toggleRightDock() },
       { id: 'cmd:plan-mode', group: 'commands', label: t('palette.planMode'), shortcut: 'Shift+Tab', keywords: ['plan'], run: () => useSessionStore.getState().togglePlanMode() },
-      { id: 'cmd:compact', group: 'commands', label: t('taskActions.compact'), keywords: ['/compact', 'context', 'summarize'], disabledReason: taskBlocked, run: () => void context.compact() },
+      { id: 'cmd:compact', group: 'commands', label: t('taskActions.compact'), shortcut: 'Ctrl+Shift+K', keywords: ['/compact', 'context', 'summarize'], disabledReason: taskBlocked, run: () => void context.compact() },
       { id: 'cmd:clear', group: 'commands', label: t('taskActions.clear'), keywords: ['/clear', 'reset'], disabledReason: taskBlocked, run: () => void context.clear() },
     ];
     const taskItems: RunnableItem[] = tasks
@@ -113,6 +260,60 @@ export const CommandPalette: React.FC = () => {
           app.navigate('chat', { taskId: x.id });
         },
       }));
+    const fileItems: RunnableItem[] = sources.fileRoot
+      ? sources.files.map((f) => {
+          const absPath = joinWorkspacePath(sources.fileRoot, f.rel);
+          return {
+            id: `file:${f.rel}`,
+            group: 'files',
+            label: t('palette.openFile', { rel: f.rel }),
+            hint: f.rel,
+            keywords: [f.name, f.rel, 'preview'],
+            run: () => {
+              if (activeView === 'settings') {
+                if (activeTaskId) app.navigate('chat', { taskId: activeTaskId });
+                else app.navigate('new-task');
+              }
+              void usePreviewStore.getState().openPreview(absPath);
+            },
+          };
+        })
+      : [];
+    const settingItems: RunnableItem[] = SETTINGS_PAGES.map((pageId) => {
+      const pageLabel = t(`settings.pages.${pageId}`);
+      return {
+        id: `setting:${pageId}`,
+        group: 'settings',
+        label: t('palette.openSetting', { name: pageLabel }),
+        hint: pageId,
+        keywords: ['settings', pageId, pageLabel],
+        run: () => app.navigate('settings', { settingsTab: pageId }),
+      };
+    });
+    const seenModels = new Set<string>();
+    const modelEntries = [
+      ...sources.models.map((m) => ({ id: m.id, label: m.name || m.id, provider: m.providerName || m.providerId })),
+      ...customModels.map((m) => ({ id: m.id, label: m.label || m.id, provider: m.providerId })),
+    ].filter((m) => !seenModels.has(m.id) && seenModels.add(m.id));
+    const modelItems: RunnableItem[] = modelEntries.map((m) => ({
+      id: `model:${m.id}`,
+      group: 'models',
+      label: t('palette.selectModel', { name: m.label }),
+      hint: m.provider,
+      keywords: [m.id, m.label, m.provider, 'model'],
+      run: () => {
+        useSessionStore.getState().setSelectedModel(m.id);
+        app.pushToast(t('palette.modelSwitched', { name: m.label }), 'info');
+      },
+    }));
+    const mcpItems: RunnableItem[] = sources.mcp.map((s) => ({
+      id: `mcp:${s.name}`,
+      group: 'mcp',
+      label: t('palette.openMcp', { name: s.name }),
+      hint: s.state,
+      keywords: [s.name, s.state, 'mcp', 'connector'],
+      run: () => app.navigate('settings', { settingsTab: 'extensionManagement' }),
+    }));
     const skillItems: RunnableItem[] = sources.skills
       .filter((s) => s.enabled)
       .map((s) => ({
@@ -135,8 +336,29 @@ export const CommandPalette: React.FC = () => {
         hint: a.description,
         run: () => toComposer(`/${a.name}`),
       }));
-    return [...commands, ...taskItems, ...skillItems, ...agentItems];
-  }, [activeView, activeTask, activeTaskId, tasks, sources, context, t]);
+
+    const baseItems: RunnableItem[] = [
+      ...commands,
+      ...taskItems,
+      ...fileItems,
+      ...settingItems,
+      ...modelItems,
+      ...mcpItems,
+      ...skillItems,
+      ...agentItems,
+    ];
+    const byId = new Map(baseItems.map((it) => [it.id, it]));
+    const recentItems: RunnableItem[] = recentIds
+      .map((rid) => byId.get(rid))
+      .filter((it): it is RunnableItem => Boolean(it && !it.disabledReason))
+      .map((it) => ({
+        ...it,
+        id: `recent:${it.id}`,
+        group: 'recent' as const,
+      }));
+
+    return [...recentItems, ...baseItems];
+  }, [activeView, activeTask, activeTaskId, tasks, sources, customModels, previewOpen, previewTabCount, recentIds, context, t]);
 
   const visible = useMemo(() => filterPalette(items, query) as RunnableItem[], [items, query]);
 
@@ -152,6 +374,7 @@ export const CommandPalette: React.FC = () => {
 
   const runItem = (item: RunnableItem | undefined) => {
     if (!item || item.disabledReason) return;
+    recordPaletteRecent(item.id);
     setOpenModal('none');
     item.run();
   };
@@ -189,7 +412,7 @@ export const CommandPalette: React.FC = () => {
             lastGroup = item.group;
             return (
               <React.Fragment key={item.id}>
-                {header && <div className="palette-group">{header}</div>}
+                {header && <div className="palette-group" data-testid={`palette-group-${item.group}`}>{header}</div>}
                 <button
                   type="button"
                   role="option"
