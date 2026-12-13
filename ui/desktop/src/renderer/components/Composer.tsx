@@ -130,6 +130,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
   const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | null>(null);
   const [historyFilter, setHistoryFilter] = useState('');
+  const [skillFilter, setSkillFilter] = useState('');
+  const [skillIndex, setSkillIndex] = useState(0);
   const [isDragOver, setIsDragOver] = useState(false);
   const [draggingAttId, setDraggingAttId] = useState<string | null>(null);
   const [dragOverAttId, setDragOverAttId] = useState<string | null>(null);
@@ -249,8 +251,9 @@ export const Composer: React.FC<ComposerProps> = ({
   const query = slashToken ? slashToken.query : null;
   const slashOpen = query !== null;
 
+  const loadSlashSources = slashOpen || openMenu === 'plus';
   useEffect(() => {
-    if (!slashOpen || typeof window === 'undefined' || !window.qoder) return;
+    if (!loadSlashSources || typeof window === 'undefined' || !window.qoder) return;
     let cancelled = false;
     void Promise.all([
       window.qoder.knowledge?.listSkills(slashCwd).catch(() => [] as SkillDescriptor[]) ?? Promise.resolve([] as SkillDescriptor[]),
@@ -261,7 +264,7 @@ export const Composer: React.FC<ComposerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [slashOpen, slashCwd]);
+  }, [loadSlashSources, slashCwd]);
 
   const slashItems = useMemo(() => {
     const actions = SLASH_ACTIONS.filter((a) => (a.action === 'compact' ? Boolean(onCompact) : Boolean(onClear)));
@@ -1243,8 +1246,17 @@ export const Composer: React.FC<ComposerProps> = ({
           <button
             type="button"
             className="menu-item"
-            onMouseEnter={() => setPlusSubmenu('skill')}
-            onClick={() => setPlusSubmenu('skill')}
+            data-testid="composer-plus-skill"
+            onMouseEnter={() => {
+              setSkillFilter('');
+              setSkillIndex(0);
+              setPlusSubmenu('skill');
+            }}
+            onClick={() => {
+              setSkillFilter('');
+              setSkillIndex(0);
+              setPlusSubmenu('skill');
+            }}
           >
             <span className="menu-item-left">
               <Sparkles size={14} />
@@ -1333,20 +1345,110 @@ export const Composer: React.FC<ComposerProps> = ({
             </div>
           )}
 
-          {plusSubmenu === 'skill' && (
-            <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 220 }}>
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setOpenMenu(null);
-                  navigate('extensions', { extensionsTab: 'skills' });
-                }}
+          {plusSubmenu === 'skill' && (() => {
+            const enabledSkills = slashSources.skills.filter((s) => s.enabled);
+            const q = skillFilter.trim().toLowerCase();
+            const filteredSkills = q
+              ? enabledSkills.filter(
+                  (s) =>
+                    s.name.toLowerCase().includes(q) ||
+                    s.slug.toLowerCase().includes(q) ||
+                    s.description.toLowerCase().includes(q),
+                )
+              : enabledSkills;
+            const activeIdx = filteredSkills.length > 0 ? Math.min(skillIndex, filteredSkills.length - 1) : 0;
+            const pickSkill = (skill: SkillDescriptor) => {
+              const token = `/${skill.slug} `;
+              setText((prev) => (prev.trim() ? `${prev.trimEnd()} ${token}` : token));
+              setOpenMenu(null);
+              setPlusSubmenu(null);
+              requestAnimationFrame(() => textareaRef.current?.focus());
+            };
+            return (
+              <div
+                className="menu-popup"
+                data-testid="composer-skill-submenu"
+                style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 268 }}
               >
-                <span>{t('composer.manageSkills')}</span>
-              </button>
-            </div>
-          )}
+                <input
+                  autoFocus
+                  data-testid="plus-skill-search"
+                  className="qv-input"
+                  style={{ width: '100%', marginBottom: 6 }}
+                  placeholder={t('composer.searchSkills')}
+                  value={skillFilter}
+                  onChange={(e) => {
+                    setSkillFilter(e.target.value);
+                    setSkillIndex(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' && filteredSkills.length > 0) {
+                      e.preventDefault();
+                      setSkillIndex((i) => (i + 1) % filteredSkills.length);
+                    } else if (e.key === 'ArrowUp' && filteredSkills.length > 0) {
+                      e.preventDefault();
+                      setSkillIndex((i) => (i - 1 + filteredSkills.length) % filteredSkills.length);
+                    } else if (e.key === 'Enter' && filteredSkills[activeIdx]) {
+                      e.preventDefault();
+                      pickSkill(filteredSkills[activeIdx]);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setOpenMenu(null);
+                      setPlusSubmenu(null);
+                    }
+                  }}
+                />
+                {filteredSkills.length === 0 ? (
+                  <div
+                    data-testid="plus-skill-empty"
+                    style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-faint)' }}
+                  >
+                    {enabledSkills.length === 0 ? t('composer.noSkillsEnabled') : t('composer.noSkillsMatch')}
+                  </div>
+                ) : (
+                  <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    {filteredSkills.map((skill, idx) => (
+                      <button
+                        key={`${skill.source}-${skill.slug}`}
+                        type="button"
+                        data-testid="plus-skill-item"
+                        data-skill-slug={skill.slug}
+                        data-selected={idx === activeIdx}
+                        className="menu-item"
+                        style={{
+                          background: idx === activeIdx ? 'var(--bg-hover)' : undefined,
+                        }}
+                        title={skill.description || skill.name}
+                        onMouseEnter={() => setSkillIndex(idx)}
+                        onClick={() => pickSkill(skill)}
+                      >
+                        <span className="menu-item-left" style={{ minWidth: 0 }}>
+                          <Sparkles size={13} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {skill.name}
+                          </span>
+                        </span>
+                        <span className="menu-shortcut">/{skill.slug}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="menu-separator" />
+                <button
+                  type="button"
+                  data-testid="plus-skill-manage"
+                  className="menu-item"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setPlusSubmenu(null);
+                    navigate('extensions', { extensionsTab: 'skills' });
+                  }}
+                >
+                  <span>{t('composer.manageSkills')}</span>
+                </button>
+              </div>
+            );
+          })()}
         </div>
       )}
 

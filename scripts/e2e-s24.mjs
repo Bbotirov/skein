@@ -2739,6 +2739,50 @@ async function scenarioS26C1Palette(ctx) {
   log('Scenario s26-c1-palette PASS');
 }
 
+// ---------- S26 F2.4 B4: Composer + menu Skill submenu ----------
+async function scenarioS26B4SkillSubmenu(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-b4-skill-submenu: + menu Skill submenu search, list, and insert');
+  await startNewMockTask(page);
+  const targetSlug = await page.evaluate(async () => {
+    const list = await window.qoder.knowledge.listSkills();
+    const enabled = list.find((s) => s.enabled);
+    if (enabled) return enabled.slug;
+    if (list[0]) {
+      await window.qoder.knowledge.setSkillEnabled(list[0].slug, true);
+      return list[0].slug;
+    }
+    const created = await window.qoder.knowledge.createSkill({
+      name: 's26-demo-skill',
+      description: 'Demo skill for submenu E2E',
+      body: 'Demo instructions',
+    });
+    return created.slug;
+  });
+
+  await page.locator('[data-testid="composer-plus-btn"]').click();
+  await page.locator('[data-testid="composer-plus-skill"]').click();
+  const search = page.locator('[data-testid="plus-skill-search"]');
+  await search.waitFor({ state: 'visible', timeout: 5000 });
+  await search.fill(targetSlug);
+
+  const skillItem = page.locator(`[data-testid="plus-skill-item"][data-skill-slug="${targetSlug}"]`);
+  await skillItem.waitFor({ state: 'visible', timeout: 5000 });
+  const shotPath = path.join(SHOTS_DIR, 'S26-06-b4-skill-submenu.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+
+  await skillItem.click();
+  await poll(
+    async () => {
+      const val = await page.locator('[data-testid="composer-drop-zone"] textarea').inputValue();
+      return val.includes(`/${targetSlug}`);
+    },
+    { timeoutMs: 5000, label: 'selected skill inserted into composer' },
+  );
+  log('Scenario s26-b4-skill-submenu PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2810,6 +2854,7 @@ const SCENARIOS = [
   { id: 's26-a1-timeline', run: scenarioS26A1Timeline },
   { id: 's26-c2-shortcuts', run: scenarioS26C2Shortcuts },
   { id: 's26-c1-palette', run: scenarioS26C1Palette },
+  { id: 's26-b4-skill-submenu', run: scenarioS26B4SkillSubmenu },
 ];
 
 async function main() {
