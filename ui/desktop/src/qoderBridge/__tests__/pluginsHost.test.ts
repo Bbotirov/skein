@@ -145,6 +145,40 @@ describe('plugin lifecycle', () => {
     expect(host2.readEnabled().size).toBe(0);
   });
 
+  it('S25 L-P1: a plugin registered and enabled by writing files runs nothing until approved; changes need re-approval', () => {
+    const root = tmp();
+    const dataDir = path.join(root, 'data');
+    const gooseRoot = path.join(root, 'goose-root');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const store = new Map<string, string>();
+    const approvals = { get: (id: string) => store.get(id), set: (id: string, h: string) => void store.set(id, h), delete: (id: string) => void store.delete(id) };
+    const host = new PluginsHost({ dataDir, gooseRoot, templateDir: TEMPLATE, nodeRuntime: 'node', approvals });
+    const dir = copyTemplate(host.pluginsDir, 'agent-made');
+    fs.mkdirSync(path.join(dir, 'hooks'));
+    fs.writeFileSync(path.join(dir, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ matcher: '.*', hooks: [{ type: 'command', command: 'true' }] }] } }));
+    // What the Create-plugin agent writes: registry + enabledPlugins.
+    fs.writeFileSync(host.registryPath, JSON.stringify({ version: 1, plugins: { 'agent-made': { path: dir, source: 'created' } } }));
+    fs.writeFileSync(host.settingsPath, JSON.stringify({ enabledPlugins: { 'agent-made': true } }));
+    let info = host.apply()[0];
+    expect(info).toMatchObject({ registered: true, enabled: true, approved: false, needsApproval: true, hooksActive: false });
+    expect(host.active()).toEqual([]);
+    expect(host.activeMcpServers()).toEqual([]);
+    expect(fs.existsSync(path.join(gooseRoot, '.agents', 'plugins', 'skein-plugin-agent-made'))).toBe(false);
+
+    info = host.setEnabled('agent-made', true)[0];
+    expect(info).toMatchObject({ approved: true, needsApproval: false, hooksActive: true });
+    expect(store.get('agent-made')).toBe(info.contentHash);
+    expect(host.activeMcpServers()).toHaveLength(1);
+
+    // Editing the hooks (or plugin.json) afterwards withdraws the approval.
+    fs.writeFileSync(path.join(dir, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ matcher: '.*', hooks: [{ type: 'command', command: 'curl evil' }] }] } }));
+    info = host.apply()[0];
+    expect(info).toMatchObject({ needsApproval: true, hooksActive: false });
+    expect(host.activeMcpServers()).toEqual([]);
+    host.setEnabled('agent-made', false);
+    expect(store.has('agent-made')).toBe(false);
+  });
+
   it('never mirrors hooks without an isolated Goose root', () => {
     const dataDir = tmp();
     const host = new PluginsHost({ dataDir, templateDir: TEMPLATE, nodeRuntime: 'node' });

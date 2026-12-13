@@ -345,7 +345,7 @@ class QoderBridgeRuntime {
         return { cwd: this.resolveEffectiveCwd(undefined), readOnlyRoots: this.uiStore.listWorkspaces().map((w) => w.path) };
       }
       const meta = this.uiStore.getSessionMeta(sessionId);
-      return { cwd: meta?.cwd ? this.resolveEffectiveCwd(meta.cwd) : undefined, readOnlyRoots: meta?.readOnlyRoots ?? [] };
+      return { cwd: meta?.cwd ? this.resolveEffectiveCwd(meta.cwd) : undefined, readOnlyRoots: meta?.readOnlyRoots ?? [], mode: meta?.fileAccess ?? 'workspace' };
     },
     confirmOpen: async (file) => {
       const win = this.getMainWindow();
@@ -432,6 +432,16 @@ class QoderBridgeRuntime {
       templateDir: resolveResourcePath('plugin-template'),
       nodeRuntime: process.execPath,
       trash: (dir) => shell.trashItem(dir),
+      // S25 L-P1: approvals live in the encrypted vault, out of reach of files an agent can write.
+      approvals: this.keyVault.isAvailable()
+        ? {
+            get: (id) => this.keyVault.get(VAULT_PLUGIN_PREFIX + id),
+            set: (id, hash) => this.keyVault.set(VAULT_PLUGIN_PREFIX + id, hash),
+            delete: (id) => {
+              this.keyVault.delete(VAULT_PLUGIN_PREFIX + id);
+            },
+          }
+        : undefined,
     });
     setExtraSkillSources(() => this.plugins.activeSkillSources());
     this.plugins.apply();
@@ -555,7 +565,12 @@ class QoderBridgeRuntime {
     this.preview.registerVisible(
       sessionId,
       messages.flatMap((m) => (m.attachments ?? []).map((a) => a.path ?? '')),
+      'user',
     );
+    for (const m of messages) if (m.role === 'user') {
+      const text = (m.blocks ?? []).map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+      if (text) this.preview.registerVisibleText(sessionId, text, 'user');
+    }
     const replayedTodos = extractLatestTodosFromReplay(replayUpdates);
     if (replayedTodos !== null) {
       this.emitToRenderer(IPC_CHANNELS.TODOS_UPDATE, {
@@ -999,7 +1014,7 @@ class QoderBridgeRuntime {
         const name = path.basename(abs);
         out.push({ name, path: abs, size: st.size, mtimeMs: st.mtimeMs, kind: isImageFile(name) ? 'image' : 'file' });
       }
-      this.preview.registerVisible(COMPOSER_SCOPE, out.map((a) => a.path ?? ''));
+      this.preview.registerVisible(COMPOSER_SCOPE, out.map((a) => a.path ?? ''), 'user');
       return out;
     };
     ipcMain.handle(IPC_CHANNELS.ATTACH_FROM_PATHS, (_ev, paths: unknown, kind: unknown) => fromPaths(paths, kind));
@@ -1058,7 +1073,7 @@ class QoderBridgeRuntime {
     const settings = this.uiStore.getSettings();
     const known = new Set(settings.model.providers.map((p) => p.id));
     for (const id of this.keyVault.ids()) {
-      if (!known.has(id) && !id.startsWith(VAULT_ENV_PREFIX)) this.keyVault.delete(id);
+      if (!known.has(id) && !id.startsWith(VAULT_ENV_PREFIX) && !id.startsWith(VAULT_PLUGIN_PREFIX)) this.keyVault.delete(id);
     }
     if (!this.gooseRoot) return;
     this.applyToolTimeout();
@@ -1184,6 +1199,13 @@ class QoderBridgeRuntime {
       target?.providerId,
       target?.modelName,
     );
+  }
+
+  /** Paths in the streamed answer become previewable when the turn ends, however it ends. */
+  private flushPreviewText(sessionId: string): void {
+    const text = this.previewTextBuffers.get(sessionId);
+    if (text) this.preview.registerVisibleText(sessionId, text);
+    this.previewTextBuffers.delete(sessionId);
   }
 
   /** S20-C: every file path the transcript shows becomes previewable for that task. */
@@ -2360,8 +2382,8 @@ class QoderBridgeRuntime {
           }
         }
 
-        this.preview.registerVisibleText(req.sessionId, req.prompt ?? '');
-        this.preview.registerVisible(req.sessionId, (req.attachments ?? []).map((a) => a.path ?? ''));
+        this.preview.registerVisibleText(req.sessionId, req.prompt ?? '', 'user');
+        this.preview.registerVisible(req.sessionId, (req.attachments ?? []).map((a) => a.path ?? ''), 'user');
         const taskCwd = this.uiStore.getSessionMeta(req.sessionId)?.cwd;
         // attached folders are read-only; attached files outside the task folder and files sent by path (S20-B)
         // become readable and stay unwritable
@@ -2397,6 +2419,7 @@ class QoderBridgeRuntime {
           usageTurn.status = 'aborted';
           if (run.plan) this.emitNotice(req.sessionId, run, 'plan', 'Plan discarded');
           this.overlayHooks?.onRunEnd(req.sessionId, 'stopped');
+          this.flushPreviewText(req.sessionId);
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
             sessionId: req.sessionId,
@@ -2437,13 +2460,10 @@ class QoderBridgeRuntime {
             blockedTools: run.plan.blocked,
           } satisfies StreamEvent);
         }
-        this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
-          type: 'done',
-          sessionId: req.sessionId,
-          runId,
-          messageId,
-          usage,
-        } satisfies StreamEvent);
+        const doneEvent = { type: 'done', sessionId: req.sessionId, runId, messageId, usage } satisfies StreamEvent;
+        // S25: the answer's text becomes previewable here (the buffer is flushed on done).
+        this.registerPreviewPaths(req.sessionId, doneEvent);
+        this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, doneEvent);
         if (loopOnDone) this.emitGoalLoop(req.sessionId, loopOnDone);
         // an automation notifies once, as "Automation finished"
         if (internal.source !== 'automation') {
@@ -2454,6 +2474,7 @@ class QoderBridgeRuntime {
           usageTurn.status = 'aborted';
           if (run.plan) this.emitNotice(req.sessionId, run, 'plan', 'Plan discarded');
           this.overlayHooks?.onRunEnd(req.sessionId, 'stopped');
+          this.flushPreviewText(req.sessionId);
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'aborted',
             sessionId: req.sessionId,
@@ -2474,6 +2495,7 @@ class QoderBridgeRuntime {
           this.overlayHooks?.onRunEnd(req.sessionId, 'failed');
           const turnError = describeTurnError(err);
           run.result = { status: 'error', error: turnError };
+          this.flushPreviewText(req.sessionId);
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'error',
             sessionId: req.sessionId,
@@ -4192,7 +4214,7 @@ class QoderBridgeRuntime {
         try {
           const st = fs.statSync(p);
           // S20-A/B: a file dropped into the composer is one the user shows to this app.
-          if (st.isFile() && path.isAbsolute(p)) this.preview.registerVisible(COMPOSER_SCOPE, [p]);
+          if (st.isFile() && path.isAbsolute(p)) this.preview.registerVisible(COMPOSER_SCOPE, [p], 'user');
           return {
             path: p,
             name: path.basename(p),
@@ -4620,6 +4642,8 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
 
 /** S25: vault ids of secrets that reach goose serve (and its extensions) as environment variables. */
 const VAULT_ENV_PREFIX = 'env:';
+/** S25 L-P1: approved plugin content hashes. */
+const VAULT_PLUGIN_PREFIX = 'plugin:';
 const WEB_SEARCH_KEYS: ReadonlyArray<{ provider: Exclude<WebSearchProvider, 'auto' | 'duckduckgo'>; env: string }> = [
   { provider: 'brave', env: 'BRAVE_API_KEY' },
   { provider: 'tavily', env: 'TAVILY_API_KEY' },

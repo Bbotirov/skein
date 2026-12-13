@@ -35,7 +35,7 @@ interface GrantRecord {
 
 export interface PreviewHostDeps {
   /** Task folder and attached read-only roots of a session (S18 file access). */
-  sessionRoots: (sessionId: string) => { cwd?: string; readOnlyRoots: string[] };
+  sessionRoots: (sessionId: string) => { cwd?: string; readOnlyRoots: string[]; mode?: 'workspace' | 'all' };
   confirmOpen: (file: string) => Promise<boolean>;
   openPath: (file: string) => Promise<string>;
   showItemInFolder: (file: string) => void;
@@ -77,6 +77,8 @@ function contentSecurityPolicy(kind: PreviewKind): string | null {
 export class PreviewHost {
   private readonly grants = new Map<string, GrantRecord>();
   private readonly visible = new Map<string, Set<string>>();
+  /** S25 L-P1: files the user put into the task (attachments, prompt, picker); they open in any file-access mode. */
+  private readonly userVisible = new Map<string, Set<string>>();
 
   constructor(private readonly deps: PreviewHostDeps) {}
 
@@ -85,21 +87,22 @@ export class PreviewHost {
   }
 
   /** Files the task shows: attachments, tool inputs/outputs, artifacts. */
-  registerVisible(sessionId: string, paths: Iterable<string>): void {
+  registerVisible(sessionId: string, paths: Iterable<string>, origin: 'agent' | 'user' = 'agent'): void {
     if (!sessionId) return;
-    let set = this.visible.get(sessionId);
+    const map = origin === 'user' ? this.userVisible : this.visible;
+    let set = map.get(sessionId);
     for (const p of paths) {
       if (!p || !path.isAbsolute(p)) continue;
       if (!set) {
         set = new Set();
-        this.visible.set(sessionId, set);
+        map.set(sessionId, set);
       }
       set.add(normKey(p));
     }
   }
 
-  registerVisibleText(sessionId: string, text: string): void {
-    this.registerVisible(sessionId, extractAbsolutePaths(text, process.platform !== 'win32'));
+  registerVisibleText(sessionId: string, text: string, origin: 'agent' | 'user' = 'agent'): void {
+    this.registerVisible(sessionId, extractAbsolutePaths(text, process.platform !== 'win32'), origin);
   }
 
   /** Paths in structured data (tool arguments, stored messages): whole string values, spaces included, and paths inside text. */
@@ -110,6 +113,7 @@ export class PreviewHost {
 
   forgetSession(sessionId: string): void {
     this.visible.delete(sessionId);
+    this.userVisible.delete(sessionId);
     for (const [id, g] of this.grants) if (g.sessionId === sessionId) this.grants.delete(id);
   }
 
@@ -125,14 +129,20 @@ export class PreviewHost {
     } catch {
       throw new Error(`File not found: ${abs}`);
     }
-    const { cwd, readOnlyRoots } = this.deps.sessionRoots(sessionId);
-    const shown = this.visible.get(sessionId);
-    const picked = this.visible.get(COMPOSER_SCOPE);
+    const { cwd, readOnlyRoots, mode } = this.deps.sessionRoots(sessionId);
+    // S25 L-P1: a folder root admits a file only when both the asked path and its real path lie inside it,
+    // so a link inside the task folder cannot reach outside. A listed file must be listed by either name.
+    const inRoot = (root: string): boolean => isInsideDir(root, abs) && isInsideDir(root, real);
+    const listed = (set: Set<string> | undefined): boolean => Boolean(set && (set.has(normKey(abs)) || set.has(normKey(real))));
+    const inRoots = Boolean(cwd && inRoot(cwd)) || readOnlyRoots.some(inRoot);
     const allowed =
-      Boolean(picked && (picked.has(normKey(abs)) || picked.has(normKey(real)))) ||
-      (cwd && (isInsideDir(cwd, abs) || isInsideDir(cwd, real))) ||
-      readOnlyRoots.some((r) => isInsideDir(r, abs) || isInsideDir(r, real)) ||
-      Boolean(shown && (shown.has(normKey(abs)) || shown.has(normKey(real))));
+      inRoots ||
+      listed(this.visible.get(COMPOSER_SCOPE)) ||
+      listed(this.userVisible.get(COMPOSER_SCOPE)) ||
+      listed(this.userVisible.get(sessionId)) ||
+      // In "workspace" file access the agent cannot read outside the task folder, so paths it merely mentions
+      // outside it are not opened either; with "all" they are.
+      (mode !== 'workspace' && listed(this.visible.get(sessionId)));
     if (!allowed) throw new Error('This file is not part of the task, so it is not opened from here');
     return real;
   }

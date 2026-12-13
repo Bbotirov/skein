@@ -44,6 +44,7 @@ import { GooseServeLeaseRegistry, type GooseServeLease } from './gooseServeLease
 import { EngineSupervisor, statusUrlFromAcpUrl, type SupervisedBackend } from './engineSupervisor';
 import { normalizeAcpHttpBaseUrl } from './acp/url';
 import { expandTilde, sanitizeGoosePathRoot } from './utils/pathUtils';
+import { checkRendererPath, checkRendererWrite } from './utils/rendererWrite';
 import log from './utils/logger';
 import { ensureWinShims } from './utils/winShims';
 import { addRecentDir, loadRecentDirs } from './utils/recentDirs';
@@ -2417,9 +2418,9 @@ ipcMain.handle('check-ollama', async () => {
 
 ipcMain.handle('write-file', async (_event, filePath, content) => {
   try {
-    // Expand tilde to home directory
-    const expandedPath = expandTilde(filePath);
-    await fs.writeFile(expandedPath, content, { encoding: 'utf8' });
+    // S25 L-P1: only small text files under the home folder.
+    const checked = checkRendererWrite(typeof filePath === 'string' ? expandTilde(filePath) : filePath, content, os.homedir());
+    await fs.writeFile(checked.file, checked.content, { encoding: 'utf8' });
     return true;
   } catch (error) {
     console.error('Error writing to file:', error);
@@ -2430,8 +2431,7 @@ ipcMain.handle('write-file', async (_event, filePath, content) => {
 // Enhanced file operations
 ipcMain.handle('ensure-directory', async (_event, dirPath) => {
   try {
-    // Expand tilde to home directory
-    const expandedPath = expandTilde(dirPath);
+    const expandedPath = checkRendererPath(typeof dirPath === 'string' ? expandTilde(dirPath) : dirPath, os.homedir(), 'dir');
 
     await fs.mkdir(expandedPath, { recursive: true });
     return true;

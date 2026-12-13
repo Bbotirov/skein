@@ -912,6 +912,16 @@ async function scenarioPluginHost(ctx) {
   await row.waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await row.getAttribute('data-valid'), 'true', await row.innerText());
   assert.equal(await row.getAttribute('data-enabled'), 'true');
+  // S25 L-P1: files written by the agent enable nothing by themselves; the user approves in a dialog that lists what runs.
+  await page.locator(`[data-testid="plugin-needs-approval-${PLUGIN_ID}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  const preApproval = await page.evaluate(() => window.qoder.plugins.snapshot());
+  assert.equal(preApproval.plugins.find((p) => p.id === 'notes-echo')?.needsApproval, true, 'agent-enabled plugin waits for approval');
+  await page.locator(`[data-testid="plugin-approve-${PLUGIN_ID}"]`).click();
+  const approveDialog = page.locator(`[data-testid="plugin-approve-dialog-${PLUGIN_ID}"]`);
+  await approveDialog.waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await approveDialog.innerText(), /Starts an MCP server: node/, 'the dialog names the MCP command');
+  await page.locator('[data-testid="confirm-ok"]').click();
+  await page.locator(`[data-testid="plugin-needs-approval-${PLUGIN_ID}"]`).waitFor({ state: 'detached', timeout: 5000 });
   assert.match(await page.locator('[data-testid="extensions-tab-plugins"]').innerText(), /1/);
   await shot(page, 'S16-33-05-plugins-list.png');
   ctx.shots.push('S16-33-05-plugins-list.png');
@@ -936,6 +946,8 @@ async function scenarioPluginHost(ctx) {
 
   await openPluginsTab(page);
   await page.locator(`[data-testid="plugin-toggle-${PLUGIN_ID}"]`).click();
+  await page.locator(`[data-testid="plugin-approve-dialog-${PLUGIN_ID}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="confirm-ok"]').click();
   await poll(async () => (await row.getAttribute('data-enabled')) === 'true', { timeoutMs: 5000, label: 'plugin on again' });
 
   const uiWinPromise = electronApp.waitForEvent('window', { timeout: 10000 });
@@ -984,6 +996,7 @@ async function verifyPluginsAfterRestart(ctx, page) {
   const row = page.locator(`[data-testid="plugin-row-${PLUGIN_ID}"]`);
   await row.waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await row.getAttribute('data-enabled'), 'true', 'registry and enabled state survive a restart');
+  assert.equal(await page.locator(`[data-testid="plugin-needs-approval-${PLUGIN_ID}"]`).count(), 0, 'the approval survives a restart (vault)');
   log('Phase B: plugin registry persisted');
 }
 

@@ -5,9 +5,10 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { useAppStore } from '../store/appStore';
+import { useSettingsStore } from '../store/settingsStore';
 import { attachTerminal, ensureTerminalEvents, useTerminalStore, type TerminalTab } from '../store/terminalStore';
 
-const XTERM_THEME = {
+const XTERM_DARK = {
   background: '#141517',
   foreground: '#e6e6e3',
   cursor: '#73cd94',
@@ -15,6 +16,23 @@ const XTERM_THEME = {
   black: '#1d1f21',
   brightBlack: '#6b6f75',
 };
+
+const XTERM_LIGHT = {
+  background: '#fafaf8',
+  foreground: '#1f2328',
+  cursor: '#1f7a4d',
+  selectionBackground: '#c9dccf',
+  black: '#1f2328',
+  brightBlack: '#57606a',
+  white: '#d0d7de',
+  brightWhite: '#f6f8fa',
+};
+
+/** S25 J-P1: Settings → Appearance → Terminal theme; "follow" uses the app's light/dark mode. */
+export function xtermThemeFor(terminalTheme: 'follow' | 'dark' | 'light', themeMode: string) {
+  const mode = terminalTheme === 'follow' ? (themeMode === 'light' ? 'light' : 'dark') : terminalTheme;
+  return mode === 'light' ? XTERM_LIGHT : XTERM_DARK;
+}
 
 function XtermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -30,11 +48,15 @@ function XtermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
       cursorBlink: true,
       scrollback: 5000,
       allowProposedApi: false,
-      theme: XTERM_THEME,
+      theme: (() => {
+        const a = useSettingsStore.getState().settings.appearance;
+        return xtermThemeFor(a.terminalTheme, a.themeMode);
+      })(),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    host.dataset.terminalTheme = term.options.theme === XTERM_LIGHT ? 'light' : 'dark';
     termRef.current = term;
     fitRef.current = fit;
 
@@ -53,6 +75,11 @@ function XtermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
       return true;
     });
 
+    const unsubTheme = useSettingsStore.subscribe((st) => {
+      const next = xtermThemeFor(st.settings.appearance.terminalTheme, st.settings.appearance.themeMode);
+      if (term.options.theme !== next) term.options.theme = next;
+      host.dataset.terminalTheme = next === XTERM_LIGHT ? 'light' : 'dark';
+    });
     const unsub = attachTerminal(tab.id, (data) => term.write(data));
     const input = term.onData((data) => void window.qoder.terminal.write(tab.id, data));
     const resize = term.onResize(({ cols, rows }) => void window.qoder.terminal.resize(tab.id, cols, rows));
@@ -70,6 +97,7 @@ function XtermView({ tab, visible }: { tab: TerminalTab; visible: boolean }) {
 
     return () => {
       ro.disconnect();
+      unsubTheme();
       unsub();
       input.dispose();
       resize.dispose();

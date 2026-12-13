@@ -64,6 +64,12 @@ export interface PluginInfo {
   hooksActive: boolean;
   hasUi: boolean;
   uiPath?: string;
+  /** S25 L-P1: the current plugin.json + hooks were approved in Skein's enable dialog. */
+  approved: boolean;
+  /** Enabled on disk but changed (or written) since the last approval: nothing of it runs until approved again. */
+  needsApproval: boolean;
+  /** Hash the approval is bound to. */
+  contentHash: string;
 }
 
 export interface PluginsSnapshot {
@@ -76,6 +82,13 @@ export interface PluginsSnapshot {
   plugins: PluginInfo[];
 }
 
+/** S25 L-P1: MCP commands that run a plugin script through a known runtime; any other command is called out in the enable dialog. */
+export const PLUGIN_MCP_COMMAND_ALLOWLIST = ['node', 'python', 'python3', 'py', 'uv', 'uvx', 'deno', 'bun'];
+
+export function pluginMcpCommandAllowed(command: string): boolean {
+  return PLUGIN_MCP_COMMAND_ALLOWLIST.includes(command.trim().toLowerCase().replace(/\.exe$/, ''));
+}
+
 export function buildCreatePluginPrompt(dataDir: string): string {
   const d = dataDir.replace(/[\\/]+$/, '');
   const sep = d.includes('\\') ? '\\' : '/';
@@ -85,5 +98,6 @@ export function buildCreatePluginPrompt(dataDir: string): string {
     'First ask about its users, workflows, UI and interactions, and required Skills, commands, and Connectors.',
     `After confirmation, create it under ${plugins} according to the Skein plugin specification and validate its manifest and directory structure.`,
     `Then add the plugin to "plugins" in ${plugins}${sep}installed_plugins.json, enable it in "enabledPlugins" in ${d}${sep}settings.json, and verify that the UI and features work.`,
+    'Skein runs nothing of the plugin until the user approves it in Extensions → Plugins, so ask the user to approve it there before testing.',
   ].join(' ');
 }

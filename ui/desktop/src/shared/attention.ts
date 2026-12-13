@@ -17,6 +17,8 @@ export interface AttentionSettings {
     showBadge: boolean;
     myNotifications: boolean;
     inAppNotifications: boolean;
+    /** S25 J-P1: unread / waiting tasks count toward My Attention; off → only approvals and questions do. */
+    myTasks?: boolean;
   };
 }
 
@@ -52,9 +54,9 @@ export interface BadgeTask {
 }
 
 /** Tasks that wait for the user: unread results, pending approvals or questions. */
-export function attentionCount(tasks: BadgeTask[], pendingApprovalTaskIds: string[], askUserTaskId: string | null): number {
+export function attentionCount(tasks: BadgeTask[], pendingApprovalTaskIds: string[], askUserTaskId: string | null, includeTasks = true): number {
   const ids = new Set<string>();
-  for (const t of tasks) {
+  for (const t of includeTasks ? tasks : []) {
     if (t.archived) continue;
     if (t.unread || t.status === 'waiting') ids.add(t.id);
   }
@@ -66,6 +68,11 @@ export function attentionCount(tasks: BadgeTask[], pendingApprovalTaskIds: strin
 export function badgeLabel(count: number, s: AttentionSettings['myAttention']): string | null {
   if (!s.enabled || !s.showBadge || count <= 0) return null;
   return count > 99 ? '99+' : String(count);
+}
+
+/** S25 J-P1: in-app toast when a task other than the open one finishes (My Attention → In-app notifications). */
+export function shouldToastInApp(s: AttentionSettings['myAttention'], taskIsActive: boolean): boolean {
+  return s.enabled && s.inAppNotifications && !taskIsActive;
 }
 
 export type TrayAction = 'toggle' | 'new-task' | 'quit';

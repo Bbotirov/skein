@@ -90,6 +90,10 @@ export const s25En = {
     restartNeeded: 'Keys changed after the engine started. New tasks get them after an engine restart.',
     noVault: 'Secure storage (DPAPI) is not available, so keys cannot be saved.',
   },
+  attention: {
+    taskFinished: 'Task finished: {{title}}',
+    untitled: 'Untitled task',
+  },
   checkpoints: {
     noGit: 'Checkpoints need Git, and Git was not found on this computer. Install Git for Windows and restart Skein; until then file changes are not snapshotted.',
   },
@@ -194,6 +198,10 @@ export const s25Ru = {
     testFail: 'Поиск не удался: {{sample}}',
     restartNeeded: 'Ключи изменились после запуска движка. Новые задачи получат их после перезапуска движка.',
     noVault: 'Защищённое хранилище (DPAPI) недоступно, ключи сохранить нельзя.',
+  },
+  attention: {
+    taskFinished: 'Задача завершена: {{title}}',
+    untitled: 'Задача без названия',
   },
   checkpoints: {
     noGit: 'Для чекпоинтов нужен Git, а на этом компьютере он не найден. Установите Git для Windows и перезапустите Skein; до этого изменения файлов не сохраняются.',

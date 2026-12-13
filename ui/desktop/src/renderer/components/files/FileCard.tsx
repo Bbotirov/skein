@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSettingsStore } from '../../store/settingsStore';
 import {
   Copy,
   Eye,
@@ -59,7 +60,24 @@ export function fileTypeVisual(name: string, isFolder = false): { Icon: typeof F
 }
 
 export function FileTypeTile({ name, size = 38, isFolder = false }: { name: string; size?: number; isFolder?: boolean }) {
-  const { Icon, tone } = fileTypeVisual(name, isFolder);
+  const { Icon, tone, label } = fileTypeVisual(name, isFolder);
+  const iconSet = useSettingsStore((st) => st.settings.appearance.fileIcons);
+  // S25 J-P1: Settings → Appearance → File icons. "seti" shows the extension as text on the type colour.
+  if (iconSet === 'seti' && !isFolder) {
+    const text = (label === 'File' ? '•' : label).slice(0, 4);
+    return (
+      <span
+        className={`file-tile file-tile-seti tone-${tone}`}
+        data-testid="file-tile"
+        data-tone={tone}
+        data-icons="seti"
+        style={{ ['--tile' as string]: `${size}px`, fontSize: Math.max(7, Math.round(size * (text.length > 3 ? 0.26 : 0.32))) }}
+        aria-hidden
+      >
+        {text}
+      </span>
+    );
+  }
   return (
     <span className={`file-tile tone-${tone}`} data-testid="file-tile" data-tone={tone} style={{ ['--tile' as string]: `${size}px` }} aria-hidden>
       <Icon size={Math.round(size * 0.5)} strokeWidth={1.75} />

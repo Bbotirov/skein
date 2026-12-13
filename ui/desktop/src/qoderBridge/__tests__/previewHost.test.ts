@@ -52,6 +52,33 @@ describe('qoderBridge/previewHost', () => {
     host.forgetSession('s1');
   });
 
+  it('S25 L-P1: workspace file access refuses agent-mentioned outside files but keeps user ones', () => {
+    const { host } = makeHost({ sessionRoots: () => ({ cwd, readOnlyRoots: [] as string[], mode: 'workspace' as const }) });
+    host.registerVisibleText('w1', `Read ${outsideFile}`);
+    expect(() => host.resolveAllowed('w1', outsideFile)).toThrow(/not part of the task/);
+    host.registerVisible('w1', [outsideFile], 'user');
+    expect(host.resolveAllowed('w1', outsideFile)).toBe(outsideFile);
+    const { host: allHost } = makeHost({ sessionRoots: () => ({ cwd, readOnlyRoots: [] as string[], mode: 'all' as const }) });
+    allHost.registerVisibleText('a1', `Read ${outsideFile}`);
+    expect(allHost.resolveAllowed('a1', outsideFile)).toBe(outsideFile);
+  });
+
+  it('S25 L-P1: a link inside the task folder cannot reach a file outside it', () => {
+    const link = path.join(cwd, 'escape');
+    try {
+      fs.symlinkSync(outside, link, 'junction');
+    } catch {
+      return; // no junction support on this file system
+    }
+    try {
+      const { host } = makeHost();
+      expect(() => host.resolveAllowed('j1', path.join(link, 'secret.txt'))).toThrow(/not part of the task/);
+      expect(host.resolveAllowed('j1', codeFile)).toBe(codeFile);
+    } finally {
+      fs.rmSync(link, { force: true, recursive: false });
+    }
+  });
+
   it('grants a URL on the preview scheme, never a file path', () => {
     const { host } = makeHost();
     const g = host.grant('s1', codeFile);

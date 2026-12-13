@@ -1857,6 +1857,112 @@ async function scenarioAgentToolsK(ctx) {
   log('Scenario k-p1-tools PASS');
 }
 
+// ---------- S25 L-P1: Preview obeys "workspace" file access and links; legacy write-file only writes small text under home ----------
+MOCK_ROUTES.push(({ userText, stats, reply }) => {
+  if (!userText.includes('S25_LP1_MENTION')) return false;
+  reply.text(`S25_LP1 wrote the report to ${stats.lp1Outside}`);
+  return true;
+});
+
+async function scenarioSecurityL1(ctx) {
+  const { mainPage: page, mock, defaultCwd } = ctx;
+  log('Scenario l-p1-security: preview refuses agent-mentioned outside files in workspace mode and links out of the task folder; write-file is fenced');
+  const outsideDir = path.join(TMP_ROOT, 'lp1-outside');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const outsideFile = path.join(outsideDir, 'report.txt');
+  fs.writeFileSync(outsideFile, 'outside the task\n');
+  mock.stats.lp1Outside = outsideFile;
+
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_LP1_MENTION where is it', 'S25_LP1 wrote the report');
+  const sid = await activeTaskId(page);
+  const grant = (p) => page.evaluate(({ s, f }) => window.qoder.preview.grant(s, f).then(() => 'ok', (e) => String(e?.message ?? e)), { s: sid, f: p });
+  assert.match(await grant(outsideFile), /not part of the task/, 'workspace mode: a path the agent only mentions outside the folder is not opened');
+  await page.evaluate(({ s }) => window.qoder.sessions.setFileAccess(s, 'all', true), { s: sid });
+  const allGrant = await grant(outsideFile);
+  assert.equal(allGrant, 'ok', 'full file access: the mentioned file opens');
+  await page.evaluate(({ s }) => window.qoder.sessions.setFileAccess(s, 'workspace'), { s: sid });
+
+  // A junction inside the task folder that leads outside does not open files out there.
+  const link = path.join(defaultCwd, 'lp1-link');
+  fs.rmSync(link, { recursive: true, force: true });
+  fs.symlinkSync(outsideDir, link, 'junction');
+  try {
+    assert.match(await grant(path.join(link, 'report.txt')), /not part of the task/, 'link out of the task folder refused');
+    assert.equal(await grant(path.join(defaultCwd, 'src', 'app.ts')), 'ok', 'a real task file still opens');
+  } finally {
+    fs.rmSync(link, { recursive: false, force: true });
+  }
+
+  // Legacy preload write-file: small text files under home only.
+  const okFile = path.join(TMP_ROOT, 'lp1-ok.md');
+  const w = (f, c) => page.evaluate(({ f: ff, c: cc }) => window.electron.writeFile(ff, cc), { f, c });
+  assert.equal(await w(okFile, 'ok'), true);
+  assert.equal(fs.readFileSync(okFile, 'utf8'), 'ok');
+  assert.equal(await w(path.join(TMP_ROOT, 'lp1-bad.exe'), 'MZ'), false, 'executables refused');
+  assert.equal(fs.existsSync(path.join(TMP_ROOT, 'lp1-bad.exe')), false);
+  assert.equal(await w(path.join(TMP_ROOT, 'lp1-big.txt'), 'x'.repeat(1024 * 1024 + 1)), false, 'over 1 MB refused');
+  const winDir = process.env.SystemRoot || 'C:\\Windows';
+  assert.equal(await w(path.join(winDir, 'Temp', 'skein-lp1.md'), 'x'), false, 'outside home refused');
+  assert.equal(await w('relative.md', 'x'), false, 'relative path refused');
+  log('Scenario l-p1-security PASS');
+}
+
+// ---------- S25 J-P1: settings that did nothing now work (terminal theme, file icons, My Attention tasks / in-app) ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S25_ATTN_FINISH')) return false;
+  reply.stream(Array.from({ length: 20 }, (_, i) => `bg${i} `), 150);
+  return true;
+});
+
+async function scenarioDeadSettings(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario j-p1-settings: terminal theme, seti file icons, My Attention tasks and in-app toasts');
+  const set = (patch) => page.evaluate((p) => window.qoder.settings.update(p), patch);
+
+  // Terminal theme follows the setting live.
+  await set({ appearance: { terminalTheme: 'light' } });
+  await startNewMockTask(page);
+  await page.locator('[data-testid="titlebar-terminal-btn"]').click();
+  const xterm = page.locator('[data-testid="terminal-xterm"]').first();
+  await xterm.waitFor({ state: 'visible', timeout: 15000 });
+  await poll(async () => (await xterm.getAttribute('data-terminal-theme')) === 'light', { timeoutMs: 5000, label: 'terminal light' });
+  await set({ appearance: { terminalTheme: 'follow' } });
+  await poll(async () => (await xterm.getAttribute('data-terminal-theme')) === 'dark', { timeoutMs: 5000, label: 'terminal follows dark app' });
+  await page.locator('[data-testid="terminal-close"]').click();
+  await page.locator('[data-testid="terminal-panel"]').waitFor({ state: 'detached', timeout: 5000 });
+
+  // File icons: "seti" shows extension text in the workspace files tree.
+  await set({ appearance: { fileIcons: 'seti' } });
+  await page.locator('[data-testid="titlebar-files-btn"]').click();
+  const panel = page.locator('[data-testid="workspace-files-panel"]');
+  await panel.waitFor({ state: 'visible', timeout: 5000 });
+  await poll(async () => (await panel.locator('[data-icons="seti"]').count()) > 0, { timeoutMs: 5000, label: 'seti tiles' });
+  assert.match(await panel.locator('[data-icons="seti"]').first().innerText(), /^[A-Z0-9•]{1,4}$/);
+  await set({ appearance: { fileIcons: 'qoder' } });
+  await poll(async () => (await panel.locator('[data-icons="seti"]').count()) === 0, { timeoutMs: 5000, label: 'qoder icons back' });
+  await page.locator('[data-testid="titlebar-files-btn"]').click();
+  await panel.waitFor({ state: 'hidden', timeout: 3000 });
+
+  // In-app toast for a background task; My Attention "tasks" off removes it from the badge.
+  await set({ myAttention: { enabled: true, inAppNotifications: true, myTasks: true, showBadge: true } });
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_ATTN_FINISH run in the background');
+  await waitForText(page, 'bg1 ', 30000);
+  const bgId = await activeTaskId(page);
+  await startNewMockTask(page);
+  await poll(async () => (await page.locator('[data-testid="toast-item"]').allInnerTexts()).some((x) => /Task finished/.test(x)), { timeoutMs: 30000, label: 'in-app toast for the background task' });
+  await poll(async () => (await page.evaluate((id) => window.__skeinTest?.taskStatus?.(id), bgId)) !== 'running', { timeoutMs: 10000, label: 'bg task idle' });
+  const badge = page.locator('[data-testid="attention-badge"]');
+  await badge.waitFor({ state: 'visible', timeout: 5000 });
+  const withTasks = Number(await badge.innerText());
+  assert.ok(withTasks >= 1, `badge counts the unread task (${withTasks})`);
+  await set({ myAttention: { myTasks: false } });
+  await poll(async () => (await badge.count()) === 0 || Number(await badge.innerText()) < withTasks, { timeoutMs: 5000, label: 'badge drops unread tasks' });
+  await set({ myAttention: { myTasks: true } });
+  log('Scenario j-p1-settings PASS');
+}
+
 async function approveUntil(page, done, label, timeoutMs = 45000) {
   await poll(async () => {
     const allow = page.locator('[data-testid="approval-allow-once"]');
@@ -1940,6 +2046,8 @@ const SCENARIOS = [
   { id: 'process-manager', run: scenarioProcessManager },
   { id: 'automation-runs', run: scenarioAutomationRuns },
   { id: 'k-p1-tools', run: scenarioAgentToolsK },
+  { id: 'l-p1-security', run: scenarioSecurityL1 },
+  { id: 'j-p1-settings', run: scenarioDeadSettings },
 ];
 
 async function main() {

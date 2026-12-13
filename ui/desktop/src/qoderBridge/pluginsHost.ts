@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -306,6 +307,32 @@ export interface PluginsHostOptions {
   /** Electron binary used as Node for `"command": "node"` MCP servers. */
   nodeRuntime: string;
   trash?: (dir: string) => Promise<void>;
+  /**
+   * S25 L-P1: approvals given in the enable dialog, kept outside the plugins folder. A plugin is active only while
+   * the hash of its plugin.json + hooks file matches the approved one, so a manifest written or changed by an agent
+   * (or by hand) runs nothing until the user approves it in Skein. Without a store every enabled plugin is active.
+   */
+  approvals?: PluginApprovalStore;
+}
+
+export interface PluginApprovalStore {
+  get(id: string): string | undefined;
+  set(id: string, hash: string): void;
+  delete(id: string): void;
+}
+
+/** What the approval covers: the manifest and the hooks file (both decide what runs). */
+export function pluginContentHash(dir: string, hooksFile?: string): string {
+  const h = crypto.createHash('sha256');
+  for (const f of [path.join(dir, 'plugin.json'), ...(hooksFile ? [hooksFile] : [])]) {
+    h.update(f.slice(dir.length));
+    try {
+      h.update(fs.readFileSync(f));
+    } catch {
+      h.update('<missing>');
+    }
+  }
+  return h.digest('hex');
 }
 
 export class PluginsHost {
@@ -382,6 +409,8 @@ export class PluginsHost {
       const valid = v.manifest !== null;
       const isOn = registered && enabled.has(id);
       const hasHooks = Boolean(v.hooksFile);
+      const contentHash = valid ? pluginContentHash(dir, v.hooksFile) : '';
+      const approved = !this.opts.approvals || (valid && this.opts.approvals.get(id) === contentHash);
       return {
         id,
         dir,
@@ -395,7 +424,10 @@ export class PluginsHost {
         entrypoints: v.entrypoints,
         hasMcp: Boolean(v.manifest?.mcp),
         hasHooks,
-        hooksActive: Boolean(isOn && valid && hasHooks && mirror && fs.existsSync(path.join(mirror, MIRROR_PREFIX + id))),
+        hooksActive: Boolean(isOn && valid && approved && hasHooks && mirror && fs.existsSync(path.join(mirror, MIRROR_PREFIX + id))),
+        approved,
+        needsApproval: Boolean(isOn && valid && !approved),
+        contentHash,
         hasUi: Boolean(v.uiPath),
         ...(v.uiPath ? { uiPath: v.uiPath } : {}),
       };
@@ -404,7 +436,7 @@ export class PluginsHost {
 
   /** Plugins that are registered, enabled and pass validation. */
   public active(): PluginInfo[] {
-    return this.list().filter((p) => p.enabled && p.valid);
+    return this.list().filter((p) => p.enabled && p.valid && p.approved);
   }
 
   public snapshot(): PluginsSnapshot {
@@ -440,6 +472,8 @@ export class PluginsHost {
     if (on) enabled.add(id);
     else enabled.delete(id);
     this.writeEnabled(enabled);
+    if (on) this.opts.approvals?.set(id, info.contentHash);
+    else this.opts.approvals?.delete(id);
     return this.apply();
   }
 
@@ -465,7 +499,7 @@ export class PluginsHost {
     if (mirror) {
       const want = new Set<string>();
       for (const p of plugins) {
-        if (!(p.enabled && p.valid && p.hasHooks)) continue;
+        if (!(p.enabled && p.valid && p.approved && p.hasHooks)) continue;
         const dest = path.join(mirror, MIRROR_PREFIX + p.id);
         want.add(MIRROR_PREFIX + p.id);
         fs.rmSync(dest, { recursive: true, force: true });
