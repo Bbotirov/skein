@@ -18,6 +18,7 @@ import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
 import { TaskContextMenu } from './TaskContextMenu';
 import { GoalChip } from './GoalEditor';
+import { SessionBudgetChip } from './SessionBudgetChip';
 import { FileAccessChip } from './FileAccessChip';
 import { WorkspaceActions } from './WorkspaceActions';
 
@@ -187,6 +188,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           </span>
         )}
         <GoalChip taskId={task.id} />
+        <SessionBudgetChip task={task} />
         <FileAccessChip task={task} />
         <button
           type="button"

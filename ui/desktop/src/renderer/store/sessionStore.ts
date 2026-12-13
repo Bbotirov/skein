@@ -25,6 +25,13 @@ import {
 } from '../../shared/dnd';
 import { useAppStore } from './appStore';
 import { useGoalStore } from './goalStore';
+import { useBudgetStore } from './budgetStore';
+import i18n from '../i18n';
+import {
+  computeSessionBudgetUsage,
+  evaluateSessionBudget,
+  hasActiveBudgetLimits,
+} from '../../shared/sessionBudget';
 import { GOAL_CONTINUE_PROMPT } from '../../shared/goal';
 import {
   PLAN_APPROVED_PROMPT,
@@ -923,6 +930,19 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       return;
     }
 
+    const budget = useBudgetStore.getState().budgetsByTask[taskId];
+    if (budget && hasActiveBudgetLimits(budget) && trimmed !== '/compact') {
+      const budgetStatus = evaluateSessionBudget(
+        budget,
+        computeSessionBudgetUsage(task.messages, budget.startedAt),
+      );
+      if (budget.mode === 'hard' && budgetStatus.level === 'exceeded') {
+        useBudgetStore.getState().markNotified(taskId, 'exceeded');
+        useAppStore.getState().pushToast(i18n.t('s26.budget.hardBlockedToast'), 'error');
+        return;
+      }
+    }
+
     const inputPolicy = useSettingsStore.getState().settings.taskRuntime.inputWhileRunning;
     if (task.status === 'running') {
       if (inputPolicy === 'block') {
@@ -1229,6 +1249,34 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         }),
       };
     });
+
+    if (ev.type === 'done') {
+      const doneTask = get().tasks.find((x) => x.id === ev.sessionId);
+      const budget = useBudgetStore.getState().budgetsByTask[ev.sessionId];
+      if (doneTask && budget && hasActiveBudgetLimits(budget)) {
+        const status = evaluateSessionBudget(
+          budget,
+          computeSessionBudgetUsage(doneTask.messages, budget.startedAt),
+        );
+        const notified = useBudgetStore.getState().notifiedState[ev.sessionId];
+        if (status.level === 'exceeded' && !notified?.exceeded) {
+          useBudgetStore.getState().markNotified(ev.sessionId, 'exceeded');
+          useAppStore
+            .getState()
+            .pushToast(
+              i18n.t(
+                budget.mode === 'hard'
+                  ? 's26.budget.hardExceededToast'
+                  : 's26.budget.softExceededToast',
+              ),
+              budget.mode === 'hard' ? 'error' : 'info',
+            );
+        } else if (status.level === 'warn' && !notified?.warned) {
+          useBudgetStore.getState().markNotified(ev.sessionId, 'warn');
+          useAppStore.getState().pushToast(i18n.t('s26.budget.warn80Toast'), 'info');
+        }
+      }
+    }
 
     if (nextQueuedToRun) {
       const queued: { prompt: string; attachments?: MessageAttachment[] } = nextQueuedToRun;

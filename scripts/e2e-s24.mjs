@@ -3064,6 +3064,81 @@ async function scenarioS26E1E2TasksSnippets(ctx) {
   log('Scenario s26-e1-e2-tasks-snippets PASS');
 }
 
+// ---------- S26 F2.10 A3: Session budget (turns/time/tokens, 80% warning, soft/hard stop) ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S26_A3_TURN')) return false;
+  reply.text(`S26_A3_ACK:${userText.trim()}`);
+  return true;
+});
+
+async function scenarioS26A3Budget(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-a3-budget: 80% warn toast, 100% hard stop blocking, and clear unlock');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S26_A3_TURN 1', 'S26_A3_ACK:S26_A3_TURN 1');
+
+  const chip = page.locator('[data-testid="budget-chip"]');
+  await chip.waitFor({ state: 'visible', timeout: 5000 });
+
+  // Configure maxTurns = 5, mode = soft -> send turns 2, 3, 4 (turn 4 hits 80%)
+  await chip.click();
+  const pop = page.locator('[data-testid="budget-popover"]');
+  await pop.waitFor({ state: 'visible', timeout: 5000 });
+  await pop.locator('[data-testid="budget-max-turns"]').fill('5');
+  await pop.locator('[data-testid="budget-mode-soft"]').click();
+  await pop.locator('[data-testid="budget-save-btn"]').click();
+
+  await sendAndWait(page, 'S26_A3_TURN 2', 'S26_A3_ACK:S26_A3_TURN 2');
+  await sendAndWait(page, 'S26_A3_TURN 3', 'S26_A3_ACK:S26_A3_TURN 3');
+  await sendAndWait(page, 'S26_A3_TURN 4', 'S26_A3_ACK:S26_A3_TURN 4');
+
+  await poll(async () => (await chip.getAttribute('data-level')) === 'warn', {
+    timeoutMs: 8000,
+    label: 'budget chip shows 80% warn level',
+  });
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('80%'),
+    { timeoutMs: 8000, label: '80% warning toast shown' },
+  );
+
+  // Switch to maxTurns = 4, mode = hard -> chip shows 100% exceeded -> next turn is blocked
+  await chip.click();
+  await pop.waitFor({ state: 'visible', timeout: 5000 });
+  await pop.locator('[data-testid="budget-max-turns"]').fill('4');
+  await pop.locator('[data-testid="budget-mode-hard"]').click();
+  await pop.locator('[data-testid="budget-save-btn"]').click();
+
+  await poll(async () => (await chip.getAttribute('data-level')) === 'exceeded', {
+    timeoutMs: 5000,
+    label: 'budget chip shows exceeded level',
+  });
+
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.fill('S26_A3_TURN 5 BLOCKED');
+  await ta.press('Enter');
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('hard stop'),
+    { timeoutMs: 5000, label: 'hard stop blocked toast shown' },
+  );
+  await sleep(300);
+  const bodyAfterBlock = await page.locator('body').innerText();
+  assert.equal(bodyAfterBlock.includes('S26_A3_ACK:S26_A3_TURN 5 BLOCKED'), false, 'blocked turn did not execute');
+
+  await chip.click();
+  await pop.waitFor({ state: 'visible', timeout: 5000 });
+  const shotPath = await shot(page, 'S26-12-a3-budget.png');
+  ctx.shots.push(shotPath);
+
+  // Clear budget -> next send succeeds
+  await pop.locator('[data-testid="budget-clear-btn"]').click();
+  await poll(async () => (await chip.getAttribute('data-active')) === 'false', {
+    timeoutMs: 5000,
+    label: 'budget cleared cleanly',
+  });
+  await sendAndWait(page, 'S26_A3_TURN 6 UNLOCKED', 'S26_A3_ACK:S26_A3_TURN 6 UNLOCKED');
+  log('Scenario s26-a3-budget PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3141,6 +3216,7 @@ const SCENARIOS = [
   { id: 's26-h4-h5-subagent', run: scenarioS26H4H5Subagent },
   { id: 's26-h8-bg-pill', run: scenarioS26H8BgPill },
   { id: 's26-e1-e2-tasks-snippets', run: scenarioS26E1E2TasksSnippets },
+  { id: 's26-a3-budget', run: scenarioS26A3Budget },
 ];
 
 async function main() {
