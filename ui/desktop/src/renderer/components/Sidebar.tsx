@@ -8,6 +8,9 @@ import {
   MoreHorizontal,
   Pin,
   GitBranch,
+  CheckSquare,
+  Archive,
+  Trash2,
 } from 'lucide-react';
 import { hasWorkspaceDropTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
@@ -38,6 +41,8 @@ export const Sidebar: React.FC = () => {
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
   const renameTask = useSessionStore((s) => s.renameTask);
   const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
+  const archiveTask = useSessionStore((s) => s.archiveTask);
+  const deleteTask = useSessionStore((s) => s.deleteTask);
 
   const [menuState, setMenuState] = useState<{ task: TaskItem; left: number; top: number } | null>(null);
   const [wsMenu, setWsMenu] = useState<{ id: string; left: number; top: number } | null>(null);
@@ -50,6 +55,8 @@ export const Sidebar: React.FC = () => {
   const [renameText, setRenameText] = useState('');
   const [wsDragOver, setWsDragOver] = useState(false);
   const [taskFilter, setTaskFilterState] = useState<string>(() => readTaskFilter());
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const setTaskFilter = (value: string) => {
     setTaskFilterState(value);
     writeTaskFilter(value);
@@ -364,25 +371,157 @@ export const Sidebar: React.FC = () => {
           {/* Recent tasks */}
           <div style={{ padding: '4px 6px 6px', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
             <span>{t('nav.recentTasks')}</span>
-            {workspaces.length > 0 && (
-              <Select
-                variant="compact"
-                data-testid="sidebar-task-filter"
-                aria-label={t('s25.sidebar.filterLabel')}
-                value={effectiveFilter}
-                onChange={(e) => setTaskFilter(e.target.value)}
-                style={{ maxWidth: 140 }}
-              >
-                <option value={TASK_FILTER_ALL}>{t('s25.sidebar.allWorkspaces')}</option>
-                {workspaces.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-                <option value={TASK_FILTER_NONE}>{t('s25.sidebar.noWorkspace')}</option>
-              </Select>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              {workspaces.length > 0 && (
+                <Select
+                  variant="compact"
+                  data-testid="sidebar-task-filter"
+                  aria-label={t('s25.sidebar.filterLabel')}
+                  value={effectiveFilter}
+                  onChange={(e) => setTaskFilter(e.target.value)}
+                  style={{ maxWidth: 120 }}
+                >
+                  <option value={TASK_FILTER_ALL}>{t('s25.sidebar.allWorkspaces')}</option>
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                  <option value={TASK_FILTER_NONE}>{t('s25.sidebar.noWorkspace')}</option>
+                </Select>
+              )}
+              {visibleTasks.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="sidebar-bulk-toggle"
+                  title={t('s26.bulk.toggle')}
+                  aria-label={t('s26.bulk.toggle')}
+                  aria-pressed={bulkMode}
+                  onClick={() => {
+                    setBulkMode((prev) => {
+                      if (prev) setSelectedTaskIds([]);
+                      return !prev;
+                    });
+                  }}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 6,
+                    background: bulkMode ? 'var(--accent-dim)' : 'var(--bg-raised)',
+                    border: bulkMode ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    color: bulkMode ? 'var(--accent)' : 'var(--text-secondary)',
+                    flexShrink: 0,
+                  }}
+                >
+                  <CheckSquare size={12} />
+                </button>
+              )}
+            </div>
           </div>
+
+          {bulkMode && visibleTasks.length > 0 && (() => {
+            const visibleIdSet = new Set(visibleTasks.map((x) => x.id));
+            const effectiveSelected = selectedTaskIds.filter((id) => visibleIdSet.has(id));
+            const count = effectiveSelected.length;
+            return (
+              <div
+                data-testid="sidebar-bulk-bar"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 4,
+                  margin: '0 4px 6px',
+                  padding: '4px 6px',
+                  borderRadius: 7,
+                  background: 'var(--bg-raised)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 11,
+                }}
+              >
+                <span data-testid="sidebar-bulk-count" style={{ color: 'var(--text-secondary)', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                  {t('s26.bulk.selectedCount', { count })}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                  <button
+                    type="button"
+                    data-testid="sidebar-bulk-select-all"
+                    className="btn-outline"
+                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    onClick={() => setSelectedTaskIds(visibleTasks.map((x) => x.id))}
+                  >
+                    {t('s26.bulk.selectAll')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-bulk-archive"
+                    className="btn-outline"
+                    disabled={count === 0}
+                    title={t('s26.bulk.archive')}
+                    aria-label={t('s26.bulk.archive')}
+                    style={{ height: 22, padding: '0 6px', fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                    onClick={() => {
+                      if (count === 0) return;
+                      for (const id of effectiveSelected) archiveTask(id);
+                      setSelectedTaskIds([]);
+                      setBulkMode(false);
+                      pushToast(t('s26.bulk.archivedToast', { count }), 'success');
+                    }}
+                  >
+                    <Archive size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-bulk-delete"
+                    className="btn-outline"
+                    disabled={count === 0}
+                    title={t('s26.bulk.delete')}
+                    aria-label={t('s26.bulk.delete')}
+                    style={{
+                      height: 22,
+                      padding: '0 6px',
+                      fontSize: 10.5,
+                      color: count > 0 ? 'var(--danger)' : undefined,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                    }}
+                    onClick={async () => {
+                      if (count === 0) return;
+                      const ok = await confirmDialog({
+                        title: t('s26.bulk.confirmDeleteTitle'),
+                        body: t('s26.bulk.confirmDeleteBody', { count }),
+                        confirmLabel: t('s24.confirm.deleteTaskAction'),
+                        danger: true,
+                        testId: 'confirm-bulk-delete-tasks',
+                      });
+                      if (!ok) return;
+                      for (const id of effectiveSelected) deleteTask(id);
+                      setSelectedTaskIds([]);
+                      setBulkMode(false);
+                      pushToast(t('s26.bulk.deletedToast', { count }), 'success');
+                    }}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="sidebar-bulk-clear"
+                    className="btn-outline"
+                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    onClick={() => {
+                      setSelectedTaskIds([]);
+                      setBulkMode(false);
+                    }}
+                  >
+                    {t('s26.bulk.clear')}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {visibleTasks.length === 0 ? (
             <div style={{ padding: '4px 6px', fontSize: 12, color: 'var(--text-faint)' }} data-testid="sidebar-tasks-empty">
@@ -406,6 +545,12 @@ export const Sidebar: React.FC = () => {
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       if (isRenaming) return;
+                      if (bulkMode) {
+                        setSelectedTaskIds((prev) =>
+                          prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id],
+                        );
+                        return;
+                      }
                       openTask(task.id);
                     }}
                     onKeyDown={(e) => {
@@ -444,6 +589,21 @@ export const Sidebar: React.FC = () => {
                     ) : (
                       <>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          {bulkMode && (
+                            <input
+                              type="checkbox"
+                              data-testid={`sidebar-bulk-check-${task.id}`}
+                              checked={selectedTaskIds.includes(task.id)}
+                              aria-label={task.title}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => {
+                                setSelectedTaskIds((prev) =>
+                                  prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id],
+                                );
+                              }}
+                              style={{ accentColor: 'var(--accent)', cursor: 'pointer', flexShrink: 0 }}
+                            />
+                          )}
                           {task.pinned && <Pin size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
                           {task.isBranch && (
                             <span

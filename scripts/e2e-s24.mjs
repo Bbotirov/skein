@@ -2965,6 +2965,105 @@ async function scenarioS26H8BgPill(ctx) {
   log('Scenario s26-h8-bg-pill PASS');
 }
 
+// ---------- S26 F2.9 E1/E2: prompt snippets, duplicate task, bulk actions ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S26_E1_DUP_SOURCE')) return false;
+  reply.text('S26_E1_DUP_ACK');
+  return true;
+});
+
+async function scenarioS26E1E2TasksSnippets(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-e1-e2-tasks-snippets: prompt snippets CRUD, duplicate task, bulk archive & delete');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S26_E1_DUP_SOURCE', 'S26_E1_DUP_ACK');
+  const activeSrcRow = page.locator('[data-testid^="sidebar-task-"][role="button"][data-active="true"]').first();
+  await activeSrcRow.waitFor({ state: 'visible', timeout: 8000 });
+  const sourceTestId = await activeSrcRow.getAttribute('data-testid');
+  const sourceId = sourceTestId.replace('sidebar-task-', '');
+
+  // 1. Prompt snippets in Composer + menu
+  await page.locator('[data-testid="composer-plus-btn"]').click();
+  await page.locator('[data-testid="composer-plus-snippets"]').click();
+  const submenu = page.locator('[data-testid="composer-snippets-submenu"]');
+  await submenu.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await submenu.locator('[data-testid="snippet-item"]').count()) >= 4, 'starter snippets visible');
+
+  await submenu.locator('[data-testid="snippet-add-btn"]').click();
+  await submenu.locator('[data-testid="snippet-title-input"]').fill('S26 Snip Test');
+  await submenu.locator('[data-testid="snippet-body-input"]').fill('Inserted snippet payload ');
+  await submenu.locator('[data-testid="snippet-save-btn"]').click();
+
+  await submenu.locator('[data-testid="composer-snippet-search"]').fill('S26 Snip Test');
+  const customItem = submenu.locator('[data-testid="snippet-item"]', { hasText: 'S26 Snip Test' });
+  await customItem.waitFor({ state: 'visible', timeout: 5000 });
+  await customItem.click();
+  const composerTa = page.locator('[data-testid="composer-drop-zone"] textarea');
+  const textareaVal = await composerTa.inputValue();
+  assert.ok(textareaVal.includes('Inserted snippet payload'), 'custom snippet inserted into composer');
+  await composerTa.fill('');
+
+  // Re-open & delete custom snippet
+  await page.locator('[data-testid="composer-plus-btn"]').click();
+  await page.locator('[data-testid="composer-plus-snippets"]').click();
+  await submenu.waitFor({ state: 'visible', timeout: 5000 });
+  await submenu.locator('[data-testid="snippet-delete-btn"]').first().click();
+  await poll(
+    async () => (await submenu.locator('[data-testid="snippet-item"]', { hasText: 'S26 Snip Test' }).count()) === 0,
+    { timeoutMs: 5000, label: 'custom snippet deleted' },
+  );
+  await page.keyboard.press('Escape');
+
+  // 2. Duplicate task via task context menu
+  const beforeCount = await page.locator('[data-testid^="sidebar-task-"][role="button"]').count();
+  const srcRow = page.locator(`[data-testid="sidebar-task-${sourceId}"]`);
+  await srcRow.scrollIntoViewIfNeeded();
+  await srcRow.hover();
+  await srcRow.locator('.task-row-more').click({ force: true });
+  await page.locator('[data-testid="task-context-duplicate"]').click();
+  await poll(
+    async () => (await page.locator('[data-testid^="sidebar-task-"][role="button"]').count()) >= beforeCount + 1,
+    { timeoutMs: 10000, label: 'duplicate task added to sidebar' },
+  );
+  const dupRow = page.locator('[data-testid^="sidebar-task-"][role="button"]', { hasText: '(copy)' }).first();
+  await dupRow.waitFor({ state: 'visible', timeout: 8000 });
+  const dupTestId = await dupRow.getAttribute('data-testid');
+  const dupId = dupTestId.replace('sidebar-task-', '');
+
+  // 3. Bulk select + archive duplicated task
+  await page.locator('[data-testid="sidebar-bulk-toggle"]').click();
+  await page.locator('[data-testid="sidebar-bulk-bar"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator(`[data-testid="sidebar-bulk-check-${dupId}"]`).check();
+  assert.ok(
+    (await page.locator('[data-testid="sidebar-bulk-count"]').innerText()).includes('1'),
+    'bulk bar shows 1 selected',
+  );
+  const shotPath = await shot(page, 'S26-11-e1-e2-tasks-snippets.png');
+  ctx.shots.push(shotPath);
+
+  await page.locator('[data-testid="sidebar-bulk-archive"]').click();
+  await poll(
+    async () => (await page.locator(`[data-testid="sidebar-task-${dupId}"]`).count()) === 0,
+    { timeoutMs: 5000, label: 'bulk archive removes selected task from active list' },
+  );
+
+  // 4. Bulk select + permanent delete on a disposable task
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S26_E1_DUP_SOURCE', 'S26_E1_DUP_ACK');
+  const tempRow = page.locator('[data-testid^="sidebar-task-"][role="button"][data-active="true"]').first();
+  await tempRow.waitFor({ state: 'visible', timeout: 8000 });
+  const tempId = (await tempRow.getAttribute('data-testid')).replace('sidebar-task-', '');
+  await page.locator('[data-testid="sidebar-bulk-toggle"]').click();
+  await page.locator(`[data-testid="sidebar-bulk-check-${tempId}"]`).check();
+  await page.locator('[data-testid="sidebar-bulk-delete"]').click();
+  await page.locator('[data-testid="confirm-bulk-delete-tasks"] [data-testid="confirm-ok"]').click();
+  await poll(
+    async () => (await page.locator(`[data-testid="sidebar-task-${tempId}"]`).count()) === 0,
+    { timeoutMs: 8000, label: 'bulk delete removes temporary task permanently' },
+  );
+  log('Scenario s26-e1-e2-tasks-snippets PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3041,6 +3140,7 @@ const SCENARIOS = [
   { id: 's26-d1-memory-source', run: scenarioS26D1MemorySource },
   { id: 's26-h4-h5-subagent', run: scenarioS26H4H5Subagent },
   { id: 's26-h8-bg-pill', run: scenarioS26H8BgPill },
+  { id: 's26-e1-e2-tasks-snippets', run: scenarioS26E1E2TasksSnippets },
 ];
 
 async function main() {

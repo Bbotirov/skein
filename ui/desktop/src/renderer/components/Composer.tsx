@@ -30,7 +30,16 @@ import {
   FolderPlus,
   FolderLock,
   Presentation,
+  Bookmark,
+  Trash2,
 } from 'lucide-react';
+import {
+  deleteCustomSnippet,
+  filterPromptSnippets,
+  loadPromptSnippets,
+  saveCustomSnippet,
+  type PromptSnippet,
+} from '../../shared/promptSnippets';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import type { LocalSubagentProfile } from '../../shared/subagents';
@@ -128,10 +137,15 @@ export const Composer: React.FC<ComposerProps> = ({
     else composerDrafts.delete(key);
   }, [text]);
   const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
-  const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | null>(null);
+  const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | 'snippets' | null>(null);
   const [historyFilter, setHistoryFilter] = useState('');
   const [skillFilter, setSkillFilter] = useState('');
   const [skillIndex, setSkillIndex] = useState(0);
+  const [snippets, setSnippets] = useState<PromptSnippet[]>(() => loadPromptSnippets());
+  const [snippetFilter, setSnippetFilter] = useState('');
+  const [showNewSnippetForm, setShowNewSnippetForm] = useState(false);
+  const [newSnippetTitle, setNewSnippetTitle] = useState('');
+  const [newSnippetBody, setNewSnippetBody] = useState('');
   const [isDragOver, setIsDragOver] = useState(false);
   const [draggingAttId, setDraggingAttId] = useState<string | null>(null);
   const [dragOverAttId, setDragOverAttId] = useState<string | null>(null);
@@ -1264,6 +1278,29 @@ export const Composer: React.FC<ComposerProps> = ({
             </span>
             <ChevronRight size={14} />
           </button>
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="composer-plus-snippets"
+            onMouseEnter={() => {
+              setSnippets(loadPromptSnippets());
+              setSnippetFilter('');
+              setShowNewSnippetForm(false);
+              setPlusSubmenu('snippets');
+            }}
+            onClick={() => {
+              setSnippets(loadPromptSnippets());
+              setSnippetFilter('');
+              setShowNewSnippetForm(false);
+              setPlusSubmenu('snippets');
+            }}
+          >
+            <span className="menu-item-left">
+              <Bookmark size={14} />
+              <span>{t('s26.snippets.menuTitle')}</span>
+            </span>
+            <ChevronRight size={14} />
+          </button>
 
           {plusSubmenu === 'history' && (
             <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 280 }}>
@@ -1446,6 +1483,181 @@ export const Composer: React.FC<ComposerProps> = ({
                 >
                   <span>{t('composer.manageSkills')}</span>
                 </button>
+              </div>
+            );
+          })()}
+
+          {plusSubmenu === 'snippets' && (() => {
+            const visibleSnippets = filterPromptSnippets(snippets, snippetFilter);
+            const insertSnippet = (snippet: PromptSnippet) => {
+              setText((prev) => {
+                if (!prev.trim()) return snippet.body;
+                const sep = prev.endsWith('\n') || prev.endsWith(' ') ? '' : '\n';
+                return `${prev}${sep}${snippet.body}`;
+              });
+              setOpenMenu(null);
+              setPlusSubmenu(null);
+              requestAnimationFrame(() => textareaRef.current?.focus());
+            };
+            const handleSaveSnippet = () => {
+              try {
+                const updated = saveCustomSnippet({ title: newSnippetTitle, body: newSnippetBody });
+                setSnippets(updated);
+                setNewSnippetTitle('');
+                setNewSnippetBody('');
+                setShowNewSnippetForm(false);
+                pushToast(t('s26.snippets.savedToast'), 'success');
+              } catch {
+                pushToast(t('s26.snippets.invalidToast'), 'error');
+              }
+            };
+            return (
+              <div
+                className="menu-popup"
+                data-testid="composer-snippets-submenu"
+                style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 292 }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                  <input
+                    autoFocus
+                    data-testid="composer-snippet-search"
+                    className="qv-input"
+                    style={{ flex: 1, minWidth: 0 }}
+                    placeholder={t('s26.snippets.searchPlaceholder')}
+                    value={snippetFilter}
+                    onChange={(e) => setSnippetFilter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setOpenMenu(null);
+                        setPlusSubmenu(null);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="snippet-add-btn"
+                    className="btn-outline"
+                    style={{ height: 28, padding: '0 8px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
+                    title={t('s26.snippets.addButton')}
+                    onClick={() => {
+                      if (!showNewSnippetForm && !newSnippetBody.trim() && text.trim()) {
+                        setNewSnippetBody(text);
+                      }
+                      setShowNewSnippetForm((v) => !v);
+                    }}
+                  >
+                    <Plus size={12} />
+                    <span>{t('common.create')}</span>
+                  </button>
+                </div>
+
+                {showNewSnippetForm && (
+                  <div
+                    data-testid="snippet-form"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      padding: 8,
+                      marginBottom: 6,
+                      borderRadius: 8,
+                      background: 'var(--bg-raised)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <input
+                      data-testid="snippet-title-input"
+                      className="qv-input"
+                      placeholder={t('s26.snippets.titlePlaceholder')}
+                      value={newSnippetTitle}
+                      onChange={(e) => setNewSnippetTitle(e.target.value)}
+                    />
+                    <textarea
+                      data-testid="snippet-body-input"
+                      className="qv-input"
+                      rows={3}
+                      style={{ height: 'auto', minHeight: 56, padding: '6px 8px', resize: 'vertical' }}
+                      placeholder={t('s26.snippets.bodyPlaceholder')}
+                      value={newSnippetBody}
+                      onChange={(e) => setNewSnippetBody(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+                        onClick={() => setShowNewSnippetForm(false)}
+                      >
+                        {t('common.cancel')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="snippet-save-btn"
+                        className="btn-primary"
+                        style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
+                        onClick={handleSaveSnippet}
+                      >
+                        {t('common.save')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {visibleSnippets.length === 0 ? (
+                  <div
+                    data-testid="snippet-empty"
+                    style={{ padding: '8px 10px', fontSize: 12, color: 'var(--text-faint)' }}
+                  >
+                    {t('s26.snippets.empty')}
+                  </div>
+                ) : (
+                  <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {visibleSnippets.map((snippet) => (
+                      <div
+                        key={snippet.id}
+                        style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+                      >
+                        <button
+                          type="button"
+                          data-testid="snippet-item"
+                          data-snippet-id={snippet.id}
+                          className="menu-item"
+                          style={{ flex: 1, minWidth: 0 }}
+                          title={snippet.body}
+                          onClick={() => insertSnippet(snippet)}
+                        >
+                          <span className="menu-item-left" style={{ minWidth: 0 }}>
+                            <Bookmark size={13} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {snippet.title}
+                            </span>
+                          </span>
+                          {snippet.builtIn && (
+                            <span className="menu-shortcut">{t('s26.snippets.builtInBadge')}</span>
+                          )}
+                        </button>
+                        {!snippet.builtIn && (
+                          <button
+                            type="button"
+                            data-testid="snippet-delete-btn"
+                            className="icon-btn"
+                            aria-label={t('common.delete')}
+                            title={t('common.delete')}
+                            style={{ width: 24, height: 24, flexShrink: 0, color: 'var(--text-muted)' }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSnippets(deleteCustomSnippet(snippet.id));
+                              pushToast(t('s26.snippets.deletedToast'), 'info');
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })()}

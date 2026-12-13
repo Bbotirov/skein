@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   ChevronRight,
   Copy,
+  Files,
   Download,
   Archive,
   Trash2,
@@ -44,6 +45,8 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const togglePinTask = useSessionStore((s) => s.togglePinTask);
   const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
   const forkTask = useSessionStore((s) => s.forkTask);
+  const createTask = useSessionStore((s) => s.createTask);
+  const renameTask = useSessionStore((s) => s.renameTask);
   const contextActions = useTaskContextActions(task.id);
   const exportTask = useSessionStore((s) => s.exportTask);
   const archiveTask = useSessionStore((s) => s.archiveTask);
@@ -144,6 +147,40 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
         <span className="menu-item-left">
           <GitBranch size={14} />
           <span>{t('taskMenu.forkSession')}</span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        className="menu-item"
+        data-testid="task-context-duplicate"
+        onClick={async () => {
+          const dupTitle = `${task.title} (${t('taskMenu.copySuffix')})`;
+          try {
+            const dupId = await forkTask(task.id);
+            if (dupId) {
+              renameTask(dupId, dupTitle);
+              navigate('chat', { taskId: dupId });
+              pushToast(t('taskMenu.duplicatedNotice'), 'success');
+              onClose();
+              return;
+            }
+          } catch {
+            // Fallback to creating a sibling blank task with the same workspace/cwd when session fork is unavailable
+          }
+          try {
+            const created = await createTask(dupTitle, { cwd: task.cwd });
+            navigate('chat', { taskId: created.id });
+            pushToast(t('taskMenu.duplicatedNotice'), 'success');
+          } catch (err) {
+            pushToast(err instanceof Error ? err.message : String(err), 'error');
+          }
+          onClose();
+        }}
+      >
+        <span className="menu-item-left">
+          <Files size={14} />
+          <span>{t('taskMenu.duplicate')}</span>
         </span>
       </button>
 
