@@ -21,6 +21,8 @@ export type AutomationRunner = (
   automation: AutomationRecord,
   trigger: AutomationRunLog['trigger'],
   onSession: (sessionId: string) => void,
+  /** S25: aborted on timeout or cancel; the runner must cancel its goose turn. */
+  signal: AbortSignal,
 ) => Promise<AutomationRunResult>;
 
 export interface KeepAwakeController {
@@ -48,6 +50,13 @@ interface PersistedState {
 const HISTORY_LIMIT = 200;
 const DEFAULT_RUN_TIMEOUT_MS = 30 * 60 * 1000;
 
+/** A one-off automation that was due while the app was closed and never ran for that time. */
+function missedOnce(a: AutomationRecord): boolean {
+  if (!a.runAt) return false;
+  const due = new Date(a.runAt).getTime();
+  return !a.lastRunAt || new Date(a.lastRunAt).getTime() < due;
+}
+
 function scheduleLabel(rec: Pick<AutomationRecord, 'scheduleType' | 'cronExpr' | 'runAt'>): string {
   if (rec.scheduleType === 'once') {
     return rec.runAt ? `Once at ${new Date(rec.runAt).toLocaleString()}` : 'Once';
@@ -61,6 +70,7 @@ export class AutomationsHost {
   private state: PersistedState;
   private timer: NodeJS.Timeout | null = null;
   private running = new Set<string>();
+  private controllers = new Map<string, AbortController>();
 
   constructor(opts: AutomationsHostOptions) {
     this.opts = opts;
@@ -97,6 +107,11 @@ export class AutomationsHost {
     for (const a of state.automations) {
       if (a.lastStatus === 'running') a.lastStatus = 'error';
       a.nextRunAt = this.computeNextRun(a);
+      // S25 reliability: a one-off run whose time passed while the app was closed runs on the next tick.
+      if (a.enabled && a.scheduleType === 'once' && a.runAt && !a.nextRunAt && missedOnce(a)) {
+        a.nextRunAt = nowIso;
+        a.catchUp = true;
+      }
     }
     return state;
   }
@@ -246,6 +261,14 @@ export class AutomationsHost {
     return this.running.has(id);
   }
 
+  /** S25: cancels a running automation; its goose turn is cancelled by the runner. */
+  public cancel(id: string): boolean {
+    const c = this.controllers.get(id);
+    if (!c) return false;
+    c.abort(new Error('Run cancelled by the user'));
+    return true;
+  }
+
   public async runNow(id: string): Promise<{ ok: boolean; sessionId?: string; error?: string }> {
     const auto = this.state.automations.find((a) => a.id === id);
     if (!auto) return { ok: false, error: 'Automation not found' };
@@ -278,21 +301,34 @@ export class AutomationsHost {
     this.changed();
 
     this.running.add(auto.id);
+    if (auto.catchUp) {
+      log.catchUp = true;
+      delete auto.catchUp;
+    }
 
     const timeoutMs = this.opts.runTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
     let timeoutHandle: NodeJS.Timeout | null = null;
+    const controller = new AbortController();
+    this.controllers.set(auto.id, controller);
     try {
       const result = await Promise.race([
-        this.opts.runner(auto, trigger, (sessionId) => {
-          log.sessionId = sessionId;
-          if (auto.taskOutput === 'merged') auto.mergedSessionId = sessionId;
-          this.changed();
-        }),
+        this.opts.runner(
+          auto,
+          trigger,
+          (sessionId) => {
+            log.sessionId = sessionId;
+            if (auto.taskOutput === 'merged') auto.mergedSessionId = sessionId;
+            this.changed();
+          },
+          controller.signal,
+        ),
         new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(
-            () => reject(new Error(`Run timed out after ${Math.round(timeoutMs / 1000)}s`)),
-            timeoutMs,
-          );
+          timeoutHandle = setTimeout(() => {
+            const err = new Error(`Run timed out after ${Math.round(timeoutMs / 1000)}s`);
+            controller.abort(err);
+            reject(err);
+          }, timeoutMs);
+          controller.signal.addEventListener('abort', () => reject(controller.signal.reason ?? new Error('Run cancelled')), { once: true });
         }),
       ]);
       log.sessionId = result.sessionId;
@@ -308,6 +344,7 @@ export class AutomationsHost {
       auto.lastError = log.error;
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
+      this.controllers.delete(auto.id);
       const finished = this.now();
       log.finishedAt = finished.toISOString();
       log.durationMs = finished.getTime() - started.getTime();

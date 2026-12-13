@@ -6,6 +6,7 @@ import type {
   TranscriptMessage,
 } from '../../shared/chat';
 import { contextPercentFromUsage } from '../../shared/chat';
+import { isCoveredByReplay, type ActiveRunReplay, type SeqStreamEvent } from '../../shared/runReplay';
 import { contextWindowForModel } from '../../shared/models';
 import type { SessionSummary } from '../../shared/session';
 import type {
@@ -162,6 +163,10 @@ interface SessionState {
   clearTask: (taskId: string) => Promise<TaskItem>;
   exportTask: (taskId: string, format?: 'json' | 'markdown') => Promise<{ saved: boolean; path: string | null }>;
   applyStreamEvent: (ev: StreamEvent) => void;
+  /** S25: after a renderer reload, rebuilds turns still running in the bridge from their recorded events. */
+  resyncActiveRuns: () => Promise<void>;
+  /** S25: drops the prompts waiting for the running turn. */
+  clearQueue: (taskId: string) => void;
   seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
   renameTask: (taskId: string, title: string) => void;
   /** S18-E: switch the task between "Workspace only" and "All files". */
@@ -228,6 +233,49 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     loaded: false,
     queuedPrompts: [],
   };
+}
+
+const RELOAD_TRANSCRIPTS_KEY = 'skein.reloadTranscripts';
+
+/** S25: transcripts of running tasks survive a renderer reload in sessionStorage (one window, one reload). */
+function readReloadTranscript(taskId: string): TranscriptMessage[] | null {
+  try {
+    const all = JSON.parse(window.sessionStorage.getItem(RELOAD_TRANSCRIPTS_KEY) ?? '{}') as Record<string, TranscriptMessage[]>;
+    return Array.isArray(all[taskId]) ? all[taskId] : null;
+  } catch {
+    return null;
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('beforeunload', () => {
+    try {
+      const running = useSessionStore.getState().tasks.filter((t) => t.status === 'running' && t.loaded);
+      const keep: Record<string, TranscriptMessage[]> = {};
+      for (const t of running) keep[t.id] = t.messages;
+      if (running.length > 0) window.sessionStorage.setItem(RELOAD_TRANSCRIPTS_KEY, JSON.stringify(keep));
+      else window.sessionStorage.removeItem(RELOAD_TRANSCRIPTS_KEY);
+    } catch {
+      // storage full or unavailable: the resync still restores the running turn itself
+    }
+  });
+}
+
+/** S25: live events with a replay seq wait here while a resync is running. */
+let resyncBuffer: SeqStreamEvent[] | null = null;
+/** S25: runId → last replay seq already shown, for events that arrive after the resync. */
+const resyncedRuns = new Map<string, number>();
+
+/**
+ * S25: the running turn as the bridge recorded it. Goose's session/load replay may hold a partial copy
+ * of the same turn after the last user message; it is replaced by the recorded events.
+ */
+export function rebuildRunningTurn(messages: TranscriptMessage[], run: ActiveRunReplay): TranscriptMessage[] {
+  let lastUser = messages.length - 1;
+  while (lastUser >= 0 && messages[lastUser].role !== 'user') lastUser--;
+  let next = messages.slice(0, lastUser + 1).filter((m) => m.id !== run.messageId);
+  for (const ev of run.events) next = reduceStreamEventOnMessages(next, ev);
+  return next;
 }
 
 export function reduceStreamEventOnMessages(
@@ -553,6 +601,30 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (targetId) {
       await get().loadTask(targetId);
     }
+    await get().resyncActiveRuns();
+  },
+
+  resyncActiveRuns: async () => {
+    if (typeof window === 'undefined' || !window.qoder?.chat?.activeRuns) return;
+    resyncBuffer = [];
+    let runs: ActiveRunReplay[] = [];
+    try {
+      runs = await window.qoder.chat.activeRuns();
+      for (const run of runs) {
+        const task = get().tasks.find((t) => t.id === run.sessionId);
+        if (task && !task.loaded && task.status !== 'running') await get().loadTask(run.sessionId).catch(() => undefined);
+        set((s) => ({
+          tasks: s.tasks.map((t) =>
+            t.id === run.sessionId ? { ...t, status: 'running', messages: rebuildRunningTurn(t.messages, run) } : t,
+          ),
+        }));
+      }
+    } finally {
+      for (const run of runs) resyncedRuns.set(run.runId, run.lastSeq);
+      const buffered = resyncBuffer ?? [];
+      resyncBuffer = null;
+      for (const ev of buffered) if (!isCoveredByReplay(ev, runs)) get().applyStreamEvent(ev);
+    }
   },
 
   refreshDailyCounts: async () => {
@@ -610,6 +682,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       throw err;
     }
     if (!detail) return;
+    if (detail.liveTurn) {
+      // S25: the bridge skips session/load during a live turn; the transcript kept across the reload wins.
+      const kept = readReloadTranscript(taskId);
+      if (kept && kept.length >= detail.messages.length) detail = { ...detail, messages: kept };
+    }
     const isStillActive = get().activeTaskId === taskId;
     set((s) => ({
       ...(isStillActive
@@ -843,12 +920,33 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       history,
     };
 
-    if (typeof window !== 'undefined' && window.qoder?.sessions) {
-      await window.qoder.sessions.send(req);
-    } else if (typeof window !== 'undefined' && window.qoder?.chat) {
-      await window.qoder.chat.send(req);
+    try {
+      if (typeof window !== 'undefined' && window.qoder?.sessions) {
+        await window.qoder.sessions.send(req);
+      } else if (typeof window !== 'undefined' && window.qoder?.chat) {
+        await window.qoder.chat.send(req);
+      }
+    } catch (err) {
+      // S25: the bridge still runs a turn of this task (another window, a reload, a goal auto-turn):
+      // the prompt goes to the queue instead of a second ACP prompt.
+      if (!String(err instanceof Error ? err.message : err).includes('TURN_ACTIVE')) throw err;
+      set((s) => ({
+        tasks: s.tasks.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                status: 'running',
+                messages: t.messages.filter((m) => m.id !== userMsg.id),
+                queuedPrompts: [...t.queuedPrompts, { prompt: trimmed, attachments }],
+              }
+            : t,
+        ),
+      }));
     }
   },
+
+  clearQueue: (taskId) =>
+    set((s) => ({ tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, queuedPrompts: [] } : t)) })),
 
   stopTask: (taskId) => {
     useGoalStore.getState().stopLoop(taskId);
@@ -896,6 +994,17 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   applyStreamEvent: (ev) => {
+    if (resyncBuffer && typeof (ev as SeqStreamEvent).seq === 'number') {
+      resyncBuffer.push(ev);
+      return;
+    }
+    // S25: an event still in a frame batch when the resync finished may already be in the replay
+    if ('runId' in ev && resyncedRuns.size > 0) {
+      const covered = resyncedRuns.get(ev.runId);
+      const seq = (ev as SeqStreamEvent).seq;
+      if (covered !== undefined && typeof seq === 'number' && seq <= covered) return;
+      if (ev.type === 'done' || ev.type === 'error' || ev.type === 'aborted') resyncedRuns.delete(ev.runId);
+    }
     if (ev.type === 'session_title') {
       set((s) => ({
         tasks: s.tasks.map((t) => (t.id === ev.sessionId ? { ...t, title: ev.title } : t)),
@@ -1007,14 +1116,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
                 void window.qoder.sessions.setUnread(ev.sessionId, true);
               }
             }
-            if (t.queuedPrompts.length > 0) {
-              nextQueuedToRun = t.queuedPrompts[0];
-              nextQueue = t.queuedPrompts.slice(1);
-            }
           } else if (ev.type === 'aborted') {
             nextStatus = 'idle';
           } else if (ev.type === 'error') {
             nextStatus = 'failed';
+          }
+          // S25 reliability: the queue drains on every terminal event; Stop clears it on purpose (stopTask).
+          if (clearPending && t.queuedPrompts.length > 0) {
+            nextQueuedToRun = t.queuedPrompts[0];
+            nextQueue = t.queuedPrompts.slice(1);
           }
 
           return {

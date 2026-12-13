@@ -81,6 +81,9 @@ export interface ComposerProps {
   onClear?: () => void;
   /** Unsent text is kept per key (the task id) across task switches. */
   draftKey?: string;
+  /** S25: prompts waiting for the running turn (Input while running: Queue). */
+  queuedCount?: number;
+  onClearQueue?: () => void;
 }
 
 const composerDrafts = new Map<string, string>();
@@ -95,6 +98,8 @@ export const Composer: React.FC<ComposerProps> = ({
   onCompact,
   onClear,
   draftKey,
+  queuedCount = 0,
+  onClearQueue,
 }) => {
   const { t } = useTranslation();
   const [text, setText] = useState(() => (draftKey && composerDrafts.get(draftKey)) || '');
@@ -337,9 +342,12 @@ export const Composer: React.FC<ComposerProps> = ({
     };
   }, []);
 
-  const handleSubmit = () => {
-    if (isStreaming) {
-      onStop?.();
+  const handleSubmit = (fromKeyboard = false) => {
+    // S25: while a turn runs, a non-empty prompt goes through Input-while-running (queue by default);
+    // Enter on an empty composer never stops the turn, only the Stop button does.
+    const hasInput = text.trim().length > 0 || chips.length > 0 || pendingAttachments.length > 0;
+    if (isStreaming && !hasInput) {
+      if (!fromKeyboard) onStop?.();
       return;
     }
     if (!hasModel) {
@@ -731,7 +739,7 @@ export const Composer: React.FC<ComposerProps> = ({
             }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              handleSubmit();
+              handleSubmit(true);
             }
           }}
           rows={2}
@@ -926,7 +934,7 @@ export const Composer: React.FC<ComposerProps> = ({
               aria-label={isStreaming ? t('transcript.stop') : 'Send'}
               title={!isStreaming && !hasModel ? t('composer.noModel') : undefined}
               disabled={!isStreaming && (!hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0))}
-              onClick={handleSubmit}
+              onClick={() => handleSubmit()}
               style={{
                 width: 30,
                 height: 30,
@@ -988,6 +996,16 @@ export const Composer: React.FC<ComposerProps> = ({
           </span>
         )}
 
+        {mode === 'chat' && queuedCount > 0 && (
+          <span data-testid="composer-queue" role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', marginRight: 12 }}>
+            {t('s25.composer.queued', { count: queuedCount })}
+            {onClearQueue && (
+              <button type="button" data-testid="composer-queue-clear" onClick={onClearQueue} style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                {t('s25.composer.clearQueue')}
+              </button>
+            )}
+          </span>
+        )}
         {mode === 'chat' && (
           <ContextMeter
             percent={contextPercent}

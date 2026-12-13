@@ -17,7 +17,7 @@ import type { TaskGoal } from './shared/goal';
 import type { TaskRecap } from './shared/recap';
 import type { StreamEvent } from './shared/chat';
 import type { TerminalDataEvent, TerminalExitEvent } from './shared/workspaceTools';
-import type { AppShotPayload, ComputerUseBannerState } from './shared/computerUse';
+import type { ComputerUseBannerState } from './shared/computerUse';
 import type { McpServerStatus } from './shared/mcp';
 import type { DesktopPetState, PetPointerSample } from './shared/pet';
 import type { AppSettings, ModelOverride } from './shared/settings';
@@ -442,6 +442,7 @@ const qoderAPI: QoderApi = {
   chat: {
     send: (req) => ipcRenderer.invoke(IPC_CHANNELS.CHAT_SEND, req),
     stop: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHAT_STOP, sessionId),
+    activeRuns: () => ipcRenderer.invoke(IPC_CHANNELS.CHAT_ACTIVE_RUNS),
     onStreamEvent: (cb) => subscribeQoder<StreamEvent>(IPC_CHANNELS.CHAT_STREAM_EVENT, cb),
   },
   models: {
@@ -577,7 +578,6 @@ const qoderAPI: QoderApi = {
     ping: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_PING),
     listApps: (includeAll?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_LIST_APPS, includeAll),
     captureAppShot: (opts) => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, opts),
-    onAppShotCaptured: (cb) => subscribeQoder<AppShotPayload>(IPC_CHANNELS.COMPUTER_USE_APPSHOT_CAPTURED, cb),
     getBannerState: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_BANNER_STATE),
     cancelActive: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CANCEL_ACTIVE),
     onBannerStateChanged: (cb) =>
@@ -599,6 +599,7 @@ const qoderAPI: QoderApi = {
   },
   checkpoints: {
     list: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_LIST, sessionId),
+    status: () => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_STATUS),
     create: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_CREATE, sessionId),
     restore: (sessionId, checkpointId) =>
       ipcRenderer.invoke(IPC_CHANNELS.CHECKPOINTS_RESTORE, sessionId, checkpointId),

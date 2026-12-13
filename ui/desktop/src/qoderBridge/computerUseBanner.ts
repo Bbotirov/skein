@@ -3,7 +3,7 @@ import path from 'node:path';
 import { BrowserWindow, Menu, globalShortcut, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { COMPUTER_CONTROL_HIDE_DELAY_MS, type ComputerUseBannerState } from '../shared/computerUse';
-import type { DesktopPetState, PetActionPayload, PetPhase } from '../shared/pet';
+import type { DesktopPetState, PetActionPayload, PetPhase, PetPointerSample } from '../shared/pet';
 import type { OverlayBridgeHooks } from './registerBridge';
 import {
   buildScreenFrameUrl,
@@ -54,6 +54,23 @@ export function createScreenFramesManager(): ScreenFramesManager {
   });
 }
 
+const POINTER_SAMPLE_MS = 120;
+const POINTER_RADIUS_PX = 420;
+const PETS_WITH_LOOK_FRAMES = new Set(['kleidisDog']);
+
+/**
+ * S25: where the pet should look. 16 look frames go clockwise from up (0) through right (4),
+ * down (8) and left (12); a cursor on the pet or far away gives no direction (idle sprite).
+ */
+export function petPointerSample(dx: number, dy: number): PetPointerSample {
+  const dist = Math.hypot(dx, dy);
+  const withinRadius = dist <= POINTER_RADIUS_PX;
+  if (!withinRadius || dist < 24) return { direction: null, dx: Math.round(dx), dy: Math.round(dy), withinRadius };
+  const angle = Math.atan2(dx, -dy);
+  const direction = ((Math.round(angle / (Math.PI / 8)) % 16) + 16) % 16;
+  return { direction, dx: Math.round(dx), dy: Math.round(dy), withinRadius };
+}
+
 const BANNER_WIDTH = 500;
 const BANNER_HEIGHT = 60;
 const COMPANION_WIDTH = 392;
@@ -65,6 +82,9 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   /** S24-M: the floating desktop pet (surface=pet). */
   private petWin: BrowserWindow | null = null;
   private petDrag: { cursorX: number; cursorY: number; winX: number; winY: number } | null = null;
+  /** S25: cursor sampling for pets with look frames; runs only while such a pet window is open. */
+  private pointerTimer: NodeJS.Timeout | null = null;
+  private lastPointerDirection: number | null | undefined;
   private onPetHidden: (() => void) | null = null;
   private appUrlResolver: (() => URL) | null = null;
   private getMainWin: () => BrowserWindow | null;
@@ -279,7 +299,35 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     return this.petWin;
   }
 
+  private syncPointerSampling(): void {
+    const want = Boolean(this.petWin && !this.petWin.isDestroyed() && this.petState.enabled && PETS_WITH_LOOK_FRAMES.has(this.petState.activePetId));
+    if (want && !this.pointerTimer) {
+      this.lastPointerDirection = undefined;
+      this.pointerTimer = setInterval(() => this.samplePointer(), POINTER_SAMPLE_MS);
+      this.pointerTimer.unref?.();
+    } else if (!want && this.pointerTimer) {
+      clearInterval(this.pointerTimer);
+      this.pointerTimer = null;
+    }
+  }
+
+  private syncPointerSamplingSoon(): void {
+    setImmediate(() => this.syncPointerSampling());
+  }
+
+  private samplePointer(): void {
+    const win = this.petWin;
+    if (!win || win.isDestroyed() || !win.isVisible() || this.petDrag) return;
+    const b = win.getBounds();
+    const cur = screen.getCursorScreenPoint();
+    const sample = petPointerSample(cur.x - (b.x + b.width / 2), cur.y - (b.y + b.height / 2));
+    if (sample.direction === this.lastPointerDirection) return;
+    this.lastPointerDirection = sample.direction;
+    win.webContents.send(IPC_CHANNELS.PET_POINTER_SAMPLE, sample);
+  }
+
   private syncPetWindow(): void {
+    this.syncPointerSamplingSoon();
     if (!this.petState.enabled) {
       if (this.petWin && !this.petWin.isDestroyed()) this.petWin.destroy();
       this.petWin = null;
@@ -563,6 +611,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   public setActivePet(petId: string): DesktopPetState {
     this.petState = { ...this.petState, activePetId: petId };
     this.broadcastPetState();
+    this.syncPointerSampling();
     return this.getPetState();
   }
 
@@ -630,6 +679,8 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   public closeAll(): void {
+    if (this.pointerTimer) clearInterval(this.pointerTimer);
+    this.pointerTimer = null;
     for (const t of this.releaseTimers.values()) clearTimeout(t);
     this.releaseTimers.clear();
     if (this.hideTimer) clearTimeout(this.hideTimer);

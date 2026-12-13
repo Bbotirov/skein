@@ -107,9 +107,15 @@ describe('file search', () => {
   fs.writeFileSync(path.join(ws, 'node_modules', 'x', 'i.js'), 'needle_f in deps\n');
   fs.writeFileSync(path.join(ws, 'bin.dat'), Buffer.from([0, 1, 2, 110, 101, 101, 100, 108, 101]));
 
-  it('builtin scanner skips node_modules and binaries', () => {
-    const res = builtinSearch(ws, 'needle_f', 50);
+  it('builtin scanner skips node_modules and binaries', async () => {
+    const res = await builtinSearch(ws, 'needle_f', 50);
     expect(res.hits.map((h) => `${h.path}:${h.line}`)).toEqual(['src/app.ts:2']);
+  });
+
+  it('S25: the builtin scanner is asynchronous (the main process keeps serving)', async () => {
+    const pending = builtinSearch(ws, 'needle_f', 50);
+    expect(pending).toBeInstanceOf(Promise);
+    expect((await pending).hits).toHaveLength(1);
   });
 
   it('uses ripgrep when available and reports the engine', async () => {

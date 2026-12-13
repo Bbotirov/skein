@@ -19,6 +19,36 @@ export function writeUtf8NoBom(filePath: string, content: string): void {
   fs.writeFileSync(filePath, clean, { encoding: 'utf8' });
 }
 
+/**
+ * S25 reliability: tmp + rename, so a crash or power loss mid-write leaves the previous file whole.
+ * Windows may refuse the rename for a moment (indexer/antivirus holding the target): retried, then
+ * written in place as the last resort so the data is never lost.
+ */
+export function writeUtf8NoBomAtomic(filePath: string, content: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const clean = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+  const tmp = `${filePath}.${process.pid}.${Date.now().toString(36)}.tmp`;
+  fs.writeFileSync(tmp, clean, { encoding: 'utf8' });
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      fs.renameSync(tmp, filePath);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 4) {
+        const until = Date.now() + 15 * (attempt + 1);
+        while (Date.now() < until) {
+          // short synchronous back-off; callers are synchronous stores
+        }
+        continue;
+      }
+      fs.writeFileSync(filePath, clean, { encoding: 'utf8' });
+      fs.rmSync(tmp, { force: true });
+      return;
+    }
+  }
+}
+
 export function resolveGooseEndpoint(
   rawBaseUrl: string,
   protocol: 'openai' | 'anthropic' | 'openai-responses',

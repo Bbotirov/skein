@@ -79,34 +79,40 @@ function runRipgrep(rg: string, cwd: string, query: string, limit: number): Prom
   });
 }
 
-export function builtinSearch(cwd: string, query: string, limit: number): { hits: FileSearchHit[]; truncated: boolean } {
+/**
+ * Fallback without ripgrep. S25 reliability: asynchronous (fs.promises), so a large folder never
+ * freezes the main process; a 4000-file budget and an 8 s deadline mark the result truncated.
+ */
+export async function builtinSearch(cwd: string, query: string, limit: number): Promise<{ hits: FileSearchHit[]; truncated: boolean }> {
   const hits: FileSearchHit[] = [];
   let files = 0;
   let truncated = false;
-  const walk = (dir: string) => {
-    if (hits.length >= limit || files >= MAX_WALK_FILES) return;
+  const deadline = Date.now() + RG_TIMEOUT_MS;
+  const full = () => hits.length >= limit || files >= MAX_WALK_FILES || Date.now() > deadline;
+  const walk = async (dir: string): Promise<void> => {
+    if (full()) return;
     let entries: fs.Dirent[];
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const e of entries) {
-      if (hits.length >= limit || files >= MAX_WALK_FILES) {
+      if (full()) {
         truncated = true;
         return;
       }
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name) && !e.isSymbolicLink()) walk(abs);
+        if (!SKIP_DIRS.has(e.name) && !e.isSymbolicLink()) await walk(abs);
         continue;
       }
       if (!e.isFile()) continue;
       files += 1;
       let buf: Buffer;
       try {
-        if (fs.statSync(abs).size > MAX_FILE_BYTES) continue;
-        buf = fs.readFileSync(abs);
+        if ((await fs.promises.stat(abs)).size > MAX_FILE_BYTES) continue;
+        buf = await fs.promises.readFile(abs);
       } catch {
         continue;
       }
@@ -124,7 +130,7 @@ export function builtinSearch(cwd: string, query: string, limit: number): { hits
       }
     }
   };
-  walk(cwd);
+  await walk(cwd);
   return { hits, truncated };
 }
 
@@ -139,7 +145,7 @@ export async function searchFiles(
     const res = await runRipgrep(rg, cwd, query, limit);
     return { ...res, engine: 'ripgrep' };
   }
-  return { ...builtinSearch(cwd, query, limit), engine: 'builtin' };
+  return { ...(await builtinSearch(cwd, query, limit)), engine: 'builtin' };
 }
 
 function loadSqlite(): SqliteModule | null {

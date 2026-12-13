@@ -14,7 +14,7 @@ import {
   E2E_MOCK_MODEL,
   QODER_E2E_MODEL_ID,
   QODER_E2E_PROVIDER_ID,
-  writeUtf8NoBom,
+  writeUtf8NoBomAtomic,
 } from './providerConfig';
 
 export interface SessionUiMeta {
@@ -119,7 +119,7 @@ export class QoderUiStore {
     } catch {
       state = {};
     }
-    writeUtf8NoBom(path.join(this.uiDir, 'ui-flags.json'), `${JSON.stringify({ ...state, [name]: value }, null, 2)}\n`);
+    writeUtf8NoBomAtomic(path.join(this.uiDir, 'ui-flags.json'), `${JSON.stringify({ ...state, [name]: value }, null, 2)}\n`);
   }
 
   public getSessionMcpEnabled(name: string): boolean {
@@ -134,7 +134,7 @@ export class QoderUiStore {
 
   public setSessionMcpEnabled(name: string, enabled: boolean): void {
     const state = { ...this.readSessionMcpState(), [name]: enabled };
-    writeUtf8NoBom(path.join(this.uiDir, 'session-mcp.json'), `${JSON.stringify(state, null, 2)}\n`);
+    writeUtf8NoBomAtomic(path.join(this.uiDir, 'session-mcp.json'), `${JSON.stringify(state, null, 2)}\n`);
   }
 
   private readSessionMcpState(): Record<string, boolean> {
@@ -167,7 +167,7 @@ export class QoderUiStore {
   }
 
   private saveSettings(): void {
-    writeUtf8NoBom(this.settingsPath, `${JSON.stringify(this.settings, null, 2)}\n`);
+    writeUtf8NoBomAtomic(this.settingsPath, `${JSON.stringify(this.settings, null, 2)}\n`);
   }
 
   private syncBuiltInEnvProviders(): void {
@@ -275,7 +275,7 @@ export class QoderUiStore {
   }
 
   private saveWorkspaces(): void {
-    writeUtf8NoBom(this.workspacesPath, `${JSON.stringify(this.workspaces, null, 2)}\n`);
+    writeUtf8NoBomAtomic(this.workspacesPath, `${JSON.stringify(this.workspaces, null, 2)}\n`);
   }
 
   public listWorkspaces(): WorkspaceRecordDto[] {
@@ -322,7 +322,7 @@ export class QoderUiStore {
   public onSessionMetaChange: (() => void) | null = null;
 
   private saveSessionMeta(): void {
-    writeUtf8NoBom(this.sessionMetaPath, `${JSON.stringify(this.sessionMeta, null, 2)}\n`);
+    writeUtf8NoBomAtomic(this.sessionMetaPath, `${JSON.stringify(this.sessionMeta, null, 2)}\n`);
     this.onSessionMetaChange?.();
   }
 

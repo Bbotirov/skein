@@ -136,6 +136,8 @@ export interface SessionSummary extends SessionStateFile {
 export interface SessionDetail extends SessionSummary {
   messages: TranscriptMessage[];
   sidechainCount: number;
+  /** S25: a turn of this task is running in the bridge; `messages` is the last loaded transcript. */
+  liveTurn?: boolean;
 }
 
 export interface SearchHit {

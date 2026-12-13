@@ -15,7 +15,7 @@ import {
   type NetworkCheckItem,
   type WorkspaceScanResult,
 } from '../shared/ipc';
-import type { NoticeKind, SendChatRequest, StreamEvent } from '../shared/chat';
+import type { NoticeKind, SendChatRequest, StreamEvent, TranscriptMessage } from '../shared/chat';
 import { contextPercentFromUsage } from '../shared/chat';
 import type { AppSettings } from '../shared/settings';
 import type { ComputerUseBannerState } from '../shared/computerUse';
@@ -64,6 +64,7 @@ import {
 } from '../../resources/mcp-servers/code-index-core.mjs';
 import { AcpHostClient } from './acpHost';
 import type { EngineSupervisorSnapshot } from '../engineSupervisor';
+import { RunReplayLog, type ActiveRunReplay } from '../shared/runReplay';
 import { CheckpointsHost } from './checkpointsHost';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
@@ -217,7 +218,27 @@ interface ActiveRun {
   plan?: { blocked: string[] };
   /** S24: the task's permission preset for this turn. */
   preset?: PermissionPreset;
+  /** S25: events of this turn for a reloaded renderer. */
+  replay: RunReplayLog;
+  /** S25: settles when the turn's finally block ran (a send after Stop waits for it). */
+  finished: Promise<void>;
 }
+
+/** S25: a socket ErrorEvent stringifies to "[object ErrorEvent]"; the user gets what happened instead. */
+export function describeTurnError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object') {
+    const e = err as { message?: unknown; type?: unknown; error?: unknown };
+    if (e.error instanceof Error && e.error.message) return e.error.message;
+    if (typeof e.message === 'string' && e.message) return e.message;
+    if (e.type === 'error' || e.type === 'close') {
+      return 'The connection to the Goose engine was lost during this turn. Skein restarts the engine automatically; queued prompts continue.';
+    }
+  }
+  return String(err);
+}
+
+export const TURN_ACTIVE_ERROR = 'TURN_ACTIVE: a turn is already running in this task';
 
 interface GatedApproval {
   request: ApprovalRequest;
@@ -240,6 +261,8 @@ class QoderBridgeRuntime {
   private acpHost: AcpHostClient | null = null;
   private engineSupervisor: EngineSupervisorSnapshot | null = null;
   private engineRestart: (() => Promise<void>) | null = null;
+  /** S25: the last transcript loaded per session (shown while a live turn forbids session/load). */
+  private detailCache = new Map<string, TranscriptMessage[]>();
   private uiStore: QoderUiStore;
   private gooseRoot: string | undefined;
   private defaultWorkingDir: string;
@@ -418,13 +441,18 @@ class QoderBridgeRuntime {
     this.usage = new UsageStore(this.getDataDir());
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
-      runner: async (auto, trigger, onSession) => {
+      runner: async (auto, trigger, onSession, signal) => {
         let runSession = '';
+        // S25 reliability: timeout or cancel stops the goose turn, not only the wait for it
+        signal.addEventListener('abort', () => {
+          if (runSession) void this.acpHost?.cancelPrompt(runSession).catch(() => undefined);
+        }, { once: true });
         try {
           const res = await this.runAutomation(auto, trigger, (sid) => {
             runSession = sid;
             onSession(sid);
-          });
+            if (signal.aborted) void this.acpHost?.cancelPrompt(sid).catch(() => undefined);
+          }, signal);
           this.notifyAttention('automation', res.sessionId, `Automation finished: ${auto.name}`, res.summary ?? 'Finished');
           return res;
         } catch (err) {
@@ -469,14 +497,22 @@ class QoderBridgeRuntime {
     }
 
     const effectiveCwd = this.resolveEffectiveCwd(cwd);
-    const { replayUpdates } = await host.loadSession(
-      sessionId,
-      effectiveCwd,
-      await this.getSessionMcpServers(effectiveCwd),
-    );
+    // S25 reliability: session/load while this connection runs a prompt of the session would divert
+    // the live updates into the replay buffer (lost deltas after a renderer reload); the renderer
+    // rebuilds such a turn from the run replay instead.
+    const liveTurn = this.activeRuns.has(sessionId) && host.isSessionLoaded(sessionId);
+    let replayUpdates: Record<string, unknown>[] = [];
+    if (!liveTurn) {
+      replayUpdates = (await host.loadSession(
+        sessionId,
+        effectiveCwd,
+        await this.getSessionMcpServers(effectiveCwd),
+      )).replayUpdates;
+    }
     this.lastActiveSessionId = sessionId;
-    await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
-    const messages = reconstructMessagesFromReplay(sessionId, replayUpdates);
+    if (!liveTurn) await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
+    const messages = liveTurn ? (this.detailCache.get(sessionId) ?? []) : reconstructMessagesFromReplay(sessionId, replayUpdates);
+    if (!liveTurn) this.detailCache.set(sessionId, messages);
     this.preview.registerVisibleValue(sessionId, messages);
     this.preview.registerVisible(
       sessionId,
@@ -521,6 +557,7 @@ class QoderBridgeRuntime {
       messageCount: messages.length,
       messages,
       sidechainCount: 0,
+      ...(liveTurn ? { liveTurn: true } : {}),
       ...(availableEfforts !== undefined ? { availableEfforts } : {}),
     };
   }
@@ -529,6 +566,7 @@ class QoderBridgeRuntime {
     auto: AutomationRecord,
     trigger: AutomationRunLog['trigger'],
     onSession: (sessionId: string) => void,
+    signal?: AbortSignal,
   ): Promise<AutomationRunResult> {
     const host = await this.ensureAcp();
     const cwd = this.resolveEffectiveCwd(auto.cwd);
@@ -571,6 +609,7 @@ class QoderBridgeRuntime {
     let usageStatus: 'done' | 'error' | 'aborted' = 'error';
     let tokens = { inputTokens: 0, outputTokens: 0 };
     try {
+      if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('Run cancelled');
       const response = await host.promptSession(sessionId, [{ type: 'text', text: auto.prompt }]);
       tokens = {
         inputTokens: response.usage?.inputTokens ?? 0,
@@ -700,6 +739,7 @@ class QoderBridgeRuntime {
   private async deleteSessionCompletely(sessionId: string, strict: boolean): Promise<void> {
     this.subagents.forgetSession(sessionId);
     this.preview.forgetSession(sessionId);
+    this.detailCache.delete(sessionId);
     if (this.activeRuns.has(sessionId)) {
       await this.abortSession(sessionId).catch(() => undefined);
     }
@@ -1113,7 +1153,9 @@ class QoderBridgeRuntime {
 
   private emitToRenderer(channel: string, payload: unknown): void {
     if (channel === IPC_CHANNELS.CHAT_STREAM_EVENT) {
-      this.streamCoalescer.push(payload as StreamEvent);
+      const ev = payload as StreamEvent;
+      const run = 'runId' in ev ? this.activeRuns.get(ev.sessionId) : undefined;
+      this.streamCoalescer.push(run && run.runId === (ev as { runId: string }).runId ? run.replay.record(ev) : ev);
       return;
     }
     this.sendToWindow(channel, payload);
@@ -1655,8 +1697,22 @@ class QoderBridgeRuntime {
     return this.defaultWorkingDir;
   }
 
+  /**
+   * S25 supervisor: a request made while goose serve restarts waits for the new backend instead of
+   * failing against the dead one (a queued prompt drained by the crash error must still run).
+   */
+  private async waitForEngine(timeoutMs = 60_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    const crashed = () => Boolean(this.lease?.exited && this.lease.isManagedBackend);
+    while (Date.now() < deadline && (this.engineSupervisor?.state === 'restarting' || crashed())) {
+      if (this.engineSupervisor?.state === 'down') return;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+  }
+
   private async ensureAcp(): Promise<AcpHostClient> {
     await this.hooksReady;
+    await this.waitForEngine();
     if (!this.acpHost) {
       if (!this.lease?.acpUrl) {
         throw new Error('Goose ACP connection is not initialized');
@@ -1668,7 +1724,15 @@ class QoderBridgeRuntime {
         onDisconnected: () => this.handleAcpDisconnected(),
       });
     }
-    await this.acpHost.getClient();
+    try {
+      await this.acpHost.getClient();
+    } catch (err) {
+      // the socket may close before the process exit is seen: give the supervisor a moment, then retry once
+      if (this.lease?.isManagedBackend === false) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await this.waitForEngine();
+      await this.acpHost.getClient();
+    }
     await this.trustReadOnlySessionTools(this.acpHost);
     return this.acpHost;
   }
@@ -1694,6 +1758,8 @@ class QoderBridgeRuntime {
   public async onEngineRestarted(previous: GooseServeLease, lease: GooseServeLease): Promise<void> {
     if (this.lease && this.lease !== previous) return;
     this.lease = lease;
+    // the new backend is up: requests (and the session/load below) must not wait for the supervisor
+    if (this.engineSupervisor) this.engineSupervisor = { ...this.engineSupervisor, state: 'running' };
     if (this.acpHost) this.acpHost.updateUrl(lease.acpUrl);
     const active = this.lastActiveSessionId;
     let reloaded: string | null = null;
@@ -1973,13 +2039,21 @@ class QoderBridgeRuntime {
   }
 
   private async sendChatViaAcp(req: SendChatRequest): Promise<{ runId: string; messageId: string }> {
+    // S25 reliability: one turn per ACP session. A second send while a turn runs is refused (the
+    // renderer queues it); after Stop it waits for the cancelled turn to settle first.
+    const previous = this.activeRuns.get(req.sessionId);
+    if (previous && !previous.aborted) throw new Error(TURN_ACTIVE_ERROR);
+    if (previous) {
+      await Promise.race([previous.finished, new Promise((resolve) => setTimeout(resolve, 15_000))]);
+      if (this.activeRuns.has(req.sessionId)) throw new Error(TURN_ACTIVE_ERROR);
+    }
     this.sendStartedAt.set(req.sessionId, Date.now());
-    const host = await this.ensureAcp();
     this.lastActiveSessionId = req.sessionId;
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const messageId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const uiMeta = this.uiStore.getSessionMeta(req.sessionId);
     const title = uiMeta?.title || req.prompt.trim().slice(0, 48) || 'Task';
+    let settleRun: () => void = () => undefined;
 
     const run: ActiveRun = {
       runId,
@@ -1989,6 +2063,10 @@ class QoderBridgeRuntime {
       streamState: createTurnStreamState(`grp-${runId}`),
       compactions: this.readCompactions(req.sessionId) ?? { total: 0, manual: 0 },
       recap: { prompt: req.prompt, text: '', tools: [], toolById: new Map(), files: new Set() },
+      replay: new RunReplayLog(req.sessionId, runId, messageId),
+      finished: new Promise<void>((resolve) => {
+        settleRun = resolve;
+      }),
     };
     run.preset = req.permissionMode;
     this.goalAutoTurns.set(req.sessionId, req.goalAuto ? (this.goalAutoTurns.get(req.sessionId) ?? 0) + 1 : 0);
@@ -2016,6 +2094,7 @@ class QoderBridgeRuntime {
     };
     void (async () => {
       try {
+        const host = await this.ensureAcp();
         if (req.planMode) {
           run.plan = { blocked: [] };
           this.hooks?.setPlanLock(req.sessionId, true);
@@ -2090,6 +2169,8 @@ class QoderBridgeRuntime {
         await this.checkpoints
           .markTurnBase(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd))
           .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
+        // S25 reliability: Stop pressed while the turn was being prepared never reaches goose as a prompt
+        if (run.aborted) throw new Error('Stopped before the prompt was sent');
         const response = await host.promptSession(req.sessionId, promptBlocks);
         usageTurn.inputTokens = response.usage?.inputTokens ?? 0;
         usageTurn.outputTokens = response.usage?.outputTokens ?? 0;
@@ -2175,7 +2256,7 @@ class QoderBridgeRuntime {
             sessionId: req.sessionId,
             runId,
             messageId,
-            error: err instanceof Error ? err.message : String(err),
+            error: describeTurnError(err),
           } satisfies StreamEvent);
           const loopState = this.goalLoopState(req.sessionId, run, 'error');
           if (loopState) this.emitGoalLoop(req.sessionId, loopState);
@@ -2185,6 +2266,7 @@ class QoderBridgeRuntime {
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.activeRuns.delete(req.sessionId);
         }
+        settleRun();
         this.processes.cancelSession(
           req.sessionId,
           run.aborted ? '[Stopped — session/cancel sent]' : '[Turn ended before the tool reported completion]',
@@ -2906,6 +2988,11 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.CHAT_STOP, (_ev, sessionId: string) =>
       this.abortSession(sessionId),
     );
+    ipcMain.handle(IPC_CHANNELS.CHAT_ACTIVE_RUNS, (): ActiveRunReplay[] => {
+      // pending deltas go out first: every live event the renderer gets later has seq > lastSeq
+      this.streamCoalescer.flushAll();
+      return [...this.activeRuns.values()].map((r) => r.replay.snapshot());
+    });
 
     ipcMain.handle(
       IPC_CHANNELS.SESSIONS_RENAME,
@@ -4065,6 +4152,7 @@ class QoderBridgeRuntime {
       return this.usage.report({});
     });
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_LIST, (_ev, sessionId: string) => this.checkpoints.list(sessionId));
+    ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_STATUS, () => this.checkpoints.gitStatus());
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_TURN_CHANGES, (_ev, sessionId: string) => this.checkpoints.turnChanges(sessionId));
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_FILE_DIFF, (_ev, sessionId: string, file: string) => this.checkpoints.fileDiff(sessionId, file));
     ipcMain.handle(IPC_CHANNELS.CHECKPOINTS_REJECT_FILE, (_ev, sessionId: string, file: string) => this.checkpoints.rejectFile(sessionId, file));

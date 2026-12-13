@@ -1046,7 +1046,23 @@ async function scenarioPetWindow(ctx) {
 
 // ---------- reliability-regressions (S25) ----------
 MOCK_ROUTES.push(({ userText, stats, reply }) => {
-  const m = /S25_ENGINE_(\w+)/.exec(userText);
+  // goose merges a user message left without a reply (killed turn) with the next one: the newest marker wins
+  const engineFirst = /S25_ENGINE_\w+/.test(userText) && userText.lastIndexOf('S25_ENGINE_') > userText.lastIndexOf('S25_SLOW_');
+  const slow = engineFirst ? null : /S25_SLOW_(\w+)/.exec(userText);
+  if (slow) {
+    const tag = slow[1].toLowerCase();
+    stats[`slow_${tag}`] = (stats[`slow_${tag}`] ?? 0) + 1;
+    const n = tag === 'kill' ? 80 : tag === 'double' ? 12 : 30;
+    const prefix = tag === 'resync' ? 'w' : tag === 'kill' ? 'k' : 'd';
+    reply.stream(Array.from({ length: n }, (_, i) => `${prefix}${i} `), tag === 'resync' ? 160 : 150);
+    return true;
+  }
+  if (userText.includes('S25_PREP')) {
+    stats.prepHits = (stats.prepHits ?? 0) + 1;
+    reply.text('S25_PREP must not run');
+    return true;
+  }
+  const m = [...userText.matchAll(/S25_ENGINE_(\w+)/g)].pop();
   if (!m) return false;
   stats.engineTurns = (stats.engineTurns ?? 0) + 1;
   reply.text(`S25_ENGINE reply ${m[1].toLowerCase()}`);
@@ -1077,6 +1093,79 @@ async function scenarioReliabilityRegressions(ctx) {
   assert.equal(await activeTaskId(page), taskId, 'the same task stays open');
   await sendAndWait(page, 'S25_ENGINE_AFTER ping', 'S25_ENGINE reply after');
   assert.ok((await mainText(page)).includes('S25_ENGINE reply before'), 'the earlier turn is still shown after session/load');
+
+  // Renderer reload mid-turn: status running and the early deltas come back, nothing is doubled.
+  await sendPromptFromComposer(page, 'S25_SLOW_RESYNC stream');
+  await waitForText(page, 'w4 ', 20000);
+  await page.reload();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 30000 });
+  await poll(async () => /w0 w1 w2 w3 w4 /.test(await mainText(page)), { timeoutMs: 15000, label: 'early deltas restored after reload' });
+  await waitForText(page, 'w29', 30000);
+  await waitTurnIdle(page);
+  const resyncText = await mainText(page);
+  assert.equal(resyncText.split('w0 ').length - 1, 1, 'the restored turn is not doubled');
+  assert.ok(resyncText.includes('w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10'), `no delta lost across the reload: ${resyncText.slice(resyncText.indexOf('w0 '), resyncText.indexOf('w0 ') + 200)}`);
+
+  // Double send into one ACP session: the second prompt is refused, goose sees one prompt.
+  const sendReq = async (prompt) => {
+    const id = await activeTaskId(page);
+    return page.evaluate(async ({ id, prompt }) => {
+      const s = await window.qoder.settings.get();
+      return { sessionId: id, prompt, modelId: s.model.defaultModelId, effort: 'medium', permissionMode: 'askEveryTime' };
+    }, { id, prompt });
+  };
+  const doubleReq = await sendReq('S25_SLOW_DOUBLE twice');
+  const outcomes = await page.evaluate(async (req) => {
+    const r = await Promise.allSettled([window.qoder.sessions.send(req), window.qoder.sessions.send(req)]);
+    return r.map((x) => (x.status === 'fulfilled' ? 'ok' : String(x.reason?.message ?? x.reason)));
+  }, doubleReq);
+  assert.equal(outcomes.filter((o) => o === 'ok').length, 1, `one send accepted: ${outcomes}`);
+  assert.ok(outcomes.some((o) => o.includes('TURN_ACTIVE')), `the second send is refused: ${outcomes}`);
+  await waitForText(page, 'd11', 20000);
+  await poll(async () => (await page.evaluate(() => window.qoder.chat.activeRuns())).length === 0, { timeoutMs: 20000, label: 'bridge run finished' });
+  assert.equal(ctx.mock.stats.slow_double, 1, 'goose got exactly one prompt');
+
+  // Stop while the turn is still being prepared: the prompt never reaches the model.
+  const prepReq = await sendReq('S25_PREP stop early');
+  await page.evaluate(async (req) => {
+    const p = window.qoder.sessions.send(req);
+    await window.qoder.sessions.stop(req.sessionId);
+    await p;
+  }, prepReq);
+  await sleep(3000);
+  assert.equal(ctx.mock.stats.prepHits ?? 0, 0, 'Stop during preparation keeps the prompt from the model');
+  await poll(async () => (await page.evaluate(() => window.qoder.chat.activeRuns())).length === 0, { timeoutMs: 20000, label: 'stopped run settled' });
+  await waitTurnIdle(page);
+
+  // Queue drains after an error: a queued prompt runs when the running turn fails (engine killed).
+  await sendPromptFromComposer(page, 'S25_SLOW_KILL long');
+  await waitForText(page, 'k3 ', 20000);
+  // while a turn runs the composer shows Stop; Enter queues the prompt
+  const queueTa = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await queueTa.fill('S25_ENGINE_QUEUED ping');
+  await queueTa.press('Enter');
+  await page.locator('[data-testid="composer-queue"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await page.locator('[data-testid="composer-queue"]').innerText()).includes('1'), 'one prompt queued');
+  assert.equal(await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').count(), 1, 'Enter queued the prompt and did not stop the turn');
+  const restartsBefore = (await page.evaluate(() => window.qoder.engine.getStatus())).restarts ?? 0;
+  for (const pid of getNewGoosePids(baselinePids)) {
+    try {
+      execFileSync('taskkill', ['/pid', String(pid), '/f', '/t'], { windowsHide: true, stdio: 'ignore' });
+    } catch {
+      // gone
+    }
+  }
+  await poll(async () => ((await page.evaluate(() => window.qoder.engine.getStatus())).restarts ?? 0) > restartsBefore, { timeoutMs: 45000, label: 'second restart' });
+  try {
+    await waitForText(page, 'S25_ENGINE reply queued', 60000);
+  } catch (err) {
+    const t = await mainText(page);
+    log('DEBUG text tail:', t.slice(-800));
+    log('DEBUG engine:', JSON.stringify(await page.evaluate(() => window.qoder.engine.getStatus())), 'engineTurns', ctx.mock.stats.engineTurns, 'runs', JSON.stringify((await page.evaluate(() => window.qoder.chat.activeRuns())).map((r) => r.sessionId)));
+    await shot(page, 'S25-debug-queue.png');
+    throw err;
+  }
+  await waitTurnIdle(page);
   log('Scenario reliability-regressions PASS');
 }
 

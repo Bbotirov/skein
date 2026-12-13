@@ -120,4 +120,60 @@ describe('qoderBridge/automationsHost', () => {
     expect(h.status).toBe('error');
     expect(h.error).toMatch(/Interrupted/);
   });
+
+  it('S25: timeout aborts the runner signal so the goose turn is cancelled', async () => {
+    const dataDir = mkTmp();
+    let aborted = false;
+    const runner: AutomationRunner = (_a, _t, onSession, signal) =>
+      new Promise((_, reject) => {
+        onSession('sess-1');
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          reject(signal.reason);
+        });
+      });
+    const host = new AutomationsHost({ dataDir, runner, runTimeoutMs: 20 });
+    const rec = host.create({ name: 'Slow', prompt: 'x', scheduleType: 'hourly' });
+    const res = await host.runNow(rec.id);
+    expect(aborted).toBe(true);
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/timed out/);
+    expect(host.isRunning(rec.id)).toBe(false);
+  });
+
+  it('S25: cancel stops a running automation', async () => {
+    const dataDir = mkTmp();
+    const runner: AutomationRunner = (_a, _t, _s, signal) =>
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    const host = new AutomationsHost({ dataDir, runner });
+    const rec = host.create({ name: 'Hang', prompt: 'x', scheduleType: 'hourly' });
+    const run = host.runNow(rec.id);
+    expect(host.cancel(rec.id)).toBe(true);
+    const res = await run;
+    expect(res.error).toMatch(/cancelled/);
+    expect(host.cancel(rec.id)).toBe(false);
+  });
+
+  it('S25: a one-off run missed while the app was closed runs on the next tick', async () => {
+    const dataDir = mkTmp();
+    let clock = new Date(2026, 11, 10, 9, 0, 0);
+    const calls: string[] = [];
+    const runner: AutomationRunner = async (a, _t, onSession) => {
+      calls.push(a.id);
+      onSession('s');
+      return { sessionId: 's' };
+    };
+    const host = new AutomationsHost({ dataDir, runner, now: () => clock });
+    const rec = host.create({ name: 'Once', prompt: 'x', scheduleType: 'once', runAt: new Date(2026, 11, 10, 10, 0, 0).toISOString() });
+    expect(host.snapshot().automations[0].nextRunAt).toBeTruthy();
+    clock = new Date(2026, 11, 10, 12, 0, 0);
+    const reopened = new AutomationsHost({ dataDir, runner, now: () => clock });
+    await Promise.all(reopened.tick());
+    expect(calls).toEqual([rec.id]);
+    const snap = reopened.snapshot();
+    expect(snap.history[0].catchUp).toBe(true);
+    expect(snap.automations[0].enabled).toBe(false);
+    const again = new AutomationsHost({ dataDir, runner, now: () => clock });
+    expect(again.tick()).toHaveLength(0);
+  });
 });

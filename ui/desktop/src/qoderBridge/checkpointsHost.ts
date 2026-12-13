@@ -72,6 +72,21 @@ export class CheckpointsHost {
     this.git = opts.gitBinary ?? 'git';
   }
 
+  private gitProbe: Promise<{ available: boolean; version?: string; error?: string }> | null = null;
+
+  /** S25 reliability: checkpoints need git; without it the UI says so instead of an empty list. */
+  public gitStatus(): Promise<{ available: boolean; version?: string; error?: string }> {
+    if (!this.gitProbe) {
+      this.gitProbe = new Promise((resolve) => {
+        execFile(this.git, ['--version'], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
+          if (err) resolve({ available: false, error: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'git not found' : err.message });
+          else resolve({ available: true, version: String(stdout).trim() });
+        });
+      });
+    }
+    return this.gitProbe;
+  }
+
   public static isSafeWorkTree(cwd: string): boolean {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) return false;
     const resolved = path.resolve(cwd).toLowerCase();

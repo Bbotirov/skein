@@ -26,6 +26,8 @@ export interface AutomationRecord {
   nextRunAt: string | null;
   lastStatus: 'idle' | 'running' | 'success' | 'error';
   lastError?: string;
+  /** S25: set while a missed one-off run waits for its catch-up tick. */
+  catchUp?: boolean;
   mergedSessionId: string | null;
   runCount: number;
 }
@@ -80,6 +82,8 @@ export interface AutomationRunLog {
   durationMs: number | null;
   summary?: string;
   error?: string;
+  /** S25: a one-off run that was due while the app was closed. */
+  catchUp?: boolean;
 }
 
 export interface AutomationsSnapshot {

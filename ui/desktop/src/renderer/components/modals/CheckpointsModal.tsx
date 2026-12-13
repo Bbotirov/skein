@@ -26,6 +26,11 @@ export const CheckpointsModal: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [gitMissing, setGitMissing] = useState(false);
+
+  useEffect(() => {
+    void window.qoder.checkpoints.status?.().then((st) => setGitMissing(!st.available)).catch(() => undefined);
+  }, []);
 
   const reload = useCallback(async () => {
     if (!taskId) return;
@@ -95,7 +100,7 @@ export const CheckpointsModal: React.FC = () => {
               type="button"
               className="qv-btn"
               data-testid="checkpoints-create"
-              disabled={busyId !== null}
+              disabled={busyId !== null || gitMissing}
               onClick={() => void createNow()}
             >
               <Camera size={14} /> {t('s24.checkpoints.createNow')}
@@ -110,7 +115,12 @@ export const CheckpointsModal: React.FC = () => {
         </div>
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
           {loading && items.length === 0 && <div style={{ color: 'var(--text-muted)' }}>{t('s24.checkpoints.loading')}</div>}
-          {!loading && items.length === 0 && (
+          {gitMissing && (
+            <div role="status" style={{ padding: 16, textAlign: 'center', color: 'var(--danger-soft)' }} data-testid="checkpoints-no-git">
+              {t('s25.checkpoints.noGit')}
+            </div>
+          )}
+          {!loading && !gitMissing && items.length === 0 && (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }} data-testid="checkpoints-empty">
               {t('s24.checkpoints.empty')}
             </div>

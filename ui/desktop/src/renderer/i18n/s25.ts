@@ -15,6 +15,14 @@ export const s25En = {
     restartingToast: 'The engine stopped responding. Restarting…',
     downToast: 'The engine could not be restarted: {{error}}',
   },
+  composer: {
+    queued_one: '{{count}} prompt queued',
+    queued_other: '{{count}} prompts queued',
+    clearQueue: 'Clear',
+  },
+  checkpoints: {
+    noGit: 'Checkpoints need Git, and Git was not found on this computer. Install Git for Windows and restart Skein; until then file changes are not snapshotted.',
+  },
 };
 
 /** Same keys as s25En (Russian plurals add _few/_many); parity: s25Ui.test.ts. */
@@ -35,5 +43,15 @@ export const s25Ru = {
     restartedToast: 'Движок перезапущен. Задача загружена снова — можно продолжать.',
     restartingToast: 'Движок перестал отвечать. Перезапускаю…',
     downToast: 'Не удалось перезапустить движок: {{error}}',
+  },
+  composer: {
+    queued_one: 'В очереди {{count}} запрос',
+    queued_few: 'В очереди {{count}} запроса',
+    queued_many: 'В очереди {{count}} запросов',
+    queued_other: 'В очереди {{count}} запроса',
+    clearQueue: 'Очистить',
+  },
+  checkpoints: {
+    noGit: 'Для чекпоинтов нужен Git, а на этом компьютере он не найден. Установите Git для Windows и перезапустите Skein; до этого изменения файлов не сохраняются.',
   },
 };

@@ -62,7 +62,8 @@ export function createDeltaCoalescer(emit: (ev: StreamEvent) => void, schedule: 
       st.deltasReceived += 1;
       const p = pending.get(sid);
       if (p && sameStream(p.ev, ev)) {
-        p.ev = { ...p.ev, delta: p.ev.delta + ev.delta };
+        // S25: a merged delta carries the newest replay seq, so a reloaded renderer can drop it exactly
+        p.ev = { ...p.ev, delta: p.ev.delta + ev.delta, ...('seq' in ev ? { seq: (ev as { seq?: number }).seq } : {}) };
         return;
       }
       flush(sid);

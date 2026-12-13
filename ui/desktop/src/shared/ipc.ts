@@ -210,7 +210,6 @@ export const IPC_CHANNELS = {
   COMPUTER_USE_PING: 'computer-use:ping',
   COMPUTER_USE_LIST_APPS: 'computer-use:list-apps',
   COMPUTER_USE_CAPTURE_APPSHOT: 'computer-use:capture-appshot',
-  COMPUTER_USE_APPSHOT_CAPTURED: 'computer-use:appshot-captured',
   COMPUTER_USE_BANNER_STATE: 'computer-use:banner-state',
   COMPUTER_USE_CANCEL_ACTIVE: 'computer-use:cancel-active',
   COMPUTER_USE_BANNER_CHANGED: 'computer-use:banner-changed',
@@ -228,6 +227,7 @@ export const IPC_CHANNELS = {
   USAGE_CHANGED: 'usage:changed',
   CHECKPOINTS_CREATE: 'checkpoints:create',
   CHECKPOINTS_RESTORE: 'checkpoints:restore',
+  CHECKPOINTS_STATUS: 'checkpoints:status',
   CHECKPOINTS_TURN_CHANGES: 'checkpoints:turn-changes',
   CHECKPOINTS_FILE_DIFF: 'checkpoints:file-diff',
   CHECKPOINTS_REJECT_FILE: 'checkpoints:reject-file',
@@ -236,6 +236,7 @@ export const IPC_CHANNELS = {
 
   ENGINE_STATUS: 'engine:status',
   ENGINE_RESTART: 'engine:restart',
+  CHAT_ACTIVE_RUNS: 'chat:active-runs',
   ENGINE_STATE_CHANGED: 'engine:state-changed',
 
   FILES_ROOT: 'files:root',
@@ -411,6 +412,8 @@ export interface SessionsApi {
 export interface ChatApi {
   send: (req: SendChatRequest) => Promise<{ runId: string; messageId: string }>;
   stop: (sessionId: string) => Promise<boolean>;
+  /** S25: turns still running in the bridge, with their events so far (renderer reload resync). */
+  activeRuns: () => Promise<import('./runReplay').ActiveRunReplay[]>;
   onStreamEvent: (cb: (event: StreamEvent) => void) => () => void;
 }
 
@@ -528,7 +531,6 @@ export interface ComputerUseApi {
   ping: () => Promise<{ ok: boolean; version: string; dpiAware: boolean }>;
   listApps: (includeAll?: boolean) => Promise<ComputerAppInfo[]>;
   captureAppShot: (opts?: { allowSelf?: boolean; emitEvent?: boolean }) => Promise<AppShotPayload>;
-  onAppShotCaptured: (cb: (payload: AppShotPayload) => void) => () => void;
   getBannerState: () => Promise<ComputerUseBannerState>;
   cancelActive: () => Promise<boolean>;
   onBannerStateChanged: (cb: (state: ComputerUseBannerState) => void) => () => void;
@@ -560,6 +562,8 @@ export interface UsageApi {
 
 export interface CheckpointsApi {
   list: (sessionId: string) => Promise<CheckpointRecord[]>;
+  /** S25: whether git is available (checkpoints use a shadow git repository). */
+  status: () => Promise<{ available: boolean; version?: string; error?: string }>;
   create: (sessionId: string) => Promise<CheckpointRecord | null>;
   restore: (sessionId: string, checkpointId: string) => Promise<CheckpointRestoreResult>;
   turnChanges: (sessionId: string) => Promise<TurnChanges>;

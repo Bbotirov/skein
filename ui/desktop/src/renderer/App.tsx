@@ -121,12 +121,6 @@ export const App: React.FC = () => {
     const unsubTodos = window.qoder.todos?.onUpdate
       ? window.qoder.todos.onUpdate(({ sessionId, todos }) => setSessionTodos(sessionId, todos))
       : undefined;
-    const unsubAppShot = window.qoder.computerUse?.onAppShotCaptured
-      ? window.qoder.computerUse.onAppShotCaptured((payload) => {
-          enqueueComposerAttachment(payload.attachment);
-          pushToast(`AppShot captured: ${payload.window.title || payload.window.processName || 'Window'}`);
-        })
-      : undefined;
     // S25 supervisor: the engine state reaches every window; the active task reloads after a restart.
     let lastEngineState: string | undefined;
     const unsubEngine = window.qoder.engine?.onStateChanged
@@ -175,7 +169,6 @@ export const App: React.FC = () => {
       unsubProcs?.();
       unsubTodos?.();
       unsubGoal?.();
-      unsubAppShot?.();
       unsubDeepLink?.();
       unsubEngine?.();
     };

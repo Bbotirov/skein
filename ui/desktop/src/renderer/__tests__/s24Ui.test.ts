@@ -5,6 +5,7 @@ import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 import { s24En, s24Ru } from '../i18n/s24';
 import { s24iEn, s24iRu } from '../i18n/s24i';
+import { s25En, s25Ru } from '../i18n/s25';
 
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 
@@ -19,6 +20,7 @@ describe('S24 i18n parity', () => {
     ['main', en, ru],
     ['s24', s24En, s24Ru],
     ['s24i', s24iEn, s24iRu],
+    ['s25', s25En, s25Ru],
   ] as const) {
     it(`${name}: every EN key has a RU key and back (plural forms folded)`, () => {
       const ea = base(keys(a));
@@ -29,7 +31,7 @@ describe('S24 i18n parity', () => {
   }
 
   it('Russian plurals that need them have _one/_few/_many', () => {
-    const rk = keys(s24Ru);
+    const rk = [...keys(s24Ru), ...keys(s25Ru).map((k) => `s25.${k}`)];
     for (const k of rk.filter((x) => x.endsWith('_one'))) {
       const stem = k.slice(0, -4);
       expect(rk, stem).toContain(`${stem}_few`);
