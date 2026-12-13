@@ -111,7 +111,12 @@ import {
   setExtensionEnv,
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
-import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
+import {
+  deleteLocalSubagentProfile,
+  listLocalSubagentProfiles,
+  saveLocalSubagentProfile,
+  SubagentsHost,
+} from './subagentsHost';
 import { COMPOSER_SCOPE, PreviewHost, type FileActionKind } from './previewHost';
 import { PREVIEW_SCHEME } from '../shared/filePreview';
 import { createDeltaCoalescer, MAIN_DELTA_WINDOW_MS, type CoalescerStats, type DeltaCoalescer } from '../shared/deltaCoalescer';
@@ -186,6 +191,7 @@ import { existingGooseSessions, gooseParentSession, gooseSessionsDb, searchFiles
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
 import type { AttentionReason } from '../shared/attention';
+import type { LocalSubagentProfileInput } from '../shared/subagents';
 import { legacyE2eDefaults } from '../shared/safeDefaults';
 import { decideToolGate, GATED_GOOSE_MODE, toolPolicyKey, type PermissionPreset, type ToolPolicy } from '../shared/toolGate';
 
@@ -4529,6 +4535,12 @@ class QoderBridgeRuntime {
     });
     ipcMain.handle(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, (_ev, cwd?: string) =>
       listLocalSubagentProfiles(this.resolveEffectiveCwd(cwd)),
+    );
+    ipcMain.handle(IPC_CHANNELS.SUBAGENTS_SAVE_LOCAL, (_ev, input: LocalSubagentProfileInput, cwd?: string) =>
+      saveLocalSubagentProfile(this.resolveEffectiveCwd(cwd), input),
+    );
+    ipcMain.handle(IPC_CHANNELS.SUBAGENTS_DELETE_LOCAL, (_ev, file: string, cwd?: string) =>
+      deleteLocalSubagentProfile(this.resolveEffectiveCwd(cwd), file),
     );
     ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, async (_ev, processId: string) => {
       const info = this.processes.get(processId);

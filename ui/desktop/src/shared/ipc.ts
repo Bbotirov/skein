@@ -12,7 +12,7 @@ import type { SendChatRequest, StreamEvent } from './chat';
 import type { WorkspaceAction } from './actions';
 import type { IncomingAttachmentCandidate } from './dnd';
 import type { ShareDoc, ShareFormat, SharePreview, ShareSaveRequest, ShareSaveResult } from './shareExport';
-import type { LocalSubagentProfile, SubagentActivity } from './subagents';
+import type { LocalSubagentProfile, LocalSubagentProfileInput, SubagentActivity } from './subagents';
 import type { FileActionKind, FileActionResult, PreviewGrant } from './filePreview';
 import type { TaskRecap } from './recap';
 import type { GoalInput, TaskGoal } from './goal';
@@ -157,6 +157,8 @@ export const IPC_CHANNELS = {
   SUBAGENTS_ACTIVITY: 'subagents:activity',
   SUBAGENTS_STOP: 'subagents:stop',
   SUBAGENTS_LIST_LOCAL: 'subagents:list-local',
+  SUBAGENTS_SAVE_LOCAL: 'subagents:save-local',
+  SUBAGENTS_DELETE_LOCAL: 'subagents:delete-local',
   RECAP_GET: 'recap:get',
   RECAP_UPDATED: 'recap:updated',
   GOAL_GET: 'goal:get',
@@ -489,6 +491,8 @@ export interface SubagentsApi {
   /** Goose has no per-delegate cancel: this sends session/cancel for the parent turn. */
   stop: (parentSessionId: string) => Promise<boolean>;
   listLocal: (cwd?: string) => Promise<LocalSubagentProfile[]>;
+  saveLocal: (input: LocalSubagentProfileInput, cwd?: string) => Promise<LocalSubagentProfile>;
+  deleteLocal: (file: string, cwd?: string) => Promise<boolean>;
 }
 
 export interface TodosApi {

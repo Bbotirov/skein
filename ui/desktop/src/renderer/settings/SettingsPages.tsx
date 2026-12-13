@@ -173,6 +173,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               desc={t('settings.general.permissionRequestDesc')}
             >
               <Toggle
+                testId="notif-permissionRequest"
                 checked={g.notifications.permissionRequest}
                 onChange={(v) => void update({ general: { notifications: { permissionRequest: v } } })}
               />
@@ -183,6 +184,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               desc={t('settings.general.waitingForAnswerDesc')}
             >
               <Toggle
+                testId="notif-waitingForAnswer"
                 checked={g.notifications.waitingForAnswer}
                 onChange={(v) => void update({ general: { notifications: { waitingForAnswer: v } } })}
               />
@@ -193,6 +195,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               desc={t('settings.general.automationResultDesc')}
             >
               <Toggle
+                testId="notif-automationResult"
                 checked={g.notifications.automationResult !== false}
                 onChange={(v) => void update({ general: { notifications: { automationResult: v } } })}
               />
@@ -204,6 +207,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               last
             >
               <Toggle
+                testId="notif-goalLimit"
                 checked={g.notifications.goalLimit !== false}
                 onChange={(v) => void update({ general: { notifications: { goalLimit: v } } })}
               />

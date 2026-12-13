@@ -509,6 +509,8 @@ const qoderAPI: QoderApi = {
       ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_ACTIVITY, parentSessionId, subagentSessionId),
     stop: (parentSessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_STOP, parentSessionId),
     listLocal: (cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_LIST_LOCAL, cwd),
+    saveLocal: (input, cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_SAVE_LOCAL, input, cwd),
+    deleteLocal: (file: string, cwd?: string) => ipcRenderer.invoke(IPC_CHANNELS.SUBAGENTS_DELETE_LOCAL, file, cwd),
   },
   recap: {
     get: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.RECAP_GET, sessionId),

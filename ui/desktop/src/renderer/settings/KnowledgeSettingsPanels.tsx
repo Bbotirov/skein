@@ -416,19 +416,38 @@ export const MemoryAndRulesPanel: React.FC<{
 
 export const AgentsSettingsPanel: React.FC = () => {
   const { t } = useTranslation();
+  const pushToast = useAppStore((s) => s.pushToast);
   const [engineStatus, setEngineStatus] = useState<EngineStatusDto | null>(null);
   const [profiles, setProfiles] = useState<LocalSubagentProfile[] | null>(null);
   const activeCwd = useSessionStore(
-    (s) => s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.path,
+    (s) =>
+      s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.path ??
+      s.tasks.find((x) => x.id === s.activeTaskId)?.cwd,
   );
 
-  useEffect(() => {
+  const [showForm, setShowForm] = useState(false);
+  const [editingFile, setEditingFile] = useState<string | undefined>(undefined);
+  const [editingOrigin, setEditingOrigin] = useState<string | undefined>(undefined);
+  const [agentName, setAgentName] = useState('');
+  const [agentDesc, setAgentDesc] = useState('');
+  const [agentModel, setAgentModel] = useState('');
+  const [agentInstructions, setAgentInstructions] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [savingAgent, setSavingAgent] = useState(false);
+
+  const reloadProfiles = useCallback(async () => {
     if (!window.qoder?.subagents) return;
-    void window.qoder.subagents
-      .listLocal(activeCwd)
-      .then(setProfiles)
-      .catch(() => setProfiles([]));
+    try {
+      const list = await window.qoder.subagents.listLocal(activeCwd);
+      setProfiles(list);
+    } catch {
+      setProfiles([]);
+    }
   }, [activeCwd]);
+
+  useEffect(() => {
+    void reloadProfiles();
+  }, [reloadProfiles]);
 
   useEffect(() => {
     if (!window.qoder?.engine?.getStatus) return;
@@ -461,6 +480,121 @@ export const AgentsSettingsPanel: React.FC = () => {
     } finally {
       setRestarting(false);
     }
+  };
+
+  const resetForm = () => {
+    setShowForm(false);
+    setEditingFile(undefined);
+    setEditingOrigin(undefined);
+    setAgentName('');
+    setAgentDesc('');
+    setAgentModel('');
+    setAgentInstructions('');
+    setFormError(null);
+  };
+
+  const handleOpenNew = () => {
+    setEditingFile(undefined);
+    setEditingOrigin(undefined);
+    setAgentName('');
+    setAgentDesc('');
+    setAgentModel('');
+    setAgentInstructions('');
+    setFormError(null);
+    setShowForm((prev) => (editingFile ? true : !prev));
+  };
+
+  const handleStartEdit = (p: LocalSubagentProfile) => {
+    setEditingFile(p.file);
+    setEditingOrigin(p.origin);
+    setAgentName(p.name);
+    setAgentDesc(p.description ?? '');
+    setAgentModel(p.model ?? '');
+    setAgentInstructions(p.instructions ?? '');
+    setFormError(null);
+    setShowForm(true);
+  };
+
+  const handleSaveAgent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!window.qoder?.subagents || !activeCwd) return;
+    const trimmedName = agentName.trim();
+    if (!trimmedName) {
+      setFormError(t('subagents.localErrorNameRequired'));
+      return;
+    }
+    const slug = trimmedName
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9-_]/g, '')
+      .replace(/-+/g, '-')
+      .replace(/^[-_]+|[-_]+$/g, '')
+      .slice(0, 64);
+    if (!slug) {
+      setFormError(t('subagents.localErrorNameInvalid'));
+      return;
+    }
+    const targetOrigin = editingOrigin ?? '.agents/agents';
+    const duplicate = (profiles ?? []).some((p) => {
+      if (editingFile && p.file === editingFile) return false;
+      if (p.origin !== targetOrigin) return false;
+      const pSlug = p.name
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^a-z0-9-_]/g, '')
+        .replace(/-+/g, '-')
+        .replace(/^[-_]+|[-_]+$/g, '')
+        .slice(0, 64);
+      return pSlug === slug || p.name.trim().toLowerCase() === trimmedName.toLowerCase();
+    });
+    if (duplicate) {
+      setFormError(t('subagents.localErrorDuplicate'));
+      return;
+    }
+    const trimmedInstructions = agentInstructions.trim();
+    if (!trimmedInstructions) {
+      setFormError(t('subagents.localErrorInstructionsRequired'));
+      return;
+    }
+
+    setSavingAgent(true);
+    setFormError(null);
+    try {
+      const saved = await window.qoder.subagents.saveLocal(
+        {
+          name: trimmedName,
+          description: agentDesc.trim() || undefined,
+          model: agentModel.trim() || undefined,
+          instructions: trimmedInstructions,
+          previousFile: editingFile,
+          origin: editingOrigin,
+        },
+        activeCwd,
+      );
+      resetForm();
+      pushToast(t('subagents.localSaved', { name: saved.name }), 'success');
+      await reloadProfiles();
+    } catch (err) {
+      setFormError(err instanceof Error && err.message ? err.message : t('subagents.localErrorSaveFailed'));
+    } finally {
+      setSavingAgent(false);
+    }
+  };
+
+  const handleDeleteAgent = async (p: LocalSubagentProfile) => {
+    if (!window.qoder?.subagents || !activeCwd) return;
+    const confirmed = await confirmDialog({
+      title: t('s24.confirm.genericTitle'),
+      body: t('subagents.localConfirmDelete', { name: p.name }),
+      confirmLabel: t('s24.confirm.actionDelete'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    await window.qoder.subagents.deleteLocal(p.file, activeCwd);
+    if (editingFile === p.file) resetForm();
+    pushToast(t('subagents.localDeleted', { name: p.name }), 'info');
+    await reloadProfiles();
   };
 
   return (
@@ -519,11 +653,115 @@ export const AgentsSettingsPanel: React.FC = () => {
           icon={<Bot size={15} style={{ color: 'var(--accent)' }} />}
           title={t('subagents.localTitle')}
           desc={t('subagents.localDesc')}
-          last={!profiles || profiles.length === 0}
+          last={!showForm && (!profiles || profiles.length === 0) && Boolean(activeCwd)}
         >
-          <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{profiles?.length ?? 0}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{profiles?.length ?? 0}</span>
+            <button
+              type="button"
+              data-testid="local-subagent-new-btn"
+              className="qv-btn qv-btn-primary"
+              style={{ height: 28 }}
+              disabled={!activeCwd}
+              title={!activeCwd ? t('subagents.localNoWorkspace') : t('subagents.localNew')}
+              onClick={handleOpenNew}
+            >
+              <Plus size={13} />
+              <span>{t('subagents.localNew')}</span>
+            </button>
+          </div>
         </SettingRow>
-        {profiles && profiles.length === 0 && (
+
+        {!activeCwd && (
+          <div data-testid="local-subagents-no-workspace" style={{ ...lastRowStyle, fontSize: 12.5, color: 'var(--text-muted)' }}>
+            {t('subagents.localNoWorkspace')}
+          </div>
+        )}
+
+        {showForm && activeCwd && (
+          <form
+            data-testid="local-subagent-form"
+            onSubmit={(e) => void handleSaveAgent(e)}
+            style={{
+              padding: '14px 18px',
+              borderBottom: profiles && profiles.length > 0 ? '1px solid var(--border-subtle)' : 'none',
+              background: 'var(--bg-app)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                data-testid="local-subagent-name"
+                className="qv-input"
+                style={{ flex: '1 1 200px' }}
+                placeholder={t('subagents.localNamePlaceholder')}
+                value={agentName}
+                onChange={(e) => {
+                  setAgentName(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+              />
+              <input
+                data-testid="local-subagent-model"
+                className="qv-input"
+                style={{ flex: '1 1 200px' }}
+                placeholder={t('subagents.localModelPlaceholder')}
+                value={agentModel}
+                onChange={(e) => setAgentModel(e.target.value)}
+              />
+            </div>
+            <input
+              data-testid="local-subagent-description"
+              className="qv-input"
+              placeholder={t('subagents.localDescPlaceholder')}
+              value={agentDesc}
+              onChange={(e) => setAgentDesc(e.target.value)}
+            />
+            <textarea
+              data-testid="local-subagent-instructions"
+              className="qv-textarea"
+              rows={4}
+              placeholder={t('subagents.localInstructionsPlaceholder')}
+              value={agentInstructions}
+              onChange={(e) => {
+                setAgentInstructions(e.target.value);
+                if (formError) setFormError(null);
+              }}
+            />
+            {formError && (
+              <div
+                data-testid="local-subagent-error"
+                role="alert"
+                style={{ fontSize: 12, color: 'var(--danger-soft)' }}
+              >
+                {formError}
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                data-testid="local-subagent-cancel"
+                className="qv-btn"
+                onClick={resetForm}
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="submit"
+                data-testid="local-subagent-save"
+                className="qv-btn qv-btn-primary"
+                disabled={savingAgent}
+              >
+                <Save size={13} />
+                <span>{editingFile ? t('subagents.localUpdate') : t('subagents.localSave')}</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {activeCwd && profiles && profiles.length === 0 && !showForm && (
           <div data-testid="local-subagents-empty" style={{ ...lastRowStyle, fontSize: 12.5, color: 'var(--text-muted)' }}>
             {t('subagents.localEmpty')}
           </div>
@@ -532,18 +770,68 @@ export const AgentsSettingsPanel: React.FC = () => {
           <div
             key={p.file}
             data-testid="local-subagent-row"
-            style={{ ...(i === profiles.length - 1 ? lastRowStyle : rowStyle), flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}
+            style={{
+              ...(i === profiles.length - 1 ? lastRowStyle : rowStyle),
+              gap: 12,
+            }}
             title={p.file}
           >
-            <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-              {p.name}
-              <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-faint)' }}>{p.origin}</span>
-            </span>
-            {(p.description || p.model) && (
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {[p.description, p.model].filter(Boolean).join(' · ')}
-              </span>
-            )}
+            <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 500,
+                    color: 'var(--text-primary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={p.name}
+                >
+                  {p.name}
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--text-faint)', flexShrink: 0 }}>{p.origin}</span>
+              </div>
+              {(p.description || p.model) && (
+                <span
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--text-muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={[p.description, p.model].filter(Boolean).join(' · ')}
+                >
+                  {[p.description, p.model].filter(Boolean).join(' · ')}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                data-testid={`local-subagent-edit-${p.name}`}
+                className="qv-btn"
+                style={{ height: 28 }}
+                aria-label={t('subagents.localEdit', { name: p.name })}
+                title={t('subagents.localEdit', { name: p.name })}
+                onClick={() => handleStartEdit(p)}
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                data-testid={`local-subagent-delete-${p.name}`}
+                className="qv-btn"
+                style={{ height: 28, color: 'var(--danger-soft)' }}
+                aria-label={t('subagents.localDelete', { name: p.name })}
+                title={t('subagents.localDelete', { name: p.name })}
+                onClick={() => void handleDeleteAgent(p)}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
         ))}
       </div>

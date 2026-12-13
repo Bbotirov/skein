@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   LocalSubagentProfile,
+  LocalSubagentProfileInput,
   SubagentActivity,
   SubagentActivityItem,
   SubagentStatus,
@@ -307,18 +308,107 @@ export class SubagentsHost {
 
 const LOCAL_AGENT_DIRS = ['.agents/agents', '.goose/agents', '.claude/agents'];
 
-function readFrontmatter(text: string): Record<string, string> {
-  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  if (!m) return {};
-  const out: Record<string, string> = {};
+function parseFrontmatter(text: string): { fields: Record<string, string>; body: string } {
+  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!m) return { fields: {}, body: text.replace(/^\uFEFF/, '').trim() };
+  const fields: Record<string, string> = {};
   for (const line of m[1].split(/\r?\n/)) {
     const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line);
-    if (kv) out[kv[1].toLowerCase()] = kv[2].trim().replace(/^["']|["']$/g, '');
+    if (!kv) continue;
+    let val = kv[2].trim();
+    if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+      try {
+        const parsed = JSON.parse(val);
+        if (typeof parsed === 'string') val = parsed;
+      } catch {
+        val = val.slice(1, -1);
+      }
+    } else if (val.startsWith("'") && val.endsWith("'") && val.length >= 2) {
+      val = val.slice(1, -1);
+    }
+    fields[kv[1].toLowerCase()] = val;
   }
-  return out;
+  return { fields, body: text.slice(m[0].length).trim() };
 }
 
-/** Read-only listing of project subagent profiles, the same folders Goose's summon searches. */
+function formatFrontmatterValue(raw: string): string {
+  const clean = raw.replace(/[\r\n]+/g, ' ').trim();
+  if (/[:#"'{}[\],&*!|>%@`]|^\s|\s$/.test(clean)) {
+    return JSON.stringify(clean);
+  }
+  return clean;
+}
+
+function slugifyAgentName(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-_]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 64);
+  if (!slug) {
+    throw new Error('Agent name must contain at least one ASCII letter or digit.');
+  }
+  return slug;
+}
+
+function resolveWorkspaceReal(workspace: string | undefined): string {
+  if (!workspace?.trim()) throw new Error('Active workspace is required.');
+  const abs = path.resolve(workspace);
+  let real: string;
+  try {
+    real = fs.realpathSync(abs);
+  } catch {
+    throw new Error('Workspace directory does not exist.');
+  }
+  if (!fs.statSync(real).isDirectory()) {
+    throw new Error('Workspace path is not a directory.');
+  }
+  return real;
+}
+
+function isDirectChildInAllowedDir(dirReal: string, filePath: string): boolean {
+  const rel = path.relative(dirReal, filePath);
+  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep) && !rel.includes('/');
+}
+
+function assertAllowedAgentFile(wsReal: string, targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  if (!resolved.toLowerCase().endsWith('.md')) {
+    throw new Error('Agent profile must be a .md file.');
+  }
+  let checkPath = resolved;
+  if (fs.existsSync(resolved)) {
+    checkPath = fs.realpathSync(resolved);
+    if (!fs.statSync(checkPath).isFile()) {
+      throw new Error('Agent profile path is not a file.');
+    }
+  } else {
+    const parent = path.dirname(resolved);
+    if (fs.existsSync(parent)) {
+      checkPath = path.join(fs.realpathSync(parent), path.basename(resolved));
+    }
+  }
+  for (const rel of LOCAL_AGENT_DIRS) {
+    const allowedDir = path.join(wsReal, ...rel.split('/'));
+    if (!fs.existsSync(allowedDir)) continue;
+    const allowedDirReal = fs.realpathSync(allowedDir);
+    if (isDirectChildInAllowedDir(allowedDirReal, checkPath)) {
+      return checkPath;
+    }
+  }
+  throw new Error('Agent profile path is outside workspace agent folders.');
+}
+
+function writeUtf8Atomic(filePath: string, content: string): void {
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, content.replace(/^\uFEFF/, ''), 'utf8');
+  fs.renameSync(tmp, filePath);
+}
+
+/** Listing of project subagent profiles, the same folders Goose's summon searches. */
 export function listLocalSubagentProfiles(workspace: string | undefined): LocalSubagentProfile[] {
   if (!workspace) return [];
   const out: LocalSubagentProfile[] = [];
@@ -339,15 +429,85 @@ export function listLocalSubagentProfiles(workspace: string | undefined): LocalS
       } catch {
         continue;
       }
-      const fm = readFrontmatter(text);
+      const { fields: fm, body } = parseFrontmatter(text);
       out.push({
         name: fm.name || ent.name.replace(/\.md$/i, ''),
         description: fm.description || undefined,
         model: fm.model || undefined,
+        instructions: body || undefined,
         file,
         origin: rel,
       });
     }
   }
   return out.sort((a, b) => a.origin.localeCompare(b.origin) || a.name.localeCompare(b.name));
+}
+
+export function saveLocalSubagentProfile(
+  workspace: string | undefined,
+  input: LocalSubagentProfileInput,
+): LocalSubagentProfile {
+  const wsReal = resolveWorkspaceReal(workspace);
+  const name = input.name?.trim() ?? '';
+  if (!name) throw new Error('Agent name is required.');
+  const instructions = input.instructions?.trim() ?? '';
+  if (!instructions) throw new Error('Agent instructions are required.');
+  const description = input.description?.trim() || undefined;
+  const model = input.model?.trim() || undefined;
+
+  const origin = input.origin ?? '.agents/agents';
+  if (!LOCAL_AGENT_DIRS.includes(origin)) {
+    throw new Error(`Unsupported agent folder: ${origin}`);
+  }
+
+  let prevReal: string | undefined;
+  if (input.previousFile) {
+    prevReal = assertAllowedAgentFile(wsReal, input.previousFile);
+  }
+
+  const slug = slugifyAgentName(name);
+  const targetDir = path.join(wsReal, ...origin.split('/'));
+  fs.mkdirSync(targetDir, { recursive: true });
+  const targetDirReal = fs.realpathSync(targetDir);
+  if (!isDirectChildInAllowedDir(targetDirReal, path.join(targetDirReal, `${slug}.md`))) {
+    throw new Error('Invalid agent file path.');
+  }
+  const targetFile = path.join(targetDirReal, `${slug}.md`);
+
+  const sameFile =
+    prevReal !== undefined &&
+    (process.platform === 'win32'
+      ? prevReal.toLowerCase() === targetFile.toLowerCase()
+      : prevReal === targetFile);
+  if (!sameFile && fs.existsSync(targetFile)) {
+    throw new Error('An agent profile with this name already exists.');
+  }
+
+  const lines = ['---', `name: ${formatFrontmatterValue(name)}`];
+  if (description) lines.push(`description: ${formatFrontmatterValue(description)}`);
+  if (model) lines.push(`model: ${formatFrontmatterValue(model)}`);
+  lines.push('---', '', instructions, '');
+
+  writeUtf8Atomic(targetFile, lines.join('\n'));
+  if (prevReal && !sameFile && fs.existsSync(prevReal)) {
+    fs.unlinkSync(prevReal);
+  }
+
+  return {
+    name,
+    description,
+    model,
+    instructions,
+    file: targetFile,
+    origin,
+  };
+}
+
+export function deleteLocalSubagentProfile(workspace: string | undefined, filePath: string): boolean {
+  const wsReal = resolveWorkspaceReal(workspace);
+  if (!filePath?.trim()) throw new Error('Agent file path is required.');
+  const targetReal = assertAllowedAgentFile(wsReal, filePath);
+  if (!fs.existsSync(targetReal)) return false;
+  fs.unlinkSync(targetReal);
+  return true;
 }

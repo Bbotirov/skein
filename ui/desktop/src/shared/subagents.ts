@@ -38,7 +38,19 @@ export interface LocalSubagentProfile {
   name: string;
   description?: string;
   model?: string;
+  instructions?: string;
   file: string;
   /** Directory the profile came from, relative to the workspace (.agents/agents, .goose/agents, .claude/agents). */
   origin: string;
+}
+
+export interface LocalSubagentProfileInput {
+  name: string;
+  description?: string;
+  model?: string;
+  instructions: string;
+  /** Existing file path when editing; omitted when creating. */
+  previousFile?: string;
+  /** Relative folder inside workspace from LOCAL_AGENT_DIRS; defaults to '.agents/agents'. */
+  origin?: string;
 }

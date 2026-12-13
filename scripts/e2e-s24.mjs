@@ -2530,6 +2530,76 @@ async function scenarioParityGaps(ctx) {
 
   await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { slashCommandDisplay: 'recentAndCategories', defaultArtifactLocation: 'rightSidebar' } }));
   ctx.monitorHiddenAtStart = true;
+
+  // S26 F1: Agent CRUD in Settings → Agent (active workspace is selected after startNewMockTask)
+  await openSettingsNav(page, 'agent');
+  await page.locator('[data-testid="local-subagents-card"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="local-subagent-new-btn"]').click();
+  await page.locator('[data-testid="local-subagent-form"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="local-subagent-save"]').click();
+  await page.locator('[data-testid="local-subagent-error"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  await page.locator('[data-testid="local-subagent-name"]').fill('e2e-reviewer');
+  await page.locator('[data-testid="local-subagent-model"]').fill('nvidia/test');
+  await page.locator('[data-testid="local-subagent-description"]').fill('Reviews code changes');
+  await page.locator('[data-testid="local-subagent-instructions"]').fill('Inspect diffs carefully.');
+  await page.locator('[data-testid="local-subagent-save"]').click();
+
+  const agentRow = page.locator('[data-testid="local-subagent-row"]', { hasText: 'e2e-reviewer' });
+  await agentRow.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await agentRow.innerText()).includes('Reviews code changes · nvidia/test'));
+  const agentShot = path.join(SHOTS_DIR, 'S26-01-agent-crud.png');
+  await page.screenshot({ path: agentShot });
+  ctx.shots.push(agentShot);
+
+  await page.locator('[data-testid="local-subagent-edit-e2e-reviewer"]').click();
+  await page.locator('[data-testid="local-subagent-form"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="local-subagent-instructions"]').inputValue(), 'Inspect diffs carefully.');
+  await page.locator('[data-testid="local-subagent-description"]').fill('Updated reviewer desc');
+  await page.locator('[data-testid="local-subagent-save"]').click();
+  await poll(async () => (await agentRow.innerText().catch(() => '')).includes('Updated reviewer desc'), {
+    timeoutMs: 5000,
+    label: 'edited agent description visible',
+  });
+
+  await clickAndConfirm(page, page.locator('[data-testid="local-subagent-delete-e2e-reviewer"]'));
+  await page.locator('[data-testid="local-subagents-empty"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  // S26 F1: 4 system notification toggles in Settings → General
+  await page.locator('[data-testid="settings-nav-general"]').click();
+  const notifKeys = ['permissionRequest', 'waitingForAnswer', 'automationResult', 'goalLimit'];
+  const firstToggle = page.locator(`[data-testid="notif-${notifKeys[0]}"]`);
+  await firstToggle.waitFor({ state: 'visible', timeout: 5000 });
+  await firstToggle.scrollIntoViewIfNeeded();
+  const notifShot = path.join(SHOTS_DIR, 'S26-02-notifications.png');
+  await page.screenshot({ path: notifShot });
+  ctx.shots.push(notifShot);
+
+  for (const key of notifKeys) {
+    const tgl = page.locator(`[data-testid="notif-${key}"]`);
+    assert.equal(await tgl.getAttribute('aria-checked'), 'true', `${key} starts enabled`);
+    await tgl.click();
+    assert.equal(await tgl.getAttribute('aria-checked'), 'false', `${key} toggled off`);
+  }
+  await poll(
+    async () => {
+      const n = (await page.evaluate(() => window.qoder.settings.get())).general.notifications;
+      return notifKeys.every((k) => n[k] === false);
+    },
+    { timeoutMs: 5000, label: 'all 4 notification toggles saved as false' },
+  );
+  for (const key of notifKeys) {
+    await page.locator(`[data-testid="notif-${key}"]`).click();
+  }
+  await poll(
+    async () => {
+      const n = (await page.evaluate(() => window.qoder.settings.get())).general.notifications;
+      return notifKeys.every((k) => n[k] === true);
+    },
+    { timeoutMs: 5000, label: 'all 4 notification toggles restored to true' },
+  );
+  await backToApp(page);
+
   log('Scenario parity-gaps PASS');
 }
 

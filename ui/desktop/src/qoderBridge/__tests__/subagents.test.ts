@@ -10,10 +10,12 @@ import {
   translateSessionUpdateToStreamEvents,
 } from '../eventTranslator';
 import {
+  deleteLocalSubagentProfile,
   deriveSubagentStatus,
   findParentVerdict,
   listLocalSubagentProfiles,
   parseSubagentSession,
+  saveLocalSubagentProfile,
   SubagentsHost,
 } from '../subagentsHost';
 import { addSummonExtensionOnce, buildDefaultConfigYaml } from '../providerConfig';
@@ -195,11 +197,74 @@ describe('summon config and local profiles', () => {
     fs.writeFileSync(path.join(ws, '.claude', 'agents', 'notes.txt'), 'skip');
     const before = fs.readdirSync(path.join(ws, '.agents', 'agents'));
     const list = listLocalSubagentProfiles(ws);
-    expect(list.map((p) => [p.origin, p.name, p.model])).toEqual([
-      ['.agents/agents', 'Research assistant', 'nvidia/x'],
-      ['.claude/agents', 'reviewer', undefined],
+    expect(list.map((p) => [p.origin, p.name, p.model, p.instructions])).toEqual([
+      ['.agents/agents', 'Research assistant', 'nvidia/x', 'Body'],
+      ['.claude/agents', 'reviewer', undefined, '# no frontmatter'],
     ]);
     expect(fs.readdirSync(path.join(ws, '.agents', 'agents'))).toEqual(before);
     expect(listLocalSubagentProfiles(undefined)).toEqual([]);
+  });
+
+  it('creates, edits, renames and deletes local agent profiles with boundary checks', () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-agent-crud-'));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-outside-'));
+    const outsideFile = path.join(outside, 'evil.md');
+    fs.writeFileSync(outsideFile, '---\nname: evil\n---\nNo');
+
+    const created = saveLocalSubagentProfile(ws, {
+      name: 'Code Reviewer',
+      description: 'Checks PRs: strictly & safely',
+      model: 'anthropic/claude-sonnet',
+      instructions: 'Review diffs for bugs and security issues.',
+    });
+    expect(created.origin).toBe('.agents/agents');
+    expect(created.file.endsWith(path.join('.agents', 'agents', 'code-reviewer.md'))).toBe(true);
+    expect(fs.readFileSync(created.file)[0]).not.toBe(0xef);
+
+    let listed = listLocalSubagentProfiles(ws);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      name: 'Code Reviewer',
+      description: 'Checks PRs: strictly & safely',
+      model: 'anthropic/claude-sonnet',
+      instructions: 'Review diffs for bugs and security issues.',
+    });
+
+    const renamed = saveLocalSubagentProfile(ws, {
+      name: 'Security Reviewer',
+      description: 'Audits auth',
+      instructions: 'Audit permissions and inputs.',
+      previousFile: created.file,
+      origin: created.origin,
+    });
+    expect(fs.existsSync(created.file)).toBe(false);
+    expect(fs.existsSync(renamed.file)).toBe(true);
+
+    expect(() =>
+      saveLocalSubagentProfile(ws, { name: '', instructions: 'x' }),
+    ).toThrow(/name/i);
+    expect(() =>
+      saveLocalSubagentProfile(ws, { name: 'valid', instructions: '   ' }),
+    ).toThrow(/instructions/i);
+    expect(() =>
+      saveLocalSubagentProfile(ws, {
+        name: 'hack',
+        instructions: 'x',
+        origin: '../escape',
+      }),
+    ).toThrow(/Unsupported/);
+    expect(() =>
+      saveLocalSubagentProfile(ws, {
+        name: 'hack',
+        instructions: 'x',
+        previousFile: outsideFile,
+      }),
+    ).toThrow(/outside/);
+    expect(() => deleteLocalSubagentProfile(ws, outsideFile)).toThrow(/outside/);
+
+    expect(deleteLocalSubagentProfile(ws, renamed.file)).toBe(true);
+    expect(fs.existsSync(renamed.file)).toBe(false);
+    listed = listLocalSubagentProfiles(ws);
+    expect(listed).toEqual([]);
   });
 });
