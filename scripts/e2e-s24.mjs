@@ -3882,6 +3882,77 @@ async function scenarioS26F3P2(ctx) {
   log('Scenario s26-f3-p2 PASS');
 }
 
+// ---------- S26 F4: Detailed UI polish pass (dark/light themes, RU/EN, 1440px & 1180px widths) ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S26_DETAIL_PING')) return false;
+  reply.text('S26_DETAIL_ACK');
+  return true;
+});
+
+async function scenarioDetailPolish(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario detail-polish: verifying themes (dark/light), RU/EN i18n, and responsive 1440px / 1180px layouts');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+  await sendAndWait(page, 'S26_DETAIL_PING', 'S26_DETAIL_ACK');
+
+  // 1) 1440px dark EN
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    w?.setSize(1440, 860);
+  });
+  await sleep(250);
+  const darkOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);
+  assert.equal(darkOverflow, true, 'no horizontal overflow at 1440px dark');
+  const shotDark = await shot(page, 'S26-23-detail-dark-1440.png');
+  ctx.shots.push(shotDark);
+
+  // 2) 1440px light EN
+  await page.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'light', language: 'en' } }));
+  await poll(async () => (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'bee-light', {
+    timeoutMs: 5000,
+    label: 'bee-light theme applied',
+  });
+  await sleep(150);
+  const lightOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);
+  assert.equal(lightOverflow, true, 'no horizontal overflow at 1440px light');
+  const warnTokenLight = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--warn').trim());
+  assert.ok(warnTokenLight.length > 0, 'light --warn token defined');
+  const shotLight = await shot(page, 'S26-24-detail-light-1440.png');
+  ctx.shots.push(shotLight);
+
+  // 3) 1180px dark RU
+  await page.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'ru' } }));
+  await poll(async () => (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'bee-dark', {
+    timeoutMs: 5000,
+    label: 'bee-dark restored',
+  });
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    w?.setSize(1180, 800);
+  });
+  await poll(async () => (await page.locator('[data-testid="right-dock-drawer-btn"]').count()) > 0, {
+    timeoutMs: 5000,
+    label: 'right dock collapses to drawer button at 1180px',
+  });
+  await sleep(200);
+  const ruText = await page.locator('[data-testid="status-bar-debug-export"]').innerText();
+  assert.ok(/Отладка/i.test(ruText), `RU status bar export label rendered: ${ruText}`);
+  const narrowOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2);
+  assert.equal(narrowOverflow, true, 'no horizontal overflow at 1180px RU');
+  const shotRu = await shot(page, 'S26-25-detail-ru-1180.png');
+  ctx.shots.push(shotRu);
+
+  // Restore EN + wide layout
+  await page.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }));
+  await poll(async () => (await page.locator('aside button', { hasText: 'New Task' }).count()) > 0, {
+    timeoutMs: 5000,
+    label: 'EN locale restored',
+  });
+  await widenMainWindow(electronApp);
+  log('Scenario detail-polish PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3970,6 +4041,7 @@ const SCENARIOS = [
   { id: 's26-g6-e5-e4', run: scenarioS26G6E5E4 },
   { id: 's26-f-polish', run: scenarioS26FPolish },
   { id: 's26-f3-p2', run: scenarioS26F3P2 },
+  { id: 'detail-polish', run: scenarioDetailPolish },
 ];
 
 async function main() {

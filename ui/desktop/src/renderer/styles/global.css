@@ -1095,8 +1095,8 @@ body:has(.terminal-panel) .help-fab {
   font-size: 10.5px;
   padding: 1px 5px;
   border-radius: 5px;
-  background: rgba(230, 206, 106, 0.14);
-  color: #e6ce6a;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
 }
 
 .terminal-actions {
@@ -2950,4 +2950,30 @@ body:has(.terminal-panel) .help-fab {
 }
 .qv-empty-state-action {
   margin-top: var(--space-1);
+}
+
+/* S26 F4: Detail UI polish — focus-visible, active, disabled & contrast states across S26 controls */
+.qv-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.terminal-cwd-chip:focus-visible,
+.terminal-profile-select:focus-visible,
+.qv-selection-bar button:focus-visible,
+.qv-notif-btn:focus-visible,
+.qv-at-file-menu .menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+.qv-selection-bar button:active {
+  background: var(--bg-active);
+}
+.qv-notif-btn[aria-expanded='true'] {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+.qv-notif-item {
+  transition: border-color var(--motion-fast) var(--ease-out);
+}
+.qv-notif-item:hover {
+  border-color: var(--border-default);
 }

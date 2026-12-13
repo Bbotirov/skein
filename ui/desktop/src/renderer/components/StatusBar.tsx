@@ -97,9 +97,15 @@ export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-          <Activity size={11} style={{ color: 'var(--ok)' }} />
-          <span data-testid="status-bar-model">{task.modelId || t('s26.diagnostics.noModel')}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)', minWidth: 0 }}>
+          <Activity size={11} style={{ color: 'var(--ok)', flexShrink: 0 }} />
+          <span
+            data-testid="status-bar-model"
+            title={task.modelId || t('s26.diagnostics.noModel')}
+            style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {task.modelId || t('s26.diagnostics.noModel')}
+          </span>
         </span>
         <span data-testid="status-bar-ttfb">
           {t('s26.diagnostics.ttfb', {
