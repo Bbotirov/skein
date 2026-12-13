@@ -615,6 +615,12 @@ const qoderAPI: QoderApi = {
     restart: () => ipcRenderer.invoke(IPC_CHANNELS.ENGINE_RESTART),
     onStateChanged: (cb) => subscribeQoder<EngineStatusDto>(IPC_CHANNELS.ENGINE_STATE_CHANGED, cb),
   },
+  webSearch: {
+    status: () => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_STATUS),
+    setProvider: (provider) => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_SET_PROVIDER, provider),
+    setKey: (provider, key) => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_SET_KEY, provider, key),
+    test: (query) => ipcRenderer.invoke(IPC_CHANNELS.WEB_SEARCH_TEST, query),
+  },
   preview: {
     grant: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_GRANT, sessionId, filePath),
     revoke: (grantId) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_REVOKE, grantId),

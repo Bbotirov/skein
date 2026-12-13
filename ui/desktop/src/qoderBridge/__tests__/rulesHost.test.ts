@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { composeRulesSystemPrompt, getGlobalRulesPath, loadRules, saveGlobalRules } from '../rulesHost';
+import { RULES_LIMITS, composeRulesSystemPrompt, getGlobalRulesPath, loadRules, saveGlobalRules } from '../rulesHost';
 
 describe('rulesHost', () => {
   const tempDirs: string[] = [];
@@ -64,5 +64,53 @@ describe('rulesHost', () => {
     expect(docs[0].source).toBe('global');
     expect(docs[0].content).toBe('');
     expect(composeRulesSystemPrompt(dataDir, projectDir)).toBe('');
+  });
+
+  it('S25: reads CLAUDE.md, .cursorrules, .cursor/rules and nested AGENTS.md/CLAUDE.md with scope labels', () => {
+    const dataDir = makeTempDir('skein-rules-s25-data-');
+    const projectDir = makeTempDir('skein-rules-s25-proj-');
+    fs.writeFileSync(path.join(projectDir, 'CLAUDE.md'), 'Claude root rule.', 'utf8');
+    fs.writeFileSync(path.join(projectDir, '.cursorrules'), 'Cursor root rule.', 'utf8');
+    fs.mkdirSync(path.join(projectDir, '.cursor', 'rules'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.cursor', 'rules', 'style.mdc'), 'Cursor mdc rule.', 'utf8');
+    fs.mkdirSync(path.join(projectDir, 'packages', 'api'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'packages', 'api', 'AGENTS.md'), 'API nested rule.', 'utf8');
+    fs.mkdirSync(path.join(projectDir, 'web'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'web', 'CLAUDE.md'), 'Web nested rule.', 'utf8');
+    fs.mkdirSync(path.join(projectDir, 'node_modules', 'dep'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'node_modules', 'dep', 'AGENTS.md'), 'SHOULD NOT LOAD', 'utf8');
+    fs.mkdirSync(path.join(projectDir, 'a', 'b', 'c', 'd'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, 'a', 'b', 'c', 'd', 'AGENTS.md'), 'TOO DEEP', 'utf8');
+
+    const docs = loadRules(dataDir, projectDir);
+    const rels = docs.filter((d) => d.source === 'project').map((d) => d.relPath);
+    expect(rels).toEqual(['CLAUDE.md', '.cursorrules', '.cursor/rules/style.mdc', 'packages/api/AGENTS.md', 'web/CLAUDE.md']);
+
+    const prompt = composeRulesSystemPrompt(dataDir, projectDir);
+    expect(prompt).toContain('# Project Rules (CLAUDE.md)');
+    expect(prompt).toContain('# Project Rules (.cursorrules)');
+    expect(prompt).toContain('# Project Rules (.cursor/rules/style.mdc)');
+    expect(prompt).toContain('# Project Rules (packages/api/AGENTS.md — applies to packages/api/)');
+    expect(prompt).toContain('Web nested rule.');
+    expect(prompt).not.toContain('SHOULD NOT LOAD');
+    expect(prompt).not.toContain('TOO DEEP');
+  });
+
+  it('S25: limits nested files, truncates big files and caps the total size', () => {
+    const dataDir = makeTempDir('skein-rules-s25l-data-');
+    const projectDir = makeTempDir('skein-rules-s25l-proj-');
+    fs.writeFileSync(path.join(projectDir, 'AGENTS.md'), 'x'.repeat(RULES_LIMITS.fileChars + 500), 'utf8');
+    for (let i = 0; i < RULES_LIMITS.nestedFiles + 4; i += 1) {
+      const dir = path.join(projectDir, `pkg${String(i).padStart(2, '0')}`);
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, 'AGENTS.md'), `rule ${i} ` + 'y'.repeat(9_000), 'utf8');
+    }
+    const docs = loadRules(dataDir, projectDir).filter((d) => d.source === 'project');
+    expect(docs[0].content).toContain('[… truncated: 500 more characters in AGENTS.md]');
+    const nested = docs.slice(1);
+    expect(nested.length).toBeLessThanOrEqual(RULES_LIMITS.nestedFiles);
+    const total = docs.reduce((n, d) => n + d.content.replace(/\n\[… truncated[^\]]*\]$/, '').length, 0);
+    expect(total).toBeLessThanOrEqual(RULES_LIMITS.totalChars);
+    expect(nested.at(-1)?.content).toContain('truncated');
   });
 });

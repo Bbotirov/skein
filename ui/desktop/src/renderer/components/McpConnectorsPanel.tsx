@@ -33,6 +33,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   const [srvCommand, setSrvCommand] = useState('');
   const [srvArgs, setSrvArgs] = useState('');
   const [srvUrl, setSrvUrl] = useState('');
+  const [srvEnv, setSrvEnv] = useState('');
   const [srvOAuthToken, setSrvOAuthToken] = useState('');
   const [srvTrusted, setSrvTrusted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,6 +72,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             ? srvArgs.trim().split(/\s+/).filter(Boolean)
             : undefined,
         url: srvType !== 'stdio' ? srvUrl.trim() : undefined,
+        env: srvType === 'stdio' ? parseEnvLines(srvEnv) : undefined,
         oauthToken: srvOAuthToken.trim() || undefined,
         trusted: srvTrusted,
       });
@@ -79,6 +81,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
       setSrvCommand('');
       setSrvArgs('');
       setSrvUrl('');
+      setSrvEnv('');
       setSrvOAuthToken('');
       setSrvTrusted(false);
       setAddOpen(false);
@@ -135,6 +138,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               className="qv-input"
               style={{ flex: 1 }}
               placeholder="Server name (e.g. agent-bus)"
+              data-testid="mcp-add-name"
               value={srvName}
               onChange={(e) => setSrvName(e.target.value)}
             />
@@ -151,22 +155,36 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
           </div>
 
           {srvType === 'stdio' ? (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="qv-input"
+                  style={{ flex: 1 }}
+                  placeholder="Command (e.g. node)"
+                  data-testid="mcp-add-command"
+                  value={srvCommand}
+                  onChange={(e) => setSrvCommand(e.target.value)}
+                />
+                <input
+                  className="qv-input"
+                  style={{ flex: 2 }}
+                  placeholder="Arguments (space-separated path/flags)"
+                  data-testid="mcp-add-args"
+                  value={srvArgs}
+                  onChange={(e) => setSrvArgs(e.target.value)}
+                />
+              </div>
+              <textarea
                 className="qv-input"
-                style={{ flex: 1 }}
-                placeholder="Command (e.g. node)"
-                value={srvCommand}
-                onChange={(e) => setSrvCommand(e.target.value)}
+                data-testid="mcp-add-env"
+                rows={2}
+                spellCheck={false}
+                style={{ fontFamily: 'var(--font-mono)', fontSize: 12, resize: 'vertical', height: 'auto' }}
+                placeholder={'Environment, one KEY=value per line (API keys and tokens go to the encrypted vault; config.yaml keeps only their names)'}
+                value={srvEnv}
+                onChange={(e) => setSrvEnv(e.target.value)}
               />
-              <input
-                className="qv-input"
-                style={{ flex: 2 }}
-                placeholder="Arguments (space-separated path/flags)"
-                value={srvArgs}
-                onChange={(e) => setSrvArgs(e.target.value)}
-              />
-            </div>
+            </>
           ) : (
             <div style={{ display: 'flex', gap: 8 }}>
               <input
@@ -200,7 +218,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               <button type="button" className="qv-btn" onClick={() => setAddOpen(false)}>
                 Cancel
               </button>
-              <button type="submit" className="qv-btn qv-btn-primary" disabled={busy}>
+              <button type="submit" className="qv-btn qv-btn-primary" data-testid="mcp-add-submit" disabled={busy}>
                 {busy ? 'Connecting...' : 'Save & Connect'}
               </button>
             </div>
@@ -433,3 +451,16 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
     </div>
   );
 };
+
+/** `KEY=value` lines → env map; blank lines and `#` comments are skipped. */
+export function parseEnvLines(text: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    out[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}

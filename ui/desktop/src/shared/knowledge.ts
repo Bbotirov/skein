@@ -25,6 +25,8 @@ export interface RuleDoc {
   source: 'global' | 'project';
   path: string;
   content: string;
+  /** S25: path relative to the task folder (nested AGENTS.md / CLAUDE.md, .cursor/rules/*). */
+  relPath?: string;
 }
 
 export interface SkillDescriptor {

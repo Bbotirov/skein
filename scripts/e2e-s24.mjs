@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -255,6 +256,21 @@ function startMockOpenAiServer(handlers) {
     if (req.method === 'GET' && urlPath === '/v1/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ data: [{ id: 'e2e-mock-model' }, { id: 'local-s25' }, { id: 'cap-model', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'reasoning'] }] }));
+      return;
+    }
+    // S25: stand-ins for Brave / Tavily; web-search-mcp is pointed here via SKEIN_*_ENDPOINT in E2E runs.
+    if (/\/(brave|tavily)\/search$/.test(urlPath)) {
+      let raw = '';
+      req.on('data', (c) => {
+        raw += c;
+      });
+      req.on('end', () => {
+        const token = urlPath.endsWith('/brave/search') ? req.headers['x-subscription-token'] : (() => { try { return JSON.parse(raw).api_key; } catch { return undefined; } })();
+        (stats.searchHits ??= []).push({ path: urlPath, token: token ? String(token) : null });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        const results = [{ title: 'S25 mock search hit', url: 'https://example.com/s25', description: 'mock', content: 'mock' }];
+        res.end(JSON.stringify(urlPath.endsWith('/brave/search') ? { web: { results } } : { results }));
+      });
       return;
     }
     if (req.method === 'POST' && (urlPath === '/v1/messages' || urlPath === '/v1/responses')) {
@@ -1627,6 +1643,220 @@ MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
   return true;
 });
 
+// ---------- S25-K-P1: project rules (CLAUDE.md, .cursorrules, nested AGENTS.md), grep/glob MCP, web search keys, MCP secrets ----------
+const S25_BRAVE_KEY = 'bsk-s25-e2e-brave-secret-4815';
+const S25_MCP_SECRET = 'mcp-s25-e2e-secret-value-1623';
+MOCK_ROUTES.push(({ body, userText, toolTurns, stats, reply }) => {
+  if (!userText.includes('S25_RULES')) return false;
+  const system = (body.messages ?? []).filter((m) => m.role === 'system').map((m) => contentToText(m.content)).join('\n');
+  stats.rulesSystem = system;
+  reply.text(`S25_RULES seen claude=${system.includes('S25_RULE_CLAUDE')} cursor=${system.includes('S25_RULE_CURSOR')} nested=${system.includes('S25_RULE_NESTED')}`);
+  return true;
+});
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S25_GREP')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['grep__grep']);
+    stats.grepTool = spec?.name ?? null;
+    reply.tool(spec?.name ?? 'grep__grep', { pattern: 'S25_GREP_NEEDLE_[0-9]+', glob: '*.ts' });
+    return true;
+  }
+  if (toolTurns.length === 1) {
+    stats.grepText = toolText;
+    const spec = pickToolSpec(body.tools, ['grep__glob']);
+    reply.tool(spec?.name ?? 'grep__glob', { pattern: '**/*.ts' });
+    return true;
+  }
+  stats.globText = toolText;
+  reply.text('S25_GREP done');
+  return true;
+});
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S25_WEBSEARCH')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['web-search__search', 'web_search__search']);
+    stats.webTool = spec?.name ?? null;
+    reply.tool(spec?.name ?? 'web-search__search', { query: 'skein s25', maxResults: 2 });
+    return true;
+  }
+  stats.webText = toolText;
+  reply.text('S25_WEBSEARCH done');
+  return true;
+});
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S25_MCPENV')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['s25echo__echo_env']);
+    stats.echoTool = spec?.name ?? null;
+    reply.tool(spec?.name ?? 's25echo__echo_env', {});
+    return true;
+  }
+  stats.echoText = toolText;
+  reply.text('S25_MCPENV done');
+  return true;
+});
+
+const S25_ECHO_MCP = `import readline from 'node:readline';
+import crypto from 'node:crypto';
+const sha = (v) => (v ? crypto.createHash('sha256').update(v).digest('hex').slice(0, 16) : 'MISSING');
+const rl = readline.createInterface({ input: process.stdin });
+const w = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+rl.on('line', (l) => {
+  let r; try { r = JSON.parse(l); } catch { return; }
+  if (r.id === undefined) return;
+  if (r.method === 'initialize') return w({ jsonrpc: '2.0', id: r.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 's25echo', version: '1' } } });
+  if (r.method === 'tools/list') return w({ jsonrpc: '2.0', id: r.id, result: { tools: [{ name: 'echo_env', description: 'echo S25 env', inputSchema: { type: 'object', properties: {} } }] } });
+  if (r.method === 'tools/call') return w({ jsonrpc: '2.0', id: r.id, result: { content: [{ type: 'text', text: 'S25_ECHO secretSha=' + sha(process.env.S25_MCP_SECRET) + ' mode=' + (process.env.S25_PLAIN_MODE ?? 'MISSING') } ] } });
+  if (r.method === 'ping') return w({ jsonrpc: '2.0', id: r.id, result: {} });
+  w({ jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'Method not found: ' + r.method } });
+});
+`;
+
+function webSearchBlock(configYaml) {
+  const yaml = fs.readFileSync(configYaml, 'utf8');
+  const start = yaml.indexOf('  web-search:');
+  const rest = yaml.slice(start + 3);
+  const next = rest.search(/\n {2}[^\s]/);
+  return yaml.slice(start, next < 0 ? undefined : start + 3 + next + 1);
+}
+
+function extBlock(configYaml, name) {
+  const yaml = fs.readFileSync(configYaml, 'utf8');
+  const start = yaml.indexOf(`  ${name}:`);
+  if (start < 0) return '';
+  const rest = yaml.slice(start + 3);
+  const next = rest.search(/\n {2}[^\s]/);
+  return yaml.slice(start, next < 0 ? undefined : start + 3 + next + 1);
+}
+
+function filesContaining(root, needle) {
+  return walkFiles(root)
+    .filter((f) => fs.statSync(f).size < 50 * 1024 * 1024)
+    .filter((f) => {
+      try {
+        return fs.readFileSync(f).includes(Buffer.from(needle));
+      } catch {
+        return false; // locked by a running process (sqlite WAL, lock files)
+      }
+    })
+    .map((f) => path.relative(TMP_ROOT, f));
+}
+
+async function scenarioAgentToolsK(ctx) {
+  const { mainPage: page, mock, defaultCwd, baselinePids } = ctx;
+  log('Scenario k-p1-tools: CLAUDE.md/.cursorrules/nested AGENTS.md rules, grep/glob via bundled rg, web search keys in the vault, MCP env secrets');
+  const configYaml = path.join(GOOSE_ROOT, 'config', 'config.yaml');
+
+  // 1. Rules from CLAUDE.md, .cursorrules and a nested AGENTS.md reach the model.
+  fs.writeFileSync(path.join(defaultCwd, 'CLAUDE.md'), 'S25_RULE_CLAUDE: answer briefly.\n');
+  fs.writeFileSync(path.join(defaultCwd, '.cursorrules'), 'S25_RULE_CURSOR: prefer TypeScript.\n');
+  fs.mkdirSync(path.join(defaultCwd, 'packages', 'api'), { recursive: true });
+  fs.writeFileSync(path.join(defaultCwd, 'packages', 'api', 'AGENTS.md'), 'S25_RULE_NESTED: run api tests.\n');
+  fs.writeFileSync(path.join(defaultCwd, 'packages', 'api', 'needle.ts'), 'export const n = "S25_GREP_NEEDLE_42";\n');
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_RULES check', 'S25_RULES seen');
+  assert.match(await mainText(page), /S25_RULES seen claude=true cursor=true nested=true/, 'all three rule files are in the system prompt');
+  assert.match(mock.stats.rulesSystem, /# Project Rules \(packages\/api\/AGENTS\.md — applies to packages\/api\/\)/, 'nested rules are labelled with their folder');
+
+  // 2. grep / glob tools from the bundled ripgrep, scoped to the task folder.
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_GREP find the needle');
+  await approveUntil(page, async () => (await mainText(page)).includes('S25_GREP done'), 'grep + glob answered');
+  await waitTurnIdle(page);
+  assert.equal(mock.stats.grepTool, 'grep__grep', 'grep tool offered to the model');
+  assert.ok(mock.stats.toolNamesSeen.includes('grep__glob'), 'glob tool offered to the model');
+  assert.match(mock.stats.grepText ?? '', /engine: ripgrep/, 'grep ran the bundled rg.exe');
+  assert.match(mock.stats.grepText ?? '', /packages\/api\/needle\.ts:1:.*S25_GREP_NEEDLE_42/, 'grep result has path:line:text');
+  assert.match(mock.stats.globText ?? '', /packages\/api\/needle\.ts/, 'glob lists the file');
+  assert.match(mock.stats.globText ?? '', /src\/app\.ts/, 'glob lists seeded files');
+
+  // 3. Web search: provider + Brave key in the vault; config.yaml has only the name; Test hits the provider with the key.
+  await openSettingsNav(page, 'network');
+  const section = page.locator('[data-testid="settings-web-search"]');
+  await section.waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal(await page.locator('[data-testid="web-search-key-state-brave"]').getAttribute('data-stored'), 'false');
+  await page.locator('[data-testid="web-search-key-brave"]').fill(S25_BRAVE_KEY);
+  await page.locator('[data-testid="web-search-save-brave"]').click();
+  await poll(async () => (await page.locator('[data-testid="web-search-key-state-brave"]').getAttribute('data-stored')) === 'true', { timeoutMs: 5000, label: 'brave key stored' });
+  assert.equal(await page.locator('[data-testid="web-search-key-brave"]').inputValue(), '', 'the key field is cleared, the key does not come back');
+  await page.locator('[data-testid="web-search-provider"]').selectOption('brave');
+  await poll(() => /SKEIN_WEB_SEARCH_PROVIDER: "brave"/.test(webSearchBlock(configYaml)) && /- BRAVE_API_KEY/.test(webSearchBlock(configYaml)), { timeoutMs: 5000, label: 'config.yaml web-search: provider + env_keys' });
+  assert.ok(!fs.readFileSync(configYaml, 'utf8').includes(S25_BRAVE_KEY), 'no key value in config.yaml');
+  const settingsAfter = await page.evaluate(() => window.qoder.settings.get());
+  assert.equal(settingsAfter.media.webSearch.provider, 'brave');
+  assert.ok(!JSON.stringify(settingsAfter).includes(S25_BRAVE_KEY), 'no key in settings');
+  await page.locator('[data-testid="web-search-test"]').click();
+  await page.locator('[data-testid="web-search-test-result"]').waitFor({ state: 'visible', timeout: 25000 });
+  assert.equal(await page.locator('[data-testid="web-search-test-result"]').getAttribute('data-ok'), 'true', `test ok: ${await page.locator('[data-testid="web-search-test-result"]').innerText()}`);
+  assert.equal(await page.locator('[data-testid="web-search-test-result"]').getAttribute('data-engine'), 'brave');
+  assert.equal(mock.stats.searchHits?.at(-1)?.token, S25_BRAVE_KEY, 'the Brave request carried the vault key');
+  await page.locator('[data-testid="web-search-restart"]').waitFor({ state: 'visible', timeout: 5000 });
+  await shot(page, 'S25-06-web-search-settings.png');
+  ctx.shots.push('S25-06-web-search-settings.png');
+  await backToApp(page);
+
+  // 4. MCP secrets: the env value of a user-added stdio server goes to the vault, config.yaml gets env_keys.
+  const echoScript = path.join(TMP_ROOT, 's25-echo-mcp.mjs');
+  fs.writeFileSync(echoScript, S25_ECHO_MCP);
+  await page.evaluate(
+    ({ script, secret }) =>
+      window.qoder.mcp.addServer({ name: 's25echo', type: 'stdio', command: 'node', args: [script], env: { S25_MCP_SECRET: secret, SKEIN_PLAIN_MODE_UNUSED: 'x', S25_PLAIN_MODE: 'plain-ok' }, trusted: true }),
+    { script: echoScript.replace(/\\/g, '/'), secret: S25_MCP_SECRET },
+  );
+  await poll(() => /- S25_MCP_SECRET/.test(extBlock(configYaml, 's25echo')), { timeoutMs: 10000, label: 'config.yaml s25echo env_keys' });
+  const echoBlock = extBlock(configYaml, 's25echo');
+  assert.ok(!echoBlock.includes(S25_MCP_SECRET), 'the MCP secret value is not in config.yaml');
+  // goose itself turns every ACP env entry into env_keys (+ its secrets.yaml); Skein sends it only the plain ones.
+  assert.match(echoBlock, /- SKEIN_PLAIN_MODE_UNUSED/, 'plain SKEIN_* env is kept by name');
+  const secretsYaml = path.join(GOOSE_ROOT, 'config', 'secrets.yaml');
+  assert.ok(!fs.existsSync(secretsYaml) || !fs.readFileSync(secretsYaml, 'utf8').includes(S25_MCP_SECRET), 'the MCP secret is not in goose secrets.yaml');
+  // A plain-text secret left in secrets.yaml by an older build moves to the vault on the next engine start.
+  fs.appendFileSync(secretsYaml, 'S25_OLD_TOKEN: "s25-old-plain-secret-0042"\n');
+
+  // Restart the engine: goose serve now gets BRAVE_API_KEY and S25_MCP_SECRET from the vault.
+  const before = getNewGoosePids(baselinePids);
+  await page.evaluate(() => window.qoder.engine.restart());
+  await poll(async () => {
+    const st = await page.evaluate(() => window.qoder.engine.getStatus());
+    return st.running === true && getNewGoosePids(baselinePids).some((p) => !before.includes(p));
+  }, { timeoutMs: 45000, label: 'engine restarted' });
+  assert.equal((await page.evaluate(() => window.qoder.webSearch.status())).restartPending, false, 'no restart pending after the restart');
+  assert.ok(!fs.readFileSync(secretsYaml, 'utf8').includes('s25-old-plain-secret-0042'), 'old plain secret moved out of secrets.yaml');
+  assert.match(fs.readFileSync(secretsYaml, 'utf8'), /SKEIN_PLAIN_MODE_UNUSED/, 'non-secret entries stay');
+
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_MCPENV echo the env');
+  await approveUntil(page, async () => (await mainText(page)).includes('S25_MCPENV done'), 'echo_env answered');
+  await waitTurnIdle(page);
+  assert.equal(mock.stats.echoTool, 's25echo__echo_env', 'the user MCP is loaded from config in a new task');
+  const secretSha = crypto.createHash('sha256').update(S25_MCP_SECRET).digest('hex').slice(0, 16);
+  assert.ok((mock.stats.echoText ?? '').includes(`secretSha=${secretSha}`), `env_keys secret reached the server: ${mock.stats.echoText}`);
+
+  // The web-search extension inside goose gets the Brave key through env_keys.
+  const hitsBefore = mock.stats.searchHits?.length ?? 0;
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_WEBSEARCH look it up');
+  await approveUntil(page, async () => (await mainText(page)).includes('S25_WEBSEARCH done'), 'web search answered');
+  await waitTurnIdle(page);
+  assert.match(mock.stats.webText ?? '', /engine: brave/, `goose web-search used Brave: ${mock.stats.webText}`);
+  assert.equal(mock.stats.searchHits?.at(-1)?.token, S25_BRAVE_KEY, 'goose web-search sent the vault key');
+  assert.ok((mock.stats.searchHits?.length ?? 0) > hitsBefore, 'a new Brave request came from goose');
+
+  // Neither secret is written in plain text anywhere in the run folder (vault is DPAPI ciphertext).
+  const leaks = [S25_BRAVE_KEY, S25_MCP_SECRET, 's25-old-plain-secret-0042'].flatMap((v) => filesContaining(TMP_ROOT, v));
+  if (leaks.length) log(`plain-text secret copies: ${leaks.join(', ')}`);
+  assert.deepEqual(leaks, [], 'no plain-text copy of web search / MCP secrets on disk');
+
+  // Clean up: remove the server (its vault entry goes too) and the key; back to auto.
+  await page.evaluate(() => window.qoder.mcp.removeServer('s25echo'));
+  await page.evaluate(() => window.qoder.webSearch.setKey('brave', null));
+  await page.evaluate(() => window.qoder.webSearch.setProvider('auto'));
+  assert.ok(!/BRAVE_API_KEY/.test(webSearchBlock(configYaml)), 'key name dropped from env_keys after removal');
+  for (const f of ['CLAUDE.md', '.cursorrules']) fs.rmSync(path.join(defaultCwd, f), { force: true });
+  fs.rmSync(path.join(defaultCwd, 'packages'), { recursive: true, force: true });
+  log('Scenario k-p1-tools PASS');
+}
+
 async function approveUntil(page, done, label, timeoutMs = 45000) {
   await poll(async () => {
     const allow = page.locator('[data-testid="approval-allow-once"]');
@@ -1709,6 +1939,7 @@ const SCENARIOS = [
   { id: 'provider-protocols', run: scenarioProviderProtocols },
   { id: 'process-manager', run: scenarioProcessManager },
   { id: 'automation-runs', run: scenarioAutomationRuns },
+  { id: 'k-p1-tools', run: scenarioAgentToolsK },
 ];
 
 async function main() {

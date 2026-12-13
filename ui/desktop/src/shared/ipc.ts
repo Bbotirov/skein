@@ -61,6 +61,7 @@ import type {
   WorkspaceSearchResult,
 } from './workspaceTools';
 import type { PluginsSnapshot } from './plugins';
+import type { WebSearchProvider, WebSearchStatus, WebSearchTestResult } from './webSearch';
 
 export const IPC_CHANNELS = {
   WINDOW_MINIMIZE: 'window:minimize',
@@ -238,6 +239,10 @@ export const IPC_CHANNELS = {
 
   ENGINE_STATUS: 'engine:status',
   ENGINE_RESTART: 'engine:restart',
+  WEB_SEARCH_STATUS: 'web-search:status',
+  WEB_SEARCH_SET_PROVIDER: 'web-search:set-provider',
+  WEB_SEARCH_SET_KEY: 'web-search:set-key',
+  WEB_SEARCH_TEST: 'web-search:test',
   CHAT_ACTIVE_RUNS: 'chat:active-runs',
   ENGINE_STATE_CHANGED: 'engine:state-changed',
 
@@ -635,6 +640,14 @@ export interface PluginsApi {
   onChanged: (cb: () => void) => () => void;
 }
 
+export interface WebSearchApi {
+  status: () => Promise<WebSearchStatus>;
+  setProvider: (provider: WebSearchProvider) => Promise<WebSearchStatus>;
+  /** Stores the key in the vault (null removes it); the key never comes back to the renderer. */
+  setKey: (provider: 'brave' | 'tavily', key: string | null) => Promise<WebSearchStatus>;
+  test: (query: string) => Promise<WebSearchTestResult>;
+}
+
 export interface EngineApi {
   getStatus: () => Promise<EngineStatusDto>;
   restart: () => Promise<EngineStatusDto>;
@@ -707,6 +720,7 @@ export interface QoderApi {
   checkpoints: CheckpointsApi;
   usage: UsageApi;
   engine: EngineApi;
+  webSearch: WebSearchApi;
   files: FilesApi;
   terminal: TerminalApi;
   actions: ActionsApi;

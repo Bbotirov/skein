@@ -19,6 +19,65 @@ function readUtf8IfFile(filePath: string): string | null {
   }
 }
 
+/** Rule files read at the task folder root, in this order (S25: CLAUDE.md, .cursorrules, .cursor/rules). */
+export const ROOT_RULE_FILES = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.goosehints', path.join('.qoder', 'AGENTS.md')];
+/** Rule files picked up in sub-folders (they apply to that folder). */
+export const NESTED_RULE_FILES = ['AGENTS.md', 'CLAUDE.md'];
+export const RULES_LIMITS = {
+  /** How deep below the task folder nested rule files are looked for. */
+  nestedDepth: 3,
+  /** At most this many nested files. */
+  nestedFiles: 8,
+  /** One file is cut after this many characters. */
+  fileChars: 16_000,
+  /** All project rules together (root + nested + .cursor/rules). */
+  totalChars: 48_000,
+  /** Folders visited while looking for nested files. */
+  scannedDirs: 400,
+};
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.venv', 'venv', '__pycache__', 'target', '.cache', 'coverage', '.turbo', '.idea', '.vscode']);
+
+function findNestedRuleFiles(root: string): string[] {
+  const found: string[] = [];
+  let scanned = 0;
+  const walk = (dir: string, depth: number): void => {
+    if (depth > RULES_LIMITS.nestedDepth || found.length >= RULES_LIMITS.nestedFiles || scanned >= RULES_LIMITS.scannedDirs) return;
+    scanned += 1;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    if (depth > 0) {
+      for (const name of NESTED_RULE_FILES) {
+        if (found.length >= RULES_LIMITS.nestedFiles) return;
+        if (entries.some((e) => e.isFile() && e.name === name)) found.push(path.join(dir, name));
+      }
+    }
+    const subdirs = entries
+      .filter((e) => e.isDirectory() && !e.isSymbolicLink() && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.'))
+      .map((e) => e.name)
+      .sort();
+    for (const name of subdirs) walk(path.join(dir, name), depth + 1);
+  };
+  walk(root, 0);
+  return found;
+}
+
+function cursorRuleFiles(root: string): string[] {
+  const dir = path.join(root, '.cursor', 'rules');
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile() && /\.(mdc|md)$/i.test(e.name))
+      .map((e) => path.join(dir, e.name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 export function loadRules(dataDir: string, cwd?: string): RuleDoc[] {
   const docs: RuleDoc[] = [];
   const globalPath = getGlobalRulesPath(dataDir);
@@ -32,23 +91,29 @@ export function loadRules(dataDir: string, cwd?: string): RuleDoc[] {
   if (cwd && cwd.trim()) {
     const resolvedCwd = path.resolve(cwd.trim());
     const candidates = [
-      path.join(resolvedCwd, 'AGENTS.md'),
-      path.join(resolvedCwd, '.goosehints'),
-      path.join(resolvedCwd, '.qoder', 'AGENTS.md'),
+      ...ROOT_RULE_FILES.map((f) => path.join(resolvedCwd, f)),
+      ...cursorRuleFiles(resolvedCwd),
+      ...findNestedRuleFiles(resolvedCwd),
     ];
     const seen = new Set<string>();
+    let total = 0;
     for (const candidate of candidates) {
       const normalized = path.normalize(candidate).toLowerCase();
       if (seen.has(normalized)) continue;
       seen.add(normalized);
-      const content = readUtf8IfFile(candidate);
-      if (content !== null && content.trim().length > 0) {
-        docs.push({
-          source: 'project',
-          path: candidate,
-          content,
-        });
-      }
+      const raw = readUtf8IfFile(candidate);
+      if (raw === null || raw.trim().length === 0) continue;
+      const room = RULES_LIMITS.totalChars - total;
+      if (room <= 0) break;
+      const cap = Math.min(RULES_LIMITS.fileChars, room);
+      const content = raw.length > cap ? `${raw.slice(0, cap)}\n[… truncated: ${raw.length - cap} more characters in ${path.basename(candidate)}]` : raw;
+      total += Math.min(raw.length, cap);
+      docs.push({
+        source: 'project',
+        path: candidate,
+        content,
+        relPath: path.relative(resolvedCwd, candidate).replace(/\\/g, '/'),
+      });
     }
   }
 
@@ -79,7 +144,9 @@ export function composeRulesSystemPrompt(
     if (doc.source === 'global') {
       sections.push(`# Global Skein Rules\n${trimmed}`);
     } else {
-      sections.push(`# Project Rules (${path.basename(doc.path)})\n${trimmed}`);
+      const rel = doc.relPath ?? path.basename(doc.path);
+      const scope = rel.includes('/') && !rel.startsWith('.') ? ` — applies to ${rel.slice(0, rel.lastIndexOf('/'))}/` : '';
+      sections.push(`# Project Rules (${rel}${scope})\n${trimmed}`);
     }
   }
 

@@ -13,6 +13,7 @@ import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
+import { WebSearchSettingsSection } from './WebSearchSettingsSection';
 import { cardStyle, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 
 export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, update }) => {
@@ -75,6 +76,8 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
           </SettingRow>
         </div>
       </div>
+
+      <WebSearchSettingsSection />
 
       <div data-testid="settings-images">
         <div style={sectionTitleStyle}>{t('settings.images.title')}</div>

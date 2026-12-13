@@ -218,6 +218,191 @@ export function applyExtensionTimeouts(configPath: string, seconds: number): boo
   return true;
 }
 
+/**
+ * S25: env names that stay as plain `envs:` in config.yaml (paths, runtime switches, Skein's own settings).
+ * Every other env value of an MCP server is a secret: it goes to the vault and config.yaml keeps only its name in `env_keys`.
+ * These are also never injected into goose serve's own environment, where they would change goose itself.
+ */
+const PLAIN_ENV_RE = /^(PATH|PATHEXT|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|NODE_PATH|GOOSE_[A-Z0-9_]*)$|^SKEIN_/i;
+export function isSecretEnvName(name: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !PLAIN_ENV_RE.test(name);
+}
+
+interface YamlExtBlock {
+  name: string;
+  start: number;
+  end: number;
+}
+
+function extensionBlocks(lines: string[]): YamlExtBlock[] {
+  const top = lines.findIndex((l) => /^extensions:\s*$/.test(l));
+  if (top < 0) return [];
+  const blocks: YamlExtBlock[] = [];
+  let i = top + 1;
+  while (i < lines.length && (lines[i].startsWith(' ') || lines[i].trim() === '')) {
+    const m = /^ {2}([^\s#][^:]*):\s*$/.exec(lines[i]);
+    if (m) {
+      let end = i + 1;
+      while (end < lines.length && (/^ {4}/.test(lines[end]) || lines[end].trim() === '')) end += 1;
+      blocks.push({ name: m[1].replace(/^["']|["']$/g, ''), start: i, end });
+      i = end;
+    } else i += 1;
+  }
+  return blocks;
+}
+
+function parseYamlScalar(raw: string): string {
+  const v = raw.trim();
+  if (v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1).replace(/''/g, "'");
+  if (v.startsWith('"') && v.endsWith('"')) {
+    try {
+      return JSON.parse(v) as string;
+    } catch {
+      return v.slice(1, -1);
+    }
+  }
+  return v;
+}
+
+interface ExtEnv {
+  envs: Array<[string, string]>;
+  envKeys: string[];
+}
+
+/** Reads `envs:` / `env_keys:` of one extension block and returns the block without them. */
+function splitEnvLines(block: string[]): { rest: string[]; env: ExtEnv; at: number } {
+  const rest: string[] = [];
+  const env: ExtEnv = { envs: [], envKeys: [] };
+  let at = -1;
+  for (let i = 0; i < block.length; i += 1) {
+    const line = block[i];
+    const head = /^ {4}(envs|env_keys):\s*(.*)$/.exec(line);
+    if (!head) {
+      rest.push(line);
+      continue;
+    }
+    if (at < 0) at = rest.length;
+    const inline = head[2].trim();
+    if (inline.startsWith('[') && inline.endsWith(']') && head[1] === 'env_keys') {
+      env.envKeys.push(...inline.slice(1, -1).split(',').map(parseYamlScalar).filter(Boolean));
+    }
+    // serde_yaml (goose) writes list items at the key's indent (`    - NAME`), Skein writes them indented.
+    while (i + 1 < block.length && (/^ {6}/.test(block[i + 1]) || (head[1] === 'env_keys' && /^ {4}- /.test(block[i + 1])))) {
+      i += 1;
+      const item = block[i].trim();
+      if (head[1] === 'env_keys') {
+        if (item.startsWith('- ')) env.envKeys.push(parseYamlScalar(item.slice(2)));
+      } else {
+        const kv = /^("(?:[^"\\]|\\.)*"|'[^']*'|[^:]+):\s?(.*)$/.exec(item);
+        if (kv) env.envs.push([parseYamlScalar(kv[1]), parseYamlScalar(kv[2])]);
+      }
+    }
+  }
+  return { rest, env, at: at < 0 ? rest.length : at };
+}
+
+function envLines(env: ExtEnv): string[] {
+  const keys = [...new Set(env.envKeys)];
+  return [
+    ...(env.envs.length ? ['    envs:', ...env.envs.map(([k, v]) => `      ${k}: ${formatYamlQuoted(v)}`)] : ['    envs: {}']),
+    ...(keys.length ? ['    env_keys:', ...keys.map((k) => `      - ${k}`)] : ['    env_keys: []']),
+  ];
+}
+
+function rewriteExtensionEnv(configPath: string, edit: (name: string, env: ExtEnv) => ExtEnv | null): boolean {
+  let yaml: string;
+  try {
+    yaml = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
+  } catch {
+    return false;
+  }
+  const lines = yaml.split(/\r?\n/);
+  let changed = false;
+  for (const block of extensionBlocks(lines).reverse()) {
+    const body = lines.slice(block.start + 1, block.end);
+    if (!body.some((l) => /^ {4}type: *(stdio|"stdio")\s*$/.test(l))) continue;
+    const { rest, env, at } = splitEnvLines(body);
+    const next = edit(block.name, env);
+    if (!next) continue;
+    const before = JSON.stringify(env);
+    if (JSON.stringify({ envs: next.envs, envKeys: [...new Set(next.envKeys)] }) === before) continue;
+    rest.splice(at, 0, ...envLines(next));
+    lines.splice(block.start + 1, block.end - block.start - 1, ...rest);
+    changed = true;
+  }
+  if (changed) writeUtf8NoBom(configPath, lines.join('\n'));
+  return changed;
+}
+
+/**
+ * S25: moves plain-text secrets out of config.yaml. Every stdio extension env value whose name is a
+ * secret (see isSecretEnvName) is handed to `store` (the vault) and replaced by its name in `env_keys`;
+ * goose then reads the value from its own environment, which Skein fills from the vault at spawn.
+ * Returns the names moved.
+ */
+export function moveExtensionEnvSecrets(configPath: string, store: (name: string, value: string) => void): string[] {
+  const moved: string[] = [];
+  rewriteExtensionEnv(configPath, (_ext, env) => {
+    const secret = env.envs.filter(([k, v]) => isSecretEnvName(k) && v.trim());
+    if (!secret.length) return null;
+    for (const [k, v] of secret) {
+      store(k, v);
+      moved.push(k);
+    }
+    return {
+      envs: env.envs.filter(([k]) => !secret.some(([s]) => s === k)),
+      envKeys: [...env.envKeys, ...secret.map(([k]) => k)],
+    };
+  });
+  return moved;
+}
+
+/**
+ * S25: goose keeps `env` values of extensions added over ACP (and OAuth tokens) in its secrets file, which is plain
+ * text with GOOSE_DISABLE_KEYRING=1. Secret-named entries move to the vault; goose finds them in its environment first.
+ */
+export function moveGooseSecretsFile(secretsPath: string, store: (name: string, value: string) => void): string[] {
+  let text: string;
+  try {
+    text = fs.readFileSync(secretsPath, 'utf8').replace(/^\uFEFF/, '');
+  } catch {
+    return [];
+  }
+  const moved: string[] = [];
+  const keep: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/.exec(line);
+    const value = m ? parseYamlScalar(m[2]) : '';
+    if (m && isSecretEnvName(m[1]) && value && !value.startsWith('{') && !value.startsWith('[')) {
+      store(m[1], value);
+      moved.push(m[1]);
+    } else keep.push(line);
+  }
+  if (!moved.length) return [];
+  const rest = keep.join('\n').trim();
+  writeUtf8NoBom(secretsPath, rest ? `${rest}\n` : '{}\n');
+  return moved;
+}
+
+/** S25: sets the plain envs and env_keys of one stdio extension (web-search provider + which vault keys it gets). */
+export function setExtensionEnv(configPath: string, extName: string, plain: Record<string, string>, envKeys: string[]): boolean {
+  return rewriteExtensionEnv(configPath, (name, env) => {
+    if (name !== extName) return null;
+    const keep = env.envs.filter(([k]) => k === 'ELECTRON_RUN_AS_NODE');
+    return { envs: [...keep, ...Object.entries(plain)], envKeys };
+  });
+}
+
+/** env_keys of every stdio extension, by extension name. */
+export function readExtensionEnvKeys(configPath: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  rewriteExtensionEnv(configPath, (name, env) => {
+    out[name] = env.envKeys;
+    return null;
+  });
+  return out;
+}
+
 export function buildDefaultConfigYaml(nodeAvailable = hasNodeOnPath()): string {
   const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs', nodeAvailable);
   const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs', nodeAvailable);

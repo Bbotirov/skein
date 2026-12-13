@@ -83,7 +83,7 @@ async function searchDuckDuckGo(query, maxResults) {
 }
 
 async function searchBrave(query, maxResults, apiKey) {
-  const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${maxResults}`;
+  const url = `${(process.env.SKEIN_BRAVE_ENDPOINT || 'https://api.search.brave.com/res/v1/web/search').trim()}?q=${encodeURIComponent(query)}&count=${maxResults}`;
   const resp = await fetch(url, {
     headers: {
       Accept: 'application/json',
@@ -102,7 +102,7 @@ async function searchBrave(query, maxResults, apiKey) {
 }
 
 async function searchTavily(query, maxResults, apiKey) {
-  const resp = await fetch('https://api.tavily.com/search', {
+  const resp = await fetch((process.env.SKEIN_TAVILY_ENDPOINT || 'https://api.tavily.com/search').trim(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ api_key: apiKey, query, max_results: maxResults }),
@@ -118,25 +118,37 @@ async function searchTavily(query, maxResults, apiKey) {
   }));
 }
 
+// S25: Settings → Web search picks the provider (SKEIN_WEB_SEARCH_PROVIDER). "auto" tries Brave → Tavily → DuckDuckGo
+// with whatever keys the vault gave goose; a named provider is used alone, so a bad key is reported instead of hidden.
 async function runSearch(query, maxResults = 5) {
   const limit = Math.min(Math.max(Number(maxResults) || 5, 1), 15);
+  const provider = (process.env.SKEIN_WEB_SEARCH_PROVIDER || 'auto').trim().toLowerCase();
   const braveKey = process.env.BRAVE_API_KEY?.trim();
+  const tavilyKey = process.env.TAVILY_API_KEY?.trim();
+  if (provider === 'brave') {
+    if (!braveKey) throw new Error('Brave Search is selected but BRAVE_API_KEY is not set (Settings → Web search)');
+    return { engine: 'brave', items: await searchBrave(query, limit, braveKey) };
+  }
+  if (provider === 'tavily') {
+    if (!tavilyKey) throw new Error('Tavily is selected but TAVILY_API_KEY is not set (Settings → Web search)');
+    return { engine: 'tavily', items: await searchTavily(query, limit, tavilyKey) };
+  }
+  if (provider === 'duckduckgo') return { engine: 'duckduckgo', items: await searchDuckDuckGo(query, limit) };
   if (braveKey) {
     try {
-      return await searchBrave(query, limit, braveKey);
+      return { engine: 'brave', items: await searchBrave(query, limit, braveKey) };
     } catch {
       // Fall through to Tavily / DuckDuckGo
     }
   }
-  const tavilyKey = process.env.TAVILY_API_KEY?.trim();
   if (tavilyKey) {
     try {
-      return await searchTavily(query, limit, tavilyKey);
+      return { engine: 'tavily', items: await searchTavily(query, limit, tavilyKey) };
     } catch {
       // Fall through to DuckDuckGo
     }
   }
-  return await searchDuckDuckGo(query, limit);
+  return { engine: 'duckduckgo', items: await searchDuckDuckGo(query, limit) };
 }
 
 const rl = readline.createInterface({
@@ -176,7 +188,7 @@ rl.on('line', async (line) => {
         tools: [
           {
             name: 'search',
-            description: 'Search the web using DuckDuckGo (or Brave/Tavily when configured via env).',
+            description: 'Search the web (DuckDuckGo without a key; Brave Search or Tavily when a key is set in Settings → Web search).',
             inputSchema: {
               type: 'object',
               properties: {
@@ -206,11 +218,11 @@ rl.on('line', async (line) => {
         break;
       }
       try {
-        const items = await runSearch(query, maxResults);
+        const { engine, items } = await runSearch(query, maxResults);
         const formatted =
           items.length === 0
-            ? 'No results found.'
-            : items
+            ? `No results found. (engine: ${engine})`
+            : `engine: ${engine}\n\n` + items
                 .map(
                   (r, i) =>
                     `${i + 1}. ${r.title}\n   URL: ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`,

@@ -294,9 +294,14 @@ export const SettingsSchema = z
           })
           .passthrough()
           .default({ provider: 'auto', baseUrl: '', model: '' }),
+        /** S25: web-search extension. Keys live in the vault (BRAVE_API_KEY / TAVILY_API_KEY), never here. */
+        webSearch: z
+          .object({ provider: z.enum(['auto', 'duckduckgo', 'brave', 'tavily']).default('auto') })
+          .passthrough()
+          .default({ provider: 'auto' }),
       })
       .passthrough()
-      .default({ imageSearch: { provider: 'auto' }, imageGen: { provider: 'auto', baseUrl: '', model: '' } }),
+      .default({ imageSearch: { provider: 'auto' }, imageGen: { provider: 'auto', baseUrl: '', model: '' }, webSearch: { provider: 'auto' } }),
     taskRuntime: z
       .object({
         inputWhileRunning: z.enum(['queue', 'interrupt', 'block']).default('queue'),

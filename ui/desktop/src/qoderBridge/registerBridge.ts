@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn as spawnChild } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -100,6 +101,11 @@ import {
   toSafeProviderSlug,
   writeProxiedProviderFile,
   applyExtensionTimeouts,
+  isSecretEnvName,
+  moveExtensionEnvSecrets,
+  moveGooseSecretsFile,
+  readExtensionEnvKeys,
+  setExtensionEnv,
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
 import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
@@ -165,6 +171,8 @@ import { ShareHost } from './shareHost';
 import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
+import { redactSecrets } from '../shared/shareExport';
+import type { WebSearchProvider, WebSearchStatus, WebSearchTestResult } from '../shared/webSearch';
 import { ActionsHost } from './actionsHost';
 import { evaluateFileAccess, isInside, type FileAccessPolicy } from '../shared/fileAccess';
 import type { ApprovalRequest } from '../shared/tools';
@@ -664,8 +672,112 @@ class QoderBridgeRuntime {
     return this.uiStore;
   }
 
+  /** goose serve's extra environment: in-memory secrets plus every `env:<NAME>` vault entry (web search keys, MCP env secrets). */
   public getSecretEnvMap(): Record<string, string> {
-    return this.uiStore.getSecretEnvMap();
+    const env = { ...this.uiStore.getSecretEnvMap(), ...this.vaultEnvSecrets() };
+    this.spawnedEnvFingerprint = envFingerprint(env);
+    this.spawnedEnvNames = new Set(Object.keys(env));
+    for (const [name, msg] of this.mcpErrors) if (msg.startsWith('Secrets saved in the vault')) this.mcpErrors.delete(name);
+    return env;
+  }
+
+  private spawnedEnvFingerprint: string | null = null;
+  private spawnedEnvNames = new Set<string>();
+
+  private vaultEnvSecrets(): Record<string, string> {
+    const out: Record<string, string> = {};
+    try {
+      for (const id of this.keyVault.ids()) {
+        if (!id.startsWith(VAULT_ENV_PREFIX)) continue;
+        const name = id.slice(VAULT_ENV_PREFIX.length);
+        const value = this.keyVault.get(id);
+        if (value && isSecretEnvName(name)) out[name] = value;
+      }
+    } catch {
+      // vault unreadable: goose starts without these keys and the settings page says so
+    }
+    return out;
+  }
+
+  /** True when a vault env secret changed after goose serve started: the engine needs a restart to see it. */
+  private envRestartPending(): boolean {
+    if (this.spawnedEnvFingerprint === null) return false;
+    return envFingerprint({ ...this.uiStore.getSecretEnvMap(), ...this.vaultEnvSecrets() }) !== this.spawnedEnvFingerprint;
+  }
+
+  private envHasAtSpawn(name: string): boolean {
+    return this.spawnedEnvNames.has(name);
+  }
+
+  private setVaultEnv(name: string, value: string | null): void {
+    if (!isSecretEnvName(name)) throw new Error(`${name} is not a secret variable name`);
+    if (value === null || !value.trim()) this.keyVault.delete(VAULT_ENV_PREFIX + name);
+    else this.keyVault.set(VAULT_ENV_PREFIX + name, value);
+  }
+
+  private get gooseConfigPath(): string | null {
+    return this.gooseRoot ? path.join(this.gooseRoot, 'config', 'config.yaml') : null;
+  }
+
+  /**
+   * S25: config.yaml never holds secrets. Plain env values of stdio extensions move to the vault (env_keys keeps
+   * the names), and web-search gets the chosen provider plus the names of the keys the vault has.
+   */
+  private syncConfigSecrets(): void {
+    const configPath = this.gooseConfigPath;
+    if (!configPath || !fs.existsSync(configPath)) return;
+    if (this.keyVault.isAvailable()) {
+      const store = (name: string, value: string): void => this.keyVault.set(VAULT_ENV_PREFIX + name, value);
+      const moved = [...moveExtensionEnvSecrets(configPath, store), ...moveGooseSecretsFile(path.join(path.dirname(configPath), 'secrets.yaml'), store)];
+      if (moved.length) console.info(`[secrets] moved ${moved.length} plain-text secret(s) from the goose config to the vault: ${moved.join(', ')}`);
+    }
+    this.applyWebSearchConfig();
+  }
+
+  private applyWebSearchConfig(): boolean {
+    const configPath = this.gooseConfigPath;
+    if (!configPath) return false;
+    const provider = this.uiStore.getSettings().media.webSearch.provider;
+    const plain: Record<string, string> = provider === 'auto' ? {} : { SKEIN_WEB_SEARCH_PROVIDER: provider };
+    const mock = process.env.QODER_E2E_MOCK_URL?.trim();
+    if (mock) Object.assign(plain, { SKEIN_BRAVE_ENDPOINT: `${mock.replace(/\/+$/, '')}/brave/search`, SKEIN_TAVILY_ENDPOINT: `${mock.replace(/\/+$/, '')}/tavily/search` });
+    const keys = WEB_SEARCH_KEYS.map((k) => k.env).filter((name) => this.keyVault.has(VAULT_ENV_PREFIX + name));
+    return setExtensionEnv(configPath, 'web-search', plain, keys);
+  }
+
+  private webSearchStatus(): WebSearchStatus {
+    const configPath = this.gooseConfigPath;
+    return {
+      provider: this.uiStore.getSettings().media.webSearch.provider,
+      vaultAvailable: this.keyVault.isAvailable(),
+      keys: Object.fromEntries(WEB_SEARCH_KEYS.map((k) => [k.provider, this.keyVault.has(VAULT_ENV_PREFIX + k.env)])) as WebSearchStatus['keys'],
+      envKeysInConfig: configPath ? (readExtensionEnvKeys(configPath)['web-search'] ?? []) : [],
+      restartPending: this.envRestartPending(),
+      canRestart: Boolean(this.engineRestart),
+    };
+  }
+
+  /** Settings → Web search → Test: runs the bundled web-search MCP once with the vault keys, outside goose. */
+  private async testWebSearch(query: string): Promise<WebSearchTestResult> {
+    const started = Date.now();
+    const provider = this.uiStore.getSettings().media.webSearch.provider;
+    const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+    for (const k of WEB_SEARCH_KEYS) {
+      delete env[k.env];
+      const v = this.keyVault.get(VAULT_ENV_PREFIX + k.env);
+      if (v) env[k.env] = v;
+    }
+    if (provider !== 'auto') env.SKEIN_WEB_SEARCH_PROVIDER = provider;
+    const mock = process.env.QODER_E2E_MOCK_URL?.trim();
+    if (mock) {
+      env.SKEIN_BRAVE_ENDPOINT = `${mock.replace(/\/+$/, '')}/brave/search`;
+      env.SKEIN_TAVILY_ENDPOINT = `${mock.replace(/\/+$/, '')}/tavily/search`;
+    }
+    const text = await callStdioMcpTool(process.execPath, [resolveResourcePath('mcp-servers', 'web-search-mcp.mjs')], env, 'search', { query, maxResults: 3 }, 20_000);
+    const engine = /engine: (\w+)/.exec(text.text)?.[1] ?? null;
+    const count = (text.text.match(/^\d+\. /gm) ?? []).length;
+    const redacted = redactSecrets(text.text, this.knownSecretValues()).slice(0, 400);
+    return { ok: !text.isError && count > 0, engine, count, ms: Date.now() - started, sample: redacted };
   }
 
   public setOverlayHooks(hooks: OverlayBridgeHooks): void {
@@ -946,10 +1058,15 @@ class QoderBridgeRuntime {
     const settings = this.uiStore.getSettings();
     const known = new Set(settings.model.providers.map((p) => p.id));
     for (const id of this.keyVault.ids()) {
-      if (!known.has(id)) this.keyVault.delete(id);
+      if (!known.has(id) && !id.startsWith(VAULT_ENV_PREFIX)) this.keyVault.delete(id);
     }
     if (!this.gooseRoot) return;
     this.applyToolTimeout();
+    try {
+      this.syncConfigSecrets();
+    } catch (err) {
+      console.warn('[secrets] config.yaml secret sync failed', err);
+    }
     for (const provider of settings.model.providers) {
       if (!this.isProxiedProvider(provider)) continue;
       writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, this.modelProxy.endpointFor(provider.id, provider.protocol));
@@ -1656,6 +1773,7 @@ class QoderBridgeRuntime {
         { name: 'SKEIN_WORKSPACE', value: cwd },
         { name: 'SKEIN_CODE_INDEX_DATA_DIR', value: this.getDataDir() },
         ...(name === 'bg-process' ? [{ name: 'SKEIN_BG_DIR', value: this.bgRegistry.dir }] : []),
+        ...(name === 'grep' && bundledRipgrepPath() ? [{ name: 'SKEIN_RG_PATH', value: bundledRipgrepPath()! }] : []),
         ...this.mediaMcpEnv(name),
       ],
     };
@@ -3680,11 +3798,19 @@ class QoderBridgeRuntime {
         const host = await this.ensureAcp();
         const serverName = input.name.trim();
         const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(serverName)}`;
-        if (input.oauthToken?.trim()) {
-          this.uiStore.setInMemorySecret(secretKey, input.oauthToken.trim());
-          await host.upsertConfig(secretKey, input.oauthToken.trim(), true).catch(() => undefined);
+        const token = input.oauthToken?.trim() ?? '';
+        // S25: secrets go to the vault; config.yaml keeps only their names (env_keys). The live session gets the
+        // values in memory, new engine starts get them through goose serve's environment.
+        const envEntries = Object.entries(input.env ?? {}).filter(([k]) => k.trim());
+        const secretEnv = envEntries.filter(([k, v]) => isSecretEnvName(k) && v.trim());
+        const plainEnv = envEntries.filter(([k]) => !secretEnv.some(([s]) => s === k));
+        if (secretEnv.length || token) {
+          if (!this.keyVault.isAvailable()) throw new Error('Secure key storage is not available, so MCP secrets cannot be saved');
+          for (const [k, v] of secretEnv) this.setVaultEnv(k, v);
+          if (token) this.setVaultEnv(secretKey, token);
         }
 
+        const toEnv = (list: Array<[string, string]>): Array<{ name: string; value: string }> => list.map(([k, v]) => ({ name: k, value: v }));
         const extension: import('@aaif/goose-acp-client').GooseExtension =
           input.type === 'stdio'
             ? {
@@ -3693,9 +3819,9 @@ class QoderBridgeRuntime {
                   name: serverName,
                   command: input.command || '',
                   args: input.args ?? [],
-                  env: Object.entries(input.env ?? {}).map(([k, v]) => ({ name: k, value: v })),
+                  env: toEnv(plainEnv),
                 },
-                envKeys: [],
+                envKeys: secretEnv.map(([k]) => k),
               }
             : {
                 type: 'mcp',
@@ -3708,8 +3834,27 @@ class QoderBridgeRuntime {
                     value: v,
                   })),
                 },
-                envKeys: input.oauthToken?.trim() ? [secretKey] : [],
+                envKeys: token ? [secretKey] : [],
               };
+        // goose refuses env values on a session add ("must be passed via envKeys") and resolves envKeys from its own
+        // environment, so a secret saved now reaches a running engine only after it restarts.
+        const missingAtSpawn = [...secretEnv.map(([k]) => k), ...(token ? [secretKey] : [])].filter((k) => !this.envHasAtSpawn(k));
+        const sessionExtension: import('@aaif/goose-acp-client').GooseExtension | null =
+          input.type !== 'stdio' && token && missingAtSpawn.length
+            ? ({
+                ...extension,
+                server: {
+                  ...extension.server,
+                  headers: [
+                    ...((extension.server as { headers?: Array<{ name: string; value: string }> }).headers ?? []).filter((h) => h.name.toLowerCase() !== 'authorization'),
+                    { name: 'Authorization', value: `Bearer ${token}` },
+                  ],
+                },
+                envKeys: [],
+              } as import('@aaif/goose-acp-client').GooseExtension)
+            : missingAtSpawn.length
+              ? null
+              : extension;
 
         await host.addConfigExtension(extension, true);
         if (input.trusted) {
@@ -3717,9 +3862,13 @@ class QoderBridgeRuntime {
         }
 
         const sid = this.getTargetSessionId(host);
-        if (sid) {
+        if (sid && !sessionExtension) {
+          const msg = `Secrets saved in the vault (${missingAtSpawn.join(', ')}). Restart the engine to start this server with them.`;
+          this.mcpErrors.set(serverName, msg);
+          this.appendMcpLog(serverName, msg);
+        } else if (sid && sessionExtension) {
           try {
-            await host.addSessionExtension(sid, extension);
+            await host.addSessionExtension(sid, sessionExtension);
             this.mcpErrors.delete(serverName);
             this.appendMcpLog(serverName, 'Connected to active session');
             if (input.trusted) {
@@ -3740,6 +3889,9 @@ class QoderBridgeRuntime {
         } else {
           this.appendMcpLog(serverName, 'Saved to Goose config');
         }
+        if (secretEnv.length || token) {
+          this.appendMcpLog(serverName, `Secrets kept in the vault: ${[...secretEnv.map(([k]) => k), ...(token ? [secretKey] : [])].join(', ')}`);
+        }
 
         const mapped = await this.buildMcpStatusList(host);
         this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
@@ -3756,6 +3908,11 @@ class QoderBridgeRuntime {
       );
       const configKey = target?.configKey ?? name;
       await host.removeConfigExtension(configKey);
+      const ownKeys = (target?.extension as { envKeys?: string[] } | undefined)?.envKeys ?? [];
+      if (ownKeys.length && this.gooseConfigPath) {
+        const stillUsed = new Set(Object.values(readExtensionEnvKeys(this.gooseConfigPath)).flat());
+        for (const k of ownKeys) if (!stillUsed.has(k) && isSecretEnvName(k)) this.keyVault.delete(VAULT_ENV_PREFIX + k);
+      }
 
       const sid = this.getTargetSessionId(host);
       if (sid) {
@@ -3899,9 +4056,10 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.MCP_SET_OAUTH_TOKEN, async (_ev, name: string, token: string) => {
       const host = await this.ensureAcp();
       const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`;
-      this.uiStore.setInMemorySecret(secretKey, token.trim());
-      await host.upsertConfig(secretKey, token.trim(), true).catch(() => undefined);
-      this.appendMcpLog(name, 'OAuth token updated in session vault');
+      // S25: the vault, not goose's secrets file (plain text with GOOSE_DISABLE_KEYRING=1).
+      this.setVaultEnv(secretKey, token.trim() || null);
+      await host.removeConfig(secretKey, true).catch(() => undefined);
+      this.appendMcpLog(name, 'OAuth token saved in the vault (used after an engine restart)');
       const mapped = await this.buildMcpStatusList(host);
       this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
       return mapped;
@@ -3910,6 +4068,7 @@ class QoderBridgeRuntime {
       const host = await this.ensureAcp();
       const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`;
       this.uiStore.clearInMemorySecret(secretKey);
+      this.keyVault.delete(VAULT_ENV_PREFIX + secretKey);
       await host.removeConfig(secretKey, true).catch(() => undefined);
       this.appendMcpLog(name, 'OAuth token cleared');
       const mapped = await this.buildMcpStatusList(host);
@@ -3919,6 +4078,22 @@ class QoderBridgeRuntime {
 
     // Engine Status
     ipcMain.handle(IPC_CHANNELS.ENGINE_STATUS, (): EngineStatusDto => this.engineStatus());
+    ipcMain.handle(IPC_CHANNELS.WEB_SEARCH_STATUS, () => this.webSearchStatus());
+    ipcMain.handle(IPC_CHANNELS.WEB_SEARCH_SET_PROVIDER, (_ev, provider: WebSearchProvider) => {
+      if (!['auto', 'duckduckgo', 'brave', 'tavily'].includes(provider)) throw new Error(`Unknown web search provider: ${provider}`);
+      const next = this.uiStore.updateSettings({ media: { webSearch: { provider } } });
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      this.applyWebSearchConfig();
+      return this.webSearchStatus();
+    });
+    ipcMain.handle(IPC_CHANNELS.WEB_SEARCH_SET_KEY, (_ev, provider: string, key: string | null) => {
+      const def = WEB_SEARCH_KEYS.find((k) => k.provider === provider);
+      if (!def) throw new Error(`No key for web search provider: ${provider}`);
+      this.setVaultEnv(def.env, typeof key === 'string' ? key : null);
+      this.applyWebSearchConfig();
+      return this.webSearchStatus();
+    });
+    ipcMain.handle(IPC_CHANNELS.WEB_SEARCH_TEST, (_ev, query: string) => this.testWebSearch(String(query ?? '').trim() || 'Skein web search test'));
     ipcMain.handle(IPC_CHANNELS.ENGINE_RESTART, async (): Promise<EngineStatusDto> => {
       if (!this.engineRestart) throw new Error('The engine is external; restart it where it runs.');
       await this.engineRestart();
@@ -4370,7 +4545,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process';
+type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -4390,6 +4565,13 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     description:
       'Local code search (SQLite FTS5 / BM25) over the session workspace; database in <dataDir>/code-index',
     readOnlyTools: ['search_code', 'index_status', 'reindex'],
+  },
+  {
+    name: 'grep',
+    script: 'grep-mcp.mjs',
+    description:
+      'Fast read-only grep / glob over the task folder with the bundled ripgrep (resources/bin/rg.exe, MIT/Unlicense); Node fallback when rg is missing',
+    readOnlyTools: ['grep', 'glob'],
   },
   {
     name: 'docs-reader',
@@ -4435,6 +4617,68 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
       ]
     : []),
 ];
+
+/** S25: vault ids of secrets that reach goose serve (and its extensions) as environment variables. */
+const VAULT_ENV_PREFIX = 'env:';
+const WEB_SEARCH_KEYS: ReadonlyArray<{ provider: Exclude<WebSearchProvider, 'auto' | 'duckduckgo'>; env: string }> = [
+  { provider: 'brave', env: 'BRAVE_API_KEY' },
+  { provider: 'tavily', env: 'TAVILY_API_KEY' },
+];
+
+function envFingerprint(env: Record<string, string>): string {
+  const h = crypto.createHash('sha256');
+  for (const k of Object.keys(env).sort()) h.update(`${k}\u0000${env[k]}\u0000`);
+  return h.digest('hex');
+}
+
+/** Starts a stdio MCP server, calls one tool and stops it. Used by Settings tests, never inside a turn. */
+function callStdioMcpTool(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  tool: string,
+  toolArgs: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<{ text: string; isError: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawnChild(command, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    let buf = '';
+    const finish = (text: string, isError: boolean): void => {
+      clearTimeout(timer);
+      child.stdin?.end();
+      child.kill();
+      resolve({ text, isError });
+    };
+    const timer = setTimeout(() => finish(`timed out after ${Math.round(timeoutMs / 1000)} s`, true), timeoutMs);
+    child.on('error', (err) => finish(err.message, true));
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      buf += chunk;
+      for (const line of buf.split('\n').slice(0, -1)) {
+        try {
+          const msg = JSON.parse(line) as { id?: number; result?: { content?: Array<{ text?: string }>; isError?: boolean }; error?: { message?: string } };
+          if (msg.id === 1) child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: tool, arguments: toolArgs } })}\n`);
+          if (msg.id === 2) finish(msg.error?.message ?? (msg.result?.content ?? []).map((c) => c.text ?? '').join('\n'), Boolean(msg.error || msg.result?.isError));
+        } catch {
+          // not a JSON-RPC line
+        }
+      }
+      buf = buf.slice(buf.lastIndexOf('\n') + 1);
+    });
+    child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'skein-settings', version: '1' } } })}\n`);
+  });
+}
+
+/** S25: rg.exe staged by scripts/stage-ripgrep.mjs — resources/bin in the package, src/bin in a dev run. */
+export function bundledRipgrepPath(): string | null {
+  const exe = process.platform === 'win32' ? 'rg.exe' : 'rg';
+  const candidates = [
+    ...(process.resourcesPath ? [path.join(process.resourcesPath, 'bin', exe)] : []),
+    path.join(process.cwd(), 'src', 'bin', exe),
+    path.join(process.cwd(), 'ui', 'desktop', 'src', 'bin', exe),
+  ];
+  return candidates.find((c) => fs.existsSync(c)) ?? null;
+}
 
 let runtimeInstance: QoderBridgeRuntime | null = null;
 
