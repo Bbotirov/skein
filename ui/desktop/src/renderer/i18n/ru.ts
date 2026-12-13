@@ -1027,6 +1027,10 @@ export const ru = {
     openSkillsFolder: 'Открыть папку скиллов',
     noSkillsMatch: 'Подходящие скиллы не найдены',
   },
+  bgTasksPill: {
+    running: 'Фоновые задачи · {{count}}',
+    tooltip: 'Открыть фоновые задачи и процессы в правой панели',
+  },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',
     confirmDeleteMemory: 'Удалить запись памяти «{{name}}»?',

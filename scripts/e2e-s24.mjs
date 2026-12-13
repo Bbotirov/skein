@@ -2925,6 +2925,46 @@ async function scenarioS26H4H5Subagent(ctx) {
   log('Scenario s26-h4-h5-subagent PASS');
 }
 
+// ---------- S26 F2.8 H8: Background tasks pill above composer ----------
+async function scenarioS26H8BgPill(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-h8-bg-pill: pill appears on bg process, opens dock, vanishes when stopped');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+  await sendAndWait(page, 'S25_BG start pill server', 'S25_BG started in the background');
+
+  const bgItem = page.locator('[data-testid="process-item"][data-status="running"][data-process-id^="bg:"]').first();
+  await bgItem.waitFor({ state: 'visible', timeout: 15000 });
+  const bgId = await bgItem.getAttribute('data-process-id');
+
+  // Close right dock first so clicking the pill proves it opens the dock
+  if ((await page.locator('[data-testid="right-dock"]').count()) > 0) {
+    await page.keyboard.press('Control+Alt+b');
+    await poll(async () => (await page.locator('[data-testid="right-dock"]').count()) === 0, {
+      timeoutMs: 5000,
+      label: 'right dock closed before pill click',
+    });
+  }
+
+  const pill = page.locator('[data-testid="background-tasks-pill"]');
+  await pill.waitFor({ state: 'visible', timeout: 10000 });
+  assert.ok(Number(await pill.getAttribute('data-count')) >= 1, 'pill shows running count >= 1');
+  assert.ok((await pill.locator('[data-testid="bg-tasks-dot"]').count()) >= 1, 'pill shows status dot');
+  const shotPath = path.join(SHOTS_DIR, 'S26-10-h8-bg-pill.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+
+  await pill.click();
+  await page.locator('[data-testid="right-dock"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  await page.evaluate((id) => window.qoder.processes.kill(id), bgId);
+  await poll(async () => (await pill.count()) === 0, {
+    timeoutMs: 10000,
+    label: 'background tasks pill disappears when process stops',
+  });
+  log('Scenario s26-h8-bg-pill PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3000,6 +3040,7 @@ const SCENARIOS = [
   { id: 's26-f8-i18n-tails', run: scenarioS26F8I18nTails },
   { id: 's26-d1-memory-source', run: scenarioS26D1MemorySource },
   { id: 's26-h4-h5-subagent', run: scenarioS26H4H5Subagent },
+  { id: 's26-h8-bg-pill', run: scenarioS26H8BgPill },
 ];
 
 async function main() {

@@ -8,6 +8,7 @@ import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { TaskHeader } from '../components/TaskHeader';
 import { RightDock } from '../components/RightDock';
 import { Composer } from '../components/Composer';
+import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
 import { useTaskContextActions } from '../components/useTaskContextActions';
 import { ApprovalBanner } from '../components/ApprovalBanner';
 import { TodoPlanPanel } from '../components/TodoPlanPanel';
@@ -162,6 +163,7 @@ export const ChatView: React.FC = () => {
             <ChangesPanel taskId={task.id} busy={task.status === 'running' || task.status === 'waiting'} />
             <PlanCard taskId={task.id} />
             <ApprovalBanner taskId={task.id} />
+            <BackgroundTasksPill />
             <Composer
               mode="chat"
               draftKey={task.id}

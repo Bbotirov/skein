@@ -7,6 +7,7 @@ import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { Composer } from '../components/Composer';
+import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
 import { HomeAgentSelector } from '../components/HomeAgentSelector';
 import { selectionLabel, selectionSystemPrompt } from '../../shared/agents';
 
@@ -199,7 +200,9 @@ export const NewTaskView: React.FC = () => {
         </div>
       </div>
 
-      <Composer
+      <div style={{ width: '100%' }}>
+        <BackgroundTasksPill />
+        <Composer
         mode="new-task"
         onSend={async (prompt, attachments) => {
           const selection = useAppStore.getState().homeSelection;
@@ -213,6 +216,7 @@ export const NewTaskView: React.FC = () => {
           navigate('chat', { taskId: created.id });
         }}
       />
+      </div>
     </div>
   );
 };

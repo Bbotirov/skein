@@ -1013,6 +1013,10 @@ export const en = {
     openSkillsFolder: 'Open skills folder',
     noSkillsMatch: 'No skills match filter',
   },
+  bgTasksPill: {
+    running: 'Background tasks running · {{count}}',
+    tooltip: 'Show background tasks and processes in right panel',
+  },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',
     confirmDeleteMemory: 'Delete memory "{{name}}"?',

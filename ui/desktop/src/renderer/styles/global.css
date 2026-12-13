@@ -2430,3 +2430,82 @@ body:has(.terminal-panel) .help-fab {
   flex: 1;
   border-left: 0;
 }
+
+/* S26 F2.8 H8: Background tasks pill above composer */
+.bg-tasks-pill-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+@keyframes bgPillIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bg-tasks-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+  animation: bgPillIn 160ms ease-out;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.bg-tasks-pill:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.bg-tasks-dots {
+  display: inline-flex;
+  align-items: center;
+}
+
+.bg-tasks-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--bg-raised);
+  flex-shrink: 0;
+}
+
+.bg-tasks-dot + .bg-tasks-dot {
+  margin-left: -2px;
+}
+
+.bg-tasks-dot[data-dot='run'] {
+  background: var(--task-run);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--task-run) 35%, transparent);
+}
+
+.bg-tasks-dot[data-dot='queue'] {
+  background: var(--task-queue);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--task-queue) 35%, transparent);
+}
+
+.bg-tasks-dot[data-dot='attention'] {
+  background: var(--task-attention);
+  box-shadow: 0 0 0 2px var(--task-attention-ring), 0 0 8px color-mix(in srgb, var(--task-attention) 35%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-tasks-pill {
+    animation: none;
+    transition: none;
+  }
+}
