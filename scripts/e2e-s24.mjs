@@ -252,10 +252,28 @@ function startMockOpenAiServer(handlers) {
   let callCounter = 0;
 
   const server = http.createServer((req, res) => {
-    const urlPath = (req.url || '').split('?')[0];
-    if (req.method === 'GET' && urlPath === '/v1/models') {
+    const rawUrlPath = (req.url || '').split('?')[0];
+    const isGoReq = rawUrlPath.startsWith('/inference/go/');
+    if (isGoReq) {
+      (stats.openCodeGoHits ??= []).push({
+        method: req.method,
+        path: rawUrlPath,
+        sessionHeader: req.headers['x-opencode-session'] ? String(req.headers['x-opencode-session']) : null,
+        hasBearer: Boolean(req.headers.authorization),
+        hasXApiKey: Boolean(req.headers['x-api-key']),
+      });
+    } else if (rawUrlPath === '/v1/chat/completions' || rawUrlPath === '/v1/messages' || rawUrlPath === '/v1/responses') {
+      (stats.nonGoSessionHeaders ??= []).push(
+        req.headers['x-opencode-session'] ? String(req.headers['x-opencode-session']) : null,
+      );
+    }
+    const urlPath = rawUrlPath.replace(/^\/inference\/go\/(?:openai|anthropic)/, '');
+    if (req.method === 'GET' && (urlPath === '/v1/models' || urlPath === '/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ data: [{ id: 'e2e-mock-model' }, { id: 'local-s25' }, { id: 'cap-model', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'reasoning'] }] }));
+      const models = isGoReq
+        ? [{ id: 'deepseek-v4.1-flash' }, { id: 'glm-5.3' }]
+        : [{ id: 'e2e-mock-model' }, { id: 'local-s25' }, { id: 'cap-model', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'reasoning'] }];
+      res.end(JSON.stringify({ data: models }));
       return;
     }
     // S25: stand-ins for Brave / Tavily; web-search-mcp is pointed here via SKEIN_*_ENDPOINT in E2E runs.
@@ -3474,6 +3492,115 @@ async function scenarioSubagentWindow(ctx) {
   log('Scenario subagent-window PASS');
 }
 
+// ---------- S26 F1.4: OpenCode Go preset, path mapping, x-opencode-session injection/rotation/isolation ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S26_OCGO')) return false;
+  reply.text(`S26_OCGO_ACK:${userText.trim()}`);
+  return true;
+});
+
+async function scenarioOpenCodeGo(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario opencode-go: Add Model preset, OpenAI & Anthropic paths, x-opencode-session stability/rotation');
+
+  // 1. UI Preset in Add Model modal
+  await openSettingsNav(page, 'models');
+  await page.locator('[data-testid="settings-add-model"]').click();
+  const presetBtn = page.locator('[data-testid="add-model-preset-opencode-go"]');
+  await presetBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await presetBtn.click();
+  assert.equal(
+    await page.locator('[data-testid="add-model-base-url"]').inputValue(),
+    'https://opencode.ai/inference/go',
+    'preset populates official OpenCode Go Base URL',
+  );
+  await page.locator('[data-testid="opencode-go-notice"]').waitFor({ state: 'visible', timeout: 5000 });
+  const shotPath = await shot(page, 'S26-18-opencode-go.png');
+  ctx.shots.push(shotPath);
+  await page.keyboard.press('Escape');
+  await backToApp(page);
+
+  // 2. Save OpenAI + Anthropic loopback OpenCode Go providers targeting mock origin + /inference/go
+  const goBase = `${new URL(mock.baseUrl).origin}/inference/go`;
+  const openaiSaved = await page.evaluate(
+    (baseUrl) =>
+      window.qoder.models.save({
+        baseUrl,
+        apiKey: 'oc_sk_e2e_mock_1234',
+        model: 'deepseek-v4.1-flash',
+        protocol: 'openai',
+        label: 'OpenCode Go OpenAI',
+      }),
+    goBase,
+  );
+  const anthroSaved = await page.evaluate(
+    (baseUrl) =>
+      window.qoder.models.save({
+        baseUrl,
+        apiKey: 'oc_sk_e2e_mock_1234',
+        model: 'glm-5.3',
+        protocol: 'anthropic',
+        label: 'OpenCode Go Anthropic',
+      }),
+    goBase,
+  );
+
+  // Task 1: 2 turns on OpenAI Chat Completions -> same ses_ across both
+  const beforeModels = await page.evaluate(() => window.qoder.settings.get());
+  const keepDefault = beforeModels.model.defaultModelId;
+  mock.stats.openCodeGoHits = [];
+  await sendWithModel(page, `${openaiSaved.id}::deepseek-v4.1-flash`, 'S26_OCGO_T1_1');
+  await waitForText(page, 'S26_OCGO_ACK:S26_OCGO_T1_1', 30000).catch(async (err) => {
+    log(`debug openCodeGoHits=${JSON.stringify(mock.stats.openCodeGoHits ?? [])} unmatched=${JSON.stringify(mock.stats.unmatched ?? [])} chatHits=${mock.stats.chatHits}`);
+    throw err;
+  });
+  await waitTurnIdle(page);
+  await sendAndWait(page, 'S26_OCGO_T1_2', 'S26_OCGO_ACK:S26_OCGO_T1_2');
+
+  const task1Posts = (mock.stats.openCodeGoHits ?? []).filter(
+    (h) => h.method === 'POST' && h.path === '/inference/go/openai/v1/chat/completions',
+  );
+  assert.ok(task1Posts.length >= 2, 'at least 2 OpenAI Chat Completions requests recorded on /inference/go/openai/v1/chat/completions');
+  const task1Session = task1Posts[0].sessionHeader;
+  assert.ok(task1Session && task1Session.startsWith('ses_'), 'x-opencode-session starts with ses_');
+  assert.equal(task1Posts[1].sessionHeader, task1Session, 'x-opencode-session stays identical within same Skein task');
+
+  // Task 2: Anthropic Messages path -> NEW rotated ses_
+  await sendWithModel(page, `${anthroSaved.id}::glm-5.3`, 'S26_OCGO_T2_ANTHRO');
+  await waitForText(page, 'S25_PROTO anthropic reply', 30000);
+  await waitTurnIdle(page);
+
+  const task2AnthroPosts = (mock.stats.openCodeGoHits ?? []).filter(
+    (h) => h.method === 'POST' && h.path === '/inference/go/anthropic/v1/messages',
+  );
+  assert.ok(task2AnthroPosts.length >= 1, 'Anthropic Messages hit recorded on /inference/go/anthropic/v1/messages');
+  const task2Session = task2AnthroPosts[0].sessionHeader;
+  assert.ok(task2Session && task2Session.startsWith('ses_'), 'Anthropic Go call gets x-opencode-session');
+  assert.notEqual(task2Session, task1Session, 'x-opencode-session rotates on new Skein task');
+
+  // Non-OpenCode provider: NO x-opencode-session leaked
+  mock.stats.nonGoSessionHeaders = [];
+  await sendWithModel(page, keepDefault, 'S26_OCGO_OTHER');
+  await waitForText(page, 'S26_OCGO_ACK:S26_OCGO_OTHER', 30000);
+  await waitTurnIdle(page);
+  assert.ok(
+    (mock.stats.nonGoSessionHeaders ?? []).every((h) => h === null),
+    'x-opencode-session must never leak to non-OpenCode providers',
+  );
+
+  // Clean up test providers so Phase B sees clean mock list
+  await page.evaluate(
+    ([a, b, def]) =>
+      Promise.all([
+        window.qoder.models.deleteProvider(a),
+        window.qoder.models.deleteProvider(b),
+        window.qoder.settings.update({ model: { defaultModelId: def } }),
+      ]),
+    [openaiSaved.id, anthroSaved.id, keepDefault],
+  );
+  log('Scenario opencode-go PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3557,6 +3684,7 @@ const SCENARIOS = [
   { id: 's26-d2-d3-rules-skills', run: scenarioS26D2D3RulesSkills },
   { id: 'radial-menu', run: scenarioRadialMenu },
   { id: 'subagent-window', run: scenarioSubagentWindow },
+  { id: 'opencode-go', run: scenarioOpenCodeGo },
 ];
 
 async function main() {

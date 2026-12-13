@@ -3,6 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { ModalShell } from '../ui/Modal';
 import { Check, Eye, EyeOff, Plug, X } from 'lucide-react';
 import { checkApiKey, checkBaseUrl, checkModelId, isLocalBaseUrl, type EndpointProtocol } from '../../../shared/modelEndpoint';
+import {
+  OPENCODE_GO_BASE_URL,
+  OPENCODE_GO_SUGGESTED_MODELS,
+  isOpenCodeGoBaseInput,
+} from '../../../shared/opencodeGo';
 import type { SafeProviderView } from '../../../shared/models';
 import { useAppStore } from '../../store/appStore';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -200,6 +205,45 @@ export const AddModelModal: React.FC = () => {
             gap: 12,
           }}
         >
+          {!editing && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={hintStyle}>{t('s26.opencodeGo.presetLabel')}</span>
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="add-model-preset-opencode-go"
+                style={{ height: 26, padding: '0 10px', fontSize: 12 }}
+                onClick={() => {
+                  setBaseUrl(OPENCODE_GO_BASE_URL);
+                  setLabel('OpenCode Go');
+                  setProtocol('openai');
+                  setNoKeyChoice(false);
+                  setManualId(OPENCODE_GO_SUGGESTED_MODELS[0]);
+                  resetConnection();
+                }}
+              >
+                OpenCode Go
+              </button>
+            </div>
+          )}
+
+          {isOpenCodeGoBaseInput(baseUrl) && (
+            <div
+              data-testid="opencode-go-notice"
+              style={{
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--bg-raised)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: 11.5,
+                color: 'var(--text-muted)',
+                lineHeight: 1.45,
+              }}
+            >
+              {t('s26.opencodeGo.notice')}
+            </div>
+          )}
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <label htmlFor="add-model-base-url" style={labelStyle}>
               {t('settings.models.baseUrl')}
@@ -275,7 +319,13 @@ export const AddModelModal: React.FC = () => {
                 style={{ width: '100%', paddingRight: 36 }}
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={editing?.hasKey ? editing.maskedKey || '••••••••' : 'sk-…'}
+                placeholder={
+                  editing?.hasKey
+                    ? editing.maskedKey || '••••••••'
+                    : isOpenCodeGoBaseInput(baseUrl)
+                      ? 'oc_sk_…'
+                      : 'sk-…'
+                }
                 value={apiKey}
                 aria-invalid={apiKey.trim() ? !checkApiKey(apiKey).ok : undefined}
                 onChange={(e) => {

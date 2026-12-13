@@ -1143,6 +1143,11 @@ export const en = {
       searchDock: 'Filter subagents...',
       stoppedToast: 'Parent turn stop requested',
     },
+    opencodeGo: {
+      presetLabel: 'Quick preset',
+      notice:
+        'OpenCode Go: paste your Console API key (oc_sk_…, stored encrypted in Vault). Skein injects x-opencode-session per task automatically for OpenAI and Anthropic routes. Note: free Go models may return HTTP 403 in third-party clients, and DeepSeek requires Regions=Global in Console privacy.',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',

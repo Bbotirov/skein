@@ -1157,6 +1157,11 @@ export const ru = {
       searchDock: 'Фильтр субагентов...',
       stoppedToast: 'Отправлен запрос остановки родительского хода',
     },
+    opencodeGo: {
+      presetLabel: 'Быстрый пресет',
+      notice:
+        'OpenCode Go: вставьте ключ Console API (oc_sk_…, шифруется в Vault). Заголовок x-opencode-session добавляется автоматически на каждую задачу для путей OpenAI и Anthropic. Важно: бесплатные модели Go в сторонних клиентах могут возвращать HTTP 403, а для DeepSeek требуется Regions=Global в настройках приватности Console.',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',

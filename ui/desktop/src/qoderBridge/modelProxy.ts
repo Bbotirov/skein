@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { upstreamUrl } from '../shared/modelEndpoint';
+import { isOpenCodeGoUrl, resolveOpenCodeGoPath } from '../shared/opencodeGo';
 
 export type ProxyProtocol = 'openai' | 'openai-responses' | 'anthropic';
 
@@ -24,6 +25,8 @@ export function proxyBasePath(protocol: ProxyProtocol): string {
 
 /** The user's Base URL + the path goose asked for; `…/v1` + `v1/messages` is joined once. */
 export function joinUpstream(baseUrl: string, rest: string): string {
+  const mapped = resolveOpenCodeGoPath(baseUrl, rest);
+  if (mapped) return upstreamUrl(baseUrl, mapped);
   const tail = rest.replace(/^\/+/, '');
   if (/\/v1\/?$/i.test(baseUrl.trim()) && /^v1\//i.test(tail)) return upstreamUrl(baseUrl, tail.slice(3));
   return upstreamUrl(baseUrl, tail);
@@ -33,6 +36,10 @@ export interface ModelProxyOptions {
   /** Looks the provider up at request time, so edits and deletions apply without restarting goose. */
   resolve: (providerId: string) => ProxyTarget | null;
   upstreamTimeoutMs?: number;
+  /** Returns stable `ses_…` identifier for the current Skein task (used only for OpenCode Go). */
+  getOpenCodeSessionId?: () => string | null;
+  /** Allow loopback mock `/inference/go/*` in `QODER_E2E=1` runs. */
+  allowLoopbackOpenCodeGo?: boolean;
 }
 
 const HOP_BY_HOP = new Set([
@@ -47,6 +54,7 @@ const HOP_BY_HOP = new Set([
   'host',
   'authorization',
   'x-api-key',
+  'x-opencode-session',
 ]);
 
 /**
@@ -59,6 +67,8 @@ const HOP_BY_HOP = new Set([
 export class ModelProxy {
   private readonly resolve: ModelProxyOptions['resolve'];
   private readonly upstreamTimeoutMs: number;
+  private readonly getOpenCodeSessionId?: ModelProxyOptions['getOpenCodeSessionId'];
+  private readonly allowLoopbackOpenCodeGo: boolean;
   private readonly token = crypto.randomBytes(24).toString('hex');
   private server: http.Server | undefined;
   private port = 0;
@@ -67,6 +77,8 @@ export class ModelProxy {
   constructor(options: ModelProxyOptions) {
     this.resolve = options.resolve;
     this.upstreamTimeoutMs = options.upstreamTimeoutMs ?? 10 * 60_000;
+    this.getOpenCodeSessionId = options.getOpenCodeSessionId;
+    this.allowLoopbackOpenCodeGo = Boolean(options.allowLoopbackOpenCodeGo);
   }
 
   public start(): Promise<number> {
@@ -145,6 +157,13 @@ export class ModelProxy {
       } else {
         headers.authorization = `Bearer ${target.apiKey}`;
       }
+    }
+    if (isOpenCodeGoUrl(upstream, { allowLoopbackE2E: this.allowLoopbackOpenCodeGo })) {
+      const ocSession = this.getOpenCodeSessionId?.()?.trim();
+      headers['x-opencode-session'] =
+        ocSession && ocSession.startsWith('ses_')
+          ? ocSession
+          : `ses_${crypto.randomBytes(12).toString('hex')}`;
     }
 
     const transport = upstream.protocol === 'https:' ? https : http;

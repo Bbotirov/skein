@@ -8,6 +8,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeS
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import { checkUiAutomation, probeMcpServer, type McpProbeTarget } from './mcpHealth';
 import { createLocalSite, listLocalSites } from './sitesHost';
+import { isOpenCodeGoUrl } from '../shared/opencodeGo';
 import log from '../utils/logger';
 import { applyProxySetting, resolveProxySetting, type ResolvedProxy } from '../proxy';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
@@ -319,6 +320,7 @@ class QoderBridgeRuntime {
   private appUrlResolver: (() => URL) | null = null;
   private subagentWindows = new Map<string, BrowserWindow>();
   private subagentWindowBounds = new Map<string, Electron.Rectangle>();
+  private openCodeSessions = new Map<string, string>();
   private ipcRegistered = false;
   private lastActiveSessionId: string | null = null;
   private trustedExtensions = new Set<string>(['developer']);
@@ -437,7 +439,11 @@ class QoderBridgeRuntime {
       : path.join(app.getPath('userData'), 'qoder-ui');
     this.uiStore = new QoderUiStore(uiDir);
     this.keyVault = new KeyVault(path.join(uiDir, 'key-vault.json'), safeStorage);
-    this.modelProxy = new ModelProxy({ resolve: (id) => this.resolveProxyTarget(id) });
+    this.modelProxy = new ModelProxy({
+      resolve: (id) => this.resolveProxyTarget(id),
+      getOpenCodeSessionId: () => this.getOpenCodeSessionId(),
+      allowLoopbackOpenCodeGo: process.env.QODER_E2E === '1',
+    });
     this.recaps = new RecapStore(uiDir);
     this.goals = new GoalStore(this.getDataDir());
     this.defaultWorkingDir = this.gooseRoot
@@ -1218,6 +1224,16 @@ class QoderBridgeRuntime {
     return provider.id !== QODER_E2E_PROVIDER_ID;
   }
 
+  private getOpenCodeSessionId(taskId?: string | null): string {
+    const key = taskId || this.lastActiveSessionId || '__default__';
+    let ocId = this.openCodeSessions.get(key);
+    if (!ocId) {
+      ocId = `ses_${crypto.randomBytes(12).toString('hex')}`;
+      this.openCodeSessions.set(key, ocId);
+    }
+    return ocId;
+  }
+
   private resolveProxyTarget(providerId: string): ProxyTarget | null {
     const provider = this.uiStore.getSettings().model.providers.find((p) => p.id === providerId);
     if (!provider || !this.isProxiedProvider(provider)) return null;
@@ -1379,10 +1395,23 @@ class QoderBridgeRuntime {
       keyValue = key.value;
     }
     let resp: Response;
+    const probeUrl = joinUpstream(url.value, protocol === 'anthropic' ? 'v1/models' : 'models');
+    const probeHeaders: Record<string, string> = {
+      ...authHeadersFor(protocol, keyValue),
+      Accept: 'application/json',
+    };
     try {
-      resp = await fetch(joinUpstream(url.value, protocol === 'anthropic' ? 'v1/models' : 'models'), {
+      const parsedProbe = new URL(probeUrl);
+      if (isOpenCodeGoUrl(parsedProbe, { allowLoopbackE2E: process.env.QODER_E2E === '1' })) {
+        probeHeaders['x-opencode-session'] = this.getOpenCodeSessionId();
+      }
+    } catch {
+      // ignore invalid URL parse (already validated above)
+    }
+    try {
+      resp = await fetch(probeUrl, {
         method: 'GET',
-        headers: { ...authHeadersFor(protocol, keyValue), Accept: 'application/json' },
+        headers: probeHeaders,
         signal: AbortSignal.timeout(10_000),
       });
     } catch (err) {
