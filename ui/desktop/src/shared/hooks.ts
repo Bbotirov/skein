@@ -14,6 +14,14 @@ export const GOOSE_HOOK_EVENTS = [
   'Stop',
 ] as const;
 
+/**
+ * S25 parity: events of the settings hooks editor that Goose really emits. PermissionRequest and StopFailure
+ * are in the settings schema but Goose 1.62 never fires them, so the editor does not offer them.
+ */
+export const USER_HOOK_EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop'] as const;
+
+export type UserHookEvent = (typeof USER_HOOK_EVENTS)[number];
+
 export const SKEIN_HOOKS_PLUGIN_NAME = 'skein-hooks';
 
 export type GooseHookEvent = (typeof GOOSE_HOOK_EVENTS)[number];

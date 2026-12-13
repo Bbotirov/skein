@@ -150,7 +150,7 @@ import {
 import { QoderUiStore } from './uiStore';
 import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
-import { HooksHost } from './hooksHost';
+import { HooksHost, type UserHookGroup } from './hooksHost';
 import { GoalStore } from './goalStore';
 import { decideGoalLoop, formatGoalProgress, goalSystemNote, type GoalInput } from '../shared/goal';
 import { gitPreferencesNote } from '../shared/gitNote';
@@ -460,6 +460,7 @@ class QoderBridgeRuntime {
       // E2E only: run the per-event node script instead of the long-lived handler (S19-A node fallback scenario).
       ...(process.env.QODER_E2E === '1' && process.env.SKEIN_HOOKS_FORCE_NODE === '1' ? { preferHttp: false } : {}),
       fileAccessFor: (sessionId) => this.fileAccessPolicyFor(sessionId),
+      userHooks: () => this.uiStore.getSettings().hooks as Record<string, UserHookGroup[]>,
     });
     this.audit = new PermissionAudit(this.getDataDir(), () => this.uiStore.getSettings().permissions.auditLimit);
     this.uiStore.onSessionMetaChange = () => this.syncFileAccessPolicies();
@@ -3103,6 +3104,7 @@ class QoderBridgeRuntime {
       if (next.model.defaultModelId !== before) this.syncGooseDefaultModel();
       if (next.taskRuntime.toolTimeoutSec !== beforeTimeout) this.applyToolTimeout();
       if (patch && typeof patch === 'object' && 'desktopPet' in patch) this.syncPetFromSettings();
+      if (patch && typeof patch === 'object' && 'hooks' in patch) this.hooks?.refreshUserHooks();
       if (JSON.stringify(next.network.proxy) !== JSON.stringify(beforeSettings.network.proxy)) {
         void this.applyProxy().catch((err) => log.warn('[proxy] apply failed', err));
       }

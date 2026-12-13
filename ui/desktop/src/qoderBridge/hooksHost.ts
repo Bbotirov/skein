@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   GOOSE_HOOK_EVENTS,
+  USER_HOOK_EVENTS,
   SKEIN_HOOKS_PLUGIN_NAME,
   type HookBlockRule,
   type HookPluginInfo,
@@ -156,7 +157,10 @@ export function buildHookCommand(runtime: HookRuntime, event: string): string {
   return `${prefix}"${toShellPath(runtime.node)}" "\${PLUGIN_ROOT}/${SCRIPT_NAME}" ${event}`;
 }
 
-export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean): string {
+/** Goose plugin hook entries per event, as they go into hooks.json. */
+export type HookJsonEntries = Record<string, { matcher: string; hooks: { type: 'command'; command: string; timeout: number }[] }[]>;
+
+export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean, userEntries: HookJsonEntries = {}): string {
   const hooks: Record<string, unknown[]> = {};
   if (enabled && runtime) {
     for (const ev of GOOSE_HOOK_EVENTS) {
@@ -165,6 +169,10 @@ export function buildHooksJson(runtime: HookRuntime | null, enabled: boolean): s
   } else if (runtime) {
     // Logger off: PreToolUse still runs so file access (S18-E) and the plan lock (S24-L) keep being enforced.
     hooks.PreToolUse = [{ matcher: '.*', hooks: [{ type: 'command', command: buildHookCommand(runtime, 'PreToolUse'), timeout: 15 }] }];
+  }
+  // User hooks from Settings → Hooks run after Skein's own entry, whether the logger is on or off.
+  for (const [ev, entries] of Object.entries(userEntries)) {
+    if (entries.length > 0) hooks[ev] = [...(hooks[ev] ?? []), ...entries];
   }
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
@@ -371,7 +379,32 @@ function findOnPath(exe: string): string | null {
   }
 }
 
+export interface UserHookSpec {
+  command: string;
+  shell?: 'powershell' | 'cmd' | 'bash' | 'pwsh';
+  timeout?: number;
+  enabled?: boolean;
+}
+
+export interface UserHookGroup {
+  matcher?: string;
+  hooks?: UserHookSpec[];
+}
+
+const USER_HOOK_EXT: Record<string, string> = { powershell: 'ps1', pwsh: 'ps1', cmd: 'cmd', bash: 'sh' };
+
+/** One user hook as a Goose command: the script file runs in the chosen shell (no quoting of the user's text). */
+export function userHookCommand(shell: string, scriptPath: string): string {
+  const p = toShellPath(scriptPath);
+  if (shell === 'cmd') return `cmd /d /c "${p}"`;
+  if (shell === 'bash') return `bash "${p}"`;
+  if (shell === 'pwsh') return `pwsh -NoProfile -NonInteractive -File "${p}"`;
+  return `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${p}"`;
+}
+
 export interface HooksHostOptions {
+  /** S25 parity: Settings → Hooks (`settings.hooks`), per event. */
+  userHooks?: () => Record<string, UserHookGroup[]>;
   /** GOOSE_PATH_ROOT: Goose 1.62 loads plugins from `<root>/.agents/plugins` when it is set. */
   gooseRoot?: string;
   dataDir: string;
@@ -521,7 +554,7 @@ export class HooksHost {
     );
     writeUtf8NoBom(path.join(this.pluginDir, SCRIPT_NAME), SKEIN_HOOK_SCRIPT);
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(runtime, enabled));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(runtime, enabled, this.userHookEntries()));
     if (!fs.existsSync(this.rulesFile)) writeUtf8NoBom(this.rulesFile, '[]\n');
     return runtime ? { installed: true } : { installed: false, reason: this.unavailableReason() };
   }
@@ -548,8 +581,38 @@ export class HooksHost {
   public setEnabled(name: string, enabled: boolean): boolean {
     if (name !== SKEIN_HOOKS_PLUGIN || !this.pluginDir) return false;
     this.writeConfig(enabled);
-    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled));
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), enabled, this.userHookEntries()));
     return true;
+  }
+
+  /** Settings → Hooks changed: rewrite the scripts and hooks.json; Goose reads them for sessions created later. */
+  public refreshUserHooks(): void {
+    if (!this.pluginDir) return;
+    writeUtf8NoBom(path.join(this.pluginDir, 'hooks', 'hooks.json'), buildHooksJson(this.hookRuntime(), this.readConfig().enabled, this.userHookEntries()));
+  }
+
+  /** Writes one script per enabled user hook under `<dataDir>/hooks/user` and returns the hooks.json entries. */
+  private userHookEntries(): HookJsonEntries {
+    const groups = this.opts.userHooks?.() ?? {};
+    const dir = path.join(this.hooksDir, 'user');
+    fs.rmSync(dir, { recursive: true, force: true });
+    const out: HookJsonEntries = {};
+    for (const ev of USER_HOOK_EVENTS) {
+      (groups[ev] ?? []).forEach((group, gi) => {
+        const hooks = (group.hooks ?? [])
+          .map((h, hi) => ({ h, hi }))
+          .filter(({ h }) => h.enabled !== false && typeof h.command === 'string' && h.command.trim() !== '')
+          .map(({ h, hi }) => {
+            const shell = h.shell ?? 'powershell';
+            const file = path.join(dir, `${ev}-${gi}-${hi}.${USER_HOOK_EXT[shell] ?? 'ps1'}`);
+            fs.mkdirSync(dir, { recursive: true });
+            writeUtf8NoBom(file, shell === 'cmd' ? `@echo off\r\n${h.command}\r\n` : `${h.command}\n`);
+            return { type: 'command' as const, command: userHookCommand(shell, file), timeout: Math.max(1, Math.min(600, h.timeout ?? 10)) };
+          });
+        if (hooks.length > 0) (out[ev] ??= []).push({ matcher: group.matcher?.trim() || '.*', hooks });
+      });
+    }
+    return out;
   }
 
   /**

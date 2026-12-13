@@ -2412,6 +2412,9 @@ async function scenarioUiM1(ctx) {
   await poll(async () => (await page.locator('[data-testid^="sidebar-task-"][role="button"]').count()) === allCount, { timeoutMs: 5000, label: 'tasks without a workspace' });
   await filter.selectOption('all');
   await page.evaluate((id) => window.qoder.workspace.remove(id), ws.id).catch(() => undefined);
+  // The renderer keeps its workspace list until it reloads; later tasks must not start in the removed folder.
+  await page.evaluate(() => window.location.reload());
+  await pill.waitFor({ state: 'visible', timeout: 20000 });
   log('Scenario m-p1-ui PASS');
 }
 
@@ -2483,6 +2486,97 @@ async function scenarioProcessManager(ctx) {
   log('Scenario process-manager PASS');
 }
 
+// ---------- S25 parity: taskRuntime slash display, Preview location, monitor at start ----------
+async function scenarioParityGaps(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario parity-gaps: slash menu display, Preview in a window over the app, task monitor closed at start');
+  const tr = () => page.evaluate(() => window.qoder.settings.get().then((x) => x.taskRuntime));
+  await openSettingsNav(page, 'taskRuntime');
+  for (const id of ['taskRuntime-slashDisplay', 'taskRuntime-artifactLocation', 'taskRuntime-monitorDefault']) {
+    await page.locator(`[data-testid="${id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  }
+  assert.deepEqual(
+    await page.locator('[data-testid="taskRuntime-artifactLocation"] option').evaluateAll((o) => o.map((x) => x.value)),
+    ['rightSidebar', 'modal'],
+    'inline is not offered',
+  );
+  await page.locator('[data-testid="taskRuntime-slashDisplay"]').selectOption('flat');
+  await page.locator('[data-testid="taskRuntime-artifactLocation"]').selectOption('modal');
+  await page.locator('[data-testid="taskRuntime-monitorDefault"]').selectOption('hidden');
+  await poll(async () => {
+    const x = await tr();
+    return x.slashCommandDisplay === 'flat' && x.defaultArtifactLocation === 'modal' && x.taskMonitor.defaultVisibility === 'hidden';
+  }, { timeoutMs: 5000, label: 'taskRuntime parity keys saved' });
+  await backToApp(page);
+
+  await startNewMockTask(page);
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.fill('/');
+  const menu = page.locator('[data-testid="slash-menu"]');
+  await menu.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await menu.getAttribute('data-display'), 'flat');
+  assert.equal(await menu.locator('[data-testid^="slash-tab-"]').count(), 0, 'flat list has no category tabs');
+  await ta.fill('');
+
+  await sendAndWait(page, 'S25_JUI_REF parity modal', 'S25_JUI_REF_DONE');
+  await page.locator('main button', { hasText: 'src/app.ts:1' }).first().click();
+  const modal = page.locator('[data-testid="preview-modal"]');
+  await modal.waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal(await modal.locator('[data-testid="preview-panel"]').count(), 1, 'Preview renders inside the window');
+  assert.equal(await page.locator('[data-testid="right-dock"] [data-testid="preview-panel"]').count(), 0, 'not in the dock');
+  await page.locator('[data-testid="preview-code"]').waitFor({ state: 'visible', timeout: 10000 });
+  await page.keyboard.press('Escape');
+  await poll(async () => (await modal.count()) === 0, { timeoutMs: 5000, label: 'Esc closes the Preview window' });
+
+  await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { slashCommandDisplay: 'recentAndCategories', defaultArtifactLocation: 'rightSidebar' } }));
+  ctx.monitorHiddenAtStart = true;
+  log('Scenario parity-gaps PASS');
+}
+
+// ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S25_UHOOK')) return false;
+  reply.text('S25_UHOOK_ACK');
+  return true;
+});
+
+async function scenarioUserHooks(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario user-hooks: a PowerShell hook on UserPromptSubmit saved in Settings runs for a new task');
+  const marker = path.join(TMP_ROOT, 's25-user-hook.txt');
+  fs.rmSync(marker, { force: true });
+  await openSettingsNav(page, 'hooks');
+  const editor = page.locator('[data-testid="user-hooks"]');
+  await editor.waitFor({ state: 'visible', timeout: 10000 });
+  const events = await editor.locator('[data-testid="user-hooks-add"]').click().then(() => editor.locator('[data-testid="user-hook-event"]').last().locator('option').evaluateAll((o) => o.map((x) => x.value)));
+  assert.ok(!events.includes('PermissionRequest') && !events.includes('StopFailure'), 'events Goose never sends are not offered');
+  assert.equal(events.length, 7);
+  await editor.locator('[data-testid="user-hook-event"]').last().selectOption('UserPromptSubmit');
+  await editor.locator('[data-testid="user-hook-command"]').last().fill(`Set-Content -LiteralPath '${marker.replace(/'/g, "''")}' -Value 'S25_USER_HOOK_RAN'`);
+  await editor.locator('[data-testid="user-hooks-save"]').click();
+  await poll(async () => {
+    const h = (await page.evaluate(() => window.qoder.settings.get())).hooks;
+    return h.UserPromptSubmit?.[0]?.hooks?.[0]?.shell === 'powershell';
+  }, { timeoutMs: 5000, label: 'user hook saved' });
+  // Goose loads plugin hooks when goose serve starts: the editor offers the restart.
+  await editor.locator('[data-testid="user-hooks-restart"]').click();
+  await poll(async () => (await editor.locator('[data-testid="user-hooks-restart"]').count()) === 0, { timeoutMs: 60000, label: 'engine restarted' });
+  await backToApp(page);
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_UHOOK please', 'S25_UHOOK_ACK');
+  await poll(async () => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').includes('S25_USER_HOOK_RAN'), { timeoutMs: 20000, label: 'user hook ran' });
+
+  // Removing it stops it for the next task.
+  await page.evaluate(() => window.qoder.settings.update({ hooks: { UserPromptSubmit: [] } }));
+  await page.evaluate(() => window.qoder.engine.restart());
+  fs.rmSync(marker, { force: true });
+  await startNewMockTask(page);
+  await sendAndWait(page, 'S25_UHOOK again', 'S25_UHOOK_ACK');
+  await sleep(2000);
+  assert.equal(fs.existsSync(marker), false, 'removed hook does not run');
+  log('Scenario user-hooks PASS');
+}
+
 const SCENARIOS = [
   { id: 'agent-power-ask', run: scenarioAgentPowerAsk },
   { id: 'security-regressions', run: scenarioSecurityRegressions },
@@ -2505,6 +2599,8 @@ const SCENARIOS = [
   { id: 'native-menus', run: scenarioNativeMenus },
   { id: 'slash-menu', run: scenarioSlashMenu },
   { id: 'm-p1-ui', run: scenarioUiM1 },
+  { id: 'parity-gaps', run: scenarioParityGaps },
+  { id: 'user-hooks', run: scenarioUserHooks },
 ];
 
 async function main() {
@@ -2557,6 +2653,13 @@ async function main() {
         assert.deepEqual(cm?.capabilities, ['tools', 'streaming', 'thinking'], 'capabilities kept');
       }
       assert.equal((await page.evaluate(() => window.qoder.pet.windowInfo())).open, false, 'closed pet stays closed');
+      if (ctx.monitorHiddenAtStart) {
+        await page.locator('[data-testid^="sidebar-task-"][role="button"]').first().click();
+        await page.locator('[data-testid="composer-drop-zone"]').waitFor({ state: 'visible', timeout: 10000 });
+        await sleep(800);
+        assert.equal(await page.locator('[data-testid="right-dock"]').count(), 0, 'task monitor starts closed (defaultVisibility = hidden)');
+        await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { taskMonitor: { defaultVisibility: 'visible' } } }));
+      }
       allErrors.push(...instB.errors);
     } finally {
       await closeAndVerifyCleanExit(instB.electronApp, baselinePids, 'Instance B');

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Ban, CheckCircle2, Plus, Trash2, Webhook, XCircle } from 'lucide-react';
-import type { HookBlockRule, HookPluginInfo, HookRunRecord } from '../../shared/hooks';
+import { USER_HOOK_EVENTS, type HookBlockRule, type HookPluginInfo, type HookRunRecord, type UserHookEvent } from '../../shared/hooks';
+import { useSettingsStore } from '../store/settingsStore';
+import { Select } from './ui/Select';
 import { useAppStore } from '../store/appStore';
 import { useHooksStore } from '../store/hooksStore';
 import { Toggle } from './Toggle';
@@ -178,6 +180,143 @@ function RulesEditor({ initial }: { initial: HookBlockRule[] }) {
   );
 }
 
+type UserHookRow = { event: UserHookEvent; matcher: string; command: string; shell: 'powershell' | 'cmd' | 'bash' | 'pwsh'; timeout: number; enabled: boolean };
+
+function rowsFromSettings(hooks: Record<string, unknown>): UserHookRow[] {
+  const rows: UserHookRow[] = [];
+  for (const event of USER_HOOK_EVENTS) {
+    const groups = (hooks[event] ?? []) as { matcher?: string; hooks?: { command?: string; shell?: UserHookRow['shell']; timeout?: number; enabled?: boolean }[] }[];
+    for (const g of groups) {
+      for (const h of g.hooks ?? []) {
+        rows.push({ event, matcher: g.matcher ?? '', command: h.command ?? '', shell: h.shell ?? 'powershell', timeout: h.timeout ?? 10, enabled: h.enabled !== false });
+      }
+    }
+  }
+  return rows;
+}
+
+function settingsFromRows(rows: UserHookRow[]): Record<string, unknown[]> {
+  const out: Record<string, unknown[]> = {};
+  for (const event of USER_HOOK_EVENTS) out[event] = [];
+  for (const r of rows) {
+    if (!r.command.trim()) continue;
+    out[r.event].push({ matcher: r.matcher.trim(), hooks: [{ type: 'command', command: r.command, shell: r.shell, timeout: r.timeout, enabled: r.enabled }] });
+  }
+  return out;
+}
+
+/** S25 parity: your own command hooks per Goose event; Skein writes them into its hooks plugin for new tasks. */
+function UserHooksEditor() {
+  const { t } = useTranslation();
+  const pushToast = useAppStore((s) => s.pushToast);
+  const stored = useSettingsStore((s) => s.settings.hooks);
+  const update = useSettingsStore((s) => s.update);
+  const [rows, setRows] = useState<UserHookRow[]>(() => rowsFromSettings(stored));
+  const [needsRestart, setNeedsRestart] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  useEffect(() => setRows(rowsFromSettings(stored)), [stored]);
+  const patch = (i: number, p: Partial<UserHookRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  return (
+    <div style={card} data-testid="user-hooks">
+      <div style={{ fontSize: 13, fontWeight: 600 }}>{t('s25.userHooks.title')}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s25.userHooks.hint')}</div>
+      {rows.length === 0 && (
+        <div data-testid="user-hooks-empty" style={{ fontSize: 12, color: 'var(--text-faint)' }}>
+          {t('s25.userHooks.empty')}
+        </div>
+      )}
+      {rows.map((r, i) => (
+        <div key={i} data-testid="user-hook" data-event={r.event} style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: i ? '1px solid var(--border-subtle)' : undefined }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Toggle checked={r.enabled} onChange={(v) => patch(i, { enabled: v })} />
+            <Select variant="compact" aria-label={t('s25.userHooks.event')} data-testid="user-hook-event" value={r.event} onChange={(e) => patch(i, { event: e.target.value as UserHookEvent })}>
+              {USER_HOOK_EVENTS.map((ev) => (
+                <option key={ev} value={ev}>
+                  {ev}
+                </option>
+              ))}
+            </Select>
+            <Select variant="compact" aria-label={t('s25.userHooks.shell')} data-testid="user-hook-shell" value={r.shell} onChange={(e) => patch(i, { shell: e.target.value as UserHookRow['shell'] })}>
+              <option value="powershell">PowerShell</option>
+              <option value="pwsh">pwsh</option>
+              <option value="cmd">cmd</option>
+              <option value="bash">bash</option>
+            </Select>
+            <input className="qv-input" aria-label={t('s25.userHooks.matcher')} placeholder={t('s25.userHooks.matcher')} style={{ width: 140 }} value={r.matcher} onChange={(e) => patch(i, { matcher: e.target.value })} />
+            <input
+              className="qv-input"
+              type="number"
+              min={1}
+              max={600}
+              aria-label={t('s25.userHooks.timeout')}
+              title={t('s25.userHooks.timeout')}
+              style={{ width: 72 }}
+              value={r.timeout}
+              onChange={(e) => patch(i, { timeout: Math.max(1, Math.min(600, Number(e.target.value) || 10)) })}
+            />
+            <button type="button" className="qv-btn" aria-label={t('s25.userHooks.remove')} title={t('s25.userHooks.remove')} data-testid="user-hook-remove" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
+              <Trash2 size={13} />
+            </button>
+          </div>
+          <textarea
+            className="qv-input"
+            data-testid="user-hook-command"
+            aria-label={t('s25.userHooks.command')}
+            placeholder={t('s25.userHooks.command')}
+            rows={2}
+            style={{ fontFamily: 'var(--font-mono)', fontSize: 12, resize: 'vertical' }}
+            value={r.command}
+            onChange={(e) => patch(i, { command: e.target.value })}
+          />
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button
+          type="button"
+          className="qv-btn"
+          data-testid="user-hooks-add"
+          onClick={() => setRows((rs) => [...rs, { event: 'UserPromptSubmit', matcher: '', command: '', shell: 'powershell', timeout: 10, enabled: true }])}
+        >
+          <Plus size={13} /> {t('s25.userHooks.add')}
+        </button>
+        <button
+          type="button"
+          className="qv-btn qv-btn-accent"
+          data-testid="user-hooks-save"
+          onClick={() => {
+            void update({ hooks: settingsFromRows(rows) })
+              .then(() => {
+                setNeedsRestart(true);
+                pushToast(t('s25.userHooks.saved'), 'success');
+              })
+              .catch((err: unknown) => pushToast(err instanceof Error ? err.message : String(err), 'error'));
+          }}
+        >
+          {t('s25.userHooks.save')}
+        </button>
+        {needsRestart && (
+          <button
+            type="button"
+            className="qv-btn"
+            data-testid="user-hooks-restart"
+            disabled={restarting}
+            onClick={() => {
+              setRestarting(true);
+              void window.qoder.engine
+                .restart()
+                .then(() => setNeedsRestart(false))
+                .catch((err: unknown) => pushToast(err instanceof Error ? err.message : String(err), 'error'))
+                .finally(() => setRestarting(false));
+            }}
+          >
+            {restarting ? t('s25.userHooks.restarting') : t('s25.userHooks.restart')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Settings → Hooks: the same overview plus a real Test run and PreToolUse block rules. */
 export function HooksSettingsPanel({ activeCwd }: { activeCwd?: string }) {
   const { t } = useTranslation();
@@ -219,6 +358,7 @@ export function HooksSettingsPanel({ activeCwd }: { activeCwd?: string }) {
         </div>
       )}
       {snapshot && <RulesEditor initial={snapshot.rules} />}
+      <UserHooksEditor />
       <HooksOverview activeCwd={activeCwd} recentLimit={40} />
     </div>
   );
