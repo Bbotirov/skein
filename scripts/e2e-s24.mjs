@@ -173,6 +173,71 @@ function estimateUsage(messages) {
   return { prompt_tokens: prompt, completion_tokens: 20, total_tokens: prompt + 20 };
 }
 
+/**
+ * S25-K: Anthropic Messages (/v1/messages) and OpenAI Responses (/v1/responses). Every hit is
+ * recorded with the auth headers the key proxy put on it; the reply names the protocol.
+ */
+function handleProtocolRequest(req, res, urlPath, stats) {
+  let raw = '';
+  req.on('data', (c) => {
+    raw += c.toString('utf8');
+  });
+  req.on('end', () => {
+    let body = {};
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      body = {};
+    }
+    const anthropic = urlPath === '/v1/messages';
+    (stats.protoHits ??= []).push({
+      path: urlPath,
+      authorization: req.headers.authorization ?? null,
+      xApiKey: req.headers['x-api-key'] ?? null,
+      anthropicVersion: req.headers['anthropic-version'] ?? null,
+      bodyKeys: Object.keys(body).sort(),
+      stream: body.stream === true,
+    });
+    const text = anthropic ? 'S25_PROTO anthropic reply' : 'S25_PROTO responses reply';
+    const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (anthropic) {
+      const message = { id: 'msg_s25', type: 'message', role: 'assistant', model: body.model ?? 'm', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 40, output_tokens: 0 } };
+      if (body.stream !== true) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ...message, content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 40, output_tokens: 6 } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+      send('message_start', { type: 'message_start', message });
+      send('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+      for (const part of text.split(/(?<= )/)) send('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: part } });
+      send('content_block_stop', { type: 'content_block_stop', index: 0 });
+      send('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 6 } });
+      send('message_stop', { type: 'message_stop' });
+      res.end();
+      return;
+    }
+    const item = { type: 'message', id: 'msg_s25', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
+    const response = { id: 'resp_s25', object: 'response', created_at: 1796000000, status: 'completed', model: body.model ?? 'm', output: [item], usage: { input_tokens: 40, output_tokens: 6, total_tokens: 46 } };
+    if (body.stream !== true) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(response));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+    let seq = 0;
+    send('response.created', { type: 'response.created', sequence_number: seq++, response: { ...response, status: 'in_progress', output: [], usage: null } });
+    send('response.output_item.added', { type: 'response.output_item.added', sequence_number: seq++, output_index: 0, item: { ...item, status: 'in_progress', content: [] } });
+    send('response.content_part.added', { type: 'response.content_part.added', sequence_number: seq++, item_id: 'msg_s25', output_index: 0, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } });
+    for (const part of text.split(/(?<= )/)) send('response.output_text.delta', { type: 'response.output_text.delta', sequence_number: seq++, item_id: 'msg_s25', output_index: 0, content_index: 0, delta: part });
+    send('response.output_text.done', { type: 'response.output_text.done', sequence_number: seq++, item_id: 'msg_s25', output_index: 0, content_index: 0, text });
+    send('response.content_part.done', { type: 'response.content_part.done', sequence_number: seq++, item_id: 'msg_s25', output_index: 0, content_index: 0, part: item.content[0] });
+    send('response.output_item.done', { type: 'response.output_item.done', sequence_number: seq++, output_index: 0, item });
+    send('response.completed', { type: 'response.completed', sequence_number: seq++, response });
+    res.end();
+  });
+}
+
 function startMockOpenAiServer(handlers) {
   const stats = {
     chatHits: 0,
@@ -189,10 +254,15 @@ function startMockOpenAiServer(handlers) {
     const urlPath = (req.url || '').split('?')[0];
     if (req.method === 'GET' && urlPath === '/v1/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ data: [{ id: 'e2e-mock-model' }, { id: 'cap-model', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'reasoning'] }] }));
+      res.end(JSON.stringify({ data: [{ id: 'e2e-mock-model' }, { id: 'local-s25' }, { id: 'cap-model', architecture: { input_modalities: ['text', 'image'] }, supported_parameters: ['tools', 'reasoning'] }] }));
+      return;
+    }
+    if (req.method === 'POST' && (urlPath === '/v1/messages' || urlPath === '/v1/responses')) {
+      handleProtocolRequest(req, res, urlPath, stats);
       return;
     }
     if (req.method !== 'POST' || urlPath !== '/v1/chat/completions') {
+      (stats.unmatched ??= []).push(`${req.method} ${urlPath}`);
       res.writeHead(404);
       res.end();
       return;
@@ -1170,6 +1240,95 @@ async function scenarioReliabilityRegressions(ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// ---------- S25-K: provider protocols and a local model without a key ----------
+MOCK_ROUTES.push(({ body, userText, stats, reply }) => {
+  if (!userText.includes('S25_LOCAL')) return false;
+  if (body.model === 'local-s25') stats.localHits = (stats.localHits ?? 0) + 1;
+  reply.text('S25_LOCAL reply without a key');
+  return true;
+});
+
+async function sendWithModel(page, modelId, prompt) {
+  await startNewMockTask(page);
+  await page.locator('[data-testid="composer-model-btn"]').click();
+  await page.locator(`[data-testid="composer-model-option"][data-model-id="${modelId}"]`).click();
+  await sendPromptFromComposer(page, prompt);
+}
+
+async function scenarioProviderProtocols(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario provider-protocols: Anthropic Messages + OpenAI Responses through the key proxy; a localhost model saved without a key');
+  const before = await page.evaluate(() => window.qoder.settings.get());
+  const keepDefault = before.model.defaultModelId;
+
+  // Local server without a key, through the Add model modal.
+  await openSettingsNav(page, 'models');
+  await page.locator('[data-testid="settings-add-model"]').click();
+  const modal = page.locator('[data-testid="add-model-modal"]');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+  await modal.locator('[data-testid="add-model-base-url"]').fill(mock.baseUrl);
+  await modal.locator('[data-testid="add-model-no-key"]').check();
+  assert.equal(await modal.locator('[data-testid="add-model-api-key"]').count(), 0, 'the key field is hidden for a keyless local server');
+  await modal.locator('[data-testid="add-model-connect"]').click();
+  const list = modal.locator('[data-testid="add-model-list"]');
+  await list.waitFor({ state: 'visible', timeout: 20000 });
+  await list.locator('[data-testid="add-model-option"]', { hasText: 'local-s25' }).first().click();
+  await shot(page, 'S25-01-local-no-key.png');
+  ctx.shots.push('S25-01-local-no-key.png');
+  await modal.locator('[data-testid="add-model-save"]').click();
+  await modal.waitFor({ state: 'hidden', timeout: 20000 });
+  const afterLocal = await page.evaluate(() => window.qoder.settings.get());
+  const localProvider = afterLocal.model.providers.find((p) => p.models.includes('local-s25'));
+  assert.ok(localProvider, 'local-s25 saved');
+  assert.equal(localProvider.authType, 'none', 'saved with authType none');
+  assert.equal(localProvider.apiKeyRef, '', 'no key reference stored');
+  await backToApp(page);
+
+  const saveIpc = (input) => page.evaluate((i) => window.qoder.models.save(i), input);
+  const anth = await saveIpc({ baseUrl: mock.baseUrl, apiKey: 'sk-s25-anthropic-0001', model: 'claude-s25', protocol: 'anthropic' });
+  const resp = await saveIpc({ baseUrl: mock.baseUrl, apiKey: 'sk-s25-responses-0002', model: 'resp-s25', protocol: 'openai-responses' });
+  assert.equal(anth.protocol, 'anthropic');
+  assert.equal(resp.protocol, 'openai-responses');
+  const anthRef = customProviderFor('claude-s25');
+  assert.ok(anthRef, 'provider file for claude-s25');
+  const anthRaw = fs.readFileSync(path.join(GOOSE_ROOT, 'config', 'custom_providers', anthRef.file), 'utf8');
+  assert.equal(JSON.parse(anthRaw).engine, 'anthropic', 'anthropic engine in the goose provider file');
+  assert.ok(!anthRaw.includes('sk-s25-'), 'no key in the provider file');
+
+  await sendWithModel(page, `${localProvider.id}::local-s25`, 'S25_LOCAL ping');
+  await waitForText(page, 'S25_LOCAL reply without a key', 30000);
+  await waitTurnIdle(page);
+  assert.equal(mock.stats.localHits, 1, 'the keyless local model answered through the proxy');
+
+  await sendWithModel(page, `${anth.id}::claude-s25`, 'S25_PROTO_ANTH ping');
+  await waitForText(page, 'S25_PROTO anthropic reply', 30000).catch(async (err) => {
+    log(`debug protoHits=${JSON.stringify(mock.stats.protoHits ?? [])} unmatched=${JSON.stringify(mock.stats.unmatched ?? [])}`);
+    await shot(page, 'S25-debug-proto.png');
+    log(`debug default=${(await page.evaluate(() => window.qoder.settings.get())).model.defaultModelId}`);
+    throw err;
+  });
+  await waitTurnIdle(page);
+  const aHit = (mock.stats.protoHits ?? []).find((h) => h.path === '/v1/messages' && h.stream);
+  assert.ok(aHit, `goose posted to /v1/messages (unmatched: ${mock.stats.unmatched ?? []})`);
+  assert.equal(aHit.xApiKey, 'sk-s25-anthropic-0001', 'x-api-key from the vault');
+  assert.equal(aHit.anthropicVersion, '2023-06-01');
+  assert.equal(aHit.authorization, null, 'no Bearer on Anthropic');
+
+  await sendWithModel(page, `${resp.id}::resp-s25`, 'S25_PROTO_RESP ping');
+  await waitForText(page, 'S25_PROTO responses reply', 30000);
+  await waitTurnIdle(page);
+  const rHit = (mock.stats.protoHits ?? []).find((h) => h.path === '/v1/responses');
+  assert.ok(rHit, `goose posted to /v1/responses (unmatched: ${mock.stats.unmatched ?? []})`);
+  assert.equal(rHit.authorization, 'Bearer sk-s25-responses-0002');
+  assert.ok(rHit.bodyKeys.includes('input'), `a Responses body (input), got ${rHit.bodyKeys}`);
+  await shot(page, 'S25-02-protocols.png');
+  ctx.shots.push('S25-02-protocols.png');
+
+  for (const id of [localProvider.id, anth.id, resp.id]) await page.evaluate((pid) => window.qoder.models.deleteProvider(pid), id);
+  await page.evaluate((d) => window.qoder.settings.update({ model: { defaultModelId: d } }), keepDefault);
+  log('Scenario provider-protocols PASS');
+}
+
 const SCENARIOS = [
   { id: 'agent-power-ask', run: scenarioAgentPowerAsk },
   { id: 'security-regressions', run: scenarioSecurityRegressions },
@@ -1180,6 +1339,7 @@ const SCENARIOS = [
   { id: 'audit-regressions', run: scenarioAuditRegressions },
   { id: 'pet-window', run: scenarioPetWindow },
   { id: 'reliability-regressions', run: scenarioReliabilityRegressions },
+  { id: 'provider-protocols', run: scenarioProviderProtocols },
 ];
 
 async function main() {

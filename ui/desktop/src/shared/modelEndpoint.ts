@@ -10,7 +10,7 @@ export function normalizeBaseUrl(raw: string): string {
   return raw
     .trim()
     .replace(/\/+$/, '')
-    .replace(/\/(chat\/completions|completions|models)$/i, '')
+    .replace(/\/(chat\/completions|completions|responses|messages|models)$/i, '')
     .replace(/\/+$/, '');
 }
 
@@ -33,6 +33,24 @@ export function checkBaseUrl(raw: string): CheckResult {
     return { ok: false, error: 'Use https:// for remote servers (plain http is allowed only for localhost)' };
   }
   return { ok: true, value };
+}
+
+/** S25-K: a server on this machine (Ollama, LM Studio, llama.cpp) may run without a key. */
+export function isLocalBaseUrl(raw: string): boolean {
+  try {
+    return LOCAL_HOSTS.has(new URL(normalizeBaseUrl(raw)).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export type EndpointProtocol = 'openai' | 'openai-responses' | 'anthropic';
+
+/** Headers for a direct call (Connect → /models) in the protocol's auth style; no key → none. */
+export function authHeadersFor(protocol: EndpointProtocol, key: string | undefined): Record<string, string> {
+  if (!key) return {};
+  if (protocol === 'anthropic') return { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+  return { Authorization: `Bearer ${key}` };
 }
 
 export function checkApiKey(raw: string): CheckResult {

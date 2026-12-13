@@ -105,6 +105,8 @@ export function resolveRecapTarget(
       : engine === 'anthropic'
         ? 'v1/messages'
         : 'v1/chat/completions';
+  // S25-K: a Responses endpoint does not take a Chat Completions body; the recap stays heuristic.
+  if (engine === 'openai' && /(^|\/)responses$/.test(basePath)) return null;
   const keyEnv = typeof cfg.api_key_env === 'string' ? cfg.api_key_env : '';
   const apiKey = keyEnv ? env[keyEnv]?.trim() : undefined;
   if (cfg.requires_auth === true && !apiKey) return null;

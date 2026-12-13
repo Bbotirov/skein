@@ -4,9 +4,29 @@ import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { upstreamUrl } from '../shared/modelEndpoint';
 
+export type ProxyProtocol = 'openai' | 'openai-responses' | 'anthropic';
+
 export interface ProxyTarget {
   baseUrl: string;
   apiKey: string;
+  /** Default 'openai': Bearer auth. 'anthropic': x-api-key + anthropic-version. */
+  protocol?: ProxyProtocol;
+  /** A local server that takes no key: the proxy forwards without an auth header. */
+  noAuth?: boolean;
+}
+
+/** Where goose's request lands below the provider prefix, per protocol. */
+export function proxyBasePath(protocol: ProxyProtocol): string {
+  if (protocol === 'openai-responses') return 'responses';
+  if (protocol === 'anthropic') return 'v1/messages';
+  return 'chat/completions';
+}
+
+/** The user's Base URL + the path goose asked for; `…/v1` + `v1/messages` is joined once. */
+export function joinUpstream(baseUrl: string, rest: string): string {
+  const tail = rest.replace(/^\/+/, '');
+  if (/\/v1\/?$/i.test(baseUrl.trim()) && /^v1\//i.test(tail)) return upstreamUrl(baseUrl, tail.slice(3));
+  return upstreamUrl(baseUrl, tail);
 }
 
 export interface ModelProxyOptions {
@@ -30,9 +50,10 @@ const HOP_BY_HOP = new Set([
 ]);
 
 /**
- * Loopback proxy between goose and a user's OpenAI-compatible endpoint. goose is configured with
- * http://127.0.0.1:<port>/<run token>/p/<providerId>/… and no key; the proxy adds
- * "Authorization: Bearer <key from the vault>" and streams the answer back untouched.
+ * Loopback proxy between goose and a user's model endpoint (OpenAI Chat Completions, OpenAI
+ * Responses or Anthropic Messages). goose is configured with
+ * http://127.0.0.1:<port>/<run token>/p/<providerId>/… and no key; the proxy adds the key from the
+ * vault the way the protocol wants it (Bearer, or x-api-key for Anthropic) and streams the answer back.
  * The run token keeps other local processes from using the keys through this port.
  */
 export class ModelProxy {
@@ -73,11 +94,11 @@ export class ModelProxy {
   }
 
   /** What goose's custom provider file gets: base_url and base_path. */
-  public endpointFor(providerId: string): { apiUrl: string; basePath: string } {
+  public endpointFor(providerId: string, protocol: ProxyProtocol = 'openai'): { apiUrl: string; basePath: string } {
     if (!this.port) throw new Error('Model proxy is not running');
     return {
       apiUrl: `http://127.0.0.1:${this.port}`,
-      basePath: `${this.token}/p/${encodeURIComponent(providerId)}/chat/completions`,
+      basePath: `${this.token}/p/${encodeURIComponent(providerId)}/${proxyBasePath(protocol)}`,
     };
   }
 
@@ -100,14 +121,14 @@ export class ModelProxy {
       this.fail(res, 404, `Model provider "${providerId}" is not configured in Skein`);
       return;
     }
-    if (!target.apiKey) {
+    if (!target.apiKey && !target.noAuth) {
       this.fail(res, 401, `The API key for "${providerId}" is missing. Open Settings → Models and edit the model.`);
       return;
     }
 
     let upstream: URL;
     try {
-      upstream = new URL(upstreamUrl(target.baseUrl, rest.slice(slash + 1)));
+      upstream = new URL(joinUpstream(target.baseUrl, rest.slice(slash + 1)));
     } catch {
       this.fail(res, 502, 'The model Base URL is invalid');
       return;
@@ -117,7 +138,14 @@ export class ModelProxy {
     for (const [k, v] of Object.entries(req.headers)) {
       if (v !== undefined && !HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
     }
-    headers.authorization = `Bearer ${target.apiKey}`;
+    if (!target.noAuth && target.apiKey) {
+      if (target.protocol === 'anthropic') {
+        headers['x-api-key'] = target.apiKey;
+        if (!headers['anthropic-version']) headers['anthropic-version'] = '2023-06-01';
+      } else {
+        headers.authorization = `Bearer ${target.apiKey}`;
+      }
+    }
 
     const transport = upstream.protocol === 'https:' ? https : http;
     const upReq = transport.request(

@@ -37,7 +37,8 @@ import {
   parseModelList,
   parseModelCapabilities,
   capabilitiesFrom,
-  upstreamUrl,
+  authHeadersFor,
+  isLocalBaseUrl,
 } from '../shared/modelEndpoint';
 import type { ModelProviderConfig } from '../shared/settings';
 import { KeyVault } from './keyVault';
@@ -51,7 +52,7 @@ function sameHost(a: string, b: string): boolean {
     return false;
   }
 }
-import { ModelProxy, type ProxyTarget } from './modelProxy';
+import { joinUpstream, ModelProxy, type ProxyTarget } from './modelProxy';
 import type { DesktopPetState, PetActionPayload, PetPhase } from '../shared/pet';
 import type { SessionDetail, SessionStateFile, SessionSummary } from '../shared/session';
 import { slugifyPath } from '../shared/session';
@@ -932,7 +933,7 @@ class QoderBridgeRuntime {
     if (!this.gooseRoot) return;
     for (const provider of settings.model.providers) {
       if (!this.isProxiedProvider(provider)) continue;
-      writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, this.modelProxy.endpointFor(provider.id));
+      writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, this.modelProxy.endpointFor(provider.id, provider.protocol));
     }
     this.syncGooseDefaultModel();
   }
@@ -944,7 +945,12 @@ class QoderBridgeRuntime {
   private resolveProxyTarget(providerId: string): ProxyTarget | null {
     const provider = this.uiStore.getSettings().model.providers.find((p) => p.id === providerId);
     if (!provider || !this.isProxiedProvider(provider)) return null;
-    return { baseUrl: provider.baseUrl, apiKey: this.readProviderKey(provider) ?? '' };
+    return {
+      baseUrl: provider.baseUrl,
+      apiKey: this.readProviderKey(provider) ?? '',
+      protocol: provider.protocol,
+      noAuth: provider.authType === 'none',
+    };
   }
 
   /** The key for a saved model: from the vault, or from an environment variable named in settings. */
@@ -968,6 +974,8 @@ class QoderBridgeRuntime {
       hasKey: Boolean(key) || provider.authType === 'none',
       keySource,
       models: provider.models,
+      protocol: provider.protocol,
+      noKey: provider.authType === 'none',
     };
   }
 
@@ -1042,21 +1050,21 @@ class QoderBridgeRuntime {
   private async registerProxiedProvider(provider: ModelProviderConfig): Promise<void> {
     if (!this.gooseRoot) return;
     await this.modelProxy.start();
-    const endpoint = this.modelProxy.endpointFor(provider.id);
+    const endpoint = this.modelProxy.endpointFor(provider.id, provider.protocol);
     const settings = this.uiStore.getSettings();
-    const { gooseProviderName } = writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, endpoint);
+    const written = writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, endpoint);
     if (!this.acpHost?.isConnected()) return;
     try {
       await this.acpHost.updateCustomProvider({
-        providerId: gooseProviderName,
-        engine: 'openai',
+        providerId: written.gooseProviderName,
+        engine: written.engine,
         displayName: provider.label ?? provider.id,
-        apiUrl: endpoint.apiUrl,
+        apiUrl: written.apiUrl,
         apiKey: null,
         models: provider.models,
         supportsStreaming: true,
         requiresAuth: false,
-        basePath: endpoint.basePath,
+        basePath: written.basePath,
         preservesThinking: true,
         toolshim: false,
       });
@@ -1078,13 +1086,20 @@ class QoderBridgeRuntime {
       }
       apiKey = (provider && this.readProviderKey(provider)) ?? '';
     }
-    const key = checkApiKey(apiKey);
-    if (!key.ok) return { ok: false, models: [], message: key.error };
+    const protocol = req.protocol ?? 'openai';
+    let keyValue: string | undefined;
+    if (req.noKey && !apiKey) {
+      if (!isLocalBaseUrl(url.value)) return { ok: false, models: [], message: 'Only a server on this computer (localhost) can be used without an API key' };
+    } else {
+      const key = checkApiKey(apiKey);
+      if (!key.ok) return { ok: false, models: [], message: key.error };
+      keyValue = key.value;
+    }
     let resp: Response;
     try {
-      resp = await fetch(upstreamUrl(url.value, 'models'), {
+      resp = await fetch(joinUpstream(url.value, protocol === 'anthropic' ? 'v1/models' : 'models'), {
         method: 'GET',
-        headers: { Authorization: `Bearer ${key.value}`, Accept: 'application/json' },
+        headers: { ...authHeadersFor(protocol, keyValue), Accept: 'application/json' },
         signal: AbortSignal.timeout(10_000),
       });
     } catch (err) {
@@ -3310,10 +3325,12 @@ class QoderBridgeRuntime {
       async (_ev, providerId: string): Promise<ValidationResult> => {
         const provider = this.uiStore.getSettings().model.providers.find((p) => p.id === providerId);
         if (!provider) return { ok: false, models: [], message: 'This model is not configured' };
-        if (provider.authType === 'none') {
-          return { ok: true, models: provider.models, message: 'Local endpoint without a key' };
-        }
-        const res = await this.connectModelEndpoint({ baseUrl: provider.baseUrl, providerId });
+        const res = await this.connectModelEndpoint({
+          baseUrl: provider.baseUrl,
+          providerId,
+          protocol: provider.protocol,
+          noKey: provider.authType === 'none',
+        });
         if (res.ok && res.listUnavailable) return { ...res, message: 'Connected' };
         return res;
       },
@@ -3333,7 +3350,13 @@ class QoderBridgeRuntime {
 
       let apiKeyRef = existing?.apiKeyRef ?? '';
       const typedKey = input.apiKey?.trim() ?? '';
-      if (typedKey) {
+      const protocol = input.protocol ?? existing?.protocol ?? 'openai';
+      const noKey = input.noKey ?? (existing?.authType === 'none' && !typedKey);
+      if (noKey) {
+        if (!isLocalBaseUrl(url.value)) throw new Error('Only a server on this computer (localhost) can be used without an API key');
+        if (apiKeyRef.startsWith('vault:')) this.keyVault.delete(apiKeyRef.slice('vault:'.length));
+        apiKeyRef = '';
+      } else if (typedKey) {
         const key = checkApiKey(typedKey);
         if (!key.ok) throw new Error(key.error);
         this.keyVault.set(id, key.value);
@@ -3356,9 +3379,9 @@ class QoderBridgeRuntime {
       const provider: ModelProviderConfig = {
         id,
         label,
-        type: 'openai-compatible',
-        protocol: 'openai',
-        authType: 'bearer',
+        type: protocol === 'anthropic' ? 'anthropic-compatible' : 'openai-compatible',
+        protocol,
+        authType: noKey ? 'none' : protocol === 'anthropic' ? 'api-key' : 'bearer',
         baseUrl: url.value,
         apiKeyRef,
         models: [modelId.value],

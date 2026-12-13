@@ -1319,6 +1319,8 @@ export const Composer: React.FC<ComposerProps> = ({
                   key={model.id}
                   type="button"
                   className="menu-item"
+                  data-testid="composer-model-option"
+                  data-model-id={model.id}
                   style={{ background: selected ? 'var(--bg-active)' : undefined }}
                   onClick={() => {
                     setSelectedModel(model.id);

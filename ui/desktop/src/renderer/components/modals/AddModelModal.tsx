@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Eye, EyeOff, Plug, X } from 'lucide-react';
-import { checkApiKey, checkBaseUrl, checkModelId } from '../../../shared/modelEndpoint';
+import { checkApiKey, checkBaseUrl, checkModelId, isLocalBaseUrl, type EndpointProtocol } from '../../../shared/modelEndpoint';
 import type { SafeProviderView } from '../../../shared/models';
 import { useAppStore } from '../../store/appStore';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -43,6 +43,8 @@ export const AddModelModal: React.FC = () => {
   const [thinking, setThinking] = useState(false);
   const [vision, setVision] = useState(false);
   const [probed, setProbed] = useState<Record<string, { thinking?: boolean; vision?: boolean }>>({});
+  const [protocol, setProtocol] = useState<EndpointProtocol>('openai');
+  const [noKeyChoice, setNoKeyChoice] = useState(false);
 
   useEffect(() => {
     if (!editingId) return;
@@ -52,6 +54,8 @@ export const AddModelModal: React.FC = () => {
       if (!alive || !p) return;
       setEditing(p);
       setBaseUrl(p.baseUrl);
+      setProtocol(p.protocol ?? 'openai');
+      setNoKeyChoice(Boolean(p.noKey));
       setSelected(p.models[0] ?? '');
       setManualId(p.models[0] ?? '');
       setLabel(p.label !== p.models[0] ? p.label : '');
@@ -77,9 +81,11 @@ export const AddModelModal: React.FC = () => {
     setStatus(null);
   };
 
-  const keyRequired = !editing?.hasKey;
+  const isLocal = isLocalBaseUrl(baseUrl);
+  const noKey = isLocal && noKeyChoice;
+  const keyRequired = !noKey && (!editing?.hasKey || Boolean(editing?.noKey));
   const urlCheck = checkBaseUrl(baseUrl);
-  const keyCheck = apiKey.trim() ? checkApiKey(apiKey) : keyRequired ? checkApiKey('') : null;
+  const keyCheck = noKey ? null : apiKey.trim() ? checkApiKey(apiKey) : keyRequired ? checkApiKey('') : null;
   const fieldsValid = urlCheck.ok && (!keyCheck || keyCheck.ok);
 
   const handleConnect = async () => {
@@ -96,8 +102,10 @@ export const AddModelModal: React.FC = () => {
     try {
       const res = await window.qoder.models.connect({
         baseUrl,
-        apiKey: apiKey.trim() || undefined,
+        apiKey: noKey ? undefined : apiKey.trim() || undefined,
         providerId: editing?.id,
+        protocol,
+        noKey,
       });
       setStatus({ ok: res.ok, text: res.message });
       if (!res.ok) {
@@ -142,8 +150,10 @@ export const AddModelModal: React.FC = () => {
       const saved = await window.qoder.models.save({
         providerId: editing?.id,
         baseUrl,
-        apiKey: apiKey.trim() || undefined,
+        apiKey: noKey ? undefined : apiKey.trim() || undefined,
         model: modelCheck.value,
+        protocol,
+        noKey,
         label: label.trim() || undefined,
         contextWindow: contextWindow ?? undefined,
         thinking,
@@ -216,6 +226,44 @@ export const AddModelModal: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <label htmlFor="add-model-protocol" style={labelStyle}>
+              {t('s25.models.protocol')}
+            </label>
+            <select
+              id="add-model-protocol"
+              data-testid="add-model-protocol"
+              className="qv-input"
+              value={protocol}
+              onChange={(e) => {
+                setProtocol(e.target.value as EndpointProtocol);
+                resetConnection();
+              }}
+            >
+              <option value="openai">{t('s25.models.protocolOpenai')}</option>
+              <option value="openai-responses">{t('s25.models.protocolResponses')}</option>
+              <option value="anthropic">{t('s25.models.protocolAnthropic')}</option>
+            </select>
+            <div style={hintStyle}>{t('s25.models.protocolHint')}</div>
+          </div>
+
+          {isLocal && (
+            <label className="qv-cap-row" style={{ alignItems: 'flex-start' }}>
+              <input
+                type="checkbox"
+                data-testid="add-model-no-key"
+                checked={noKeyChoice}
+                onChange={(e) => {
+                  setNoKeyChoice(e.target.checked);
+                  resetConnection();
+                }}
+              />
+              <span>{t('s25.models.noKey')}</span>
+              <span className="qv-cap-hint">{t('s25.models.noKeyHint')}</span>
+            </label>
+          )}
+
+          {!noKey && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <label htmlFor="add-model-api-key" style={labelStyle}>
               {t('settings.models.apiKey')}
             </label>
@@ -248,10 +296,11 @@ export const AddModelModal: React.FC = () => {
             </div>
             {apiKey.trim() && keyCheck && !keyCheck.ok ? (
               <div style={hintStyle}>{keyCheck.error}</div>
-            ) : editing?.hasKey ? (
+            ) : editing?.hasKey && !editing.noKey ? (
               <div style={hintStyle}>{t('settings.models.apiKeyKeep')}</div>
             ) : null}
           </div>
+          )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button

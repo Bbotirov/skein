@@ -20,6 +20,15 @@ export const s25En = {
     queued_other: '{{count}} prompts queued',
     clearQueue: 'Clear',
   },
+  models: {
+    protocol: 'API format',
+    protocolOpenai: 'OpenAI Chat Completions',
+    protocolResponses: 'OpenAI Responses',
+    protocolAnthropic: 'Anthropic Messages',
+    protocolHint: 'How Skein talks to this endpoint. Most servers and gateways use OpenAI Chat Completions.',
+    noKey: 'This local server needs no API key',
+    noKeyHint: 'Ollama, LM Studio and llama.cpp usually run without a key. Allowed only for localhost.',
+  },
   checkpoints: {
     noGit: 'Checkpoints need Git, and Git was not found on this computer. Install Git for Windows and restart Skein; until then file changes are not snapshotted.',
   },
@@ -50,6 +59,15 @@ export const s25Ru = {
     queued_many: 'В очереди {{count}} запросов',
     queued_other: 'В очереди {{count}} запроса',
     clearQueue: 'Очистить',
+  },
+  models: {
+    protocol: 'Формат API',
+    protocolOpenai: 'OpenAI Chat Completions',
+    protocolResponses: 'OpenAI Responses',
+    protocolAnthropic: 'Anthropic Messages',
+    protocolHint: 'Как Skein обращается к этому адресу. Большинство серверов и шлюзов используют OpenAI Chat Completions.',
+    noKey: 'Этому локальному серверу ключ не нужен',
+    noKeyHint: 'Ollama, LM Studio и llama.cpp обычно работают без ключа. Разрешено только для localhost.',
   },
   checkpoints: {
     noGit: 'Для чекпоинтов нужен Git, а на этом компьютере он не найден. Установите Git для Windows и перезапустите Skein; до этого изменения файлов не сохраняются.',

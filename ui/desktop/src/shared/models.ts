@@ -31,6 +31,10 @@ export interface SafeProviderView {
   hasKey: boolean;
   keySource: 'vault' | 'env' | 'none';
   models: string[];
+  /** S25-K: wire protocol goose speaks to this endpoint. */
+  protocol: 'openai' | 'openai-responses' | 'anthropic';
+  /** S25-K: a local server saved without a key. */
+  noKey: boolean;
 }
 
 /** Add model → Connect: list the models an OpenAI-compatible endpoint serves. */
@@ -39,6 +43,10 @@ export interface ModelConnectRequest {
   /** Omit when editing a saved model to reuse the key already in the vault. */
   apiKey?: string;
   providerId?: string;
+  /** S25-K: default 'openai'. */
+  protocol?: 'openai' | 'openai-responses' | 'anthropic';
+  /** S25-K: a localhost server that takes no key. */
+  noKey?: boolean;
 }
 
 export interface ValidationResult {
@@ -65,6 +73,10 @@ export interface SaveModelInput {
   /** S24-K: omitted on edit keeps the stored capabilities. */
   thinking?: boolean;
   vision?: boolean;
+  /** S25-K: omitted keeps the stored protocol (new model: 'openai'). */
+  protocol?: 'openai' | 'openai-responses' | 'anthropic';
+  /** S25-K: save a localhost model without a key (authType none). */
+  noKey?: boolean;
 }
 
 export const EFFORT_LABELS: Record<ThinkingEffort, string> = {

@@ -393,7 +393,7 @@ export function writeProxiedProviderFile(
   provider: ModelProviderConfig,
   customModels: CustomModelConfig[],
   endpoint: { apiUrl: string; basePath: string },
-): { gooseProviderName: string; filePath: string } {
+): { gooseProviderName: string; filePath: string; engine: 'openai' | 'anthropic'; apiUrl: string; basePath: string | null } {
   const customProvidersDir = path.join(path.resolve(gooseRoot), 'config', 'custom_providers');
   fs.mkdirSync(customProvidersDir, { recursive: true });
   const gooseProviderName = toGooseCustomProviderName(provider.id);
@@ -412,14 +412,18 @@ export function writeProxiedProviderFile(
     };
   });
 
+  // goose's anthropic engine posts `v1/messages` below base_url, so the proxy prefix goes there.
+  const anthropic = provider.protocol === 'anthropic';
+  const location = anthropic
+    ? { base_url: `${endpoint.apiUrl}/${endpoint.basePath.replace(/\/v1\/messages$/, '')}` }
+    : { base_url: endpoint.apiUrl, base_path: endpoint.basePath };
   const payload = {
     name: gooseProviderName,
-    engine: 'openai',
+    engine: anthropic ? 'anthropic' : 'openai',
     display_name: provider.label?.trim() || provider.id,
     description: 'Added in Skein; requests go through the Skein key proxy',
     api_key_env: '',
-    base_url: endpoint.apiUrl,
-    base_path: endpoint.basePath,
+    ...location,
     models,
     supports_streaming: true,
     requires_auth: false,
@@ -428,7 +432,13 @@ export function writeProxiedProviderFile(
 
   const filePath = path.join(customProvidersDir, `${gooseProviderName}.json`);
   writeUtf8NoBom(filePath, `${JSON.stringify(payload, null, 2)}\n`);
-  return { gooseProviderName, filePath };
+  return {
+    gooseProviderName,
+    filePath,
+    engine: payload.engine === 'anthropic' ? 'anthropic' : 'openai',
+    apiUrl: location.base_url,
+    basePath: ('base_path' in location ? location.base_path : undefined) ?? null,
+  };
 }
 
 /**
