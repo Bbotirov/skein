@@ -149,3 +149,43 @@ export function contextWindowForModel(
   const cm = modelId ? customModels.find((m) => m.id === modelId) : undefined;
   return normalizeContextWindow(cm?.contextWindow);
 }
+
+export interface ModelPricingRate {
+  inputPer1M: number;
+  outputPer1M: number;
+}
+
+/** Built-in reference USD pricing catalog ($ per 1M input/output tokens) for well-known model prefixes. */
+export const MODEL_PRICING_CATALOG: ReadonlyArray<{ prefix: string; rate: ModelPricingRate }> = [
+  { prefix: 'gpt-4o-mini', rate: { inputPer1M: 0.15, outputPer1M: 0.6 } },
+  { prefix: 'gpt-4o', rate: { inputPer1M: 2.5, outputPer1M: 10 } },
+  { prefix: 'gpt-4.1-mini', rate: { inputPer1M: 0.4, outputPer1M: 1.6 } },
+  { prefix: 'gpt-4.1', rate: { inputPer1M: 2.0, outputPer1M: 8.0 } },
+  { prefix: 'o3-mini', rate: { inputPer1M: 1.1, outputPer1M: 4.4 } },
+  { prefix: 'claude-3-5-haiku', rate: { inputPer1M: 0.8, outputPer1M: 4.0 } },
+  { prefix: 'claude-3-5-sonnet', rate: { inputPer1M: 3.0, outputPer1M: 15.0 } },
+  { prefix: 'claude-3-7-sonnet', rate: { inputPer1M: 3.0, outputPer1M: 15.0 } },
+  { prefix: 'claude-sonnet-4', rate: { inputPer1M: 3.0, outputPer1M: 15.0 } },
+  { prefix: 'claude-opus-4', rate: { inputPer1M: 15.0, outputPer1M: 75.0 } },
+  { prefix: 'gemini-2.5-flash', rate: { inputPer1M: 0.15, outputPer1M: 0.6 } },
+  { prefix: 'gemini-2.5-pro', rate: { inputPer1M: 1.25, outputPer1M: 10.0 } },
+  { prefix: 'deepseek-chat', rate: { inputPer1M: 0.27, outputPer1M: 1.1 } },
+  { prefix: 'deepseek-reasoner', rate: { inputPer1M: 0.55, outputPer1M: 2.19 } },
+  { prefix: 'deepseek-v4', rate: { inputPer1M: 0.27, outputPer1M: 1.1 } },
+  { prefix: 'qwen-2.5', rate: { inputPer1M: 0.3, outputPer1M: 0.9 } },
+];
+
+/** Looks up reference USD pricing for `<provider>::<model>` or bare model IDs using longest prefix match. */
+export function lookupModelPricing(modelId: string | undefined): ModelPricingRate | null {
+  if (!modelId) return null;
+  const bare = modelId.includes('::') ? modelId.split('::').slice(1).join('::') : modelId;
+  const lower = bare.trim().toLowerCase();
+  if (!lower) return null;
+  let best: { len: number; rate: ModelPricingRate } | null = null;
+  for (const entry of MODEL_PRICING_CATALOG) {
+    if (lower.includes(entry.prefix) && (!best || entry.prefix.length > best.len)) {
+      best = { len: entry.prefix.length, rate: entry.rate };
+    }
+  }
+  return best ? best.rate : null;
+}

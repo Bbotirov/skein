@@ -1234,6 +1234,13 @@ export const ru = {
       copiedToast: 'Выделение скопировано в буфер',
       explainPrefix: 'Объясни этот фрагмент:',
     },
+    p2: {
+      diffBtn: 'Diff',
+      loadingDiff: 'Загрузка diff...',
+      noLiveDiff: 'Нет локальных изменений для {{file}} относительно базового чекпоинта.',
+      atFilesTitle: 'Файлы проекта (@упоминание)',
+      pdfUnsupported: 'Просмотр PDF-документа',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',

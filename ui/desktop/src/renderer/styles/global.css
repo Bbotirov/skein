@@ -2902,3 +2902,21 @@ body:has(.terminal-panel) .help-fab {
 .qv-selection-bar button:hover {
   background: var(--bg-hover);
 }
+.qv-at-file-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  width: 340px;
+  max-height: 240px;
+  overflow-y: auto;
+  z-index: 60;
+  padding: 5px;
+}
+.search-truncated-badge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}

@@ -271,6 +271,11 @@ export const GlobalSearch: React.FC = () => {
               style={{ height: 24, width: 88, fontSize: 11, marginLeft: 4 }}
             />
           )}
+          {result.truncated && tab !== 'web' && (
+            <span className="search-truncated-badge" data-testid="global-search-truncated">
+              {t('search.truncated')}
+            </span>
+          )}
           <span className="search-status" data-testid="global-search-status" data-loading={loading || webLoading}>
             {tab === 'web'
               ? webLoading

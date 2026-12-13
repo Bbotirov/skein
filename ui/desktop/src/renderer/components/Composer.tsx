@@ -51,6 +51,8 @@ import {
 } from '../../shared/dnd';
 import { EFFORT_LABELS, type ModelDescriptor } from '../../shared/models';
 import { hostOf } from '../../shared/modelEndpoint';
+import { extractAtFileQuery, insertAtFileSelection } from '../../shared/atFile';
+import type { WorkspaceFileEntry } from '../../shared/workspaceTools';
 import {
   loadFallbackConfig,
   saveFallbackConfig,
@@ -162,6 +164,9 @@ export const Composer: React.FC<ComposerProps> = ({
   const [slashCategory, setSlashCategory] = useState<SlashCategory | 'all'>('all');
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
+  const [atDismissed, setAtDismissed] = useState(false);
+  const [atIndex, setAtIndex] = useState(0);
+  const [atFiles, setAtFiles] = useState<WorkspaceFileEntry[]>([]);
   const [caret, setCaret] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -286,6 +291,47 @@ export const Composer: React.FC<ComposerProps> = ({
   const slashToken = slashDismissed ? null : slashTokenAt(text, caret);
   const query = slashToken ? slashToken.query : null;
   const slashOpen = query !== null;
+  const atMatch = !slashOpen && !atDismissed ? extractAtFileQuery(text, caret) : null;
+  const atQuery = atMatch?.query ?? null;
+
+  useEffect(() => {
+    if (atQuery === null || typeof window === 'undefined' || !window.qoder?.files) {
+      setAtFiles([]);
+      return;
+    }
+    let alive = true;
+    const cwdParam = slashCwd || null;
+    const req = atQuery
+      ? window.qoder.files.search(cwdParam, atQuery).then((res) => res.hits.slice(0, 12))
+      : window.qoder.files.list(cwdParam, '').then((res) => res.entries.filter((e) => e.kind === 'file').slice(0, 12));
+    void req
+      .then((list) => {
+        if (alive) {
+          setAtFiles(list);
+          setAtIndex(0);
+        }
+      })
+      .catch(() => {
+        if (alive) setAtFiles([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [atQuery, slashCwd]);
+
+  const atOpen = atMatch !== null && atFiles.length > 0;
+
+  const pickAtFile = (entry: WorkspaceFileEntry) => {
+    if (!atMatch) return;
+    const applied = insertAtFileSelection(text, atMatch.start, atMatch.end, entry.rel);
+    setText(applied.nextText);
+    setCaret(applied.nextCaret);
+    setAtDismissed(true);
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(applied.nextCaret, applied.nextCaret);
+    });
+  };
 
   const loadSlashSources = slashOpen || openMenu === 'plus';
   useEffect(() => {
@@ -553,6 +599,31 @@ export const Composer: React.FC<ComposerProps> = ({
             onPick={pickSlashItem}
           />
         )}
+        {atOpen && (
+          <div className="menu-popup qv-at-file-menu" data-testid="composer-at-file-menu" role="listbox">
+            <div className="palette-group">{t('s26.p2.atFilesTitle')}</div>
+            {atFiles.map((entry, idx) => (
+              <button
+                key={entry.rel}
+                type="button"
+                role="option"
+                aria-selected={idx === atIndex}
+                className="menu-item"
+                data-testid={`composer-at-file-${idx}`}
+                style={{ background: idx === atIndex ? 'var(--bg-active)' : undefined }}
+                onMouseEnter={() => setAtIndex(idx)}
+                onClick={() => pickAtFile(entry)}
+              >
+                <span className="menu-item-left" style={{ minWidth: 0 }}>
+                  <FileIcon size={13} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {entry.rel}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         {(taskGoal || planMode || allAttachments.length > 0 || chips.length > 0 || homeSelection) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {homeSelection && (
@@ -782,6 +853,7 @@ export const Composer: React.FC<ComposerProps> = ({
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
             setSlashDismissed(false);
+            setAtDismissed(false);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onPaste={(e) => {
@@ -808,6 +880,28 @@ export const Composer: React.FC<ComposerProps> = ({
                 e.preventDefault();
                 e.stopPropagation();
                 setSlashDismissed(true);
+                return;
+              }
+            }
+            if (atOpen) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const n = atFiles.length;
+                if (n > 0) setAtIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
+                return;
+              }
+              if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                const picked = atFiles[atIndex];
+                if (picked) {
+                  e.preventDefault();
+                  pickAtFile(picked);
+                  return;
+                }
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setAtDismissed(true);
                 return;
               }
             }

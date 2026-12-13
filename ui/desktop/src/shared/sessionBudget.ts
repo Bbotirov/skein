@@ -1,4 +1,5 @@
 import type { TranscriptMessage } from './chat';
+import { lookupModelPricing } from './models';
 
 export type SessionBudgetMode = 'soft' | 'hard';
 export type SessionBudgetLevel = 'ok' | 'warn' | 'exceeded';
@@ -90,4 +91,26 @@ export function evaluateSessionBudget(
     maxRatio >= 1 ? 'exceeded' : maxRatio >= 0.8 ? 'warn' : 'ok';
 
   return { level, ratios, maxRatio, breachedFields };
+}
+
+/** Estimates cumulative session cost in USD using explicit custom model rates or the built-in pricing catalog. */
+export function estimateSessionCostUsd(
+  messages: readonly TranscriptMessage[],
+  customModels: ReadonlyArray<{ id: string; inputPricePer1M?: number; outputPricePer1M?: number }>,
+  fallbackModelId?: string,
+): number {
+  let usd = 0;
+  for (const m of messages) {
+    if (!m.usage) continue;
+    const inTok = m.usage.inputTokens || 0;
+    const outTok = m.usage.outputTokens || 0;
+    if (inTok === 0 && outTok === 0) continue;
+    const mid = m.metrics?.modelId || fallbackModelId;
+    const cm = mid ? customModels.find((x) => x.id === mid) : undefined;
+    const catalog = lookupModelPricing(mid);
+    const inRate = cm?.inputPricePer1M ?? catalog?.inputPer1M ?? 0;
+    const outRate = cm?.outputPricePer1M ?? catalog?.outputPer1M ?? 0;
+    usd += (inTok * inRate + outTok * outRate) / 1_000_000;
+  }
+  return Number(usd.toFixed(6));
 }

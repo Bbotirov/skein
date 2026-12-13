@@ -1220,6 +1220,13 @@ export const en = {
       copiedToast: 'Selection copied to clipboard',
       explainPrefix: 'Explain this excerpt:',
     },
+    p2: {
+      diffBtn: 'Diff',
+      loadingDiff: 'Loading diff...',
+      noLiveDiff: 'No uncommitted diff for {{file}} against base checkpoint.',
+      atFilesTitle: 'Workspace files (@mention)',
+      pdfUnsupported: 'PDF document preview',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',

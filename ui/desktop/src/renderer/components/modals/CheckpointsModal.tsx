@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { History, RotateCcw, Camera, X } from 'lucide-react';
-import type { CheckpointRecord } from '../../../shared/checkpoints';
+import { History, RotateCcw, Camera, X, FileDiff } from 'lucide-react';
+import type { CheckpointRecord, TurnFileDiff } from '../../../shared/checkpoints';
 import { useAppStore } from '../../store/appStore';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { Modal } from '../ui/Modal';
@@ -26,6 +26,7 @@ export const CheckpointsModal: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [diffByCp, setDiffByCp] = useState<Record<string, { file: string; diff: TurnFileDiff | null; loading?: boolean }>>({});
   const [gitMissing, setGitMissing] = useState(false);
 
   useEffect(() => {
@@ -150,6 +151,36 @@ export const CheckpointsModal: React.FC = () => {
                 <button
                   type="button"
                   className="qv-btn"
+                  data-testid="checkpoint-diff-btn"
+                  disabled={cp.files.length === 0 || !taskId}
+                  onClick={() => {
+                    const existing = diffByCp[cp.id];
+                    if (existing && !existing.loading) {
+                      setDiffByCp((prev) => {
+                        const copy = { ...prev };
+                        delete copy[cp.id];
+                        return copy;
+                      });
+                      return;
+                    }
+                    const targetFile = cp.files[0];
+                    if (!targetFile || !taskId) return;
+                    setDiffByCp((prev) => ({ ...prev, [cp.id]: { file: targetFile, diff: null, loading: true } }));
+                    void window.qoder.checkpoints
+                      .fileDiff(taskId, targetFile)
+                      .then((diff) =>
+                        setDiffByCp((prev) => ({ ...prev, [cp.id]: { file: targetFile, diff, loading: false } })),
+                      )
+                      .catch(() =>
+                        setDiffByCp((prev) => ({ ...prev, [cp.id]: { file: targetFile, diff: null, loading: false } })),
+                      );
+                  }}
+                >
+                  <FileDiff size={13} /> {t('s26.p2.diffBtn')}
+                </button>
+                <button
+                  type="button"
+                  className="qv-btn"
                   onClick={() => setExpanded((v) => (v === cp.id ? null : cp.id))}
                   disabled={cp.files.length === 0}
                 >
@@ -180,6 +211,28 @@ export const CheckpointsModal: React.FC = () => {
                   ))}
                   {cp.fileCount > cp.files.length && <div>{t('s24.checkpoints.more', { count: cp.fileCount - cp.files.length })}</div>}
                 </div>
+              )}
+              {diffByCp[cp.id] && (
+                <pre
+                  data-testid="checkpoint-diff-preview"
+                  style={{
+                    margin: 0,
+                    padding: 8,
+                    borderRadius: 6,
+                    background: 'var(--bg-raised)',
+                    border: '1px solid var(--border-subtle)',
+                    fontFamily: 'var(--font-mono, monospace)',
+                    fontSize: 11,
+                    color: 'var(--text-secondary)',
+                    maxHeight: 160,
+                    overflowY: 'auto',
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {diffByCp[cp.id].loading
+                    ? t('s26.p2.loadingDiff')
+                    : diffByCp[cp.id].diff?.diff || t('s26.p2.noLiveDiff', { file: diffByCp[cp.id].file })}
+                </pre>
               )}
             </div>
           ))}
