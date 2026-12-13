@@ -7,8 +7,10 @@ import {
   Clock,
   ExternalLink,
   Info,
+  Pencil,
   Play,
   RefreshCw,
+  Square,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -20,13 +22,14 @@ import { useSessionStore } from '../store/sessionStore';
 export const AutomationsView: React.FC = () => {
   const { t } = useTranslation();
   const setOpenModal = useAppStore((s) => s.setOpenModal);
+  const openAutomationEditor = useAppStore((s) => s.openAutomationEditor);
   const navigate = useAppStore((s) => s.navigate);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
-  const refreshSessions = useSessionStore((s) => s.initFromMain);
+  const syncTaskList = useSessionStore((s) => s.syncTaskList);
 
   const [snapshot, setSnapshot] = useState<AutomationsSnapshot>({
     automations: [],
@@ -38,6 +41,20 @@ export const AutomationsView: React.FC = () => {
   const [sortBy, setSortBy] = useState<'newest' | 'name'>('newest');
   const [runningId, setRunningId] = useState<string | null>(null);
   const prevHistoryLenRef = useRef<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const anyRunning = snapshot.history.some((h) => h.status === 'running');
+
+  // S25: live elapsed time of running automations
+  useEffect(() => {
+    if (!anyRunning) return undefined;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [anyRunning]);
+
+  const openTask = (sessionId: string) => {
+    setActiveTaskId(sessionId);
+    navigate('chat', { taskId: sessionId });
+  };
 
   const reload = async (): Promise<void> => {
     if (!window.qoder?.automations) return;
@@ -52,7 +69,7 @@ export const AutomationsView: React.FC = () => {
     return window.qoder.automations.onChanged((next) => {
       setSnapshot(next);
       if (prevHistoryLenRef.current !== null && next.history.length > prevHistoryLenRef.current) {
-        void refreshSessions(useSessionStore.getState().activeTaskId ?? undefined);
+        void useSessionStore.getState().syncTaskList();
       }
       prevHistoryLenRef.current = next.history.length;
     });
@@ -72,8 +89,10 @@ export const AutomationsView: React.FC = () => {
     try {
       const res = await window.qoder.automations.runNow(id);
       if (res.ok && res.sessionId) {
-        await refreshSessions();
+        await syncTaskList();
         pushToast('Automation executed cleanly', 'success');
+      } else if (/cancel/i.test(res.error ?? '')) {
+        pushToast(t('s25.automations.cancelledToast'), 'info');
       } else {
         pushToast(`Automation run finished: ${res.error || 'failed'}`, 'error');
       }
@@ -292,6 +311,8 @@ export const AutomationsView: React.FC = () => {
                         <CheckCircle2 size={14} style={{ color: '#73cd94' }} />
                       ) : item.status === 'error' ? (
                         <XCircle size={14} style={{ color: '#f87171' }} />
+                      ) : item.status === 'cancelled' ? (
+                        <Square size={12} style={{ color: 'var(--text-muted)' }} />
                       ) : (
                         <Clock size={14} style={{ color: 'var(--accent)' }} />
                       )}
@@ -310,10 +331,7 @@ export const AutomationsView: React.FC = () => {
                       type="button"
                       className="qv-btn"
                       style={{ height: 28, fontSize: 12 }}
-                      onClick={() => {
-                        setActiveTaskId(item.sessionId);
-                        navigate('chat', { taskId: item.sessionId });
-                      }}
+                      onClick={() => openTask(item.sessionId)}
                     >
                       <ExternalLink size={12} /> Open session
                     </button>
@@ -356,7 +374,9 @@ export const AutomationsView: React.FC = () => {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {visibleAutomations.map((auto) => (
+              {visibleAutomations.map((auto) => {
+                const liveRun = snapshot.history.find((h) => h.automationId === auto.id && h.status === 'running');
+                return (
                 <div
                   key={auto.id}
                   data-testid={`automation-card-${auto.id}`}
@@ -375,8 +395,15 @@ export const AutomationsView: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 14, fontWeight: 600 }}>{auto.name}</span>
                       <span className="qv-badge-beta">{auto.taskOutput}</span>
-                      {auto.lastStatus !== 'idle' && (
+                      {!auto.enabled && (
+                        <span className="qv-badge-beta" data-testid={`automation-paused-${auto.id}`}>
+                          {t('s25.automations.paused')}
+                        </span>
+                      )}
+                      {auto.lastStatus !== 'idle' && auto.lastStatus !== 'running' && (
                         <span
+                          data-testid={`automation-status-${auto.id}`}
+                          data-status={auto.lastStatus}
                           style={{
                             fontSize: 11,
                             color:
@@ -387,7 +414,12 @@ export const AutomationsView: React.FC = () => {
                                   : 'var(--accent)',
                           }}
                         >
-                          {auto.lastStatus}
+                          {t(`s25.automations.status.${auto.lastStatus}`)}
+                        </span>
+                      )}
+                      {liveRun && (
+                        <span data-testid={`automation-live-${auto.id}`} style={{ fontSize: 11.5, color: 'var(--accent)' }}>
+                          {t('s25.automations.runningFor', { seconds: Math.max(0, Math.round((nowMs - new Date(liveRun.startedAt).getTime()) / 1000)) })}
                         </span>
                       )}
                     </div>
@@ -415,20 +447,52 @@ export const AutomationsView: React.FC = () => {
                         Session
                       </button>
                     )}
+                    {liveRun?.sessionId && (
+                      <button
+                        type="button"
+                        className="qv-btn"
+                        style={{ height: 28, fontSize: 12 }}
+                        data-testid={`automation-open-run-${auto.id}`}
+                        onClick={() => openTask(liveRun.sessionId)}
+                      >
+                        <ExternalLink size={12} /> {t('s25.automations.openTask')}
+                      </button>
+                    )}
+                    {liveRun && (
+                      <button
+                        type="button"
+                        className="qv-btn"
+                        style={{ height: 28, fontSize: 12, color: '#f87171' }}
+                        data-testid={`automation-cancel-${auto.id}`}
+                        onClick={() => void window.qoder?.automations?.cancel(auto.id)}
+                      >
+                        <Square size={11} fill="currentColor" /> {t('s25.automations.cancel')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="titlebar-icon-btn"
+                      aria-label={t('s25.automations.edit')}
+                      title={t('s25.automations.edit')}
+                      data-testid={`automation-edit-${auto.id}`}
+                      onClick={() => openAutomationEditor(auto.id)}
+                    >
+                      <Pencil size={14} />
+                    </button>
                     <button
                       type="button"
                       className="qv-btn"
                       style={{ height: 28 }}
                       data-testid={`automation-run-now-${auto.id}`}
-                      disabled={runningId === auto.id || auto.lastStatus === 'running'}
+                      disabled={runningId === auto.id || Boolean(liveRun)}
                       onClick={() => void handleRunNow(auto.id)}
                     >
-                      <Play size={13} /> {runningId === auto.id ? 'Running…' : 'Run now'}
+                      <Play size={13} /> {runningId === auto.id || liveRun ? 'Running…' : 'Run now'}
                     </button>
                     <Toggle
                       checked={auto.enabled}
                       testId={`automation-enabled-${auto.id}`}
-                      ariaLabel={`Enable ${auto.name}`}
+                      ariaLabel={auto.enabled ? t('s25.automations.pause', { name: auto.name }) : t('s25.automations.resume', { name: auto.name })}
                       onChange={(enabled) => {
                         void window.qoder?.automations?.update(auto.id, { enabled });
                       }}
@@ -448,7 +512,8 @@ export const AutomationsView: React.FC = () => {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )
         )}

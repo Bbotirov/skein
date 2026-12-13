@@ -17,7 +17,7 @@ import {
   BookOpen,
   FlaskConical,
 } from 'lucide-react';
-import type { AutomationScheduleType } from '../../../shared/automations';
+import type { AutomationCreateInput, AutomationScheduleType } from '../../../shared/automations';
 import { extractDroppedPaths, hasWorkspaceDropTransfer } from '../../../shared/dnd';
 import type { ModelDescriptor } from '../../../shared/models';
 import { useAppStore } from '../../store/appStore';
@@ -48,10 +48,20 @@ const WORKSPACE_ICONS = [
 ] as const;
 
 
+const DEFAULT_AUTOMATION_PROMPT = '#Objective\nWhat should Qoder complete on this schedule?\n#Context\nWho is this work for? What constraints matter?\n#Steps\n1. ...\n2. ...';
+
+/** ISO time → the value of an <input type="datetime-local"> in local time. */
+function toLocalInputValue(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export const CoreModals: React.FC = () => {
   const { t } = useTranslation();
   const openModal = useAppStore((s) => s.openModal);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
+  const editingAutomationId = useAppStore((s) => s.editingAutomationId);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const workspaces = useSessionStore((s) => s.workspaces);
@@ -72,7 +82,8 @@ export const CoreModals: React.FC = () => {
 
   // Create automation state
   const [autoName, setAutoName] = useState('');
-  const [autoPrompt, setAutoPrompt] = useState('#Objective\nWhat should Qoder complete on this schedule?\n#Context\nWho is this work for? What constraints matter?\n#Steps\n1. ...\n2. ...');
+  const [autoPrompt, setAutoPrompt] = useState(DEFAULT_AUTOMATION_PROMPT);
+  const filledFromEditRef = React.useRef(false);
   const [autoScheduleType, setAutoScheduleType] = useState<AutomationScheduleType>('daily');
   const [autoTime, setAutoTime] = useState('09:00');
   const [autoWeekday, setAutoWeekday] = useState(1);
@@ -95,15 +106,46 @@ export const CoreModals: React.FC = () => {
     if (openModal === 'about') {
       void window.qoder.app.getInfo().then(setAppInfo).catch(() => undefined);
     }
-    if (openModal === 'createAutomation') {
+    if (openModal === 'createAutomation' && !editingAutomationId) {
+      if (filledFromEditRef.current) {
+        filledFromEditRef.current = false;
+        setAutoName('');
+        setAutoPrompt(DEFAULT_AUTOMATION_PROMPT);
+      }
       setAutoWorkspaceId(activeWorkspaceId || workspaces[0]?.id || '');
       setAutoModelId(selectedModelId || defaultModelId);
+    }
+    if (openModal === 'createAutomation') {
       void window.qoder?.models
         ?.list()
         .then((res) => setAutoModels(res.models))
         .catch(() => undefined);
     }
-  }, [openModal, activeWorkspaceId, workspaces, selectedModelId, defaultModelId]);
+  }, [openModal, activeWorkspaceId, workspaces, selectedModelId, defaultModelId, editingAutomationId]);
+
+  // S25: Edit opens the same dialog filled with the saved automation.
+  useEffect(() => {
+    if (openModal !== 'createAutomation' || !editingAutomationId) return;
+    void window.qoder?.automations?.list().then((snap) => {
+      const a = snap.automations.find((x) => x.id === editingAutomationId);
+      if (!a) return;
+      filledFromEditRef.current = true;
+      setAutoName(a.name);
+      setAutoPrompt(a.prompt);
+      setAutoScheduleType(a.scheduleType);
+      setAutoTime(a.timeOfDay);
+      setAutoWeekday(a.weekday);
+      setAutoCronExpr(a.cronExpr || '0 9 * * 1-5');
+      setAutoInterval(a.intervalMinutes || 5);
+      setAutoRunAt(a.runAt ? toLocalInputValue(a.runAt) : '');
+      setAutoWorkspaceId(a.workspaceId ?? '');
+      setAutoModelId(a.modelId);
+      setAutoExpire(Boolean(a.expiresAt));
+      setAutoExpiresAt(a.expiresAt ? a.expiresAt.slice(0, 10) : '');
+      setAutoMerged(a.taskOutput === 'merged');
+      setAutoAuth(a.executionAuthorized);
+    });
+  }, [openModal, editingAutomationId]);
 
   useEffect(() => {
     if (openModal === 'none') return;
@@ -332,7 +374,9 @@ export const CoreModals: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{t('dialogs.createAutomation')}</h2>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }} data-testid="automation-dialog-title">
+                {editingAutomationId ? t('s25.automations.editTitle') : t('dialogs.createAutomation')}
+              </h2>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('dialogs.createAutomationDesc')}</div>
             </div>
             <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}><X size={16} /></button>
@@ -540,7 +584,7 @@ export const CoreModals: React.FC = () => {
               onClick={async () => {
                 if (!window.qoder?.automations) return;
                 try {
-                  await window.qoder.automations.create({
+                  const input: AutomationCreateInput = {
                     name: autoName.trim() || 'Daily local check',
                     prompt: autoPrompt,
                     scheduleType: autoScheduleType,
@@ -555,16 +599,21 @@ export const CoreModals: React.FC = () => {
                     expiresAt: autoExpire && autoExpiresAt ? new Date(autoExpiresAt).toISOString() : null,
                     taskOutput: autoMerged ? 'merged' : 'independent',
                     executionAuthorized: autoAuth,
-                    enabled: true,
-                  });
-                  pushToast('Automation created', 'success');
+                  };
+                  if (editingAutomationId) {
+                    await window.qoder.automations.update(editingAutomationId, input);
+                    pushToast(t('s25.automations.saved'), 'success');
+                  } else {
+                    await window.qoder.automations.create({ ...input, enabled: true });
+                    pushToast('Automation created', 'success');
+                  }
                   setOpenModal('none');
                 } catch (err) {
                   pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
                 }
               }}
             >
-              {t('common.create')}
+              {editingAutomationId ? t('s25.automations.save') : t('common.create')}
             </button>
           </div>
         </div>

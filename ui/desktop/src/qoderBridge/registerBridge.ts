@@ -238,6 +238,15 @@ interface ActiveRun {
   replay: RunReplayLog;
   /** S25: settles when the turn's finally block ran (a send after Stop waits for it). */
   finished: Promise<void>;
+  /** S25: how the turn ended (set before `finished` resolves); automations report it. */
+  result?: { status: 'done' | 'error' | 'aborted'; error?: string };
+}
+
+/** S25: options of a turn the app starts itself (never from the renderer). */
+interface InternalTurnOptions {
+  /** Automations keep goose's own mode (S24 exception: an authorized automation runs in `auto`). */
+  engineMode?: 'auto' | 'approve';
+  source?: 'chat' | 'automation';
 }
 
 /** S25: a socket ErrorEvent stringifies to "[object ErrorEvent]"; the user gets what happened instead. */
@@ -463,20 +472,21 @@ class QoderBridgeRuntime {
       dataDir: this.getDataDir(),
       runner: async (auto, trigger, onSession, signal) => {
         let runSession = '';
-        // S25 reliability: timeout or cancel stops the goose turn, not only the wait for it
+        // S25: timeout or Cancel stops the turn like Stop in the chat (session/cancel), not only the wait for it
         signal.addEventListener('abort', () => {
-          if (runSession) void this.acpHost?.cancelPrompt(runSession).catch(() => undefined);
+          if (runSession) void this.abortSession(runSession);
         }, { once: true });
         try {
           const res = await this.runAutomation(auto, trigger, (sid) => {
             runSession = sid;
             onSession(sid);
-            if (signal.aborted) void this.acpHost?.cancelPrompt(sid).catch(() => undefined);
           }, signal);
           this.notifyAttention('automation', res.sessionId, `Automation finished: ${auto.name}`, res.summary ?? 'Finished');
           return res;
         } catch (err) {
-          this.notifyAttention('automation', runSession, `Automation failed: ${auto.name}`, err instanceof Error ? err.message : String(err));
+          if (!(err instanceof Error && err.name === 'AutomationCancelled')) {
+            this.notifyAttention('automation', runSession, `Automation failed: ${auto.name}`, err instanceof Error ? err.message : String(err));
+          }
           throw err;
         }
       },
@@ -617,44 +627,33 @@ class QoderBridgeRuntime {
       });
     }
     onSession(sessionId);
-    await host.setSessionMode(sessionId, auto.executionAuthorized ? 'auto' : 'approve');
-    const target = resolveProviderAndModel(modelId, settings);
-    if (target) {
-      await host.setSessionProviderModel(sessionId, target.providerId, target.modelName);
-    }
-    await this.injectRulesIntoSession(host, sessionId, cwd);
-    const chunks: string[] = [];
-    this.textCollectors.set(sessionId, chunks);
-    const startedAt = Date.now();
-    let usageStatus: 'done' | 'error' | 'aborted' = 'error';
-    let tokens = { inputTokens: 0, outputTokens: 0 };
-    try {
-      if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('Run cancelled');
-      const response = await host.promptSession(sessionId, [{ type: 'text', text: auto.prompt }]);
-      tokens = {
-        inputTokens: response.usage?.inputTokens ?? 0,
-        outputTokens: response.usage?.outputTokens ?? 0,
-      };
-      if (response.stopReason === 'cancelled') {
-        usageStatus = 'aborted';
-        throw new Error(`Automation run was cancelled (${trigger})`);
-      }
-      usageStatus = 'done';
-      const summary = chunks.join('').trim();
-      return { sessionId, summary: summary || `stopReason=${response.stopReason}` };
-    } finally {
-      this.textCollectors.delete(sessionId);
-      this.recordUsage({
+    this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId });
+    if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('Run cancelled');
+    // S25: an automation run is a real turn: streamed into its task, checkpointed, visible to Stop, the pet
+    // and the process manager. Its goose mode stays the S24 exception (authorized → auto, else approve).
+    await this.sendChatViaAcp(
+      {
         sessionId,
-        sessionTitle: `Automation: ${auto.name}`,
-        provider: target?.providerId ?? 'default',
-        model: target?.modelName ?? modelId ?? 'default',
-        ...tokens,
-        durationMs: Date.now() - startedAt,
-        status: usageStatus,
-        source: 'automation',
-      });
+        prompt: auto.prompt,
+        modelId,
+        effort: settings.model.defaultReasoningEffort,
+        cwd,
+        permissionMode: auto.executionAuthorized ? 'fullAccess' : 'askEveryTime',
+      },
+      { engineMode: auto.executionAuthorized ? 'auto' : 'approve', source: 'automation' },
+    );
+    const run = this.activeRuns.get(sessionId);
+    if (!run) throw new Error('Automation turn did not start');
+    await run.finished;
+    const result = run.result ?? { status: 'error' as const, error: 'Automation turn ended without a result' };
+    if (result.status === 'aborted') {
+      const err = new Error(signal?.aborted && signal.reason instanceof Error ? signal.reason.message : `Automation run was cancelled (${trigger})`);
+      err.name = 'AutomationCancelled';
+      throw err;
     }
+    if (result.status === 'error') throw new Error(result.error ?? 'Automation run failed');
+    const summary = run.recap.text.trim();
+    return { sessionId, summary: summary || 'Finished' };
   }
 
   private getDataDir(): string {
@@ -2142,7 +2141,7 @@ class QoderBridgeRuntime {
       });
   }
 
-  private async sendChatViaAcp(req: SendChatRequest): Promise<{ runId: string; messageId: string }> {
+  private async sendChatViaAcp(req: SendChatRequest, internal: InternalTurnOptions = {}): Promise<{ runId: string; messageId: string }> {
     // S25 reliability: one turn per ACP session. A second send while a turn runs is refused (the
     // renderer queues it); after Stop it waits for the cancelled turn to settle first.
     const previous = this.activeRuns.get(req.sessionId);
@@ -2207,10 +2206,7 @@ class QoderBridgeRuntime {
           // S25 supervisor: after a backend restart the task is not loaded in the new goose serve yet
           await this.loadSessionDetail(req.sessionId).catch(() => undefined);
         }
-        await host.setSessionMode(
-          req.sessionId,
-          GATED_GOOSE_MODE,
-        );
+        await host.setSessionMode(req.sessionId, internal.engineMode ?? GATED_GOOSE_MODE);
         await this.applyPlanNote(host, req);
         const goal = this.goals.get(req.sessionId);
         if (goal?.status === 'limit_reached' && req.prompt.trim() !== '/compact') {
@@ -2331,7 +2327,10 @@ class QoderBridgeRuntime {
           usage,
         } satisfies StreamEvent);
         if (loopOnDone) this.emitGoalLoop(req.sessionId, loopOnDone);
-        this.notifyAttention('turn', req.sessionId, this.sessionTitle(req.sessionId), run.recap.text.trim().slice(0, 200) || 'Turn finished');
+        // an automation notifies once, as "Automation finished"
+        if (internal.source !== 'automation') {
+          this.notifyAttention('turn', req.sessionId, this.sessionTitle(req.sessionId), run.recap.text.trim().slice(0, 200) || 'Turn finished');
+        }
       } catch (err) {
         if (run.aborted) {
           usageTurn.status = 'aborted';
@@ -2355,12 +2354,14 @@ class QoderBridgeRuntime {
             );
           }
           this.overlayHooks?.onRunEnd(req.sessionId, 'failed');
+          const turnError = describeTurnError(err);
+          run.result = { status: 'error', error: turnError };
           this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
             type: 'error',
             sessionId: req.sessionId,
             runId,
             messageId,
-            error: describeTurnError(err),
+            error: turnError,
           } satisfies StreamEvent);
           const loopState = this.goalLoopState(req.sessionId, run, 'error');
           if (loopState) this.emitGoalLoop(req.sessionId, loopState);
@@ -2370,6 +2371,7 @@ class QoderBridgeRuntime {
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.activeRuns.delete(req.sessionId);
         }
+        if (!run.result || run.result.status !== 'error') run.result = { status: run.aborted ? 'aborted' : usageTurn.status };
         settleRun();
         this.processes.cancelSession(
           req.sessionId,
@@ -2384,7 +2386,7 @@ class QoderBridgeRuntime {
           outputTokens: usageTurn.outputTokens,
           durationMs: Date.now() - usageTurn.startedAt,
           status: usageTurn.status,
-          source: 'chat',
+          source: internal.source ?? 'chat',
         });
         this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, { sessionId: req.sessionId });
         if (req.prompt.trim() !== '/compact') {
@@ -4315,6 +4317,7 @@ class QoderBridgeRuntime {
     );
     ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_DELETE, (_ev, id: string) => this.automations.delete(id));
     ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_RUN_NOW, (_ev, id: string) => this.automations.runNow(id));
+    ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_CANCEL, (_ev, id: string) => this.automations.cancel(String(id)));
     ipcMain.handle(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, (_ev, enabled: boolean) =>
       this.automations.setKeepAwake(enabled),
     );

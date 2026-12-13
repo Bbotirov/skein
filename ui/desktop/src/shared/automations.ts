@@ -24,7 +24,7 @@ export interface AutomationRecord {
   updatedAt: string;
   lastRunAt: string | null;
   nextRunAt: string | null;
-  lastStatus: 'idle' | 'running' | 'success' | 'error';
+  lastStatus: 'idle' | 'running' | 'success' | 'error' | 'cancelled';
   lastError?: string;
   /** S25: set while a missed one-off run waits for its catch-up tick. */
   catchUp?: boolean;
@@ -76,7 +76,7 @@ export interface AutomationRunLog {
   automationName: string;
   sessionId: string;
   trigger: 'schedule' | 'manual';
-  status: 'running' | 'success' | 'error';
+  status: 'running' | 'success' | 'error' | 'cancelled';
   startedAt: string;
   finishedAt: string | null;
   durationMs: number | null;

@@ -1302,6 +1302,90 @@ async function scenarioPetActivity(ctx) {
   log('Scenario pet-activity PASS');
 }
 
+// ---------- automation-runs (S25) ----------
+MOCK_ROUTES.push(({ userText, stats, reply }) => {
+  if (!userText.includes('S25_AUTO_RUN')) return false;
+  stats.autoRuns = (stats.autoRuns ?? 0) + 1;
+  reply.stream(Array.from({ length: 50 }, (_, i) => `auto${i} `), 160);
+  return true;
+});
+
+async function scenarioAutomationRuns(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario automation-runs: a run streams into its task with Stop and a checkpoint; Cancel; Edit; Pause/Resume; live status');
+  await page.keyboard.press('Escape').catch(() => undefined);
+  await page.locator('button[aria-label="Automations"]').first().click();
+  await page.locator('[data-testid="automations-view"]').waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('button', { hasText: 'New automation' }).first().click();
+  await page.locator('[data-testid="automation-name-input"]').fill('S25 Auto Run');
+  await page.locator('[data-testid="automation-prompt-input"]').fill('S25_AUTO_RUN report');
+  await page.locator('[data-testid="automation-create-submit"]').click();
+  const auto = await poll(async () => (await page.evaluate(() => window.qoder.automations.list())).automations.find((a) => a.name === 'S25 Auto Run') ?? null, { timeoutMs: 10000, label: 'automation created' });
+  const id = auto.id;
+  const list = () => page.evaluate(() => window.qoder.automations.list());
+
+  // Run 1: live status, opened task streams with Stop, then Cancel from Automations.
+  await page.locator(`[data-testid="automation-run-now-${id}"]`).click();
+  await page.locator(`[data-testid="automation-live-${id}"]`).waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator(`[data-testid="automation-open-run-${id}"]`).click();
+  await poll(async () => /auto\d+ auto\d+/.test(await mainText(page)), { timeoutMs: 20000, label: 'the run streams into its task' }).catch(async (err) => {
+    const h = (await list()).history.find((x) => x.automationId === id);
+    log('auto-debug', JSON.stringify(h), JSON.stringify(await page.evaluate((sid) => window.__skeinTest?.taskDebug(sid), h?.sessionId)), (await mainText(page)).slice(0, 300));
+    throw err;
+  });
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 5000 }).catch(async (err) => {
+    const h = (await list()).history.find((x) => x.automationId === id);
+    log('auto-debug', JSON.stringify(h), await activeTaskId(page), await page.evaluate((sid) => window.__skeinTest?.taskStatus(sid), h?.sessionId));
+    throw err;
+  });
+  const sessionId = (await list()).history.find((h) => h.automationId === id && h.status === 'running')?.sessionId;
+  assert.ok(sessionId, 'the running entry names its task');
+  await poll(async () => (await page.evaluate((sid) => window.qoder.checkpoints.list(sid), sessionId)).length > 0, { timeoutMs: 10000, label: 'the run has a checkpoint' });
+  await page.locator('button[aria-label="Automations"]').first().click();
+  await page.locator(`[data-testid="automation-cancel-${id}"]`).click();
+  await poll(async () => (await list()).history.find((h) => h.automationId === id)?.status === 'cancelled', { timeoutMs: 15000, label: 'run cancelled' });
+  assert.equal((await list()).automations.find((a) => a.id === id).lastStatus, 'cancelled');
+  await page.locator(`[data-testid="automation-status-${id}"][data-status="cancelled"]`).waitFor({ state: 'visible', timeout: 5000 });
+  const runsAfterCancel = mock.stats.autoRuns;
+
+  // Run 2: Stop in the task cancels the automation run too.
+  // The dialog keeps "merged task" on by default: run 2 streams into the same task as run 1.
+  const streamedReplies = async () => (await mainText(page)).split('auto2 ').length - 1;
+  const before2 = await streamedReplies();
+  await page.locator(`[data-testid="automation-run-now-${id}"]`).click();
+  await page.locator(`[data-testid="automation-open-run-${id}"]`).click();
+  await poll(async () => (await streamedReplies()) > before2, { timeoutMs: 20000, label: 'second run streams' });
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').click();
+  await poll(async () => (await list()).history.filter((h) => h.automationId === id && h.status === 'cancelled').length === 2, { timeoutMs: 15000, label: 'Stop in the task cancels the run' });
+
+  // Run 3 completes.
+  await page.locator('button[aria-label="Automations"]').first().click();
+  await page.locator(`[data-testid="automation-run-now-${id}"]`).click();
+  await poll(async () => (await list()).history[0]?.status === 'success', { timeoutMs: 40000, label: 'run 3 success' });
+  assert.match((await list()).history[0].summary ?? '', /^auto0 auto1 auto2/, 'the summary is the streamed reply');
+  assert.ok(mock.stats.autoRuns >= runsAfterCancel + 2);
+
+  // Edit keeps the schedule and renames.
+  await page.locator(`[data-testid="automation-edit-${id}"]`).click();
+  await poll(async () => (await page.locator('[data-testid="automation-name-input"]').inputValue()) === 'S25 Auto Run', { timeoutMs: 5000, label: 'edit dialog prefilled' });
+  assert.match(await page.locator('[data-testid="automation-dialog-title"]').innerText(), /Edit automation/);
+  await page.locator('[data-testid="automation-name-input"]').fill('S25 Auto Run edited');
+  await page.locator('[data-testid="automation-create-submit"]').click();
+  await poll(async () => (await list()).automations.find((a) => a.id === id)?.name === 'S25 Auto Run edited', { timeoutMs: 5000, label: 'saved' });
+  assert.equal((await list()).automations.filter((a) => a.name.startsWith('S25 Auto Run')).length, 1, 'edit does not create a copy');
+  await shot(page, 'S25-05-automation-runs.png');
+  ctx.shots.push('S25-05-automation-runs.png');
+
+  // Pause / Resume.
+  await page.locator(`[data-testid="automation-enabled-${id}"]`).click();
+  await page.locator(`[data-testid="automation-paused-${id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal((await list()).automations.find((a) => a.id === id).nextRunAt, null, 'paused: no next run');
+  await page.locator(`[data-testid="automation-enabled-${id}"]`).click();
+  await poll(async () => Boolean((await list()).automations.find((a) => a.id === id).nextRunAt), { timeoutMs: 5000, label: 'resumed' });
+  await page.evaluate((aid) => window.qoder.automations.delete(aid), id);
+  log('Scenario automation-runs PASS');
+}
+
 // ---------- reliability-regressions (S25) ----------
 MOCK_ROUTES.push(({ userText, stats, reply }) => {
   // goose merges a user message left without a reply (killed turn) with the next one: the newest marker wins
@@ -1624,6 +1708,7 @@ const SCENARIOS = [
   { id: 'reliability-regressions', run: scenarioReliabilityRegressions },
   { id: 'provider-protocols', run: scenarioProviderProtocols },
   { id: 'process-manager', run: scenarioProcessManager },
+  { id: 'automation-runs', run: scenarioAutomationRuns },
 ];
 
 async function main() {

@@ -221,6 +221,8 @@ export const IPC_CHANNELS = {
   AUTOMATIONS_RUN_NOW: 'automations:runNow',
   AUTOMATIONS_SET_KEEP_AWAKE: 'automations:setKeepAwake',
   AUTOMATIONS_CHANGED: 'automations:changed',
+  AUTOMATIONS_CANCEL: 'automations:cancel',
+  SESSIONS_CHANGED: 'sessions:changed',
   CHECKPOINTS_LIST: 'checkpoints:list',
   USAGE_REPORT: 'usage:report',
   USAGE_SET_PRICE: 'usage:setPrice',
@@ -407,6 +409,8 @@ export interface SessionsApi {
   search: (query: string) => Promise<SearchHit[]>;
   globalSearch: (req: GlobalSearchRequest) => Promise<GlobalSearchResult>;
   dailyCounts: () => Promise<Record<string, number>>;
+  /** S25: a task was created by the app itself (an automation run); the sidebar reloads. */
+  onChanged: (cb: (ev: { sessionId: string }) => void) => () => void;
 }
 
 export interface ChatApi {
@@ -550,6 +554,8 @@ export interface AutomationsApi {
   update: (id: string, patch: AutomationUpdateInput) => Promise<AutomationRecord | null>;
   delete: (id: string) => Promise<boolean>;
   runNow: (id: string) => Promise<{ ok: boolean; sessionId?: string; error?: string }>;
+  /** S25: cancels a running automation (its turn gets session/cancel). */
+  cancel: (id: string) => Promise<boolean>;
   setKeepAwake: (enabled: boolean) => Promise<AutomationsSnapshot>;
   onChanged: (cb: (snapshot: AutomationsSnapshot) => void) => () => void;
 }

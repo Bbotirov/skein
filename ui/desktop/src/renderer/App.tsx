@@ -70,6 +70,12 @@ export const App: React.FC = () => {
     if (!window.qoder?.app?.isE2E) return;
     (window as unknown as { __skeinTest?: unknown }).__skeinTest = {
       seedMessages: (taskId: string, messages: TranscriptMessage[]) => useSessionStore.getState().seedMessagesForTest(taskId, messages),
+      taskStatus: (taskId: string) => useSessionStore.getState().tasks.find((t) => t.id === taskId)?.status ?? null,
+      taskDebug: (taskId: string) => {
+        const st = useSessionStore.getState();
+        const t = st.tasks.find((x) => x.id === taskId);
+        return { active: st.activeTaskId, known: Boolean(t), status: t?.status, loaded: t?.loaded, messages: t?.messages.length, tasks: st.tasks.length };
+      },
     };
   }, []);
 
@@ -136,6 +142,10 @@ export const App: React.FC = () => {
           lastEngineState = state;
         })
       : undefined;
+    // S25: tasks the app starts itself (automation runs) appear in the sidebar at once
+    const unsubSessions = window.qoder.sessions?.onChanged
+      ? window.qoder.sessions.onChanged(() => void useSessionStore.getState().syncTaskList())
+      : undefined;
     const unsubDeepLink = window.qoder.app?.onDeepLink
       ? window.qoder.app.onDeepLink((dl) => {
           const appStore = useAppStore.getState();
@@ -170,6 +180,7 @@ export const App: React.FC = () => {
       unsubTodos?.();
       unsubGoal?.();
       unsubDeepLink?.();
+      unsubSessions?.();
       unsubEngine?.();
     };
   }, [applyStreamEvent, enqueueComposerAttachment, pushToast, setPendingApproval, setPendingAskUser, setProcessesSnapshot, setSessionTodos]);

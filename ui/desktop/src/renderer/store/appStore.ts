@@ -105,6 +105,8 @@ interface AppState {
   openModal: ModalId;
   /** Saved model the Add model dialog edits; null adds a new one. */
   editingModelProviderId: string | null;
+  /** S25: automation the Create automation dialog edits; null creates a new one. */
+  editingAutomationId: string | null;
   checkpointsTaskId: string | null;
   windowWidth: number;
   toasts: ToastItem[];
@@ -142,6 +144,7 @@ interface AppState {
   toggleLayoutWideSplit: () => void;
   setOpenModal: (modal: ModalId) => void;
   openModelEditor: (providerId: string | null) => void;
+  openAutomationEditor: (automationId: string | null) => void;
   setCheckpointsTaskId: (taskId: string | null) => void;
   setWindowWidth: (width: number) => void;
   pushToast: (message: string, tone?: ToastItem['tone'], opts?: ToastOptions) => string;
@@ -164,6 +167,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   layoutWideSplit: false,
   openModal: 'none',
   editingModelProviderId: null,
+  editingAutomationId: null,
   checkpointsTaskId: null,
   windowWidth: 1445,
   toasts: [],
@@ -262,8 +266,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleLayoutWideSplit: () => set((s) => ({ layoutWideSplit: !s.layoutWideSplit })),
 
   setOpenModal: (modal) =>
-    set(modal === 'addModel' ? { openModal: modal, editingModelProviderId: null } : { openModal: modal }),
+    set(
+      modal === 'addModel'
+        ? { openModal: modal, editingModelProviderId: null }
+        : modal === 'createAutomation'
+          ? { openModal: modal, editingAutomationId: null }
+          : { openModal: modal },
+    ),
   openModelEditor: (providerId) => set({ openModal: 'addModel', editingModelProviderId: providerId }),
+  openAutomationEditor: (automationId) => set({ openModal: 'createAutomation', editingAutomationId: automationId }),
   setCheckpointsTaskId: (taskId) => set({ checkpointsTaskId: taskId }),
 
   setWindowWidth: (width) => set({ windowWidth: width }),

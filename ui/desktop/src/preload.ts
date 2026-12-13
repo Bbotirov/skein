@@ -483,6 +483,7 @@ const qoderAPI: QoderApi = {
     search: (query) => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_SEARCH, query),
     globalSearch: (req) => ipcRenderer.invoke(IPC_CHANNELS.GLOBAL_SEARCH, req),
     dailyCounts: () => ipcRenderer.invoke(IPC_CHANNELS.SESSIONS_DAILY_COUNTS),
+    onChanged: (cb) => subscribeQoder<{ sessionId: string }>(IPC_CHANNELS.SESSIONS_CHANGED, cb),
   },
   tools: {
     onApprovalRequest: (cb) => subscribeQoder<ApprovalRequest>(IPC_CHANNELS.APPROVAL_REQUEST, cb),
@@ -589,6 +590,7 @@ const qoderAPI: QoderApi = {
     update: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_UPDATE, id, patch),
     delete: (id) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_DELETE, id),
     runNow: (id) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_RUN_NOW, id),
+    cancel: (id) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_CANCEL, id),
     setKeepAwake: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_SET_KEEP_AWAKE, enabled),
     onChanged: (cb) => subscribeQoder<AutomationsSnapshot>(IPC_CHANNELS.AUTOMATIONS_CHANGED, cb),
   },

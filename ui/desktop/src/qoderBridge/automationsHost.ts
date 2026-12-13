@@ -308,6 +308,7 @@ export class AutomationsHost {
 
     const timeoutMs = this.opts.runTimeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
     let timeoutHandle: NodeJS.Timeout | null = null;
+    let timedOut = false;
     const controller = new AbortController();
     this.controllers.set(auto.id, controller);
     try {
@@ -324,6 +325,7 @@ export class AutomationsHost {
         ),
         new Promise<never>((_, reject) => {
           timeoutHandle = setTimeout(() => {
+            timedOut = true;
             const err = new Error(`Run timed out after ${Math.round(timeoutMs / 1000)}s`);
             controller.abort(err);
             reject(err);
@@ -338,10 +340,13 @@ export class AutomationsHost {
       delete auto.lastError;
       if (auto.taskOutput === 'merged') auto.mergedSessionId = result.sessionId;
     } catch (err) {
-      log.status = 'error';
+      // Cancel in Automations, Stop in the task or on the pet card: the run is cancelled, not failed
+      const cancelled = !timedOut && (controller.signal.aborted || (err instanceof Error && err.name === 'AutomationCancelled'));
+      log.status = cancelled ? 'cancelled' : 'error';
       log.error = err instanceof Error ? err.message : String(err);
-      auto.lastStatus = 'error';
-      auto.lastError = log.error;
+      auto.lastStatus = log.status;
+      if (cancelled) delete auto.lastError;
+      else auto.lastError = log.error;
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
       this.controllers.delete(auto.id);

@@ -152,6 +152,27 @@ describe('qoderBridge/automationsHost', () => {
     const res = await run;
     expect(res.error).toMatch(/cancelled/);
     expect(host.cancel(rec.id)).toBe(false);
+    const snap = host.snapshot();
+    expect(snap.history[0].status).toBe('cancelled');
+    expect(snap.automations[0].lastStatus).toBe('cancelled');
+    expect(snap.automations[0].lastError).toBeUndefined();
+  });
+
+  it('S25: Stop in the task (runner reports AutomationCancelled) records a cancelled run; a timeout stays an error', async () => {
+    const dataDir = mkTmp();
+    const runner: AutomationRunner = async () => {
+      const err = new Error('Automation run was cancelled (manual)');
+      err.name = 'AutomationCancelled';
+      throw err;
+    };
+    const host = new AutomationsHost({ dataDir, runner });
+    const rec = host.create({ name: 'Stopped', prompt: 'x', scheduleType: 'hourly' });
+    await host.runNow(rec.id);
+    expect(host.snapshot().history[0].status).toBe('cancelled');
+    const slow = new AutomationsHost({ dataDir: mkTmp(), runner: (_a, _t, _s, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))), runTimeoutMs: 20 });
+    const r2 = slow.create({ name: 'Slow', prompt: 'x', scheduleType: 'hourly' });
+    await slow.runNow(r2.id);
+    expect(slow.snapshot().history[0].status).toBe('error');
   });
 
   it('S25: a one-off run missed while the app was closed runs on the next tick', async () => {

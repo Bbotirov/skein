@@ -165,6 +165,8 @@ interface SessionState {
   applyStreamEvent: (ev: StreamEvent) => void;
   /** S25: after a renderer reload, rebuilds turns still running in the bridge from their recorded events. */
   resyncActiveRuns: () => Promise<void>;
+  /** S25: adds tasks the app created itself (automation runs) without resetting the list. */
+  syncTaskList: () => Promise<void>;
   /** S25: drops the prompts waiting for the running turn. */
   clearQueue: (taskId: string) => void;
   seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
@@ -614,6 +616,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     await get().resyncActiveRuns();
   },
 
+  syncTaskList: async () => {
+    if (typeof window === 'undefined' || !window.qoder?.sessions) return;
+    const list = (await window.qoder.sessions.list()).map(summaryToTaskItem);
+    const known = new Set(get().tasks.map((t) => t.id));
+    const fresh = list.filter((t) => !known.has(t.id));
+    if (fresh.length > 0) set((s) => ({ tasks: [...fresh, ...s.tasks.filter((t) => !fresh.some((f) => f.id === t.id))] }));
+    await get().resyncActiveRuns();
+  },
+
   resyncActiveRuns: async () => {
     if (typeof window === 'undefined' || !window.qoder?.chat?.activeRuns) return;
     resyncBuffer = [];
@@ -622,7 +633,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       runs = await window.qoder.chat.activeRuns();
       for (const run of runs) {
         const task = get().tasks.find((t) => t.id === run.sessionId);
-        if (task && !task.loaded && task.status !== 'running') await get().loadTask(run.sessionId).catch(() => undefined);
+        if ((!task || !task.loaded) && task?.status !== 'running') await get().loadTask(run.sessionId).catch(() => undefined);
         set((s) => ({
           tasks: s.tasks.map((t) =>
             t.id === run.sessionId ? { ...t, status: 'running', messages: rebuildRunningTurn(t.messages, run) } : t,
@@ -698,6 +709,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (kept && kept.length >= detail.messages.length) detail = { ...detail, messages: kept };
     }
     const isStillActive = get().activeTaskId === taskId;
+    // S25: a task the app created itself (automation run) may be opened before the list has it
+    if (!get().tasks.some((t) => t.id === taskId)) {
+      set((s) => ({ tasks: [{ ...summaryToTaskItem(detail), messages: [], loaded: false, status: 'idle', queuedPrompts: [] }, ...s.tasks] }));
+    }
     set((s) => ({
       ...(isStillActive
         ? {
@@ -1118,6 +1133,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
             // S20-I: goose's own context size (the model's context_limit).
             if (ev.context?.size && ev.context.size > 0) nextWindow = ev.context.size;
           }
+          // S25: a turn the app started itself (automation run) shows as running with Stop
+          if (ev.type === 'run_start' && t.status !== 'waiting') nextStatus = 'running';
           if (ev.type === 'done') {
             nextStatus = 'idle';
             if (!isFocused) {
