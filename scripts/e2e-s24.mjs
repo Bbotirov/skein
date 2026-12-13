@@ -3833,6 +3833,55 @@ async function scenarioS26FPolish(ctx) {
   log('Scenario s26-f-polish PASS');
 }
 
+// ---------- S26 F3 P2: L-P2 path guards, K-P2 Composer @file picker, J-P2 token resolution ----------
+async function scenarioS26F3P2(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-f3-p2: L-P2 path guards, K-P2 @file picker, J-P2 CSS token check');
+  await startNewMockTask(page);
+
+  // L-P2 negative reveal guards (do not trigger OS explorer window with valid files)
+  assert.equal(await page.evaluate(() => window.qoder.app.showInFolder('\\\\server\\share\\x.txt')), false, 'UNC reveal blocked');
+  assert.equal(await page.evaluate(() => window.qoder.app.showInFolder('relative/x.txt')), false, 'relative reveal blocked');
+  const attachErr = await page.evaluate(async () => {
+    try {
+      await window.qoder.attach.fromPaths(['\\\\evil\\share\\secret.txt'], 'file');
+      return null;
+    } catch (e) {
+      return String(e);
+    }
+  });
+  assert.ok(attachErr && /local absolute|UNC|Invalid/i.test(attachErr), `UNC attach rejected: ${attachErr}`);
+
+  // J-P2 semantic CSS tokens resolved cleanly
+  const tokensOk = await page.evaluate(() => {
+    const s = getComputedStyle(document.documentElement);
+    return Boolean(
+      s.getPropertyValue('--warning').trim() &&
+        s.getPropertyValue('--space-5').trim() &&
+        s.getPropertyValue('--bg-surface').trim() &&
+        s.getPropertyValue('--shadow-sm').trim(),
+    );
+  });
+  assert.equal(tokensOk, true, 'all newly aliased CSS tokens resolve on :root');
+
+  // K-P2 Composer @file autocomplete picker
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.click();
+  await ta.pressSequentially('@app');
+  const atMenu = page.locator('[data-testid="composer-at-file-menu"]');
+  await atMenu.waitFor({ state: 'visible', timeout: 8000 });
+  assert.ok((await atMenu.innerText()).includes('src/app.ts'), '@file menu lists src/app.ts');
+
+  const shotPath = await shot(page, 'S26-22-f3-p2.png');
+  ctx.shots.push(shotPath);
+
+  await page.locator('[data-testid="composer-at-file-0"]').click();
+  await atMenu.waitFor({ state: 'hidden', timeout: 5000 });
+  assert.ok((await ta.inputValue()).includes('@src/app.ts'), 'composer inserts @src/app.ts');
+  await ta.fill('');
+  log('Scenario s26-f3-p2 PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3920,6 +3969,7 @@ const SCENARIOS = [
   { id: 's26-g5-g2-g3', run: scenarioS26G5G2G3 },
   { id: 's26-g6-e5-e4', run: scenarioS26G6E5E4 },
   { id: 's26-f-polish', run: scenarioS26FPolish },
+  { id: 's26-f3-p2', run: scenarioS26F3P2 },
 ];
 
 async function main() {
