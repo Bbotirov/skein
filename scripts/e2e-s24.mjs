@@ -2855,6 +2855,76 @@ async function scenarioS26D1MemorySource(ctx) {
   log('Scenario s26-d1-memory-source PASS');
 }
 
+// ---------- S26 F2.7 H4/H5: subagent completion toast, local clear, and export ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, messages, reply }) => {
+  const users = (messages ?? []).filter((m) => m.role === 'user').map((m) => contentToText(m.content));
+  const first = users[0] ?? '';
+  if (/^Subagent ID:/.test(first)) {
+    const toolNames = (body.tools ?? []).map((t) => t?.function?.name).filter(Boolean);
+    setTimeout(() => {
+      if (toolNames.includes('final_output')) reply.tool('final_output', { summary: 'S26 subagent work done' });
+      else reply.text('S26 subagent work done');
+    }, 600);
+    return true;
+  }
+  const last = users[users.length - 1] ?? '';
+  if (/(^|\n)Subagent \S+ (completed|failed):/.test(last) && users.some((u) => u.includes('S26_H4_H5'))) {
+    reply.text('S26_H4_H5_DONE');
+    return true;
+  }
+  if (!userText.includes('S26_H4_H5')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['delegate', 'summon__delegate']);
+    reply.tool(spec?.name ?? 'delegate', { instructions: 'S26 subagent check task' });
+    return true;
+  }
+  reply.text('S26_H4_H5_DELEGATED');
+  return true;
+});
+
+async function scenarioS26H4H5Subagent(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-h4-h5-subagent: completion toast, export, and local clear');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+  await sendPromptFromComposer(page, 'S26_H4_H5 delegate task');
+
+  const card = page.locator('[data-testid="subagent-card"]').last();
+  await card.waitFor({ state: 'visible', timeout: 20000 });
+  await poll(async () => (await card.getAttribute('data-status')) === 'completed', {
+    timeoutMs: 30000,
+    label: 'subagent card completed',
+  });
+  await waitTurnIdle(page, 30000);
+
+  // Toast on completion
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('Subagent finished'),
+    { timeoutMs: 8000, label: 'subagent completion toast shown' },
+  );
+
+  // Export button
+  const exportBtn = card.locator('[data-testid="subagent-export-btn"]');
+  await exportBtn.waitFor({ state: 'visible', timeout: 5000 });
+  await exportBtn.click();
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('Subagent transcript exported'),
+    { timeoutMs: 5000, label: 'subagent exported toast shown' },
+  );
+  const shotPath = path.join(SHOTS_DIR, 'S26-09-h4-h5.png');
+  await page.screenshot({ path: shotPath });
+  ctx.shots.push(shotPath);
+
+  // Clear button hides card locally
+  const clearBtn = card.locator('[data-testid="subagent-clear-btn"]');
+  await clearBtn.click();
+  await poll(async () => (await page.locator('[data-testid="subagent-card"]').count()) === 0, {
+    timeoutMs: 5000,
+    label: 'subagent card cleared locally',
+  });
+  log('Scenario s26-h4-h5-subagent PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -2929,6 +2999,7 @@ const SCENARIOS = [
   { id: 's26-b4-skill-submenu', run: scenarioS26B4SkillSubmenu },
   { id: 's26-f8-i18n-tails', run: scenarioS26F8I18nTails },
   { id: 's26-d1-memory-source', run: scenarioS26D1MemorySource },
+  { id: 's26-h4-h5-subagent', run: scenarioS26H4H5Subagent },
 ];
 
 async function main() {

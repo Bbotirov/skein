@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { ToolCallItem } from '../../shared/chat';
 import type { SubagentActivity, SubagentStatus } from '../../shared/subagents';
 import { appendModelHistory } from '../../shared/subagentModel';
+import i18n from '../i18n';
+import { useAppStore } from './appStore';
 
 /**
  * loading      – first export not received yet ("Loading execution history…")
@@ -31,13 +33,56 @@ export const SUBAGENT_MAX_FAILURES = 5;
 
 interface SubagentStoreState {
   entries: Record<string, SubagentEntry>;
+  dismissedIds: Record<string, boolean>;
   track: (parentSessionId: string, subagentSessionId: string) => void;
   refresh: (subagentSessionId: string) => void;
+  dismiss: (subagentSessionId: string) => void;
   /** After a user Stop: poll right away so the card turns Interrupted without waiting. */
   pokeParent: (parentSessionId: string) => void;
 }
 
 const timers = new Map<string, number>();
+const notifiedIds = new Set<string>();
+
+export function formatSubagentTranscriptMarkdown(
+  entry: SubagentEntry | undefined,
+  tool: ToolCallItem,
+): string {
+  const act = entry?.activity;
+  const lines: string[] = [];
+  const title = tool.subagent?.source || 'Ad-hoc subagent';
+  lines.push(`# ${title}`);
+  if (act?.subagentSessionId || tool.subagent?.subagentSessionId) {
+    lines.push(`- Session: \`${act?.subagentSessionId ?? tool.subagent?.subagentSessionId}\``);
+  }
+  lines.push(`- Status: ${act?.status ?? tool.status}`);
+  if (act?.model || tool.subagent?.model) {
+    lines.push(`- Model: ${act?.model ?? tool.subagent?.model}`);
+  }
+  if (tool.subagent?.instructions || act?.instructions) {
+    lines.push('', '## Instructions', '', tool.subagent?.instructions || act?.instructions || '');
+  }
+  if (act?.items?.length) {
+    lines.push('', '## Activity', '');
+    for (const item of act.items) {
+      if (item.kind === 'tool') {
+        lines.push(`- **${item.toolName || 'Tool'}** (${item.toolStatus ?? 'done'}): ${item.summary ?? ''}`);
+        if (item.result) lines.push(`  - Result: ${item.result.slice(0, 400)}`);
+      } else if (item.kind === 'thought') {
+        lines.push(`- *Thought*: ${item.text ?? ''}`);
+      } else if (item.text) {
+        lines.push('', item.text);
+      }
+    }
+  }
+  if (act?.finalOutput) {
+    lines.push('', '## Output', '', act.finalOutput);
+  }
+  if (act?.error) {
+    lines.push('', '## Error', '', act.error);
+  }
+  return lines.join('\n');
+}
 
 export function nextPhaseAfterFetch(
   prev: SubagentEntry,
@@ -90,13 +135,37 @@ export const useSubagentStore = create<SubagentStoreState>((set, get) => {
       result = { ok: false };
     }
     const current = get().entries[subId] ?? entry;
+    const prevPhase = current.phase;
+    const prevStatus = current.activity?.status;
     const next = { ...current, ...nextPhaseAfterFetch(current, result, Date.now()) };
     set((s) => ({ entries: { ...s.entries, [subId]: next } }));
+    if (
+      result.ok &&
+      result.activity.status !== 'running' &&
+      (prevStatus === 'running' || prevPhase === 'live' || prevPhase === 'loading') &&
+      !notifiedIds.has(subId)
+    ) {
+      notifiedIds.add(subId);
+      const st = result.activity.status;
+      const msgKey =
+        st === 'completed'
+          ? 'subagents.toastCompleted'
+          : st === 'failed'
+            ? 'subagents.toastFailed'
+            : 'subagents.toastInterrupted';
+      const kind = st === 'completed' ? 'success' : st === 'failed' ? 'error' : 'info';
+      useAppStore.getState().pushToast(i18n.t(msgKey), kind);
+    }
     if (shouldKeepPolling(next.phase)) schedule(subId, SUBAGENT_POLL_MS);
   };
 
   return {
     entries: {},
+    dismissedIds: {},
+    dismiss: (subagentSessionId) =>
+      set((s) => ({
+        dismissedIds: { ...s.dismissedIds, [subagentSessionId]: true },
+      })),
     track: (parentSessionId, subagentSessionId) => {
       if (get().entries[subagentSessionId]) return;
       set((s) => ({

@@ -1,14 +1,16 @@
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, ChevronDown, ChevronRight, CircleSlash, Loader2, MessageSquareText, Square, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, CircleSlash, Download, Loader2, MessageSquareText, Square, Trash2, XCircle } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
 import type { SubagentActivityItem, SubagentStatus } from '../../../shared/subagents';
 import {
+  formatSubagentTranscriptMarkdown,
   resolveSubagentView,
   subagentDurationSec,
   useSubagentStore,
 } from '../../store/subagentStore';
+import { useAppStore } from '../../store/appStore';
 import { MarkdownContent } from './MarkdownContent';
 import { colorWithAlpha, SUBAGENT_PALETTE, subagentGradient } from './subagentColors';
 import { SubagentModelBadge } from './SubagentModelBadge';
@@ -151,11 +153,15 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
   const { t } = useTranslation();
   const subId = tool.subagent?.subagentSessionId;
   const entry = useSubagentStore((s) => (subId ? s.entries[subId] : undefined));
+  const dismissed = useSubagentStore((s) => Boolean(subId && s.dismissedIds[subId]));
   const track = useSubagentStore((s) => s.track);
   const refresh = useSubagentStore((s) => s.refresh);
+  const dismiss = useSubagentStore((s) => s.dismiss);
   const pokeParent = useSubagentStore((s) => s.pokeParent);
+  const pushToast = useAppStore((s) => s.pushToast);
   const view = resolveSubagentView(tool, entry);
   const [expanded, setExpanded] = useState(true);
+  const [localDismissed, setLocalDismissed] = useState(false);
   const [windowState, setWindowState] = useState<{ start: number | null; end: number | null }>({ start: null, end: null });
   const [now, setNow] = useState(() => Date.now());
 
@@ -183,6 +189,31 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
     await window.qoder.subagents.stop(parentSessionId);
     pokeParent(parentSessionId);
   };
+
+  const exportTranscript = () => {
+    const md = formatSubagentTranscriptMarkdown(entry, tool);
+    void navigator.clipboard?.writeText(md).catch(() => undefined);
+    try {
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `subagent-${subId || tool.id}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Clipboard copy already succeeded as fallback
+    }
+    pushToast(t('subagents.exportedToast'), 'success');
+  };
+
+  const clearCard = () => {
+    if (subId) dismiss(subId);
+    else setLocalDismissed(true);
+    pushToast(t('subagents.clearedToast'), 'info');
+  };
+
+  if (dismissed || localDismissed) return null;
 
   return (
     <div
@@ -238,7 +269,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
           </span>
           {expanded ? <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} /> : <ChevronRight size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />}
         </button>
-        {view.status === 'running' && (
+        {view.status === 'running' ? (
           <button
             type="button"
             className="qv-btn"
@@ -250,6 +281,31 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
             <Square size={10} fill="currentColor" />
             {t('subagents.stop')}
           </button>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="qv-btn"
+              data-testid="subagent-export-btn"
+              title={t('subagents.exportTranscript')}
+              aria-label={t('subagents.exportTranscript')}
+              onClick={exportTranscript}
+              style={{ height: 24, padding: '0 7px' }}
+            >
+              <Download size={12} />
+            </button>
+            <button
+              type="button"
+              className="qv-btn"
+              data-testid="subagent-clear-btn"
+              title={t('subagents.clearSubagent')}
+              aria-label={t('subagents.clearSubagent')}
+              onClick={clearCard}
+              style={{ height: 24, padding: '0 7px', color: 'var(--text-muted)' }}
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
         )}
       </div>
 
@@ -338,6 +394,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
           {view.error && view.status === 'failed' && (
             <div style={{ fontSize: 12, color: 'var(--danger-soft)', whiteSpace: 'pre-wrap' }}>{view.error}</div>
           )}
+          <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('subagents.engineLimitsNote')}</div>
         </div>
       )}
     </div>

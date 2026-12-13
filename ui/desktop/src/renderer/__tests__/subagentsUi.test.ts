@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { ToolCallItem } from '../../shared/chat';
 import type { SubagentActivity } from '../../shared/subagents';
 import {
+  formatSubagentTranscriptMarkdown,
   nextPhaseAfterFetch,
   resolveSubagentView,
   shouldKeepPolling,
   SUBAGENT_LIVE_WINDOW_MS,
   SUBAGENT_MAX_FAILURES,
   subagentDurationSec,
+  useSubagentStore,
   type SubagentEntry,
 } from '../store/subagentStore';
 import { computeActivityWindow, subagentTaskTitle } from '../components/transcript/SubagentCard';
@@ -112,5 +114,25 @@ describe('Task runtime → Subagents toggle', () => {
       { id: 'a', role: 'assistant', timestamp: '', blocks: [{ type: 'tool_group', id: 'g', status: 'done', startedAt: 5, tools }] },
     ]);
     expect(list).toEqual([{ tool: tools[0], startedAt: 5 }]);
+  });
+
+  it('formats subagent transcript as markdown and records local dismiss', () => {
+    const e = entry({
+      phase: 'idle',
+      activity: activity({
+        status: 'completed',
+        model: 'nvidia/x',
+        finalOutput: 'Done!',
+        items: [{ id: '1', kind: 'tool', toolName: 'Write', toolStatus: 'done', summary: 'hello.html' }],
+      }),
+    });
+    const md = formatSubagentTranscriptMarkdown(e, delegate());
+    expect(md).toContain('# Ad-hoc subagent');
+    expect(md).toContain('Status: completed');
+    expect(md).toContain('**Write** (done): hello.html');
+    expect(md).toContain('Done!');
+
+    useSubagentStore.getState().dismiss('s1');
+    expect(useSubagentStore.getState().dismissedIds.s1).toBe(true);
   });
 });
