@@ -199,6 +199,25 @@ export function addSummonExtensionOnce(configDir: string, configPath: string): b
   return next !== yaml;
 }
 
+/**
+ * S25-K: sets `timeout:` of every extension in the isolated config.yaml (Settings → Task runtime →
+ * Tool timeout). goose reads it when it opens a session, so new tasks get the new value.
+ * Returns true when the file changed.
+ */
+export function applyExtensionTimeouts(configPath: string, seconds: number): boolean {
+  const sec = Math.max(30, Math.min(86400, Math.round(seconds)));
+  let yaml: string;
+  try {
+    yaml = fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '');
+  } catch {
+    return false;
+  }
+  const next = yaml.replace(/^( {4}timeout:) *\d+ *$/gm, `$1 ${sec}`);
+  if (next === yaml) return false;
+  writeUtf8NoBom(configPath, next);
+  return true;
+}
+
 export function buildDefaultConfigYaml(nodeAvailable = hasNodeOnPath()): string {
   const webSearch = resolveBundledMcpLaunch('web-search-mcp.mjs', nodeAvailable);
   const fetchMcp = resolveBundledMcpLaunch('fetch-mcp.mjs', nodeAvailable);

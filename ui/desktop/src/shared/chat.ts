@@ -161,6 +161,8 @@ export type StreamEvent =
       images?: ToolImageAttachment[];
       subagentSessionId?: string;
     }
+  /** S25-K: output so far of a running tool (ACP in_progress updates); replaced by tool_end. */
+  | { type: 'tool_progress'; sessionId: string; runId: string; messageId: string; groupId: string; toolId: string; output: string }
   | { type: 'text_delta'; sessionId: string; runId: string; messageId: string; delta: string }
   | { type: 'session_title'; sessionId: string; title: string }
   | {

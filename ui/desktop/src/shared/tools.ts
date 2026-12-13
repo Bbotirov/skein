@@ -71,6 +71,8 @@ export interface BackgroundProcessInfo {
   startedAt: string;
   endedAt?: string;
   durationMs?: number;
+  /** S25-K: 'background' = started with bg_start (keeps running after the turn). */
+  kind?: 'tool' | 'background';
 }
 
 export interface TodoItem {

@@ -336,7 +336,7 @@ export const en = {
     runningBadge: 'Running',
     exitedBadge: 'Done',
     cancelledBadge: 'Stopped',
-    stopConfirm: 'Stop this tool call? The agent turn will be cancelled (session/cancel).\n\n{{command}}',
+    stopConfirm: 'Stop this command? Its process tree is killed and the agent continues with the failed command. If its process cannot be found, the turn is cancelled (session/cancel).\n\n{{command}}',
     noOutput: 'No output reported by the agent.',
     planTitle: 'Task plan',
     recap: 'Recap',

@@ -264,7 +264,8 @@ export const RightDock: React.FC = () => {
                 {expandedProcess.command}
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>{expandedProcess.toolName}</span>
+                <span>{expandedProcess.kind === 'background' ? t('s25.processes.background') : expandedProcess.toolName}</span>
+                {expandedProcess.pid ? <span data-testid="process-detail-pid">PID {expandedProcess.pid}</span> : null}
                 <span data-testid="process-detail-duration">{durationOf(expandedProcess)}</span>
                 <span
                   data-testid="process-detail-status"

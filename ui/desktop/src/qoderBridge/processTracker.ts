@@ -29,6 +29,8 @@ function describeCommand(name: string, summary: string | undefined, input?: Reco
  */
 export class ToolProcessTracker {
   private readonly items = new Map<string, BackgroundProcessInfo>();
+  /** S25-K: background processes (bg_start), refreshed from their registry. */
+  private background: BackgroundProcessInfo[] = [];
 
   constructor(
     private readonly onChange: (list: BackgroundProcessInfo[]) => void = () => undefined,
@@ -41,14 +43,53 @@ export class ToolProcessTracker {
   }
 
   public list(): BackgroundProcessInfo[] {
-    return [...this.items.values()].sort((a, b) => {
+    return [...this.items.values(), ...this.background].sort((a, b) => {
       if ((a.status === 'running') !== (b.status === 'running')) return a.status === 'running' ? -1 : 1;
       return b.startedAt.localeCompare(a.startedAt);
     });
   }
 
   public get(id: string): BackgroundProcessInfo | undefined {
-    return this.items.get(id);
+    return this.items.get(id) ?? this.background.find((p) => p.id === id);
+  }
+
+  /** Running tool calls (for PID lookup). */
+  public running(): BackgroundProcessInfo[] {
+    return [...this.items.values()].filter((p) => p.status === 'running');
+  }
+
+  /** Replaces the background list; emits only when something visible changed. */
+  public setBackground(list: BackgroundProcessInfo[]): void {
+    const sig = (l: BackgroundProcessInfo[]) => JSON.stringify(l.map((p) => [p.id, p.status, p.pid, p.sessionId, p.output.length, p.exitCode]));
+    if (sig(list) === sig(this.background)) return;
+    this.background = list;
+    this.emit();
+  }
+
+  public setPid(id: string, pid: number): void {
+    const info = this.items.get(id);
+    if (!info || info.status !== 'running' || info.pid === pid) return;
+    info.pid = pid;
+    this.emit();
+  }
+
+  /** S25-K: live output of a running tool (full text so far), bounded like the final output. */
+  public setLiveOutput(sessionId: string, toolId: string, text: string): void {
+    const info = this.items.get(this.key(sessionId, toolId));
+    if (!info || info.status !== 'running') return;
+    const next = text.length > MAX_OUTPUT_CHARS ? `…${text.slice(-MAX_OUTPUT_CHARS)}` : text;
+    if (next === info.output) return;
+    info.output = next;
+    this.emit();
+  }
+
+  /** The command's process tree was killed; the turn goes on with the tool's error. */
+  public markKilled(id: string, note: string): void {
+    const info = this.items.get(id);
+    if (!info || info.status !== 'running') return;
+    this.finish(info, 'cancelled', note);
+    this.prune();
+    this.emit();
   }
 
   private emit(): void {
@@ -78,6 +119,7 @@ export class ToolProcessTracker {
       exitCode: null,
       output: '',
       startedAt: new Date(this.now()).toISOString(),
+      kind: 'tool',
     };
     this.items.set(id, info);
     this.emit();
@@ -88,6 +130,8 @@ export class ToolProcessTracker {
     const id = this.key(sessionId, toolId);
     const info = this.items.get(id);
     if (!info || info.status !== 'running') return;
+    // The final output replaces the live stream (it already contains it).
+    if (output) info.output = '';
     this.finish(info, status === 'done' ? 'done' : status === 'aborted' ? 'cancelled' : 'failed', output);
     this.prune();
     this.emit();

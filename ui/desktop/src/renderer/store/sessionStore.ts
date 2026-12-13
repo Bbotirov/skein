@@ -347,6 +347,16 @@ export function reduceStreamEventOnMessages(
       }
       break;
     }
+    case 'tool_progress': {
+      const tgIdx = msg.blocks.findIndex((b) => b.type === 'tool_group' && b.id === ev.groupId);
+      if (tgIdx === -1) break;
+      const prev = msg.blocks[tgIdx] as Extract<TranscriptMessage['blocks'][number], { type: 'tool_group' }>;
+      msg.blocks[tgIdx] = {
+        ...prev,
+        tools: prev.tools.map((tool) => (tool.id === ev.toolId && tool.status === 'running' ? { ...tool, output: ev.output } : tool)),
+      };
+      break;
+    }
     case 'tool_end': {
       const tgIdx = msg.blocks.findIndex((b) => b.type === 'tool_group' && b.id === ev.groupId);
       if (tgIdx !== -1) {

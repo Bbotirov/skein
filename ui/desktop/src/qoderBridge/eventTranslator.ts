@@ -23,6 +23,8 @@ export interface AcpTurnStreamState {
   endedToolIds: Set<string>;
   toolStartedAt: Map<string, number>;
   toolMetaById: Map<string, { toolName: string; extensionName?: string }>;
+  /** S25-K: last streamed partial output per running tool. */
+  toolProgress?: Map<string, string>;
 }
 
 export function createTurnStreamState(groupId = `grp-${Date.now()}`): AcpTurnStreamState {
@@ -367,6 +369,12 @@ export function translateSessionUpdateToStreamEvents(
         rawStatus !== 'error' &&
         rawStatus !== 'cancelled'
       ) {
+        // S25-K: a running tool that reports content (MCP progress / partial output) streams it.
+        const partial = state.endedToolIds.has(toolId) ? '' : extractAcpTextContent(update.content);
+        if (partial && partial !== state.toolProgress?.get(toolId)) {
+          (state.toolProgress ??= new Map()).set(toolId, partial);
+          events.push({ type: 'tool_progress', sessionId, runId, messageId, groupId: state.groupId, toolId, output: partial });
+        }
         break;
       }
       if (state.endedToolIds.has(toolId)) break;

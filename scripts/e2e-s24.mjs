@@ -1329,6 +1329,100 @@ async function scenarioProviderProtocols(ctx) {
   log('Scenario provider-protocols PASS');
 }
 
+// ---------- S25-K: tool timeout setting, background commands, Process manager (PID, live log, kill) ----------
+const S25_BG_CMD = `node -e "setInterval(()=>console.log('S25_BG_TICK'),300)"`;
+const S25_KILL_CMD = `node -e "setTimeout(()=>{},120000)" S25_KILL_MARK`;
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S25_BG')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['bg-process__bg_start', 'bg_start']);
+    stats.bgTool = spec?.name ?? null;
+    reply.tool(spec?.name ?? 'bg-process__bg_start', { command: S25_BG_CMD });
+    return true;
+  }
+  stats.bgToolText = toolText;
+  reply.text('S25_BG started in the background');
+  return true;
+});
+MOCK_ROUTES.push(({ body, userText, toolTurns, toolText, stats, reply }) => {
+  if (!userText.includes('S25_SHELLKILL')) return false;
+  if (toolTurns.length === 0) {
+    shellToolCall(body, reply, S25_KILL_CMD);
+    return true;
+  }
+  stats.killToolText = toolText;
+  reply.text('S25_SHELLKILL continued after kill');
+  return true;
+});
+
+async function approveUntil(page, done, label, timeoutMs = 45000) {
+  await poll(async () => {
+    const allow = page.locator('[data-testid="approval-allow-once"]');
+    if ((await allow.count()) > 0) await allow.first().click().catch(() => undefined);
+    return done();
+  }, { timeoutMs, intervalMs: 250, label });
+}
+
+async function scenarioProcessManager(ctx) {
+  const { mainPage: page, mock } = ctx;
+  log('Scenario process-manager: tool timeout setting; background command with PID/live log/Stop; killing a shell command keeps the turn going');
+  const configYaml = path.join(GOOSE_ROOT, 'config', 'config.yaml');
+
+  await openSettingsNav(page, 'taskRuntime');
+  const field = page.locator('[data-testid="taskRuntime-toolTimeout"]');
+  await field.fill('1200');
+  await field.press('Enter');
+  await poll(() => /timeout: 1200/.test(fs.readFileSync(configYaml, 'utf8')) && !/timeout: 300\b/.test(fs.readFileSync(configYaml, 'utf8')), { timeoutMs: 5000, label: 'config.yaml timeouts = 1200' });
+  await field.fill('5');
+  await field.press('Enter');
+  assert.equal(await field.inputValue(), '1200', 'an out-of-range value snaps back');
+  await backToApp(page);
+
+  // Background command: returns at once, keeps running, shows PID + live log, Stop kills it.
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_BG start a dev server');
+  await approveUntil(page, async () => (await mainText(page)).includes('S25_BG started in the background'), 'bg_start answered');
+  assert.ok(mock.stats.bgTool, 'bg_start offered to the model');
+  assert.match(mock.stats.bgToolText ?? '', /Started bg-/, 'the tool result names the background id');
+  await waitTurnIdle(page);
+  const bgItem = page.locator('[data-testid="process-item"][data-status="running"][data-process-id^="bg:"]');
+  await bgItem.first().waitFor({ state: 'visible', timeout: 15000 });
+  const bgId = await bgItem.first().getAttribute('data-process-id');
+  await bgItem.first().click();
+  await page.locator('[data-testid="process-detail-pid"]').waitFor({ state: 'visible', timeout: 10000 });
+  const bgPid = Number((await page.locator('[data-testid="process-detail-pid"]').innerText()).replace(/\D+/g, ''));
+  assert.ok(bgPid > 0 && pidAlive(bgPid), `background PID ${bgPid} is alive`);
+  await poll(async () => (await page.locator('aside pre').first().innerText()).split('S25_BG_TICK').length > 3, { timeoutMs: 10000, label: 'live log grows' });
+  await shot(page, 'S25-03-process-manager-bg.png');
+  ctx.shots.push('S25-03-process-manager-bg.png');
+  await page.locator('[data-testid="process-detail-stop"]').click();
+  await page.locator('[data-testid="confirm-ok"]').click();
+  await poll(async () => (await page.evaluate(() => window.qoder.processes.list())).find((p) => p.id === bgId)?.status === 'cancelled', { timeoutMs: 10000, label: 'background process cancelled' });
+  await poll(() => !pidAlive(bgPid), { timeoutMs: 10000, label: 'background tree killed' });
+  await page.keyboard.press('Escape').catch(() => undefined);
+  await page.locator('[data-testid="process-detail-stop"]').waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined);
+
+  // Foreground shell command: the PID is found under goose serve; Stop kills only that tree.
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_SHELLKILL long command');
+  const toolItem = page.locator('[data-testid="process-item"][data-status="running"]:not([data-process-id^="bg:"])');
+  await approveUntil(page, async () => (await toolItem.count()) > 0, 'shell tool running');
+  await toolItem.first().click();
+  // The tool row appears before the approval is answered; keep approving until the shell runs.
+  await approveUntil(page, async () => (await page.locator('[data-testid="process-detail-pid"]').count()) > 0, 'shell PID found under goose serve', 30000);
+  const shellPid = Number((await page.locator('[data-testid="process-detail-pid"]').innerText()).replace(/\D+/g, ''));
+  assert.ok(pidAlive(shellPid), `shell PID ${shellPid} alive`);
+  await page.locator('[data-testid="process-detail-stop"]').click();
+  await page.locator('[data-testid="confirm-ok"]').click();
+  await waitForText(page, 'S25_SHELLKILL continued after kill', 30000);
+  await waitTurnIdle(page);
+  assert.ok(!pidAlive(shellPid), 'the shell tree is gone');
+  assert.ok(typeof mock.stats.killToolText === 'string', 'the model got the failed command and went on');
+
+  await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { toolTimeoutSec: 300 } }));
+  log('Scenario process-manager PASS');
+}
+
 const SCENARIOS = [
   { id: 'agent-power-ask', run: scenarioAgentPowerAsk },
   { id: 'security-regressions', run: scenarioSecurityRegressions },
@@ -1340,6 +1434,7 @@ const SCENARIOS = [
   { id: 'pet-window', run: scenarioPetWindow },
   { id: 'reliability-regressions', run: scenarioReliabilityRegressions },
   { id: 'provider-protocols', run: scenarioProviderProtocols },
+  { id: 'process-manager', run: scenarioProcessManager },
 ];
 
 async function main() {

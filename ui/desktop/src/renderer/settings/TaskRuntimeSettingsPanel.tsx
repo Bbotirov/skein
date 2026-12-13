@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send } from 'lucide-react';
+import { Send, Timer } from 'lucide-react';
 import { DOCK_FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
@@ -16,6 +16,41 @@ const FEED_SECTION_META: Partial<Record<FeedSectionKey, { label: string; desc: s
   browsedPages: { label: 'Browsed pages', desc: 'Visited URLs during research runs' },
   sources: { label: 'Sources', desc: 'Referenced codebase files and docs' },
   quickNotes: { label: 'Quick notes', desc: 'Scratchpad notes attached to the session' },
+};
+
+/** Seconds field: commits a valid value (30–86400) on blur / Enter, otherwise snaps back. */
+const ToolTimeoutField: React.FC<{ value: number; onCommit: (v: number) => void }> = ({ value, onCommit }) => {
+  const { t } = useTranslation();
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => setDraft(String(value)), [value]);
+  const n = Number(draft);
+  const valid = Number.isInteger(n) && n >= 30 && n <= 86400;
+  const commit = () => {
+    if (valid && n !== value) onCommit(n);
+    else if (!valid) setDraft(String(value));
+  };
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <input
+        className="qv-input"
+        data-testid="taskRuntime-toolTimeout"
+        type="number"
+        min={30}
+        max={86400}
+        step={30}
+        style={{ width: 96, height: 28 }}
+        aria-invalid={!valid}
+        aria-label={t('s25.taskRuntime.toolTimeout')}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit();
+        }}
+      />
+      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s25.taskRuntime.seconds')}</span>
+    </span>
+  );
 };
 
 export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, update }) => {
@@ -34,7 +69,6 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           <SettingRow
             icon={<Send size={14} />}
             title={t('s24i.taskRuntimeSettingsPanel.inputWhileRunning')}
-            last
             desc={t('s24i.taskRuntimeSettingsPanel.controlWhatHappensWhenSubmitting')}
           >
             <select
@@ -47,6 +81,9 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               <option value="interrupt">{t('s24i.taskRuntimeSettingsPanel.interrupt')}</option>
               <option value="block">{t('s24i.taskRuntimeSettingsPanel.block')}</option>
             </select>
+          </SettingRow>
+          <SettingRow icon={<Timer size={14} />} title={t('s25.taskRuntime.toolTimeout')} desc={t('s25.taskRuntime.toolTimeoutDesc')} last>
+            <ToolTimeoutField value={tr.toolTimeoutSec} onCommit={(v) => void update({ taskRuntime: { toolTimeoutSec: v } })} />
           </SettingRow>
 
         </div>

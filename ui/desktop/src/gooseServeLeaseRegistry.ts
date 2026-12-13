@@ -16,6 +16,8 @@ export interface GooseServeLease extends AcpConnectionInfo {
   exited: boolean;
   exitCode: number | null;
   exitSignal: GooseServeExitSignal;
+  /** S25-K: goose serve PID (Process manager finds tool shells below it). */
+  pid?: number | null;
 }
 
 export class GooseServeLeaseRegistry {
@@ -36,6 +38,7 @@ export class GooseServeLeaseRegistry {
       exited: false,
       exitCode: null,
       exitSignal: null,
+      pid: result.process?.pid ?? null,
     };
 
     const markExited = ({

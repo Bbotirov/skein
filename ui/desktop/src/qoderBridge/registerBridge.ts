@@ -69,6 +69,8 @@ import { RunReplayLog, type ActiveRunReplay } from '../shared/runReplay';
 import { CheckpointsHost } from './checkpointsHost';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
+import { BgRegistry, bgIdsInToolOutput } from './bgRegistry';
+import { findToolShell, killProcessTree, listOsProcesses } from './processTree';
 import { buildAttachmentPromptBlocks } from './attachmentBlocks';
 import type { UsageFilter, UsagePrice } from '../shared/usage';
 import {
@@ -97,6 +99,7 @@ import {
   toGooseCustomProviderName,
   toSafeProviderSlug,
   writeProxiedProviderFile,
+  applyExtensionTimeouts,
 } from './providerConfig';
 import { ComputerUseOverlayManager } from './computerUseBanner';
 import { listLocalSubagentProfiles, SubagentsHost } from './subagentsHost';
@@ -287,6 +290,10 @@ class QoderBridgeRuntime {
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
   );
   private keepAwakeBlockerId: number | null = null;
+  private bgRegistryInstance: BgRegistry | null = null;
+  private processPoll: NodeJS.Timeout | null = null;
+  private lastPidScan = 0;
+  private pidScanBusy = false;
   private subagents = new SubagentsHost({
     exportSession: async (sessionId) => {
       const host = await this.ensureAcp();
@@ -931,11 +938,69 @@ class QoderBridgeRuntime {
       if (!known.has(id)) this.keyVault.delete(id);
     }
     if (!this.gooseRoot) return;
+    this.applyToolTimeout();
     for (const provider of settings.model.providers) {
       if (!this.isProxiedProvider(provider)) continue;
       writeProxiedProviderFile(this.gooseRoot, provider, settings.model.customModels, this.modelProxy.endpointFor(provider.id, provider.protocol));
     }
     this.syncGooseDefaultModel();
+  }
+
+  private get bgRegistry(): BgRegistry {
+    if (!this.bgRegistryInstance) {
+      const dir = path.join(this.getDataDir(), 'bg-processes');
+      fs.mkdirSync(dir, { recursive: true });
+      this.bgRegistryInstance = new BgRegistry(dir);
+      this.bgRegistryInstance.prune();
+    }
+    return this.bgRegistryInstance;
+  }
+
+  /** S25-K: one 1 s poll while tools or background processes run: registry + tool shell PIDs. */
+  private ensureProcessPoll(): void {
+    if (this.processPoll) return;
+    this.processPoll = setInterval(() => {
+      this.syncBackgroundProcesses();
+      void this.resolveToolPids(false);
+      if (this.processes.running().length === 0 && !this.bgRegistry.hasRunning()) {
+        if (this.processPoll) clearInterval(this.processPoll);
+        this.processPoll = null;
+      }
+    }, 1000);
+    this.processPoll.unref?.();
+  }
+
+  private syncBackgroundProcesses(): void {
+    this.processes.setBackground(this.bgRegistry.snapshot());
+  }
+
+  /** Finds the shell goose started for each running tool call (direct child of goose serve). */
+  private async resolveToolPids(force: boolean): Promise<void> {
+    const goosePid = this.lease?.pid;
+    if (!goosePid || this.pidScanBusy) return;
+    const pending = this.processes.running().filter((p) => p.kind !== 'background' && !p.pid);
+    if (pending.length === 0) return;
+    if (!force && Date.now() - this.lastPidScan < 2500) return;
+    this.pidScanBusy = true;
+    this.lastPidScan = Date.now();
+    try {
+      const table = await listOsProcesses();
+      const taken = new Set(this.processes.running().map((p) => p.pid).filter((x): x is number => typeof x === 'number'));
+      for (const p of pending.sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+        const pid = findToolShell(table, goosePid, Date.parse(p.startedAt), taken);
+        if (pid) {
+          taken.add(pid);
+          this.processes.setPid(p.id, pid);
+        }
+      }
+    } finally {
+      this.pidScanBusy = false;
+    }
+  }
+
+  private applyToolTimeout(): void {
+    if (!this.gooseRoot) return;
+    applyExtensionTimeouts(path.join(this.gooseRoot, 'config', 'config.yaml'), this.uiStore.getSettings().taskRuntime.toolTimeoutSec);
   }
 
   private isProxiedProvider(provider: ModelProviderConfig): boolean {
@@ -1149,6 +1214,9 @@ class QoderBridgeRuntime {
 
   public async shutdown(): Promise<void> {
     this.terminals.killAll();
+    if (this.processPoll) clearInterval(this.processPoll);
+    this.processPoll = null;
+    this.bgRegistryInstance?.killAllRunning();
     for (const w of this.pluginUiWindows.values()) if (!w.isDestroyed()) w.destroy();
     this.pluginUiWindows.clear();
     this.automations.stop();
@@ -1341,13 +1409,17 @@ class QoderBridgeRuntime {
         if (FILE_WRITE_TOOLS.has(run.recap.toolById.get(ev.toolId) ?? '')) run.recap.files.add(ev.artifactPath);
       }
       if (ev.type === 'tool_start') {
+        this.ensureProcessPoll();
         this.processes.start(sessionId, this.resolveEffectiveCwd(this.uiStore.getSessionMeta(sessionId)?.cwd), {
           toolId: ev.tool.id,
           name: ev.tool.name,
           summary: ev.tool.summary,
           input: ev.tool.input,
         });
+      } else if (ev.type === 'tool_progress') {
+        this.processes.setLiveOutput(sessionId, ev.toolId, ev.output);
       } else if (ev.type === 'tool_end') {
+        for (const bgId of bgIdsInToolOutput(ev.output)) this.bgRegistry.adopt(bgId, sessionId);
         this.processes.end(
           sessionId,
           ev.toolId,
@@ -1568,6 +1640,7 @@ class QoderBridgeRuntime {
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
         { name: 'SKEIN_WORKSPACE', value: cwd },
         { name: 'SKEIN_CODE_INDEX_DATA_DIR', value: this.getDataDir() },
+        ...(name === 'bg-process' ? [{ name: 'SKEIN_BG_DIR', value: this.bgRegistry.dir }] : []),
         ...this.mediaMcpEnv(name),
       ],
     };
@@ -2752,9 +2825,12 @@ class QoderBridgeRuntime {
       this.attention.setBadge(Number(count) || 0);
     });
     ipcMain.handle(IPC_CHANNELS.SETTINGS_UPDATE, (_ev, patch: Record<string, unknown>) => {
-      const before = this.uiStore.getSettings().model.defaultModelId;
+      const beforeSettings = this.uiStore.getSettings();
+      const before = beforeSettings.model.defaultModelId;
+      const beforeTimeout = beforeSettings.taskRuntime.toolTimeoutSec;
       const next = this.uiStore.updateSettings(patch);
       if (next.model.defaultModelId !== before) this.syncGooseDefaultModel();
+      if (next.taskRuntime.toolTimeoutSec !== beforeTimeout) this.applyToolTimeout();
       if (patch && typeof patch === 'object' && 'desktopPet' in patch) this.syncPetFromSettings();
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return next;
@@ -3992,7 +4068,11 @@ class QoderBridgeRuntime {
     });
 
     // Safe S16-2+ placeholders (no custom agent logic)
-    ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => this.processes.list());
+    ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => {
+      this.syncBackgroundProcesses();
+      if (this.bgRegistry.hasRunning()) this.ensureProcessPoll();
+      return this.processes.list();
+    });
     ipcMain.handle(
       IPC_CHANNELS.SUBAGENTS_ACTIVITY,
       async (_ev, parentSessionId: string, subagentSessionId: string) => {
@@ -4040,6 +4120,19 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.PROCESSES_KILL, async (_ev, processId: string) => {
       const info = this.processes.get(processId);
       if (!info || info.status !== 'running') return false;
+      // S25-K: a background process or a tool shell with a known PID: kill just that tree; the
+      // turn goes on and the agent sees the command fail. Without a PID the turn is stopped.
+      if (info.kind === 'background') {
+        const ok = this.bgRegistry.kill(info.toolCallId);
+        this.syncBackgroundProcesses();
+        return ok;
+      }
+      if (!info.pid) await this.resolveToolPids(true);
+      const pid = this.processes.get(processId)?.pid;
+      if (pid && killProcessTree(pid)) {
+        this.processes.markKilled(processId, `[Process tree ${pid} killed by user]`);
+        return true;
+      }
       await this.abortSession(info.sessionId);
       this.processes.cancelSession(info.sessionId);
       return true;
@@ -4253,7 +4346,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt';
+type SessionMcpName = 'code-index' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -4292,6 +4385,13 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     description:
       'Image generation via an OpenAI-compatible /images/generations endpoint, NVIDIA NIM SDXL or a local SD WebUI / ComfyUI; files saved to <dataDir>/generated',
     readOnlyTools: [],
+  },
+  {
+    name: 'bg-process',
+    script: 'bg-process-mcp.mjs',
+    description:
+      'Background commands (dev servers, watchers, long builds) that do not block a turn or hit the tool timeout; shown in the Process manager with PID, live log and Stop',
+    readOnlyTools: ['bg_output', 'bg_list'],
   },
   {
     name: 'ppt',

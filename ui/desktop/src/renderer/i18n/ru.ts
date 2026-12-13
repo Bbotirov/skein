@@ -339,7 +339,7 @@ export const ru = {
     failedBadge: 'Ошибка',
     runningBadge: 'Выполняется',
     cancelledBadge: 'Остановлен',
-    stopConfirm: 'Остановить этот вызов? Ход агента будет отменён (session/cancel).\n\n{{command}}',
+    stopConfirm: 'Остановить эту команду? Дерево её процессов будет завершено, агент продолжит ход с ошибкой команды. Если процесс не найден, ход будет отменён (session/cancel).\n\n{{command}}',
     noOutput: 'Агент не передал вывод.',
     exitedBadge: 'Завершён',
     planTitle: 'План задач',

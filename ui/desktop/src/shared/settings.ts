@@ -327,6 +327,8 @@ export const SettingsSchema = z
         goalDrivenExecutionLimit: z.number().int().min(1).max(100).default(20),
         homeScreenGame: z.enum(['random', 'off']).default('random'),
         skillEvolutionSuggestions: z.boolean().default(true),
+        /** S25-K: goose extension timeout (seconds) instead of the fixed 300; new tasks pick it up. */
+        toolTimeoutSec: z.number().int().min(30).max(86400).default(300),
         taskMonitor: z
           .object({
             mode: z.enum(['fix', 'floating', 'off']).default('fix'),
@@ -357,6 +359,7 @@ export const SettingsSchema = z
         goalDrivenExecutionLimit: 20,
         homeScreenGame: 'random',
         skillEvolutionSuggestions: true,
+        toolTimeoutSec: 300,
         taskMonitor: { mode: 'fix', defaultVisibility: 'visible' },
         feed: defaultFeedVisibility(),
       }),

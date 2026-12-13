@@ -29,6 +29,14 @@ export const s25En = {
     noKey: 'This local server needs no API key',
     noKeyHint: 'Ollama, LM Studio and llama.cpp usually run without a key. Allowed only for localhost.',
   },
+  processes: {
+    background: 'Background command',
+  },
+  taskRuntime: {
+    toolTimeout: 'Tool timeout',
+    toolTimeoutDesc: 'How long one tool call may run before goose stops it (30–86400 s). Applies to new tasks. For dev servers and watchers the agent uses background commands (Process manager).',
+    seconds: 's',
+  },
   checkpoints: {
     noGit: 'Checkpoints need Git, and Git was not found on this computer. Install Git for Windows and restart Skein; until then file changes are not snapshotted.',
   },
@@ -68,6 +76,14 @@ export const s25Ru = {
     protocolHint: 'Как Skein обращается к этому адресу. Большинство серверов и шлюзов используют OpenAI Chat Completions.',
     noKey: 'Этому локальному серверу ключ не нужен',
     noKeyHint: 'Ollama, LM Studio и llama.cpp обычно работают без ключа. Разрешено только для localhost.',
+  },
+  processes: {
+    background: 'Фоновая команда',
+  },
+  taskRuntime: {
+    toolTimeout: 'Таймаут инструмента',
+    toolTimeoutDesc: 'Сколько может выполняться один вызов инструмента, прежде чем goose его остановит (30–86400 с). Действует для новых задач. Для dev-серверов и watcher-ов агент использует фоновые команды (Process manager).',
+    seconds: 'с',
   },
   checkpoints: {
     noGit: 'Для чекпоинтов нужен Git, а на этом компьютере он не найден. Установите Git для Windows и перезапустите Skein; до этого изменения файлов не сохраняются.',
