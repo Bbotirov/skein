@@ -7,6 +7,7 @@ import { systemFileOps } from './systemFileOps';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import { checkUiAutomation, probeMcpServer, type McpProbeTarget } from './mcpHealth';
+import { createLocalSite, listLocalSites } from './sitesHost';
 import log from '../utils/logger';
 import { applyProxySetting, resolveProxySetting, type ResolvedProxy } from '../proxy';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
@@ -4485,6 +4486,33 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.APP_RENDERER_LOG, (_ev, level: string, msg: string) => {
       console.log(`[renderer:${level}]`, msg);
     });
+
+    ipcMain.handle(
+      IPC_CHANNELS.SITES_LIST,
+      (_ev, cwd?: string, sessionId?: string) => {
+        const effectiveCwd = this.resolveEffectiveCwd(cwd);
+        const sites = listLocalSites(effectiveCwd);
+        if (sites.length > 0) {
+          const sid = sessionId || this.lastActiveSessionId || COMPOSER_SCOPE;
+          this.preview.registerVisible(
+            sid,
+            sites.map((s) => s.indexPath),
+            'user',
+          );
+        }
+        return sites;
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.SITES_CREATE,
+      (_ev, cwd: string | undefined, name: string, sessionId?: string) => {
+        const effectiveCwd = this.resolveEffectiveCwd(cwd);
+        const created = createLocalSite(effectiveCwd, String(name ?? ''));
+        const sid = sessionId || this.lastActiveSessionId || COMPOSER_SCOPE;
+        this.preview.registerVisible(sid, [created.indexPath], 'user');
+        return created;
+      },
+    );
 
     // Safe S16-2+ placeholders (no custom agent logic)
     ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => {

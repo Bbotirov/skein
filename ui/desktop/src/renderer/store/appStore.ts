@@ -45,6 +45,7 @@ export type ModalId =
   | 'manageModels'
   | 'addModel'
   | 'quickNotes'
+  | 'sites'
   | 'about';
 
 export type ExtensionsTab = 'skills' | 'connectors' | 'hooks' | 'plugins' | 'agents';

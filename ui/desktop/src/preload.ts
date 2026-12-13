@@ -669,6 +669,10 @@ const qoderAPI: QoderApi = {
     createContext: () => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_CREATE_CONTEXT),
     onChanged: (cb) => subscribeQoder<unknown>(IPC_CHANNELS.PLUGINS_CHANGED, () => cb()),
   },
+  sites: {
+    list: (cwd, sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SITES_LIST, cwd, sessionId),
+    create: (cwd, name, sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SITES_CREATE, cwd, name, sessionId),
+  },
   dnd: {
     getPathForFile: (file) => {
       try {

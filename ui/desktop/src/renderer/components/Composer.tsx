@@ -32,6 +32,7 @@ import {
   Presentation,
   Bookmark,
   Trash2,
+  Globe,
 } from 'lucide-react';
 import {
   deleteCustomSnippet,
@@ -1300,6 +1301,22 @@ export const Composer: React.FC<ComposerProps> = ({
               <span>{t('s26.snippets.menuTitle')}</span>
             </span>
             <ChevronRight size={14} />
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="composer-plus-sites"
+            onMouseEnter={() => setPlusSubmenu(null)}
+            onClick={() => {
+              setOpenMenu(null);
+              setPlusSubmenu(null);
+              setOpenModal('sites');
+            }}
+          >
+            <span className="menu-item-left">
+              <Globe size={14} />
+              <span>{t('s26.sites.menuTitle')}</span>
+            </span>
           </button>
 
           {plusSubmenu === 'history' && (

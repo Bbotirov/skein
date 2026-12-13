@@ -3139,6 +3139,35 @@ async function scenarioS26A3Budget(ctx) {
   log('Scenario s26-a3-budget PASS');
 }
 
+// ---------- S26 F2.11 E6/B4: Local Sites panel + Composer + menu entry ----------
+async function scenarioS26E6Sites(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-e6-sites: create local site via + menu, list, and open Preview');
+  await startNewMockTask(page);
+
+  await page.locator('[data-testid="composer-plus-btn"]').click();
+  await page.locator('[data-testid="composer-plus-sites"]').click();
+  const modal = page.locator('[data-testid="sites-modal"]');
+  await modal.waitFor({ state: 'visible', timeout: 5000 });
+
+  await modal.locator('[data-testid="site-create-input"]').fill('demo-s26-site');
+  await modal.locator('[data-testid="site-create-btn"]').click();
+
+  const row = modal.locator('[data-testid="site-row"][data-site-slug="demo-s26-site"]');
+  await row.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok(
+    fs.existsSync(path.join(ctx.defaultCwd, 'sites', 'demo-s26-site', 'index.html')),
+    'starter index.html exists under sites/demo-s26-site',
+  );
+
+  const shotPath = await shot(page, 'S26-13-e6-sites.png');
+  ctx.shots.push(shotPath);
+
+  await modal.locator('[data-testid="site-preview-demo-s26-site"]').click();
+  await page.locator('[data-testid="preview-panel"]').waitFor({ state: 'visible', timeout: 10000 });
+  log('Scenario s26-e6-sites PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3217,6 +3246,7 @@ const SCENARIOS = [
   { id: 's26-h8-bg-pill', run: scenarioS26H8BgPill },
   { id: 's26-e1-e2-tasks-snippets', run: scenarioS26E1E2TasksSnippets },
   { id: 's26-a3-budget', run: scenarioS26A3Budget },
+  { id: 's26-e6-sites', run: scenarioS26E6Sites },
 ];
 
 async function main() {

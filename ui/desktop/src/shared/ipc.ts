@@ -278,6 +278,8 @@ export const IPC_CHANNELS = {
   PLUGINS_CREATE_CONTEXT: 'plugins:create-context',
   PLUGINS_CHANGED: 'plugins:changed',
 
+  SITES_LIST: 'sites:list',
+  SITES_CREATE: 'sites:create',
 
   APP_GET_INFO: 'app:get-info',
   APP_OPEN_DATA_DIR: 'app:open-data-dir',
@@ -726,6 +728,11 @@ export interface PreviewApi {
   fileAction: (sessionId: string, filePath: string, action: FileActionKind) => Promise<FileActionResult>;
 }
 
+export interface SitesApi {
+  list: (cwd?: string, sessionId?: string) => Promise<import('./sites').LocalSiteDescriptor[]>;
+  create: (cwd: string | undefined, name: string, sessionId?: string) => Promise<import('./sites').LocalSiteDescriptor>;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -758,4 +765,5 @@ export interface QoderApi {
   dnd: DndApi;
   app: AppApi;
   preview: PreviewApi;
+  sites: SitesApi;
 }
