@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash, Copy, Check, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronRight, CheckCircle2, XCircle, Loader2, CircleSlash, Copy, Check, RotateCcw, Sparkles } from 'lucide-react';
 import type { ToolCallItem } from '../../../shared/chat';
+import { computeDiffHunks } from '../../../shared/diffHunks';
 import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
 import { PptArtifacts } from './PptArtifact';
@@ -35,10 +36,11 @@ export interface ToolGroupProps {
   tools: ToolCallItem[];
   turnModel?: string;
   onRetryTool?: (tool: ToolCallItem) => void;
+  onExplainDiff?: (diff: NonNullable<ToolCallItem['diff']>) => void;
   busy?: boolean;
 }
 
-export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, turnModel, onRetryTool, busy }) => {
+export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, turnModel, onRetryTool, onExplainDiff, busy }) => {
   const { t } = useTranslation();
   const hasImages = tools.some((x) => Boolean(x.images?.length));
   const compactTools = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay.compactTools);
@@ -52,6 +54,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
   const [expandedToolIds, setExpandedToolIds] = useState<Record<string, boolean>>({});
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [copiedToolId, setCopiedToolId] = useState<string | null>(null);
+  const [hunkDecisions, setHunkDecisions] = useState<Record<string, 'accepted' | 'rejected'>>({});
   const [elapsedSec, setElapsedSec] = useState(1);
 
   useEffect(() => {
@@ -174,10 +177,6 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
               Boolean(tool.diff) ||
               Boolean(tool.images?.length);
             const badgeRaw = tool.subagent?.source || tool.subagent?.model || tool.model || turnModel;
-            const beforeLines = tool.diff ? tool.diff.before.split(/\r?\n/) : [];
-            const afterLines = tool.diff ? tool.diff.after.split(/\r?\n/) : [];
-            const removedLines = tool.diff ? beforeLines.filter((l) => !afterLines.includes(l)) : [];
-            const addedLines = tool.diff ? afterLines.filter((l) => !beforeLines.includes(l)) : [];
 
             return (
               <div key={tool.id} data-testid="tool-call-row" data-status={tool.status} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -359,24 +358,132 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                         ))}
                       </div>
                     )}
-                    {tool.diff && (
-                      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 6, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                        <div style={{ color: 'var(--text-muted)', marginBottom: 2 }}>{tool.diff.filePath}</div>
-                        {removedLines.slice(0, 12).map((line, i) => (
-                          <div key={`r-${i}`} style={{ background: 'var(--danger-dim)', color: 'var(--danger-soft)', padding: '1px 6px', borderRadius: 4, whiteSpace: 'pre-wrap' }}>
-                            - {line}
+                    {tool.diff && (() => {
+                      const diff = tool.diff;
+                      const hunks = computeDiffHunks(diff.before, diff.after);
+                      return (
+                        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <span style={{ color: 'var(--text-muted)' }}>{diff.filePath}</span>
+                            {onExplainDiff && (
+                              <button
+                                type="button"
+                                data-testid="diff-explain-btn"
+                                disabled={busy}
+                                onClick={() => onExplainDiff(diff)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  padding: '2px 7px',
+                                  borderRadius: 6,
+                                  border: '1px solid var(--border-subtle)',
+                                  background: 'var(--bg-panel)',
+                                  color: 'var(--accent)',
+                                  fontSize: 10.5,
+                                  fontFamily: 'var(--font-sans)',
+                                  cursor: busy ? 'not-allowed' : 'pointer',
+                                  opacity: busy ? 0.5 : 1,
+                                }}
+                              >
+                                <Sparkles size={11} />
+                                <span>{t('s26.diff.explainBtn')}</span>
+                              </button>
+                            )}
                           </div>
-                        ))}
-                        {addedLines.slice(0, 12).map((line, i) => (
-                          <div key={`a-${i}`} style={{ background: 'var(--ok-dim)', color: 'var(--ok)', padding: '1px 6px', borderRadius: 4, whiteSpace: 'pre-wrap' }}>
-                            + {line}
-                          </div>
-                        ))}
-                        {removedLines.length === 0 && addedLines.length === 0 && (
-                          <div style={{ color: 'var(--text-faint)' }}>(no line delta)</div>
-                        )}
-                      </div>
-                    )}
+                          {hunks.length === 0 ? (
+                            <div style={{ color: 'var(--text-faint)' }}>(no line delta)</div>
+                          ) : (
+                            hunks.map((hunk) => {
+                              const key = `${tool.id}:${hunk.id}`;
+                              const decision = hunkDecisions[key];
+                              return (
+                                <div
+                                  key={key}
+                                  data-testid="diff-hunk"
+                                  data-decision={decision ?? 'pending'}
+                                  style={{
+                                    borderRadius: 6,
+                                    border:
+                                      decision === 'accepted'
+                                        ? '1px solid var(--ok)'
+                                        : decision === 'rejected'
+                                          ? '1px solid var(--danger)'
+                                          : '1px solid var(--border-subtle)',
+                                    padding: 6,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 2,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 2 }}>
+                                    <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                                      @@ -{hunk.startBefore} +{hunk.startAfter}
+                                    </span>
+                                    <div style={{ display: 'flex', gap: 4 }}>
+                                      <button
+                                        type="button"
+                                        data-testid="diff-hunk-accept"
+                                        aria-pressed={decision === 'accepted'}
+                                        onClick={() =>
+                                          setHunkDecisions((prev) => ({
+                                            ...prev,
+                                            [key]: prev[key] === 'accepted' ? 'rejected' : 'accepted',
+                                          }))
+                                        }
+                                        style={{
+                                          padding: '1px 6px',
+                                          borderRadius: 5,
+                                          border: '1px solid var(--ok)',
+                                          background: decision === 'accepted' ? 'var(--ok-dim)' : 'transparent',
+                                          color: 'var(--ok)',
+                                          fontSize: 10,
+                                          fontFamily: 'var(--font-sans)',
+                                        }}
+                                      >
+                                        {t('s26.diff.accept')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-testid="diff-hunk-reject"
+                                        aria-pressed={decision === 'rejected'}
+                                        onClick={() =>
+                                          setHunkDecisions((prev) => ({
+                                            ...prev,
+                                            [key]: 'rejected',
+                                          }))
+                                        }
+                                        style={{
+                                          padding: '1px 6px',
+                                          borderRadius: 5,
+                                          border: '1px solid var(--danger)',
+                                          background: decision === 'rejected' ? 'var(--danger-dim)' : 'transparent',
+                                          color: 'var(--danger-soft)',
+                                          fontSize: 10,
+                                          fontFamily: 'var(--font-sans)',
+                                        }}
+                                      >
+                                        {t('s26.diff.reject')}
+                                      </button>
+                                    </div>
+                                  </div>
+                                  {hunk.removed.slice(0, 10).map((line, i) => (
+                                    <div key={`r-${i}`} style={{ background: 'var(--danger-dim)', color: 'var(--danger-soft)', padding: '1px 6px', borderRadius: 4, whiteSpace: 'pre-wrap' }}>
+                                      - {line}
+                                    </div>
+                                  ))}
+                                  {hunk.added.slice(0, 10).map((line, i) => (
+                                    <div key={`a-${i}`} style={{ background: 'var(--ok-dim)', color: 'var(--ok)', padding: '1px 6px', borderRadius: 4, whiteSpace: 'pre-wrap' }}>
+                                      + {line}
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>

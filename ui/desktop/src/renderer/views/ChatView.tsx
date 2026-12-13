@@ -9,6 +9,7 @@ import { TaskHeader } from '../components/TaskHeader';
 import { RightDock } from '../components/RightDock';
 import { Composer } from '../components/Composer';
 import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
+import { StatusBar } from '../components/StatusBar';
 import { useTaskContextActions } from '../components/useTaskContextActions';
 import { ApprovalBanner } from '../components/ApprovalBanner';
 import { TodoPlanPanel } from '../components/TodoPlanPanel';
@@ -179,6 +180,7 @@ export const ChatView: React.FC = () => {
               onCompact={() => contextActions.compact()}
               onClear={() => void contextActions.clear()}
             />
+            <StatusBar task={task} />
           </div>
         </div>
 

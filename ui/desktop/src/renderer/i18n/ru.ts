@@ -1162,6 +1162,30 @@ export const ru = {
       notice:
         'OpenCode Go: вставьте ключ Console API (oc_sk_…, шифруется в Vault). Заголовок x-opencode-session добавляется автоматически на каждую задачу для путей OpenAI и Anthropic. Важно: бесплатные модели Go в сторонних клиентах могут возвращать HTTP 403, а для DeepSeek требуется Regions=Global в настройках приватности Console.',
     },
+    diagnostics: {
+      noModel: 'Нет модели',
+      ttfb: 'TTFB {{value}}',
+      tokens: '{{count}} ток.',
+      context: 'Конт. {{pct}}%',
+      toolLatency: 'Инстр. {{value}}',
+      exportBtn: 'Отладка JSON',
+      exportTitle: 'Экспорт диагностического бандла без API-ключей',
+      exportedToast: 'Очищенный отладочный бандл скопирован и скачан',
+    },
+    diff: {
+      explainBtn: 'Объяснить diff',
+      accept: 'Принять',
+      reject: 'Отклонить',
+    },
+    search: {
+      tabWeb: 'Веб',
+      extPlaceholder: 'Расш. (.ts)',
+      webPrompt: 'Введите запрос для поиска через настроенный веб-поиск.',
+      webSearching: 'Поиск в вебе...',
+      webSummary: '{{engine}} · результатов: {{count}} · {{ms}} мс',
+      webUnavailable: 'Веб-поиск не вернул результатов или не настроен провайдер.',
+      configureWebSearch: 'Открыть настройки Сеть и Веб-поиск',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',

@@ -1148,6 +1148,30 @@ export const en = {
       notice:
         'OpenCode Go: paste your Console API key (oc_sk_…, stored encrypted in Vault). Skein injects x-opencode-session per task automatically for OpenAI and Anthropic routes. Note: free Go models may return HTTP 403 in third-party clients, and DeepSeek requires Regions=Global in Console privacy.',
     },
+    diagnostics: {
+      noModel: 'No model',
+      ttfb: 'TTFB {{value}}',
+      tokens: '{{count}} tok',
+      context: 'Ctx {{pct}}%',
+      toolLatency: 'Tools {{value}}',
+      exportBtn: 'Debug bundle',
+      exportTitle: 'Export redacted diagnostics bundle (no API keys)',
+      exportedToast: 'Redacted debug bundle copied and downloaded',
+    },
+    diff: {
+      explainBtn: 'Explain diff',
+      accept: 'Accept',
+      reject: 'Reject',
+    },
+    search: {
+      tabWeb: 'Web',
+      extPlaceholder: 'Ext (.ts)',
+      webPrompt: 'Enter a query to search via configured Web Search provider.',
+      webSearching: 'Searching web...',
+      webSummary: '{{engine}} · {{count}} hits · {{ms}}ms',
+      webUnavailable: 'Web search returned no results or provider is not configured.',
+      configureWebSearch: 'Open Network & Web Search settings',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',

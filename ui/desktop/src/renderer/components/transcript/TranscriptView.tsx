@@ -113,6 +113,13 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
         pushToast(err instanceof Error ? err.message : String(err), 'error'),
       );
     };
+    const explainDiff = (diff: { filePath: string; before: string; after: string }) => {
+      if (!sessionId || turnBusy) return;
+      const prompt = `Explain the diff in "${diff.filePath}" clearly and concisely (intent, impact, edge cases).`;
+      void sendMessageToTask(sessionId, prompt).catch((err: unknown) =>
+        pushToast(err instanceof Error ? err.message : String(err), 'error'),
+      );
+    };
     const resumeStoppedTurn = () => {
       if (!sessionId || turnBusy) return;
       void sendMessageToTask(sessionId, RESUME_AFTER_STOP_PROMPT).catch((err: unknown) =>
@@ -275,6 +282,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                               tools={block.tools}
                               turnModel={msg.metrics?.modelId || modelId}
                               onRetryTool={sessionId ? retryTool : undefined}
+                              onExplainDiff={sessionId ? explainDiff : undefined}
                               busy={turnBusy}
                             />
                           );
@@ -288,6 +296,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                 tools={otherTools}
                                 turnModel={msg.metrics?.modelId || modelId}
                                 onRetryTool={sessionId ? retryTool : undefined}
+                                onExplainDiff={sessionId ? explainDiff : undefined}
                                 busy={turnBusy}
                               />
                             )}

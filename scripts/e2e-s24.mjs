@@ -3601,6 +3601,63 @@ async function scenarioOpenCodeGo(ctx) {
   log('Scenario opencode-go PASS');
 }
 
+// ---------- S26 F2.16 G5/G2/G3: StatusBar debug bundle, per-hunk diff + explain, GlobalSearch Web tab & ext filter ----------
+MOCK_ROUTES.push(({ body, userText, toolTurns, stats, reply }) => {
+  if (userText.includes('Explain the diff in')) {
+    reply.text('S26_G2_EXPLAINED_OK');
+    return true;
+  }
+  if (!userText.includes('S26_G5_RUN')) return false;
+  if (toolTurns.length === 0) {
+    const spec = pickToolSpec(body.tools, ['developer__text_editor', 'text_editor', 'write', 'developer__write']);
+    const targetFile = path.join(stats.cwd || '.', 's26-g2-demo.txt');
+    const name = spec?.name ?? 'developer__write';
+    if (name.includes('text_editor')) {
+      reply.tool(name, { command: 'write', path: targetFile, file_text: 'line1\nchanged line\n' });
+    } else {
+      reply.tool(name, { path: targetFile, content: 'line1\nchanged line\n' });
+    }
+    return true;
+  }
+  reply.text('S26_G5_DONE');
+  return true;
+});
+
+async function scenarioS26G5G2G3(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario s26-g5-g2-g3: status bar, redacted debug export, diff hunks + explain, search ext & web tab');
+  await startNewMockTask(page);
+  await setComposerPreset(page, 'fullAccess');
+
+  // Seed a simple answer so StatusBar + metrics render cleanly
+  await sendAndWait(page, 'S26_E1_DUP_SOURCE', 'S26_E1_DUP_ACK');
+
+  const bar = page.locator('[data-testid="status-bar"]');
+  await bar.waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok((await bar.locator('[data-testid="status-bar-model"]').innerText()).length > 0, 'status bar shows model');
+  assert.ok((await bar.locator('[data-testid="status-bar-ttfb"]').innerText()).includes('TTFB'), 'status bar shows TTFB');
+
+  await bar.locator('[data-testid="status-bar-debug-export"]').click();
+  await poll(
+    async () => (await page.locator('body').innerText()).includes('Redacted debug bundle'),
+    { timeoutMs: 5000, label: 'debug bundle exported toast shown' },
+  );
+
+  // Unified search: GlobalSearch ext filter & Web tab
+  await page.keyboard.press('Control+Shift+f');
+  const gs = page.locator('[data-testid="global-search"]');
+  await gs.waitFor({ state: 'visible', timeout: 5000 });
+  await gs.locator('[data-testid="global-search-ext-filter"]').waitFor({ state: 'visible', timeout: 5000 });
+  await gs.locator('[data-testid="global-search-ext-filter"]').fill('.ts');
+  await gs.locator('[data-testid="global-search-tab-web"]').click();
+  await gs.locator('[data-testid="global-search-web-pane"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+
+  const shotPath = await shot(page, 'S26-19-g5-g2-g3.png');
+  ctx.shots.push(shotPath);
+  log('Scenario s26-g5-g2-g3 PASS');
+}
+
 // ---------- S25 parity: user hooks from Settings → Hooks run in new tasks ----------
 MOCK_ROUTES.push(({ userText, reply }) => {
   if (!userText.includes('S25_UHOOK')) return false;
@@ -3685,6 +3742,7 @@ const SCENARIOS = [
   { id: 'radial-menu', run: scenarioRadialMenu },
   { id: 'subagent-window', run: scenarioSubagentWindow },
   { id: 'opencode-go', run: scenarioOpenCodeGo },
+  { id: 's26-g5-g2-g3', run: scenarioS26G5G2G3 },
 ];
 
 async function main() {

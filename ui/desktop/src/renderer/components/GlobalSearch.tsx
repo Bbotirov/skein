@@ -10,10 +10,11 @@ import {
   type TextRange,
 } from '../../shared/search';
 import type { WorkspacePreview } from '../../shared/workspaceTools';
+import type { WebSearchTestResult } from '../../shared/webSearch';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 
-type Tab = 'all' | 'messages' | 'files';
+type Tab = 'all' | 'messages' | 'files' | 'web';
 type Scope = 'task' | 'all';
 
 const EMPTY: GlobalSearchResult = { files: [], messages: [], recent: [], fileEngine: 'none', truncated: false };
@@ -98,7 +99,10 @@ export const GlobalSearch: React.FC = () => {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const [scope, setScope] = useState<Scope>('all');
+  const [extFilter, setExtFilter] = useState('');
   const [result, setResult] = useState<GlobalSearchResult>(EMPTY);
+  const [webResult, setWebResult] = useState<WebSearchTestResult | null>(null);
+  const [webLoading, setWebLoading] = useState(false);
   const [index, setIndex] = useState(0);
   const [previewHit, setPreviewHit] = useState<FileSearchHit | null>(null);
   const [loading, setLoading] = useState(false);
@@ -133,12 +137,44 @@ export const GlobalSearch: React.FC = () => {
     };
   }, [open, query, cwd, scope, activeTaskId]);
 
+  useEffect(() => {
+    if (!open || tab !== 'web') return;
+    const q = query.trim();
+    if (!q || !window.qoder?.webSearch?.test) {
+      setWebResult(null);
+      return;
+    }
+    let cancelled = false;
+    setWebLoading(true);
+    const timer = setTimeout(() => {
+      void window.qoder.webSearch
+        .test(q)
+        .then((res) => {
+          if (!cancelled) setWebResult(res);
+        })
+        .catch(() => {
+          if (!cancelled) setWebResult({ ok: false, engine: null, count: 0, ms: 0, sample: '' });
+        })
+        .finally(() => {
+          if (!cancelled) setWebLoading(false);
+        });
+    }, 240);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, tab, query]);
+
   const items = useMemo<GlobalSearchHit[]>(() => {
+    if (tab === 'web') return [];
     if (!query.trim()) return result.recent;
     const msgs = tab === 'files' ? [] : result.messages;
-    const files = tab === 'messages' ? [] : result.files;
+    const rawExt = extFilter.trim().toLowerCase();
+    const normExt = rawExt ? (rawExt.startsWith('.') ? rawExt : `.${rawExt}`) : '';
+    const filesRaw = tab === 'messages' ? [] : result.files;
+    const files = normExt ? filesRaw.filter((f) => f.path.toLowerCase().endsWith(normExt)) : filesRaw;
     return [...msgs, ...files];
-  }, [result, tab, query]);
+  }, [result, tab, query, extFilter]);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>('[data-selected="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -213,17 +249,97 @@ export const GlobalSearch: React.FC = () => {
           </div>
         </div>
         <div className="search-tabs">
-          {(['all', 'messages', 'files'] as const).map((x) => (
+          {(['all', 'messages', 'files', 'web'] as const).map((x) => (
             <button key={x} type="button" className="search-tab" data-testid={`global-search-tab-${x}`} data-active={tab === x} onClick={() => setTab(x)}>
-              {x === 'all' ? t('search.tabAll') : x === 'messages' ? `${t('search.tabMessages')} · ${result.messages.length}` : `${t('search.tabFiles')} · ${result.files.length}`}
+              {x === 'all'
+                ? t('search.tabAll')
+                : x === 'messages'
+                  ? `${t('search.tabMessages')} · ${result.messages.length}`
+                  : x === 'files'
+                    ? `${t('search.tabFiles')} · ${result.files.length}`
+                    : t('s26.search.tabWeb')}
             </button>
           ))}
-          <span className="search-status" data-testid="global-search-status" data-loading={loading}>
-            {!cwd && query && tab !== 'messages' ? t('search.noWorkspace') : result.fileEngine === 'builtin' ? t('search.engineBuiltin') : result.truncated ? t('search.truncated') : ''}
+          {tab !== 'web' && tab !== 'messages' && (
+            <input
+              type="text"
+              className="qv-input"
+              data-testid="global-search-ext-filter"
+              placeholder={t('s26.search.extPlaceholder')}
+              value={extFilter}
+              onChange={(e) => setExtFilter(e.target.value)}
+              style={{ height: 24, width: 88, fontSize: 11, marginLeft: 4 }}
+            />
+          )}
+          <span className="search-status" data-testid="global-search-status" data-loading={loading || webLoading}>
+            {tab === 'web'
+              ? webLoading
+                ? t('s26.search.webSearching')
+                : webResult?.engine ?? ''
+              : !cwd && query && tab !== 'messages'
+                ? t('search.noWorkspace')
+                : result.fileEngine === 'builtin'
+                  ? t('search.engineBuiltin')
+                  : result.truncated
+                    ? t('search.truncated')
+                    : ''}
           </span>
         </div>
         <div className="search-body">
           <div className="search-list" ref={listRef}>
+            {tab === 'web' ? (
+              <div data-testid="global-search-web-pane" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {!query.trim() ? (
+                  <div className="palette-empty">{t('s26.search.webPrompt')}</div>
+                ) : webLoading ? (
+                  <div className="palette-empty">{t('s26.search.webSearching')}</div>
+                ) : webResult?.ok ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {t('s26.search.webSummary', {
+                        engine: webResult.engine ?? 'web',
+                        count: webResult.count,
+                        ms: webResult.ms,
+                      })}
+                    </div>
+                    <pre
+                      data-testid="global-search-web-sample"
+                      style={{
+                        margin: 0,
+                        padding: 10,
+                        borderRadius: 8,
+                        background: 'var(--bg-raised)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: 12,
+                        whiteSpace: 'pre-wrap',
+                        color: 'var(--text-secondary)',
+                        maxHeight: 240,
+                        overflowY: 'auto',
+                      }}
+                    >
+                      {webResult.sample}
+                    </pre>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+                    <div className="palette-empty" style={{ padding: 0, textAlign: 'left' }}>
+                      {webResult?.sample || t('s26.search.webUnavailable')}
+                    </div>
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      onClick={() => {
+                        setOpenModal('none');
+                        navigate('settings', { settingsTab: 'network' });
+                      }}
+                    >
+                      {t('s26.search.configureWebSearch')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
             {items.length === 0 && !loading && <div className="palette-empty">{t('search.empty')}</div>}
             {items.map((hit, idx) => {
               const header = hit.kind !== lastKind ? sectionLabel(hit.kind) : null;
@@ -270,8 +386,10 @@ export const GlobalSearch: React.FC = () => {
                 </React.Fragment>
               );
             })}
+              </>
+            )}
           </div>
-          {previewHit && cwd && <FilePreview cwd={cwd} hit={previewHit} query={query.trim()} />}
+          {tab !== 'web' && previewHit && cwd && <FilePreview cwd={cwd} hit={previewHit} query={query.trim()} />}
         </div>
       </div>
     </div>
