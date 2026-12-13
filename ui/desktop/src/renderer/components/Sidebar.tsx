@@ -17,6 +17,8 @@ import { LeftRail } from './LeftRail';
 import { TaskContextMenu } from './TaskContextMenu';
 import { WorkspaceMenu } from './WorkspaceMenu';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { Select } from './ui/Select';
+import { filterTasksByWorkspace, readTaskFilter, TASK_FILTER_ALL, TASK_FILTER_NONE, writeTaskFilter } from './sidebarTaskFilter';
 
 export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
@@ -47,6 +49,11 @@ export const Sidebar: React.FC = () => {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [wsDragOver, setWsDragOver] = useState(false);
+  const [taskFilter, setTaskFilterState] = useState<string>(() => readTaskFilter());
+  const setTaskFilter = (value: string) => {
+    setTaskFilterState(value);
+    writeTaskFilter(value);
+  };
   const wsDropDepthRef = useRef(0);
 
   useEffect(() => {
@@ -62,13 +69,14 @@ export const Sidebar: React.FC = () => {
     };
   }, []);
 
+  const effectiveFilter = taskFilter === TASK_FILTER_ALL || taskFilter === TASK_FILTER_NONE || workspaces.some((w) => w.id === taskFilter) ? taskFilter : TASK_FILTER_ALL;
   const visibleTasks = useMemo(() => {
-    const active = tasks.filter((x) => !x.archived);
+    const active = filterTasksByWorkspace(tasks.filter((x) => !x.archived), effectiveFilter, workspaces);
     return [...active].sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [tasks]);
+  }, [tasks, effectiveFilter, workspaces]);
 
   const showFullSidebar =
     !leftSidebarCollapsed &&
@@ -354,13 +362,31 @@ export const Sidebar: React.FC = () => {
           </div>
 
           {/* Recent tasks */}
-          <div style={{ padding: '4px 6px 6px', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>
-            {t('nav.recentTasks')}
+          <div style={{ padding: '4px 6px 6px', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span>{t('nav.recentTasks')}</span>
+            {workspaces.length > 0 && (
+              <Select
+                variant="compact"
+                data-testid="sidebar-task-filter"
+                aria-label={t('s25.sidebar.filterLabel')}
+                value={effectiveFilter}
+                onChange={(e) => setTaskFilter(e.target.value)}
+                style={{ maxWidth: 140 }}
+              >
+                <option value={TASK_FILTER_ALL}>{t('s25.sidebar.allWorkspaces')}</option>
+                {workspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+                <option value={TASK_FILTER_NONE}>{t('s25.sidebar.noWorkspace')}</option>
+              </Select>
+            )}
           </div>
 
           {visibleTasks.length === 0 ? (
-            <div style={{ padding: '4px 6px', fontSize: 12, color: 'var(--text-faint)' }}>
-              {t('nav.noTasks')}
+            <div style={{ padding: '4px 6px', fontSize: 12, color: 'var(--text-faint)' }} data-testid="sidebar-tasks-empty">
+              {effectiveFilter === TASK_FILTER_ALL ? t('nav.noTasks') : t('s25.sidebar.noTasksHere')}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -8,7 +8,8 @@ import {
   Wifi,
   XCircle,
 } from 'lucide-react';
-import type { NetworkCheckItem } from '../../shared/ipc';
+import type { NetworkCheckItem, ProxyStatusDto } from '../../shared/ipc';
+import { validateProxyUrl } from '../../proxy';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { Toggle } from '../components/Toggle';
@@ -24,6 +25,28 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
   const [running, setRunning] = useState(false);
 
   const proxy = settings.network.proxy;
+  const [proxyStatus, setProxyStatus] = useState<ProxyStatusDto | null>(null);
+  const [restartingEngine, setRestartingEngine] = useState(false);
+  const proxyUrlError = proxy.mode === 'manual' ? validateProxyUrl(proxy.url) : null;
+
+  useEffect(() => {
+    if (!window.qoder?.settings?.proxyStatus) return undefined;
+    // the debounced settings save lands first, then the main process applies it
+    const timer = setTimeout(() => void window.qoder.settings.proxyStatus().then(setProxyStatus).catch(() => undefined), 450);
+    return () => clearTimeout(timer);
+  }, [proxy.mode, proxy.url]);
+
+  const restartEngine = async () => {
+    setRestartingEngine(true);
+    try {
+      await window.qoder.engine.restart();
+      setProxyStatus(await window.qoder.settings.proxyStatus());
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setRestartingEngine(false);
+    }
+  };
 
   const handleTest = async (): Promise<void> => {
     setRunning(true);
@@ -44,14 +67,15 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
       <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.network')}</h1>
 
       <div>
-        <div style={sectionTitleStyle}>HTTP Proxy (live Electron session)</div>
+        <div style={sectionTitleStyle}>{t('s25.proxy.title')}</div>
         <div style={cardStyle}>
           <SettingRow
             title="Proxy mode"
-            desc="Applies immediately to Electron defaultSession and outbound BYOK / MCP requests"
+            desc={t('s25.proxy.modeDesc')}
           >
             <Select
               className="qv-select"
+              data-testid="network-proxy-mode"
               value={proxy.mode}
               onChange={(e) => void update({ network: { proxy: { mode: e.target.value } } })}
             >
@@ -68,13 +92,40 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
           >
             <input
               className="qv-input"
-              style={{ width: 260 }}
+              data-testid="network-proxy-url"
+              aria-invalid={proxyUrlError ? true : undefined}
+              style={{ width: 260, ...(proxyUrlError && proxy.url ? { borderColor: 'var(--danger-soft)' } : {}) }}
               disabled={proxy.mode !== 'manual'}
               placeholder="http://127.0.0.1:7890"
               value={proxy.url}
               onChange={(e) => void update({ network: { proxy: { url: e.target.value } } })}
             />
           </SettingRow>
+        </div>
+        <div
+          data-testid="network-proxy-status"
+          data-electron={proxyStatus?.electron ?? ''}
+          data-restart={proxyStatus ? String(proxyStatus.engineRestartNeeded) : ''}
+          role="status"
+          style={{ fontSize: 12, marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', color: proxyUrlError ? 'var(--danger-soft)' : 'var(--text-muted)' }}
+        >
+          {proxyUrlError ? (
+            <span>{t('s25.proxy.invalid', { error: proxyUrlError })}</span>
+          ) : proxyStatus ? (
+            <span>
+              {t('s25.proxy.applied', {
+                target: proxyStatus.electron === 'direct' ? t('s25.proxy.direct') : proxyStatus.electron === 'system' ? t('s25.proxy.system') : proxyStatus.electron,
+              })}
+            </span>
+          ) : null}
+          {proxyStatus?.engineRestartNeeded && !proxyUrlError && (
+            <>
+              <span>{t('s25.proxy.engineRestart')}</span>
+              <button type="button" className="qv-btn" data-testid="network-proxy-restart" disabled={restartingEngine} onClick={() => void restartEngine()}>
+                {t('s25.statusPill.restart')}
+              </button>
+            </>
+          )}
         </div>
       </div>
 

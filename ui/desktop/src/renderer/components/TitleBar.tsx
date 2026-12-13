@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, Minus, PanelLeft, Square, Copy, X } from 'lucide-react';
+import { TitleBarStatusPill } from './TitleBarStatusPill';
 
 type MenuKey = 'file' | 'edit' | 'view' | 'help' | null;
 
@@ -338,6 +339,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <TitleBarStatusPill />
         {rightSlot && <div className="titlebar-interactive">{rightSlot}</div>}
         <div className="window-controls titlebar-interactive">
           <button

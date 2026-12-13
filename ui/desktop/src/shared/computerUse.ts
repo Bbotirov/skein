@@ -85,6 +85,8 @@ export interface ComputerUseRuntimeStatus {
   appshotEnabled: boolean;
   appshotShortcut: 'shiftShift' | 'ctrlCtrl' | 'altAlt';
   browserConnectorEnabled: boolean;
+  /** A "playwright" MCP server exists in the Goose config; the browser toggle switches it. */
+  browserConnectorConfigured?: boolean;
 }
 
 export interface ComputerUseBannerState {

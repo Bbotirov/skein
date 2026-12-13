@@ -1,7 +1,7 @@
 import i18n from './i18n';
 import { Toasts } from './components/ui/Toasts';
 import { ConfirmDialogHost } from './components/ui/ConfirmDialog';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useAppStore, type ModalId, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
@@ -31,7 +31,7 @@ import { WorkspaceFilesPanel } from './components/WorkspaceFilesPanel';
 import { TerminalPanel } from './components/TerminalPanel';
 import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
-import { PreviewPanel } from './components/dock/PreviewPanel';
+import { PreviewModal, PreviewPanel } from './components/dock/PreviewPanel';
 import { PreviewSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
 import { useFilesPanelKey, useWorkspaceCwd } from './hooks/useWorkspaceContext';
@@ -40,6 +40,8 @@ export const App: React.FC = () => {
   const initSettings = useSettingsStore((s) => s.init);
   const activeView = useAppStore((s) => s.activeView);
   const previewOpen = usePreviewStore((s) => s.open);
+  const previewModal = useSettingsStore((s) => s.settings.taskRuntime.defaultArtifactLocation === 'modal');
+  const settingsLoaded = useSettingsStore((s) => s.loaded);
   const history = useAppStore((s) => s.history);
   const historyIndex = useAppStore((s) => s.historyIndex);
   const navigate = useAppStore((s) => s.navigate);
@@ -65,6 +67,16 @@ export const App: React.FC = () => {
 
   useGlobalShortcuts();
   useAttentionSync();
+
+  // S25 parity: taskRuntime.taskMonitor.defaultVisibility decides whether the right dock starts open.
+  const monitorStartApplied = useRef(false);
+  useEffect(() => {
+    if (!settingsLoaded || monitorStartApplied.current) return;
+    monitorStartApplied.current = true;
+    if (useSettingsStore.getState().settings.taskRuntime.taskMonitor.defaultVisibility === 'hidden') {
+      useAppStore.getState().setRightDockOpen(false);
+    }
+  }, [settingsLoaded]);
 
   useEffect(() => {
     if (!window.qoder?.app?.isE2E) return;
@@ -1168,7 +1180,8 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell">
       <FileContextMenu />
-      {previewOpen && activeView === 'settings' && <PreviewPanel floating />}
+      {previewOpen && previewModal && <PreviewModal />}
+      {previewOpen && !previewModal && activeView === 'settings' && <PreviewPanel floating />}
       <TitleBar
         canGoBack={historyIndex > 0}
         canGoForward={historyIndex < history.length - 1}
@@ -1207,7 +1220,7 @@ export const App: React.FC = () => {
               )}
               <div className="workspace-main">{renderMainContent()}</div>
               {/* Chat shows Preview inside the right dock; other views get it as a column, never over the composer. */}
-              {previewOpen && activeView !== 'chat' && <PreviewSlot />}
+              {previewOpen && !previewModal && activeView !== 'chat' && <PreviewSlot />}
             </div>
             <TerminalPanel cwd={workspaceCwd} />
           </main>

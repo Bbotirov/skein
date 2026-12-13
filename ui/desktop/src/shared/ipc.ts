@@ -79,6 +79,7 @@ export const IPC_CHANNELS = {
   SETTINGS_RESET: 'settings:reset',
   SETTINGS_CHANGED: 'settings:changed',
   SETTINGS_NETWORK_DIAGNOSTICS: 'settings:networkDiagnostics',
+  SETTINGS_PROXY_STATUS: 'settings:proxy-status',
   SETTINGS_WORKSPACE_SCAN: 'settings:workspaceScan',
 
   WORKSPACE_PICK_FOLDER: 'workspace:pick-folder',
@@ -194,6 +195,8 @@ export const IPC_CHANNELS = {
   MCP_SET_OAUTH_TOKEN: 'mcp:set-oauth-token',
   MCP_CLEAR_OAUTH_TOKEN: 'mcp:clear-oauth-token',
   MCP_STATUS_CHANGED: 'mcp:status-changed',
+  MCP_CHECK: 'mcp:check',
+  MCP_UPDATE_SERVER: 'mcp:update-server',
 
   PET_GET_STATE: 'desktop-pet:state-get',
   PET_SET_ENABLED: 'desktop-pet:set-enabled',
@@ -346,6 +349,8 @@ export interface SettingsApi {
   reset: () => Promise<AppSettings>;
   onChanged: (cb: (settings: AppSettings) => void) => () => void;
   runNetworkDiagnostics: () => Promise<NetworkCheckItem[]>;
+  /** Applies the proxy setting now and says whether the engine still runs with the previous one. */
+  proxyStatus: () => Promise<ProxyStatusDto>;
   scanWorkspace: (workspacePath: string) => Promise<WorkspaceScanResult>;
 }
 
@@ -520,6 +525,10 @@ export interface McpApi {
   setOAuthToken: (name: string, token: string) => Promise<McpServerStatus[]>;
   clearOAuthToken: (name: string) => Promise<McpServerStatus[]>;
   onStatusChanged: (cb: (servers: McpServerStatus[]) => void) => () => void;
+  /** Runs a real MCP handshake against the server and stores the result as its health. */
+  check: (name: string) => Promise<McpServerStatus[]>;
+  /** Replaces a configured server; blank secret values keep what the vault holds. */
+  updateServer: (originalName: string, input: AddMcpServerInput) => Promise<McpServerStatus[]>;
 }
 
 export interface PetApi {
@@ -539,7 +548,8 @@ export interface PetApi {
 
 export interface ComputerUseApi {
   getStatus: () => Promise<ComputerUseRuntimeStatus>;
-  ping: () => Promise<{ ok: boolean; version: string; dpiAware: boolean }>;
+  /** Real check: MCP handshake with the computer-use server plus UI Automation availability. */
+  ping: () => Promise<{ ok: boolean; version: string; dpiAware: boolean; toolCount?: number; latencyMs?: number }>;
   listApps: (includeAll?: boolean) => Promise<ComputerAppInfo[]>;
   captureAppShot: (opts?: { allowSelf?: boolean; emitEvent?: boolean }) => Promise<AppShotPayload>;
   getBannerState: () => Promise<ComputerUseBannerState>;
@@ -583,6 +593,15 @@ export interface CheckpointsApi {
   fileDiff: (sessionId: string, path: string) => Promise<TurnFileDiff>;
   rejectFile: (sessionId: string, path: string) => Promise<{ path: string; action: 'restored' | 'removed' }>;
   rejectAll: (sessionId: string, paths: string[]) => Promise<Array<{ path: string; action: 'restored' | 'removed' }>>;
+}
+
+/** Settings → Network → Proxy as applied: Electron now, the engine at its next start. */
+export interface ProxyStatusDto {
+  mode: 'system' | 'manual' | 'off';
+  /** What the app's own requests use: 'system', 'direct' or the proxy rules. */
+  electron: string;
+  error?: string;
+  engineRestartNeeded: boolean;
 }
 
 export interface EngineStatusDto {

@@ -1,7 +1,8 @@
 import { confirmDialog } from './ui/ConfirmDialog';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu } from 'lucide-react';
+import type { TFunction } from 'i18next';
+import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu, Pencil, Stethoscope } from 'lucide-react';
 import type { McpServerStatus } from '../../shared/mcp';
 import { Toggle } from './Toggle';
 import { useAppStore } from '../store/appStore';
@@ -38,6 +39,49 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   const [srvOAuthToken, setSrvOAuthToken] = useState('');
   const [srvTrusted, setSrvTrusted] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** Name of the server the form edits; null while adding. */
+  const [editingName, setEditingName] = useState<string | null>(null);
+  const [checking, setChecking] = useState<Record<string, boolean>>({});
+
+  const resetForm = () => {
+    setSrvName('');
+    setSrvCommand('');
+    setSrvArgs('');
+    setSrvUrl('');
+    setSrvEnv('');
+    setSrvOAuthToken('');
+    setSrvTrusted(false);
+    setEditingName(null);
+  };
+
+  const startEdit = (srv: McpServerStatus) => {
+    const cfg = srv.config;
+    if (!cfg) return;
+    setEditingName(srv.name);
+    setSrvName(srv.name);
+    setSrvType(srv.type === 'sse' ? 'sse' : srv.type === 'http' ? 'http' : 'stdio');
+    setSrvCommand(cfg.command ?? '');
+    setSrvArgs((cfg.args ?? []).join(' '));
+    setSrvUrl(cfg.url ?? '');
+    setSrvEnv((cfg.env ?? []).map((e) => `${e.name}=${e.secret ? '' : e.value ?? ''}`).join('\n'));
+    setSrvOAuthToken('');
+    setSrvTrusted(srv.trusted);
+    setAddOpen(true);
+  };
+
+  const runCheck = async (name: string) => {
+    setChecking((c) => ({ ...c, [name]: true }));
+    try {
+      const next = await window.qoder.mcp.check(name);
+      setServers(next);
+      const h = next.find((x) => x.name === name)?.health;
+      if (h) pushToast(h.ok ? t('s25.mcp.checkOk', { name, ms: h.latencyMs ?? 0 }) : t('s25.mcp.checkFailed', { name, error: h.error ?? '' }), h.ok ? 'success' : 'error');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setChecking((c) => ({ ...c, [name]: false }));
+    }
+  };
 
   const isAddOpen = showAdd !== undefined ? showAdd : internalShowAdd;
   const setAddOpen = (open: boolean) => {
@@ -64,7 +108,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
 
     setBusy(true);
     try {
-      const next = await window.qoder.mcp.addServer({
+      const payload = {
         name: srvName.trim(),
         type: srvType,
         command: srvType === 'stdio' ? srvCommand.trim() : undefined,
@@ -76,17 +120,13 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
         env: srvType === 'stdio' ? parseEnvLines(srvEnv) : undefined,
         oauthToken: srvOAuthToken.trim() || undefined,
         trusted: srvTrusted,
-      });
+      };
+      const wasEditing = editingName;
+      const next = wasEditing ? await window.qoder.mcp.updateServer(wasEditing, payload) : await window.qoder.mcp.addServer(payload);
       setServers(next);
-      setSrvName('');
-      setSrvCommand('');
-      setSrvArgs('');
-      setSrvUrl('');
-      setSrvEnv('');
-      setSrvOAuthToken('');
-      setSrvTrusted(false);
+      resetForm();
       setAddOpen(false);
-      pushToast(`MCP server "${srvName.trim()}" added`, 'success');
+      pushToast(wasEditing ? t('s25.mcp.updated', { name: payload.name }) : `MCP server "${payload.name}" added`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
@@ -123,6 +163,8 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
       {isAddOpen && (
         <form
           onSubmit={(e) => void handleAddServer(e)}
+          data-testid="mcp-server-form"
+          data-mode={editingName ? 'edit' : 'add'}
           style={{
             padding: 16,
             borderRadius: 12,
@@ -133,7 +175,10 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             gap: 10,
           }}
         >
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>Connect MCP Server (Goose Extensions)</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+            {editingName ? t('s25.mcp.editTitle', { name: editingName }) : 'Connect MCP Server (Goose Extensions)'}
+          </div>
+          {editingName && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s25.mcp.editSecretsHint')}</div>}
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               className="qv-input"
@@ -216,11 +261,18 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               <span>Trust mutating tools on this server under Full access</span>
             </label>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="qv-btn" onClick={() => setAddOpen(false)}>
+              <button
+                type="button"
+                className="qv-btn"
+                onClick={() => {
+                  resetForm();
+                  setAddOpen(false);
+                }}
+              >
                 Cancel
               </button>
               <button type="submit" className="qv-btn qv-btn-primary" data-testid="mcp-add-submit" disabled={busy}>
-                {busy ? 'Connecting...' : 'Save & Connect'}
+                {busy ? 'Connecting...' : editingName ? t('s25.mcp.saveChanges') : 'Save & Connect'}
               </button>
             </div>
           </div>
@@ -277,8 +329,14 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                   <span style={{ fontSize: 13.5, fontWeight: 600 }}>{srv.name}</span>
                   <span className="qv-badge-beta">{srv.type}</span>
                   <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{srv.scope}</span>
-                  <span style={{ fontSize: 11.5, color: srv.state === 'error' ? 'var(--danger-soft)' : 'var(--text-muted)' }}>
-                    {srv.state} · {srv.tools.length} tool(s)
+                  <span
+                    data-testid={`mcp-health-${srv.name}`}
+                    data-ok={srv.health ? String(srv.health.ok) : 'unknown'}
+                    data-source={srv.health?.source ?? 'none'}
+                    title={srv.health ? t('s25.mcp.checkedAt', { time: new Date(srv.health.checkedAt).toLocaleTimeString() }) : undefined}
+                    style={{ fontSize: 11.5, color: srv.state === 'error' || srv.health?.ok === false ? 'var(--danger-soft)' : 'var(--text-muted)' }}
+                  >
+                    {healthLabel(srv, t)}
                   </span>
                 </div>
 
@@ -313,6 +371,33 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                     </button>
                   )}
 
+                  {srv.type !== 'in-process' && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 28, padding: '0 8px' }}
+                      data-testid={`mcp-check-${srv.name}`}
+                      title={t('s25.mcp.check')}
+                      aria-label={t('s25.mcp.checkAria', { name: srv.name })}
+                      disabled={checking[srv.name]}
+                      onClick={() => void runCheck(srv.name)}
+                    >
+                      <Stethoscope size={13} className={checking[srv.name] ? 'spin' : undefined} />
+                    </button>
+                  )}
+                  {srv.scope === 'global' && srv.config && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 28, padding: '0 8px' }}
+                      data-testid={`mcp-edit-${srv.name}`}
+                      title={t('s25.mcp.edit')}
+                      aria-label={t('s25.mcp.editAria', { name: srv.name })}
+                      onClick={() => startEdit(srv)}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="qv-btn"
@@ -386,6 +471,11 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 </div>
               )}
 
+              {srv.health && !srv.health.ok && srv.health.error && srv.health.error !== srv.error && (
+                <div data-testid={`mcp-health-error-${srv.name}`} style={{ fontSize: 12, color: 'var(--danger-soft)', fontFamily: 'var(--font-mono)' }}>
+                  {srv.health.error}
+                </div>
+              )}
               {srv.error && (
                 <div style={{ fontSize: 12, color: 'var(--danger-soft)', fontFamily: 'var(--font-mono)' }}>
                   {srv.error}
@@ -453,7 +543,22 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   );
 };
 
-/** `KEY=value` lines → env map; blank lines and `#` comments are skipped. */
+type TFn = TFunction;
+
+/** One honest line: a real check result when there is one, otherwise only what the config says. */
+export function healthLabel(srv: McpServerStatus, t: TFn): string {
+  const h = srv.health;
+  if (srv.state === 'disabled') return t('s25.mcp.disabled');
+  if (srv.state === 'error' && !h) return t('s25.mcp.error');
+  if (!h) return t('s25.mcp.notChecked', { count: srv.tools.length });
+  if (!h.ok) return t('s25.mcp.unhealthy');
+  const tools = h.toolCount ?? srv.tools.length;
+  return h.source === 'session'
+    ? t('s25.mcp.liveInSession', { count: tools })
+    : t('s25.mcp.healthy', { count: tools, ms: h.latencyMs ?? 0 });
+}
+
+/** `KEY=value` lines → env map; blank lines and `#` comments are skipped; on edit a blank secret (`KEY=`) keeps the stored value. */
 export function parseEnvLines(text: string): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   for (const raw of text.split(/\r?\n/)) {

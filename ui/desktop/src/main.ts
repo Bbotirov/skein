@@ -1223,6 +1223,8 @@ const createChat = async (
       const secretEnvMap = bridgeRuntime.getSecretEnvMap();
       const gooseServeEnv: Record<string, string | undefined> = {
         ...secretEnvMap,
+        ...bridgeRuntime.getProxyEnv(),
+        ...bridgeRuntime.getTelemetryEnv(),
         GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
         ...(appConfig.GOOSE_PATH_ROOT
           ? { GOOSE_DISABLE_KEYRING: process.env.GOOSE_DISABLE_KEYRING ?? '1' }
@@ -2337,7 +2339,13 @@ async function appMain() {
   });
 
   const rendererSession = session.fromPartition('persist:goose');
-  await configureProxy(session.defaultSession, rendererSession);
+  // S25 M-P1: Settings → Network → Proxy (system keeps honouring HTTPS_PROXY/HTTP_PROXY from the environment).
+  await getQoderBridgeRuntime()
+    .applyProxy()
+    .catch(async (err) => {
+      log.warn('[proxy] settings could not be applied, using the environment', err);
+      await configureProxy(session.defaultSession, rendererSession);
+    });
 
   // Ensure Windows shims are available before any MCP processes are spawned (skip in isolated runs)
   if (!appConfig.GOOSE_PATH_ROOT && process.env.QODER_E2E !== '1') {

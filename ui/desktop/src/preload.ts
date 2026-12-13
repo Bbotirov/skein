@@ -428,6 +428,7 @@ const qoderAPI: QoderApi = {
     reset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
     onChanged: (cb) => subscribeQoder<AppSettings>(IPC_CHANNELS.SETTINGS_CHANGED, cb),
     runNetworkDiagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_NETWORK_DIAGNOSTICS),
+    proxyStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_PROXY_STATUS),
     scanWorkspace: (workspacePath) =>
       ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_WORKSPACE_SCAN, workspacePath),
   },
@@ -559,6 +560,8 @@ const qoderAPI: QoderApi = {
     setOAuthToken: (name, token) => ipcRenderer.invoke(IPC_CHANNELS.MCP_SET_OAUTH_TOKEN, name, token),
     clearOAuthToken: (name) => ipcRenderer.invoke(IPC_CHANNELS.MCP_CLEAR_OAUTH_TOKEN, name),
     onStatusChanged: (cb) => subscribeQoder<McpServerStatus[]>(IPC_CHANNELS.MCP_STATUS_CHANGED, cb),
+    check: (name) => ipcRenderer.invoke(IPC_CHANNELS.MCP_CHECK, name),
+    updateServer: (originalName, input) => ipcRenderer.invoke(IPC_CHANNELS.MCP_UPDATE_SERVER, originalName, input),
   },
   pet: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.PET_GET_STATE),

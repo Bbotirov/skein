@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   ArrowUp,
+  ListPlus,
   Square,
   Target,
   ListTodo,
@@ -58,7 +59,11 @@ import {
   chipFromItem,
   composeSlashPrompt,
   filterSlashItems,
-  slashQuery,
+  arrangeSlashItems,
+  pushSlashRecent,
+  readSlashRecents,
+  removeSlashToken,
+  slashTokenAt,
   type SlashCategory,
   type SlashChip,
   type SlashItem,
@@ -84,6 +89,9 @@ export interface ComposerProps {
   /** S25: prompts waiting for the running turn (Input while running: Queue). */
   queuedCount?: number;
   onClearQueue?: () => void;
+  /** Queued prompt texts, in run order; with onRemoveQueued the counter opens a list. */
+  queuedPrompts?: string[];
+  onRemoveQueued?: (index: number) => void;
 }
 
 const composerDrafts = new Map<string, string>();
@@ -100,8 +108,12 @@ export const Composer: React.FC<ComposerProps> = ({
   draftKey,
   queuedCount = 0,
   onClearQueue,
+  queuedPrompts,
+  onRemoveQueued,
 }) => {
   const { t } = useTranslation();
+  const inputPolicy = useSettingsStore((s) => s.settings.taskRuntime.inputWhileRunning);
+  const [queueListOpen, setQueueListOpen] = useState(false);
   const [text, setText] = useState(() => (draftKey && composerDrafts.get(draftKey)) || '');
   const draftKeyRef = useRef(draftKey);
   useEffect(() => {
@@ -126,6 +138,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const [slashCategory, setSlashCategory] = useState<SlashCategory | 'all'>('all');
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
+  const [caret, setCaret] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -232,7 +245,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
   const slashCwd = activeTask?.cwd || activeWorkspace?.path;
 
-  const query = slashDismissed ? null : slashQuery(text);
+  const slashToken = slashDismissed ? null : slashTokenAt(text, caret);
+  const query = slashToken ? slashToken.query : null;
   const slashOpen = query !== null;
 
   useEffect(() => {
@@ -253,10 +267,17 @@ export const Composer: React.FC<ComposerProps> = ({
     const actions = SLASH_ACTIONS.filter((a) => (a.action === 'compact' ? Boolean(onCompact) : Boolean(onClear)));
     return buildSlashItems(slashSources.skills, slashSources.agents, actions);
   }, [slashSources, onCompact, onClear]);
-  const visibleSlashItems = useMemo(
-    () => (query === null ? [] : filterSlashItems(slashItems, query, slashCategory)),
-    [slashItems, query, slashCategory],
+  const slashDisplay = useSettingsStore((s) => s.settings.taskRuntime.slashCommandDisplay);
+  const [slashRecents, setSlashRecents] = useState<string[]>(() => readSlashRecents());
+  const effectiveSlashCategory = slashDisplay === 'flat' ? 'all' : slashCategory;
+  const arrangedSlash = useMemo(
+    () =>
+      query === null
+        ? { items: [], recentCount: 0 }
+        : arrangeSlashItems(filterSlashItems(slashItems, query, effectiveSlashCategory), slashDisplay, effectiveSlashCategory === 'all' ? slashRecents : [], query),
+    [slashItems, query, effectiveSlashCategory, slashDisplay, slashRecents],
   );
+  const visibleSlashItems = arrangedSlash.items;
 
   useEffect(() => {
     setSlashIndex(0);
@@ -289,7 +310,11 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const pickSlashItem = (item: SlashItem) => {
     if (isSlashItemDisabled(item, isStreaming)) return;
-    setText('');
+    setSlashRecents(pushSlashRecent(item.id));
+    const rest = slashToken ? removeSlashToken(text, slashToken) : { text: '', caret: 0 };
+    setText(rest.text);
+    setCaret(rest.caret);
+    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(rest.caret, rest.caret));
     setSlashCategory('all');
     if (item.action === 'compact') onCompact?.();
     else if (item.action === 'clear') onClear?.();
@@ -342,11 +367,12 @@ export const Composer: React.FC<ComposerProps> = ({
     };
   }, []);
 
+  const composerHasInput = text.trim().length > 0 || chips.length > 0 || pendingAttachments.length > 0;
+
   const handleSubmit = (fromKeyboard = false) => {
     // S25: while a turn runs, a non-empty prompt goes through Input-while-running (queue by default);
     // Enter on an empty composer never stops the turn, only the Stop button does.
-    const hasInput = text.trim().length > 0 || chips.length > 0 || pendingAttachments.length > 0;
-    if (isStreaming && !hasInput) {
+    if (isStreaming && !composerHasInput) {
       if (!fromKeyboard) onStop?.();
       return;
     }
@@ -470,7 +496,9 @@ export const Composer: React.FC<ComposerProps> = ({
           <SlashMenu
             items={visibleSlashItems}
             activeIndex={slashIndex}
-            category={slashCategory}
+            category={effectiveSlashCategory}
+            display={slashDisplay}
+            recentCount={arrangedSlash.recentCount}
             isStreaming={isStreaming}
             onCategory={setSlashCategory}
             onHover={setSlashIndex}
@@ -704,8 +732,10 @@ export const Composer: React.FC<ComposerProps> = ({
           value={text}
           onChange={(e) => {
             setText(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
             setSlashDismissed(false);
           }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
           onPaste={(e) => {
             const files = e.clipboardData?.files;
             if (files && files.length > 0) addFiles(files);
@@ -743,7 +773,13 @@ export const Composer: React.FC<ComposerProps> = ({
             }
           }}
           rows={2}
-          placeholder={mode === 'new-task' ? t('composer.placeholderAsk') : t('composer.placeholderContinue')}
+          placeholder={
+            mode === 'new-task'
+              ? t('composer.placeholderAsk')
+              : isStreaming
+                ? t(`s25.composer.placeholderWhileRunning.${inputPolicy}`)
+                : t('composer.placeholderContinue')
+          }
           style={{
             width: '100%',
             resize: 'none',
@@ -929,11 +965,25 @@ export const Composer: React.FC<ComposerProps> = ({
               )}
             </div>
 
+            {isStreaming && composerHasInput && (
+              <button
+                type="button"
+                data-testid="composer-stop"
+                aria-label={t('transcript.stop')}
+                title={t('transcript.stop')}
+                onClick={() => onStop?.()}
+                style={{ width: 30, height: 30, borderRadius: 9, border: '1px solid var(--border-strong)', color: 'var(--text-secondary)', display: 'grid', placeItems: 'center' }}
+              >
+                <Square size={11} fill="currentColor" />
+              </button>
+            )}
             <button
               type="button"
-              aria-label={isStreaming ? t('transcript.stop') : 'Send'}
+              data-testid={isStreaming && composerHasInput ? 'composer-queue-send' : undefined}
+              data-policy={isStreaming && composerHasInput ? inputPolicy : undefined}
+              aria-label={isStreaming ? (composerHasInput ? t(`s25.composer.sendWhileRunning.${inputPolicy}`) : t('transcript.stop')) : 'Send'}
               title={!isStreaming && !hasModel ? t('composer.noModel') : undefined}
-              disabled={!isStreaming && (!hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0))}
+              disabled={isStreaming ? composerHasInput && inputPolicy === 'block' : !hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0)}
               onClick={() => handleSubmit()}
               style={{
                 width: 30,
@@ -950,7 +1000,9 @@ export const Composer: React.FC<ComposerProps> = ({
                     : 'pointer',
               }}
             >
-              {isStreaming ? (
+              {isStreaming && composerHasInput ? (
+                <ListPlus size={15} strokeWidth={2.2} />
+              ) : isStreaming ? (
                 <Square size={12} fill="currentColor" />
               ) : (
                 <ArrowUp size={15} strokeWidth={2.3} />
@@ -997,8 +1049,44 @@ export const Composer: React.FC<ComposerProps> = ({
         )}
 
         {mode === 'chat' && queuedCount > 0 && (
-          <span data-testid="composer-queue" role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', marginRight: 12 }}>
-            {t('s25.composer.queued', { count: queuedCount })}
+          <span data-testid="composer-queue" role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', marginRight: 12, position: 'relative' }}>
+            {queuedPrompts && onRemoveQueued ? (
+              <button
+                type="button"
+                data-testid="composer-queue-toggle"
+                aria-expanded={queueListOpen}
+                onClick={() => setQueueListOpen((v) => !v)}
+                style={{ color: 'var(--text-secondary)', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                <ListPlus size={12} />
+                {t('s25.composer.queued', { count: queuedCount })}
+              </button>
+            ) : (
+              t('s25.composer.queued', { count: queuedCount })
+            )}
+            {queueListOpen && queuedPrompts && onRemoveQueued && (
+              <div className="menu-popup composer-queue-list" data-testid="composer-queue-list" role="list" aria-label={t('s25.composer.queueTitle')}>
+                <div className="composer-queue-title">{t('s25.composer.queueTitle')}</div>
+                {queuedPrompts.map((p, i) => (
+                  <div key={`${i}-${p.slice(0, 12)}`} className="composer-queue-item" role="listitem" data-testid="composer-queue-item">
+                    <span className="composer-queue-index">{i + 1}</span>
+                    <span className="composer-queue-text" title={p}>{p}</span>
+                    <button
+                      type="button"
+                      data-testid="composer-queue-remove"
+                      aria-label={t('s25.composer.removeQueued')}
+                      title={t('s25.composer.removeQueued')}
+                      onClick={() => {
+                        onRemoveQueued(i);
+                        if (queuedPrompts.length <= 1) setQueueListOpen(false);
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             {onClearQueue && (
               <button type="button" data-testid="composer-queue-clear" onClick={onClearQueue} style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
                 {t('s25.composer.clearQueue')}

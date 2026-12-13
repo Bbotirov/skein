@@ -27,6 +27,9 @@ const SCHEMA_ONLY = [
   'voice.live.screenContext',
   'voice.recordingNotes.limitMin',
   'git.alwaysForcePush',
+  'taskRuntime.promptSuggestions',
+  'taskRuntime.homeScreenGame',
+  'taskRuntime.skillEvolutionSuggestions',
   'remoteDevices.allowConnections',
   'mobile.remoteControl',
   'experiments.recoverableSideTasks',
@@ -41,9 +44,7 @@ const SCHEMA_ONLY = [
 /** Keys that have a control but no consumer yet; each is fixed (wired or hidden) in S25 J-P1 / parity. */
 const PENDING_UI_WITHOUT_CONSUMER = [
   'profile.avatarId',
-  'general.privacy.dataSharing',
   'general.localData.dataLocation',
-  'general.newTaskFileLocation',
   'autoMemoryEnabled',
   'autoMemoryUserScopeEnabled',
   'worktrees.fetchUpstream',
@@ -53,15 +54,8 @@ const PENDING_UI_WITHOUT_CONSUMER = [
   'security.scan.deepScanEnabled',
 ];
 
-/** taskRuntime keys of the parity matrix (UI or hide in S25 item 12). */
-const PENDING_TASK_RUNTIME = [
-  'taskRuntime.slashCommandDisplay',
-  'taskRuntime.promptSuggestions',
-  'taskRuntime.defaultArtifactLocation',
-  'taskRuntime.homeScreenGame',
-  'taskRuntime.skillEvolutionSuggestions',
-  'taskRuntime.taskMonitor.defaultVisibility',
-];
+/** S25 parity: no Skein feature behind these taskRuntime keys (prompt suggestions, home-screen game, skill evolution); kept in the schema for stored settings, never shown. */
+const PENDING_TASK_RUNTIME: string[] = [];
 
 function leaves(o: unknown, p: string[] = []): string[][] {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return [p];

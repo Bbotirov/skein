@@ -2378,3 +2378,55 @@ body:has(.terminal-panel) .help-fab {
 .jv-more { margin-left: 4px; font-size: 10.5px; border: 1px solid var(--border-subtle); border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; padding: 0 4px; }
 .jv-copy { position: absolute; top: 0; right: 0; border: 0; background: transparent; color: var(--text-faint); cursor: pointer; padding: 2px; }
 .jv-copy:hover { color: var(--text-primary); }
+
+/* S25 M-P1: queued prompts list */
+.composer-queue-list { position: absolute; bottom: calc(100% + 6px); right: 0; width: 320px; max-height: 240px; overflow: auto; padding: 6px; z-index: 40; }
+.composer-queue-title { font-size: 11px; color: var(--text-muted); padding: 2px 6px 6px; }
+.composer-queue-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 12px; color: var(--text-secondary); }
+.composer-queue-item:hover { background: var(--bg-hover); }
+.composer-queue-index { color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 14px; }
+.composer-queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-queue-item button { color: var(--text-muted); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; }
+.composer-queue-item button:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+/* S25 M-P1: titlebar status pill */
+.status-pill-wrap { position: relative; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+.status-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+.status-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.status-pill[data-state="busy"] { color: var(--text-primary); border-color: var(--border-strong); }
+.status-pill[data-state="restarting"] { color: var(--accent); }
+.status-pill[data-state="down"] { color: var(--danger-soft); border-color: var(--danger-soft); }
+.status-pill-pop { position: absolute; top: calc(100% + 6px); right: 0; width: 320px; padding: 8px; z-index: 70; }
+.status-pill-section + .status-pill-section { border-top: 1px solid var(--border-subtle); margin-top: 6px; padding-top: 8px; }
+.status-pill-heading { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; padding: 0 4px 6px; }
+.status-pill-empty, .status-pill-muted { font-size: 12px; color: var(--text-muted); padding: 2px 4px; }
+.status-pill-row { display: flex; align-items: center; gap: 4px; }
+.status-pill-task { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 12px; text-align: left; }
+.status-pill-task:hover, .status-pill-queue:hover, .status-pill-actions button:hover { background: var(--bg-hover); }
+.status-pill-task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
+.status-pill-task-state { color: var(--text-muted); font-size: 11px; }
+.status-pill-queue { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-secondary); padding: 4px 6px; border-radius: 6px; }
+.status-pill-engine { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 2px 4px; color: var(--text-primary); }
+.status-pill-error { font-size: 11px; color: var(--danger-soft); padding: 4px; word-break: break-word; }
+.status-pill-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.status-pill-actions button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border-subtle); color: var(--text-secondary); }
+.status-pill-actions button:disabled { opacity: .5; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex: none; }
+.status-dot-running, .status-dot-engine-running { background: var(--ok); }
+.status-dot-waiting, .status-dot-engine-restarting { background: var(--accent); }
+.status-dot-engine-down { background: var(--danger-soft); }
+
+/* S25 parity: Preview as a window over the app (taskRuntime.defaultArtifactLocation = modal). */
+.pv-modal-card {
+  width: min(1100px, 92vw);
+  height: 86vh;
+  padding: 0;
+  display: flex;
+  overflow: hidden;
+}
+.pv-modal-card .pv-panel {
+  width: 100%;
+  flex: 1;
+  border-left: 0;
+}

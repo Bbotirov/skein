@@ -26,12 +26,37 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
       .catch(() => undefined);
   }, [cu.enabled, cu.browser.connectorEnabled]);
 
+  const refreshStatus = async () => {
+    const status = await window.qoder.computerUse?.getStatus().catch(() => null);
+    if (status) setRuntimeStatus(status);
+  };
+
+  // The same switches as Extensions → computer-use / playwright, so the active session follows at once.
+  const setComputerUse = async (v: boolean) => {
+    try {
+      await window.qoder.mcp.setEnabled('computer-use', v);
+      await update({ computerUse: { enabled: v } });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    }
+    await refreshStatus();
+  };
+  const setBrowserConnector = async (v: boolean) => {
+    try {
+      await window.qoder.mcp.setEnabled('playwright', v);
+      await update({ computerUse: { browser: { connectorEnabled: v } } });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    }
+    await refreshStatus();
+  };
+
   const handleCheckHelper = async () => {
     try {
       const pong = await window.qoder.computerUse.ping();
       const status = await window.qoder.computerUse.getStatus();
       setRuntimeStatus(status);
-      setPingResult(t('s24i.misc.cuOnline', { version: pong.version, dpi: pong.dpiAware ? t('s24i.misc.yes') : t('s24i.misc.no') }));
+      setPingResult(t('s25.cu.online', { version: pong.version, tools: pong.toolCount ?? '?', ms: pong.latencyMs ?? 0 }));
       pushToast(t('s24i.misc.cuReady', { version: pong.version }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -74,9 +99,11 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>Google Chrome</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span>
-                    {cu.browser.connectorEnabled
-                      ? 'Browser Playwright MCP bridge enabled.'
-                      : 'Browser connector disabled.'}
+                    {runtimeStatus && !runtimeStatus.browserConnectorConfigured
+                      ? t('s25.cu.browserMissing')
+                      : (runtimeStatus?.browserConnectorEnabled ?? cu.browser.connectorEnabled)
+                        ? 'Browser Playwright MCP bridge enabled.'
+                        : 'Browser connector disabled.'}
                   </span>
                 </div>
               </div>
@@ -89,8 +116,11 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 <Info size={14} />
               </span>
               <Toggle
-                checked={cu.browser.connectorEnabled}
-                onChange={(v) => void update({ computerUse: { browser: { connectorEnabled: v } } })}
+                checked={runtimeStatus?.browserConnectorEnabled ?? cu.browser.connectorEnabled}
+                disabled={runtimeStatus ? !runtimeStatus.browserConnectorConfigured : false}
+                testId="cu-browser-toggle"
+                ariaLabel={t('s25.cu.browserToggle')}
+                onChange={(v) => void setBrowserConnector(v)}
               />
             </div>
           </div>
@@ -108,7 +138,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 Allow Qoder to inspect and operate desktop apps via PrintWindow/WGC, UI Automation, and SendInput.
               </div>
             </div>
-            <Toggle checked={cu.enabled} onChange={(v) => void update({ computerUse: { enabled: v } })} />
+            <Toggle checked={runtimeStatus?.enabled ?? cu.enabled} testId="cu-enable-toggle" ariaLabel={t('s24i.computerUseSettingsPanel.enableComputerUse')} onChange={(v) => void setComputerUse(v)} />
           </div>
 
           <div style={lastRowStyle}>
@@ -118,6 +148,8 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span>{t('s24i.computerUseSettingsPanel.windowsNativeHelper')}</span>
                   <span
+                    data-testid="cu-helper-status"
+                    data-available={runtimeStatus ? String(runtimeStatus.helperAvailable) : 'unknown'}
                     style={{
                       fontSize: 11,
                       padding: '1px 7px',
@@ -143,12 +175,12 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                     <ShieldCheck size={11} /> Deny-list &amp; Always-Confirm active
                   </span>
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div data-testid="cu-helper-detail" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
                   {pingResult || runtimeStatus?.helperPath || 'resources/computer-use/computer-use-helper.exe'}
                 </div>
               </div>
             </div>
-            <button type="button" className="qv-btn" onClick={() => void handleCheckHelper()} style={{ flexShrink: 0 }}>
+            <button type="button" className="qv-btn" data-testid="cu-check-helper" onClick={() => void handleCheckHelper()} style={{ flexShrink: 0 }}>
               Check helper
             </button>
           </div>

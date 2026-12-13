@@ -6,6 +6,9 @@ import path from 'node:path';
 import { systemFileOps } from './systemFileOps';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
+import { checkUiAutomation, probeMcpServer, type McpProbeTarget } from './mcpHealth';
+import log from '../utils/logger';
+import { applyProxySetting, resolveProxySetting, type ResolvedProxy } from '../proxy';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
 import {
@@ -20,7 +23,7 @@ import type { NoticeKind, SendChatRequest, StreamEvent, TranscriptMessage } from
 import { contextPercentFromUsage } from '../shared/chat';
 import type { AppSettings } from '../shared/settings';
 import type { ComputerUseBannerState } from '../shared/computerUse';
-import type { AddMcpServerInput, McpServerStatus } from '../shared/mcp';
+import type { AddMcpServerInput, McpEditableConfig, McpHealth, McpServerStatus } from '../shared/mcp';
 import type {
   ModelConnectRequest,
   ModelDescriptor,
@@ -309,6 +312,10 @@ class QoderBridgeRuntime {
   private trustedExtensions = new Set<string>(['developer']);
   private mcpLogs = new Map<string, string[]>();
   private mcpErrors = new Map<string, string>();
+  private mcpHealth = new Map<string, McpHealth>();
+  private proxyApplied: ResolvedProxy | null = null;
+  /** Proxy variables the running engine was started with (JSON), to tell when a restart is due. */
+  private proxyEnvAtSpawn: string | null = null;
   private askUserServer: AskUserBridgeServer;
   private sessionsWithRules = new Set<string>();
   private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
@@ -688,6 +695,41 @@ class QoderBridgeRuntime {
   }
 
   /** goose serve's extra environment: in-memory secrets plus every `env:<NAME>` vault entry (web search keys, MCP env secrets). */
+  /** Settings → Network → Proxy onto the app's Electron sessions (renderer, net requests). */
+  public async applyProxy(): Promise<ResolvedProxy> {
+    const resolved = await applyProxySetting(
+      [session.defaultSession, session.fromPartition('persist:goose')],
+      this.uiStore.getSettings().network.proxy,
+    );
+    this.proxyApplied = resolved;
+    if (resolved.error) log.warn(`[proxy] manual proxy not applied: ${resolved.error}`);
+    return resolved;
+  }
+
+  /** Settings → General → Data sharing: "off" turns goose's own usage telemetry off for the engine. */
+  public getTelemetryEnv(): Record<string, string> {
+    return this.uiStore.getSettings().general.privacy.dataSharing === 'off' ? { GOOSE_TELEMETRY_OFF: '1', GOOSE_TELEMETRY_ENABLED: 'false' } : {};
+  }
+
+  /** Proxy variables for a goose engine about to start. */
+  public getProxyEnv(): Record<string, string | undefined> {
+    const env = resolveProxySetting(this.uiStore.getSettings().network.proxy).engineEnv;
+    this.proxyEnvAtSpawn = JSON.stringify(env);
+    return env;
+  }
+
+  private proxyStatus(): import('../shared/ipc').ProxyStatusDto {
+    const setting = this.uiStore.getSettings().network.proxy;
+    const resolved = this.proxyApplied ?? resolveProxySetting(setting);
+    const wanted = JSON.stringify(resolveProxySetting(setting).engineEnv);
+    return {
+      mode: setting.mode,
+      electron: resolved.config.mode === 'direct' ? 'direct' : resolved.config.proxyRules ? resolved.config.proxyRules : 'system',
+      error: resolved.error,
+      engineRestartNeeded: this.proxyEnvAtSpawn !== null && this.proxyEnvAtSpawn !== wanted,
+    };
+  }
+
   public getSecretEnvMap(): Record<string, string> {
     const env = { ...this.uiStore.getSecretEnvMap(), ...this.vaultEnvSecrets() };
     this.spawnedEnvFingerprint = envFingerprint(env);
@@ -1948,6 +1990,9 @@ class QoderBridgeRuntime {
     if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
       return candidate;
     }
+    // Settings → General → "New task file location" is where tasks without a workspace work.
+    const chosen = this.uiStore.getSettings().general.newTaskFileLocation?.trim();
+    if (chosen && fs.existsSync(chosen) && fs.statSync(chosen).isDirectory()) return chosen;
     fs.mkdirSync(this.defaultWorkingDir, { recursive: true });
     return this.defaultWorkingDir;
   }
@@ -2098,6 +2143,7 @@ class QoderBridgeRuntime {
         prompts: [],
         hasOAuthToken: false,
         logs: [def.description, ...(this.mcpLogs.get(def.name) ?? [])],
+        health: this.mcpHealth.get(def.name) ?? (live.length > 0 ? this.sessionHealth(live.length) : undefined),
       };
     });
 
@@ -2149,6 +2195,7 @@ class QoderBridgeRuntime {
         base.state = 'connected';
       }
 
+      base.health = this.mcpHealth.get(base.name) ?? (matchedTools.length > 0 ? this.sessionHealth(matchedTools.length) : undefined);
       const extraLogs = this.mcpLogs.get(base.name) ?? [];
       if (extraLogs.length > 0) {
         base.logs = [...base.logs, ...extraLogs];
@@ -2156,6 +2203,63 @@ class QoderBridgeRuntime {
       return base;
     });
     return [...configured, ...sessionScoped];
+  }
+
+  private sessionHealth(toolCount: number): McpHealth {
+    return { ok: true, source: 'session', checkedAt: new Date().toISOString(), toolCount };
+  }
+
+  private editableMcpConfig(ext: GooseExtensionEntry['extension']): McpEditableConfig | undefined {
+    if (ext.type !== 'mcp') return undefined;
+    const server = ext.server as { command?: string; args?: string[]; env?: Array<{ name: string; value: string }>; url?: string; headers?: Array<{ name: string; value: string }> };
+    const envKeys = (ext as { envKeys?: string[] }).envKeys ?? [];
+    if (server.command !== undefined) {
+      return {
+        command: server.command,
+        args: server.args ?? [],
+        env: [
+          ...(server.env ?? []).map((e) => ({ name: e.name, value: e.value, secret: false })),
+          ...envKeys.filter((k) => isSecretEnvName(k)).map((k) => ({ name: k, secret: true })),
+        ],
+      };
+    }
+    return {
+      url: server.url,
+      headers: (server.headers ?? []).filter((h) => h.name.toLowerCase() !== 'authorization'),
+    };
+  }
+
+  private vaultOrEnv(name: string): string | undefined {
+    return this.keyVault.get(VAULT_ENV_PREFIX + name) ?? process.env[name] ?? undefined;
+  }
+
+  private async mcpProbeTarget(host: AcpHostClient, name: string): Promise<McpProbeTarget | null> {
+    const sessionDef = SESSION_MCP_SERVERS.find((d) => d.name === name);
+    if (sessionDef) {
+      const sid = this.getTargetSessionId(host);
+      const cwd = this.resolveEffectiveCwd(sid ? this.uiStore.getSessionMeta(sid)?.cwd : undefined);
+      const srv = this.buildSessionMcpServer(sessionDef.name, cwd) as { command: string; args: string[]; env: Array<{ name: string; value: string }> };
+      return { type: 'stdio', command: srv.command, args: srv.args, env: Object.fromEntries(srv.env.map((e) => [e.name, e.value])), cwd };
+    }
+    const res = await host.listConfigExtensions();
+    const entry = res.extensions.find(
+      (e) => (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name || e.configKey === name,
+    );
+    if (!entry || entry.extension.type !== 'mcp') return null;
+    const server = entry.extension.server as { command?: string; args?: string[]; env?: Array<{ name: string; value: string }>; url?: string; type?: string; headers?: Array<{ name: string; value: string }> };
+    const envKeys = (entry.extension as { envKeys?: string[] }).envKeys ?? [];
+    if (server.command !== undefined) {
+      const env: Record<string, string> = Object.fromEntries((server.env ?? []).map((e) => [e.name, e.value]));
+      for (const k of envKeys) {
+        const v = this.vaultOrEnv(k);
+        if (v) env[k] = v;
+      }
+      return { type: 'stdio', command: server.command, args: server.args ?? [], env };
+    }
+    const headers: Record<string, string> = Object.fromEntries((server.headers ?? []).map((h) => [h.name, h.value]));
+    const token = this.vaultOrEnv(`QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`) ?? this.uiStore.getInMemorySecret(`QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`);
+    if (token && !Object.keys(headers).some((h) => h.toLowerCase() === 'authorization')) headers.Authorization = `Bearer ${token}`;
+    return { type: server.type === 'sse' ? 'sse' : 'http', url: server.url ?? '', headers };
   }
 
   private mapExtensionEntryToMcpStatus(entry: GooseExtensionEntry): McpServerStatus {
@@ -2181,6 +2285,7 @@ class QoderBridgeRuntime {
         prompts: [],
         hasOAuthToken: false,
         logs: configKey ? [`configKey=${configKey}`] : [],
+        config: this.editableMcpConfig(ext),
       };
     }
 
@@ -2998,8 +3103,15 @@ class QoderBridgeRuntime {
       if (next.model.defaultModelId !== before) this.syncGooseDefaultModel();
       if (next.taskRuntime.toolTimeoutSec !== beforeTimeout) this.applyToolTimeout();
       if (patch && typeof patch === 'object' && 'desktopPet' in patch) this.syncPetFromSettings();
+      if (JSON.stringify(next.network.proxy) !== JSON.stringify(beforeSettings.network.proxy)) {
+        void this.applyProxy().catch((err) => log.warn('[proxy] apply failed', err));
+      }
       this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       return next;
+    });
+    ipcMain.handle(IPC_CHANNELS.SETTINGS_PROXY_STATUS, async () => {
+      await this.applyProxy().catch(() => undefined);
+      return this.proxyStatus();
     });
     ipcMain.handle(IPC_CHANNELS.SETTINGS_RESET, () => {
       // Added models are the user's data, not preferences: a settings reset keeps them and their keys.
@@ -3825,9 +3937,7 @@ class QoderBridgeRuntime {
       this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
       return mapped;
     });
-    ipcMain.handle(
-      IPC_CHANNELS.MCP_ADD_SERVER,
-      async (_ev, input: AddMcpServerInput): Promise<McpServerStatus[]> => {
+    const addMcpServer = async (input: AddMcpServerInput): Promise<McpServerStatus[]> => {
         const host = await this.ensureAcp();
         const serverName = input.name.trim();
         const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(serverName)}`;
@@ -3926,11 +4036,62 @@ class QoderBridgeRuntime {
           this.appendMcpLog(serverName, `Secrets kept in the vault: ${[...secretEnv.map(([k]) => k), ...(token ? [secretKey] : [])].join(', ')}`);
         }
 
+        this.mcpHealth.delete(serverName);
         const mapped = await this.buildMcpStatusList(host);
         this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
         return mapped;
-      },
-    );
+    };
+    ipcMain.handle(IPC_CHANNELS.MCP_ADD_SERVER, (_ev, input: AddMcpServerInput) => addMcpServer(input));
+    ipcMain.handle(IPC_CHANNELS.MCP_CHECK, async (_ev, name: string): Promise<McpServerStatus[]> => {
+      const host = await this.ensureAcp();
+      const target = await this.mcpProbeTarget(host, String(name));
+      if (!target) throw new Error(`${name} runs inside the engine; it has no separate server to check`);
+      const health = await probeMcpServer(target);
+      this.mcpHealth.set(String(name), health);
+      this.appendMcpLog(String(name), health.ok ? `Health check passed in ${health.latencyMs} ms (${health.toolCount ?? '?'} tools)` : `Health check failed: ${health.error}`);
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_UPDATE_SERVER, async (_ev, originalName: string, input: AddMcpServerInput): Promise<McpServerStatus[]> => {
+      const host = await this.ensureAcp();
+      const res = await host.listConfigExtensions();
+      const target = res.extensions.find(
+        (e) => (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === originalName || e.configKey === originalName,
+      );
+      if (!target || target.extension.type !== 'mcp') throw new Error(`MCP server "${originalName}" is not in the Goose config`);
+      // A secret left blank in the form keeps its stored value; the form never receives secret values.
+      const env = { ...(input.env ?? {}) };
+      for (const [k, v] of Object.entries(env)) {
+        if (isSecretEnvName(k) && !v.trim()) {
+          const kept = this.vaultOrEnv(k);
+          if (kept) env[k] = kept;
+          else delete env[k];
+        }
+      }
+      const oldToken = this.vaultOrEnv(`QODER_MCP_TOKEN_${toSafeProviderSlug(originalName)}`);
+      const next: AddMcpServerInput = {
+        ...input,
+        env: Object.keys(env).length ? env : undefined,
+        oauthToken: input.oauthToken?.trim() || oldToken || undefined,
+        trusted: input.trusted ?? (this.trustedExtensions.has(originalName) || undefined),
+      };
+      const configKey = target.configKey ?? originalName;
+      await host.removeConfigExtension(configKey);
+      const sid = this.getTargetSessionId(host);
+      if (sid) await host.removeSessionExtension(sid, configKey).catch(() => undefined);
+      const oldKeys = (target.extension as { envKeys?: string[] }).envKeys ?? [];
+      const mapped = await addMcpServer(next);
+      const stillUsed = this.gooseConfigPath ? new Set(Object.values(readExtensionEnvKeys(this.gooseConfigPath)).flat()) : null;
+      if (stillUsed) for (const k of oldKeys) if (!stillUsed.has(k) && isSecretEnvName(k)) this.keyVault.delete(VAULT_ENV_PREFIX + k);
+      if (next.name.trim() !== originalName) {
+        this.trustedExtensions.delete(originalName);
+        this.mcpErrors.delete(originalName);
+        this.mcpHealth.delete(originalName);
+      }
+      this.appendMcpLog(next.name.trim(), 'Configuration updated');
+      return mapped;
+    });
     ipcMain.handle(IPC_CHANNELS.MCP_REMOVE_SERVER, async (_ev, name: string) => {
       const host = await this.ensureAcp();
       const res = await host.listConfigExtensions();
@@ -4134,19 +4295,38 @@ class QoderBridgeRuntime {
     });
 
     // Computer Use & Pet / Companion (§4a)
-    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_STATUS, () => ({
-      enabled: true,
-      helperAvailable: true,
-      helperPath: 'builtin:computercontroller',
-      appshotEnabled: false,
-      appshotShortcut: 'shiftShift' as const,
-      browserConnectorEnabled: false,
-    }));
-    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_PING, () => ({
-      ok: true,
-      version: '1.62.0-goose',
-      dpiAware: true,
-    }));
+    // S25 M-P1: the desktop driver is the computer-use stdio MCP (PowerShell + UI Automation); status and the
+    // helper check describe that server, not a placeholder.
+    const computerUseScript = (): string => resolveResourcePath('mcp-servers', 'computer-use-mcp.mjs');
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_STATUS, async () => {
+      const host = this.acpHost;
+      const browser = host
+        ? await host
+            .listConfigExtensions()
+            .then((r) => r.extensions.find((e) => (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === 'playwright' || e.configKey === 'playwright'))
+            .catch(() => undefined)
+        : undefined;
+      return {
+        enabled: this.isSessionMcpEnabled('computer-use'),
+        helperAvailable: process.platform === 'win32' && fs.existsSync(computerUseScript()),
+        helperPath: computerUseScript(),
+        appshotEnabled: false,
+        appshotShortcut: 'shiftShift' as const,
+        browserConnectorEnabled: Boolean(browser?.enabled),
+        browserConnectorConfigured: Boolean(browser),
+      };
+    });
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_PING, async () => {
+      if (process.platform !== 'win32') throw new Error('Computer use drives Windows desktops only');
+      const host = await this.ensureAcp();
+      const target = await this.mcpProbeTarget(host, 'computer-use');
+      if (!target) throw new Error('The computer-use server is not registered');
+      const [probe, uia] = await Promise.all([probeMcpServer(target, 20_000), checkUiAutomation()]);
+      this.mcpHealth.set('computer-use', probe);
+      if (!probe.ok) throw new Error(probe.error ?? 'The computer-use server did not answer');
+      if (!uia.ok) throw new Error(`UI Automation is unavailable: ${uia.error}`);
+      return { ok: true, version: probe.serverName ? `${probe.serverName}` : 'computer-use', dpiAware: true, toolCount: probe.toolCount, latencyMs: probe.latencyMs };
+    });
     ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_LIST_APPS, () => []);
     ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, () => {
       throw new Error('AppShot is not enabled in S16-1');

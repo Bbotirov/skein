@@ -3,6 +3,7 @@ import { PREVIEW_MAX_TABS, isPreviewable, type FileActionKind, type PreviewGrant
 import i18n from '../i18n';
 import { useAppStore } from './appStore';
 import { useSessionStore } from './sessionStore';
+import { useSettingsStore } from './settingsStore';
 
 /** S20-C: one open file in the Preview panel. */
 export interface PreviewTab {
@@ -65,6 +66,11 @@ function samePath(a: string, b: string): boolean {
   return n(a) === n(b);
 }
 
+/** S25 parity: taskRuntime.defaultArtifactLocation = 'modal' shows Preview in a window over the app instead of the right dock. */
+export function previewIsModal(): boolean {
+  return useSettingsStore.getState().settings.taskRuntime.defaultArtifactLocation === 'modal';
+}
+
 export const usePreviewStore = create<PreviewState>((set, get) => ({
   tabs: [],
   activeGrantId: null,
@@ -104,7 +110,7 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
         return { tabs, activeGrantId: grant.grantId, open: true, floatingOpen: true, error: null, returnTo };
       });
       if (existing && existing.grant.grantId !== grant.grantId) void window.qoder.preview.revoke(existing.grant.grantId);
-      useAppStore.getState().setRightDockOpen(true);
+      if (!previewIsModal()) useAppStore.getState().setRightDockOpen(true);
       return true;
     } catch (err) {
       useAppStore.getState().pushToast(cleanError(err), 'error');

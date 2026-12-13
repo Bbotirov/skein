@@ -168,7 +168,7 @@ export const RightDock: React.FC = () => {
   const [skillNames, setSkillNames] = useState<string[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([]);
   const taskRuntime = useSettingsStore((s) => s.settings.taskRuntime);
-  const previewOpen = usePreviewStore((s) => s.open);
+  const previewInDock = usePreviewStore((s) => s.open) && taskRuntime.defaultArtifactLocation !== 'modal';
 
   useEffect(() => {
     if (window.qoder?.knowledge) {
@@ -200,7 +200,7 @@ export const RightDock: React.FC = () => {
   const recapShown = isSectionVisible('recap') && recap && taskMessages.length > 0;
 
   // S20-C: an open preview takes the dock (the user asked for it, so it shows even with the monitor off).
-  if (previewOpen) {
+  if (previewInDock) {
     if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
       return (
         <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>

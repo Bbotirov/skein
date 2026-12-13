@@ -173,6 +173,7 @@ interface SessionState {
   syncTaskList: () => Promise<void>;
   /** S25: drops the prompts waiting for the running turn. */
   clearQueue: (taskId: string) => void;
+  removeQueued: (taskId: string, index: number) => void;
   seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
   renameTask: (taskId: string, title: string) => void;
   /** S18-E: switch the task between "Workspace only" and "All files". */
@@ -989,6 +990,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   clearQueue: (taskId) =>
     set((s) => ({ tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, queuedPrompts: [] } : t)) })),
+
+  removeQueued: (taskId, index) =>
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, queuedPrompts: t.queuedPrompts.filter((_, i) => i !== index) } : t)),
+    })),
 
   stopTask: (taskId) => {
     useGoalStore.getState().stopLoop(taskId);

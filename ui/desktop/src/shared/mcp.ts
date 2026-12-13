@@ -54,6 +54,26 @@ export interface McpPromptInfo {
   description?: string;
 }
 
+/** A real check: an MCP handshake run on demand, or tools seen live in the active session. */
+export interface McpHealth {
+  ok: boolean;
+  source: 'probe' | 'session';
+  checkedAt: string;
+  latencyMs?: number;
+  toolCount?: number;
+  serverName?: string;
+  error?: string;
+}
+
+/** What the edit form needs; secret values never leave the main process. */
+export interface McpEditableConfig {
+  command?: string;
+  args?: string[];
+  env?: Array<{ name: string; value?: string; secret: boolean }>;
+  url?: string;
+  headers?: Array<{ name: string; value: string }>;
+}
+
 export interface McpServerStatus {
   name: string;
   type: McpTransportType;
@@ -67,4 +87,6 @@ export interface McpServerStatus {
   prompts: McpPromptInfo[];
   hasOAuthToken: boolean;
   logs: string[];
+  health?: McpHealth;
+  config?: McpEditableConfig;
 }

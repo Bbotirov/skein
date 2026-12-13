@@ -34,6 +34,7 @@ import { addFileToChat, composerAvailable, runFileAction, usePreviewStore, type 
 import { CodeBlock, MarkdownContent } from '../transcript/MarkdownContent';
 import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
 import { Select } from '../ui/Select';
+import { ModalShell } from '../ui/Modal';
 
 const ZOOM_STEP = 1.25;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -831,5 +832,16 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
         />
       )}
     </aside>
+  );
+}
+
+/** S25 parity: taskRuntime.defaultArtifactLocation = 'modal' — the same Preview in a window over the app. */
+export function PreviewModal() {
+  const { t } = useTranslation();
+  const closePanel = usePreviewStore((s) => s.closePanel);
+  return (
+    <ModalShell onClose={closePanel} label={t('preview.title')} testId="preview-modal" className="modal-card pv-modal-card">
+      <PreviewPanel />
+    </ModalShell>
   );
 }

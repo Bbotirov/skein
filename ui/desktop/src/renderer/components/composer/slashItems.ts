@@ -120,6 +120,32 @@ export function slashQuery(text: string): string | null {
   return m ? m[1] : null;
 }
 
+export interface SlashToken {
+  query: string;
+  /** Index of the "/" in the text. */
+  start: number;
+  /** Index just past the token. */
+  end: number;
+}
+
+/** The "/word" token the caret sits in: at the start or after whitespace, anywhere in the text. */
+export function slashTokenAt(text: string, caret: number): SlashToken | null {
+  const at = Math.max(0, Math.min(caret, text.length));
+  const m = /(^|\s)\/([\w.:-]*)$/.exec(text.slice(0, at));
+  if (!m) return null;
+  const rest = /^[\w.:-]*/.exec(text.slice(at))?.[0] ?? '';
+  const start = m.index + m[1].length;
+  return { query: m[2] + rest, start, end: at + rest.length };
+}
+
+/** Removes the token and joins the text around it with a single space. */
+export function removeSlashToken(text: string, token: SlashToken): { text: string; caret: number } {
+  const before = text.slice(0, token.start);
+  const after = text.slice(token.end);
+  const joined = before.endsWith(' ') && after.startsWith(' ') ? before + after.slice(1) : before + after;
+  return { text: joined, caret: before.length };
+}
+
 export function filterSlashItems(items: SlashItem[], query: string, category: SlashCategory | 'all' = 'all'): SlashItem[] {
   const q = query.trim().toLowerCase();
   const inCategory = category === 'all' ? items : items.filter((i) => i.category === category);
@@ -168,4 +194,41 @@ export function composeSlashPrompt(chips: SlashChip[], text: string): string {
   }
   const task = body || `Run ${chips.map((c) => `/${c.name}`).join(' ')} on the current ${chips.some((c) => c.category === 'agents') ? 'conversation' : 'workspace'}.`;
   return `${task}\n\n${lines.join('\n')}`;
+}
+
+export type SlashDisplay = 'recentAndCategories' | 'flat' | 'categoriesOnly';
+const SLASH_RECENTS_KEY = 'skein.slash.recents';
+const SLASH_RECENTS_MAX = 5;
+
+/** Settings → Task runtime → Slash command display: recent picks on top, one flat list, or categories only. */
+export function arrangeSlashItems(
+  items: SlashItem[],
+  display: SlashDisplay,
+  recents: string[],
+  query: string,
+): { items: SlashItem[]; recentCount: number } {
+  if (display !== 'recentAndCategories' || query.trim()) return { items, recentCount: 0 };
+  const recent = recents.map((id) => items.find((i) => i.id === id)).filter((i): i is SlashItem => Boolean(i));
+  if (recent.length === 0) return { items, recentCount: 0 };
+  const taken = new Set(recent.map((i) => i.id));
+  return { items: [...recent, ...items.filter((i) => !taken.has(i.id))], recentCount: recent.length };
+}
+
+export function readSlashRecents(): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(SLASH_RECENTS_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, SLASH_RECENTS_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function pushSlashRecent(id: string): string[] {
+  const next = [id, ...readSlashRecents().filter((x) => x !== id)].slice(0, SLASH_RECENTS_MAX);
+  try {
+    window.localStorage.setItem(SLASH_RECENTS_KEY, JSON.stringify(next));
+  } catch {
+    // storage unavailable: recents last for this window only
+  }
+  return next;
 }

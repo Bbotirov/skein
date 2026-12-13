@@ -716,6 +716,11 @@ async function main() {
 
       // Switch to fork and delete it permanently via context menu
       await mainPage.locator(`[data-testid="sidebar-task-${forkedSess.sessionId}"]`).click();
+      // Wait until the fork is the active task, so the header menu acts on it and not on the parent.
+      await poll(
+        async () => (await mainPage.locator('.main-surface').innerText()).includes('S16_2_FORK_ONLY_ACK'),
+        { timeoutMs: 15000, label: 'switch to fork session' },
+      );
       await mainPage.locator('button[aria-label="Task actions"]').click();
       await mainPage.locator('[data-testid="task-context-delete"]').click();
       // S24-J: deletion asks first (danger dialog), then waits out a 5 s Undo window.

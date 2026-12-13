@@ -2194,6 +2194,227 @@ async function scenarioUiJ1(ctx) {
   log('Scenario j-p1-ui PASS');
 }
 
+// ---------- S25 M-P1: native menus without dead channels, no "Open in New Window", global focus shortcut ----------
+async function scenarioNativeMenus(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario native-menus: every native menu item does something; dead channels and the second-window entries are gone');
+  const menu = await electronApp.evaluate(({ Menu }) => {
+    const out = [];
+    const walk = (items, trail) => {
+      for (const it of items) {
+        const label = it.label || it.role || it.type;
+        out.push({ path: [...trail, label].join(' > '), label: it.label, role: it.role ?? null, accelerator: it.accelerator ?? null, visible: it.visible });
+        if (it.submenu) walk(it.submenu.items, [...trail, label]);
+      }
+    };
+    walk(Menu.getApplicationMenu()?.items ?? [], []);
+    return out;
+  });
+  const labels = menu.map((m) => m.label);
+  for (const gone of ['New Chat', 'New Chat Window', 'Open Directory...', 'Recent Directories', 'Quick Launcher', 'Find…', 'Find Next', 'Find Previous', 'Use Selection for Find', 'Toggle Navigation', 'New Window']) {
+    assert.ok(!labels.includes(gone), `native menu has no "${gone}" (its channel had no listener or it spawned an undrivable window)`);
+  }
+  assert.ok(labels.includes('Always on Top'), 'Always on Top stays (handled in main)');
+  assert.ok(labels.includes('Focus Goose Window'), 'Focus window stays and now reaches the composer');
+  const shortcuts = await electronApp.evaluate(({ globalShortcut }) => ({ launcher: globalShortcut.isRegistered('CommandOrControl+Alt+Shift+G') }));
+  assert.equal(shortcuts.launcher, false, 'the Quick Launcher global shortcut is not registered');
+
+  // Focus window → the composer gets the caret.
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await electronApp.evaluate(({ Menu }) => {
+    const find = (items) => {
+      for (const it of items) {
+        if (it.label === 'Focus Goose Window') return it;
+        const inner = it.submenu && find(it.submenu.items);
+        if (inner) return inner;
+      }
+      return null;
+    };
+    find(Menu.getApplicationMenu().items)?.click();
+  });
+  await poll(async () => page.evaluate(() => document.activeElement?.closest?.('[data-testid="composer-drop-zone"]') != null && document.activeElement.tagName === 'TEXTAREA'), { timeoutMs: 5000, label: 'composer focused by the focus-window shortcut' });
+
+  // "Open in New Window" and Ctrl+Shift+N are gone: no IPC, no menu entry, no extra window.
+  assert.equal(await page.evaluate(() => typeof window.qoder.window.newWindow), 'undefined', 'no newWindow IPC');
+  const windowsBefore = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).length);
+  await page.keyboard.press('Control+Shift+N');
+  await sleep(600);
+  assert.equal(await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).length), windowsBefore, 'Ctrl+Shift+N opens nothing');
+  const first = page.locator('[data-testid^="sidebar-task-"][role="button"]').first();
+  if (await first.count()) {
+    await first.focus();
+    await page.keyboard.press('Shift+F10');
+    await page.locator('.menu-popup[role="menu"]').first().waitFor({ state: 'visible', timeout: 5000 });
+    assert.ok(!(await page.locator('.menu-popup').allInnerTexts()).join('\n').includes('Open in New Window'), 'task menu has no Open in New Window');
+    await page.keyboard.press('Escape');
+  }
+  log('Scenario native-menus PASS');
+}
+
+// ---------- S25 M-P1: slash menu on "/" anywhere, inserting a token ----------
+async function scenarioSlashMenu(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario slash-menu: "/" after a space opens the menu anywhere in the text; picking inserts a token and keeps the text');
+  await startNewMockTask(page);
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.fill('');
+  await ta.click();
+  await page.keyboard.type('fix the login bug /');
+  await page.locator('[data-testid="slash-menu"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.type('rev');
+  await poll(async () => (await page.locator('[data-testid="slash-item"]').allInnerTexts()).some((x) => /review/i.test(x)), { timeoutMs: 5000, label: 'filtered to review' });
+  await page.keyboard.press('Enter');
+  await page.locator('[data-testid="composer-slash-chip"]').first().waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await ta.inputValue(), 'fix the login bug ', 'the text around the token stays');
+  assert.equal(await page.locator('[data-testid="slash-menu"]').count(), 0, 'menu closed after the pick');
+  // In the middle of the text, with the caret inside the token.
+  await page.locator('[data-testid="composer-slash-chip-remove"]').first().click();
+  await ta.fill('please /pl now');
+  await ta.evaluate((el) => el.setSelectionRange(10, 10));
+  await ta.press('ArrowRight');
+  await ta.press('ArrowLeft');
+  await page.locator('[data-testid="slash-menu"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="slash-menu"]').waitFor({ state: 'detached', timeout: 3000 });
+  // A path or URL is not a command.
+  await ta.fill('see /usr/bin and https://x.dev/a');
+  await sleep(200);
+  assert.equal(await page.locator('[data-testid="slash-menu"]').count(), 0, 'no menu for paths and URLs');
+  await ta.fill('');
+  log('Scenario slash-menu PASS');
+}
+
+// ---------- S25 M-P1: titlebar pill, visible queue, MCP health/edit, computer-use helper, proxy, General, sidebar filter ----------
+MOCK_ROUTES.push(({ userText, reply }) => {
+  if (!userText.includes('S25_MP1_SLOW')) return false;
+  reply.stream(Array.from({ length: 200 }, (_, i) => `mp${i} `), 150);
+  return true;
+});
+
+async function scenarioUiM1(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario m-p1-ui: status pill, composer queue entry, MCP check/edit, computer-use helper, proxy applied, General truth, sidebar filter');
+  await widenMainWindow(electronApp);
+  const pill = page.locator('[data-testid="titlebar-status-pill"]');
+  await pill.waitFor({ state: 'visible', timeout: 10000 });
+
+  // A running turn: the pill counts it, the composer offers "Add to queue" next to Stop, the queue opens as a list.
+  await startNewMockTask(page);
+  await sendPromptFromComposer(page, 'S25_MP1_SLOW stream please');
+  await waitForText(page, 'mp2 ', 20000);
+  await poll(async () => (await pill.getAttribute('data-running')) === '1', { timeoutMs: 5000, label: 'pill counts the running task' });
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.fill('S25_MP1_QUEUED first');
+  assert.match(await ta.getAttribute('placeholder'), /queue/i, 'placeholder says what Enter does while running');
+  const queueBtn = page.locator('[data-testid="composer-queue-send"]');
+  await queueBtn.waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await queueBtn.getAttribute('data-policy'), 'queue');
+  assert.equal(await page.locator('[data-testid="composer-stop"]').count(), 1, 'Stop stays one click away');
+  await queueBtn.click();
+  await ta.fill('S25_MP1_QUEUED second');
+  await ta.press('Enter');
+  await poll(async () => (await pill.getAttribute('data-queued')) === '2', { timeoutMs: 5000, label: 'pill counts two queued' });
+  await page.locator('[data-testid="composer-queue-toggle"]').click();
+  const items = page.locator('[data-testid="composer-queue-item"]');
+  await poll(async () => (await items.count()) === 2, { timeoutMs: 3000, label: 'queue list shows both' });
+  assert.match(await items.first().innerText(), /first/);
+  await items.first().locator('[data-testid="composer-queue-remove"]').click();
+  await poll(async () => (await items.count()) === 1 && /second/.test(await items.first().innerText()), { timeoutMs: 3000, label: 'removed one' });
+  await pill.click();
+  const pop = page.locator('[data-testid="titlebar-status-pop"]');
+  await pop.waitFor({ state: 'visible', timeout: 3000 });
+  assert.ok((await pop.locator('[data-testid="status-pill-task"]').count()) >= 1, 'running task listed');
+  assert.equal(await pop.locator('[data-testid="status-pill-engine"]').getAttribute('data-supervisor'), 'running');
+  await page.evaluate(() => window.qoder.app.capturePage('S25-11-status-pill.png')).catch(() => undefined);
+  await pop.locator('[data-testid="status-pill-clear-queue"]').first().click();
+  await poll(async () => (await pill.getAttribute('data-queued')) === '0', { timeoutMs: 3000, label: 'queue cleared from the pill' });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').first().click();
+  await waitTurnIdle(page);
+  await poll(async () => (await pill.getAttribute('data-running')) === '0', { timeoutMs: 10000, label: 'pill back to idle' });
+  await pill.click();
+  await page.locator('[data-testid="status-pill-diagnostics"]').click();
+  await page.locator('[data-testid="settings-nav-agent"][data-active="true"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  // MCP: a real handshake, then edit keeps the server and a broken edit shows up as unhealthy.
+  const echo = path.join(REPO_ROOT, 'scripts', 'mock-echo-mcp.mjs');
+  await page.evaluate((script) => window.qoder.mcp.addServer({ name: 's25echo', type: 'stdio', command: 'node', args: [script] }), echo);
+  await openSettingsNav(page, 'extensionManagement');
+  await page.locator('button[aria-pressed]', { hasText: 'Connectors' }).click();
+  await page.locator('[data-testid="mcp-check-s25echo"]').waitFor({ state: 'visible', timeout: 10000 });
+  await page.locator('[data-testid="mcp-check-s25echo"]').click();
+  const echoHealth = page.locator('[data-testid="mcp-health-s25echo"]');
+  await poll(async () => (await echoHealth.getAttribute('data-source')) === 'probe' && (await echoHealth.getAttribute('data-ok')) === 'true', { timeoutMs: 30000, label: 'echo MCP healthy by handshake' });
+  assert.match(await page.locator('[data-testid="mcp-health-s25echo"]').innerText(), /healthy · \d+ tools? · \d+ ms/);
+  await page.locator('[data-testid="mcp-edit-s25echo"]').click();
+  const form = page.locator('[data-testid="mcp-server-form"][data-mode="edit"]');
+  await form.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await form.locator('[data-testid="mcp-add-name"]').inputValue(), 's25echo');
+  assert.ok((await form.locator('[data-testid="mcp-add-args"]').inputValue()).includes('mock-echo-mcp.mjs'), 'args prefilled');
+  await form.locator('[data-testid="mcp-add-env"]').fill('S25_PLAIN=yes');
+  await form.locator('[data-testid="mcp-add-submit"]').click();
+  await form.waitFor({ state: 'detached', timeout: 15000 });
+  const edited = (await page.evaluate(() => window.qoder.mcp.list())).find((s) => s.name === 's25echo');
+  assert.deepEqual(edited?.config?.env, [{ name: 'S25_PLAIN', secret: true }], 'edit saved the variable; an unknown name is kept as a vault secret and its value never reaches the renderer');
+  await page.locator('[data-testid="mcp-edit-s25echo"]').click();
+  assert.equal(await form.locator('[data-testid="mcp-add-env"]').inputValue(), 'S25_PLAIN=', 'secret value not shown in the form');
+  await form.locator('[data-testid="mcp-add-args"]').fill(path.join(TMP_ROOT, 'no-such-server.mjs'));
+  await form.locator('[data-testid="mcp-add-submit"]').click();
+  await form.waitFor({ state: 'detached', timeout: 15000 });
+  assert.deepEqual((await page.evaluate(() => window.qoder.mcp.list())).find((x) => x.name === 's25echo')?.config?.env, [{ name: 'S25_PLAIN', secret: true }], 'blank KEY= kept the stored secret');
+  await page.locator('[data-testid="mcp-check-s25echo"]').click();
+  await poll(async () => (await page.locator('[data-testid="mcp-health-s25echo"]').getAttribute('data-ok')) === 'false', { timeoutMs: 30000, label: 'broken server unhealthy' });
+  await page.locator('[data-testid="mcp-health-error-s25echo"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.evaluate(() => window.qoder.mcp.removeServer('s25echo'));
+
+  // Computer use: the helper check is a real handshake with the computer-use server plus UI Automation.
+  await openSettingsNav(page, 'computerUse');
+  assert.equal(await page.locator('[data-testid="cu-helper-status"]').getAttribute('data-available'), 'true');
+  await page.locator('[data-testid="cu-check-helper"]').click();
+  await poll(async () => /UI Automation available/.test(await page.locator('[data-testid="cu-helper-detail"]').innerText()), { timeoutMs: 40000, label: 'computer-use helper answered' });
+
+  // Network: manual proxy reaches the Electron session at once; a bad URL is not applied; Off is direct.
+  await openSettingsNav(page, 'network');
+  await page.locator('[data-testid="network-proxy-mode"]').selectOption('manual');
+  await page.locator('[data-testid="network-proxy-url"]').fill('proxy:80');
+  await poll(async () => /Not applied/.test(await page.locator('[data-testid="network-proxy-status"]').innerText()), { timeoutMs: 5000, label: 'bad URL rejected' });
+  await page.locator('[data-testid="network-proxy-url"]').fill('http://127.0.0.1:9');
+  await poll(async () => (await page.locator('[data-testid="network-proxy-status"]').getAttribute('data-electron')) === 'http://127.0.0.1:9', { timeoutMs: 8000, label: 'manual proxy applied' });
+  assert.equal(await electronApp.evaluate(({ session }) => session.defaultSession.resolveProxy('https://example.com/')), 'PROXY 127.0.0.1:9');
+  assert.equal(await page.locator('[data-testid="network-proxy-status"]').getAttribute('data-restart'), 'true', 'the engine still runs with the old proxy');
+  await page.locator('[data-testid="network-proxy-mode"]').selectOption('off');
+  await poll(async () => (await electronApp.evaluate(({ session }) => session.defaultSession.resolveProxy('https://example.com/'))) === 'DIRECT', { timeoutMs: 8000, label: 'proxy off is direct' });
+  await page.locator('[data-testid="network-proxy-mode"]').selectOption('system');
+  await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).network.proxy.mode === 'system', { timeoutMs: 5000, label: 'back to system' });
+
+  // General: data sharing and data location say what is true.
+  await openSettingsNav(page, 'general');
+  assert.equal(await page.locator('[data-testid="settings-data-sharing"]').getAttribute('data-value'), 'off');
+  const info = await page.evaluate(() => window.qoder.app.getInfo());
+  await poll(async () => (await page.locator('main, .settings-page-root, body').first().innerText()).includes(info.dataDir), { timeoutMs: 5000, label: 'real data folder shown' });
+  await backToApp(page);
+
+  // Sidebar: filter tasks by workspace; the choice survives a reload.
+  const wsDir = path.join(TMP_ROOT, 's25-ws-filter');
+  fs.mkdirSync(wsDir, { recursive: true });
+  const ws = await page.evaluate((dir) => window.qoder.workspace.add({ name: 's25-filter', path: dir, icon: 'folder', color: '#E6CE6A', indexed: false }), wsDir);
+  await page.evaluate(() => window.location.reload());
+  const filter = page.locator('[data-testid="sidebar-task-filter"]');
+  await filter.waitFor({ state: 'visible', timeout: 20000 });
+  const allCount = await page.locator('[data-testid^="sidebar-task-"][role="button"]').count();
+  assert.ok(allCount > 0, 'tasks listed under All');
+  await filter.selectOption(ws.id);
+  await page.locator('[data-testid="sidebar-tasks-empty"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.evaluate(() => window.location.reload());
+  await filter.waitFor({ state: 'visible', timeout: 20000 });
+  assert.equal(await filter.inputValue(), ws.id, 'filter kept after reload');
+  await filter.selectOption('none');
+  await poll(async () => (await page.locator('[data-testid^="sidebar-task-"][role="button"]').count()) === allCount, { timeoutMs: 5000, label: 'tasks without a workspace' });
+  await filter.selectOption('all');
+  await page.evaluate((id) => window.qoder.workspace.remove(id), ws.id).catch(() => undefined);
+  log('Scenario m-p1-ui PASS');
+}
+
 async function approveUntil(page, done, label, timeoutMs = 45000) {
   await poll(async () => {
     const allow = page.locator('[data-testid="approval-allow-once"]');
@@ -2281,6 +2502,9 @@ const SCENARIOS = [
   { id: 'j-p1-settings', run: scenarioDeadSettings },
   { id: 'j-p1-a11y', run: scenarioA11yJ1 },
   { id: 'j-p1-ui', run: scenarioUiJ1 },
+  { id: 'native-menus', run: scenarioNativeMenus },
+  { id: 'slash-menu', run: scenarioSlashMenu },
+  { id: 'm-p1-ui', run: scenarioUiM1 },
 ];
 
 async function main() {

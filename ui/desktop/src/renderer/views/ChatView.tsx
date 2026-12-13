@@ -30,6 +30,7 @@ export const ChatView: React.FC = () => {
   const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
   const stopTask = useSessionStore((s) => s.stopTask);
   const clearQueue = useSessionStore((s) => s.clearQueue);
+  const removeQueued = useSessionStore((s) => s.removeQueued);
 
   const task = tasks.find((x) => x.id === activeTaskId) ?? tasks.find((x) => !x.archived) ?? null;
   const contextActions = useTaskContextActions(task?.id);
@@ -170,6 +171,8 @@ export const ChatView: React.FC = () => {
               onStop={() => stopTask(task.id)}
               queuedCount={task.queuedPrompts.length}
               onClearQueue={() => clearQueue(task.id)}
+              queuedPrompts={task.queuedPrompts.map((q) => q.prompt)}
+              onRemoveQueued={(index) => removeQueued(task.id, index)}
               onScrollToBottom={awayFromBottom ? () => transcriptRef.current?.scrollToBottom() : undefined}
               onCompact={() => contextActions.compact()}
               onClear={() => void contextActions.clear()}

@@ -124,6 +124,15 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
 
 
   const [safeProviders, setSafeProviders] = useState<SafeProviderView[]>([]);
+  const [appInfoDataDir, setAppInfoDataDir] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (page !== 'general') return;
+    void window.qoder.app
+      ?.getInfo()
+      .then((info) => setAppInfoDataDir(info.dataDir))
+      .catch(() => undefined);
+  }, [page]);
 
   useEffect(() => {
     if (page !== 'models') return;
@@ -135,6 +144,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
 
   if (page === 'general') {
     const g = settings.general;
+    const appDataDir = appInfoDataDir;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.general.title')}</h1>
@@ -210,8 +220,8 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               desc={t('settings.general.dataSharingDesc')}
               last
             >
-              <span className="qv-btn" style={{ height: 28, color: 'var(--text-muted)' }}>
-                {t('common.off')}
+              <span data-testid="settings-data-sharing" data-value={g.privacy.dataSharing} style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 260, textAlign: 'right' }}>
+                {g.privacy.dataSharing === 'off' ? t('s25.general.sharingOff') : t('s25.general.sharingLocal')}
               </span>
             </SettingRow>
           </div>
@@ -223,7 +233,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             <SettingRow
               icon={<FolderOpen size={14} />}
               title={t('settings.general.dataLocation')}
-              desc={g.localData.dataLocation || '~/.qoder-vibe'}
+              desc={appDataDir ?? '…'}
             >
               <button type="button" className="qv-btn" onClick={() => void window.qoder.app.openDataDir()}>
                 <FolderOpen size={14} /> {t('settings.general.openFolder')}
@@ -232,11 +242,17 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             <SettingRow
               icon={<FolderOpen size={14} />}
               title={t('settings.general.newTaskFileLocation')}
-              desc={g.newTaskFileLocation || '~/Documents/Qoder-vibe'}
+              desc={g.newTaskFileLocation || t('s25.general.newTaskDefault')}
             >
+              {g.newTaskFileLocation && (
+                <button type="button" className="qv-btn" data-testid="settings-new-task-location-reset" onClick={() => void update({ general: { newTaskFileLocation: '' } })}>
+                  {t('s25.general.useDefault')}
+                </button>
+              )}
               <button
                 type="button"
                 className="qv-btn"
+                data-testid="settings-new-task-location"
                 onClick={async () => {
                   const picked = await window.qoder.workspace.pickFolder();
                   if (picked) void update({ general: { newTaskFileLocation: picked } });

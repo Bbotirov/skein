@@ -1,12 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bot, Eraser, Minimize2, Sparkles, SquareSlash } from 'lucide-react';
-import type { SlashCategory, SlashItem } from './slashItems';
+import type { SlashCategory, SlashDisplay, SlashItem } from './slashItems';
 
 type Props = {
   items: SlashItem[];
   activeIndex: number;
   category: SlashCategory | 'all';
+  /** flat: one list without tabs or headers; the first recentCount items are recent picks. */
+  display?: SlashDisplay;
+  recentCount?: number;
   isStreaming: boolean;
   onCategory: (c: SlashCategory | 'all') => void;
   onHover: (index: number) => void;
@@ -28,7 +31,7 @@ export function isSlashItemDisabled(item: SlashItem, isStreaming: boolean): bool
   return Boolean(item.action) && isStreaming;
 }
 
-export function SlashMenu({ items, activeIndex, category, isStreaming, onCategory, onHover, onPick }: Props) {
+export function SlashMenu({ items, activeIndex, category, display = 'categoriesOnly', recentCount = 0, isStreaming, onCategory, onHover, onPick }: Props) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -36,10 +39,12 @@ export function SlashMenu({ items, activeIndex, category, isStreaming, onCategor
     listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
 
-  let lastCategory: SlashCategory | null = null;
+  let lastCategory: SlashCategory | 'recent' | null = null;
+  const flat = display === 'flat';
   return (
     <div
       data-testid="slash-menu"
+      data-display={display}
       role="listbox"
       aria-label={t('slash.title')}
       className="menu-popup"
@@ -47,7 +52,7 @@ export function SlashMenu({ items, activeIndex, category, isStreaming, onCategor
       style={{ position: 'absolute', left: 10, right: 10, bottom: 'calc(100% + 6px)', maxWidth: 560, padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}
     >
       <div style={{ display: 'flex', gap: 4, padding: '2px 2px 4px', borderBottom: '1px solid var(--border-subtle)' }}>
-        {CATEGORIES.map((c) => (
+        {!flat && CATEGORIES.map((c) => (
           <button
             key={c}
             type="button"
@@ -74,15 +79,16 @@ export function SlashMenu({ items, activeIndex, category, isStreaming, onCategor
           </div>
         )}
         {items.map((item, index) => {
-          const header = item.category !== lastCategory ? item.category : null;
-          lastCategory = item.category;
+          const group = index < recentCount ? 'recent' : item.category;
+          const header = !flat && group !== lastCategory ? group : null;
+          lastCategory = group;
           const disabled = isSlashItemDisabled(item, isStreaming);
           const description = item.action ? t(`slash.action.${item.action}`) : item.description;
           return (
             <div key={item.id}>
               {header && (
                 <div style={{ fontSize: 10.5, textTransform: 'uppercase', letterSpacing: 0.4, color: 'var(--text-faint)', padding: '6px 8px 2px' }}>
-                  {t(`slash.tab.${header}`)}
+                  {header === 'recent' ? t('s25.slash.recent') : t(`slash.tab.${header}`)}
                 </div>
               )}
               <button
@@ -93,6 +99,7 @@ export function SlashMenu({ items, activeIndex, category, isStreaming, onCategor
                 data-testid="slash-item"
                 data-index={index}
                 data-category={item.category}
+                data-recent={index < recentCount ? 'true' : undefined}
                 data-name={item.name}
                 data-disabled={disabled}
                 title={disabled ? t('slash.stopFirst') : undefined}

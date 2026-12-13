@@ -108,11 +108,11 @@
       "s24i.computerUseSettingsPanel.localChromeExtensionNativeMessaging",
       "s24i.computerUseSettingsPanel.windowsNativeHelper",
       "s24i.misc.cuError",
-      "s24i.misc.cuOnline",
       "s24i.misc.cuReady",
       "s24i.misc.cuUnavailable",
-      "s24i.misc.no",
-      "s24i.misc.yes"
+      "s25.cu.browserMissing",
+      "s25.cu.browserToggle",
+      "s25.cu.online"
     ],
     "keys": [
       "computerUse.browser",
@@ -135,12 +135,33 @@
   },
   "extensionManagement": {
     "i18n": [
+      "s25.mcp.check",
+      "s25.mcp.checkAria",
+      "s25.mcp.checkFailed",
+      "s25.mcp.checkOk",
+      "s25.mcp.checkedAt",
+      "s25.mcp.disabled",
+      "s25.mcp.edit",
+      "s25.mcp.editAria",
+      "s25.mcp.editSecretsHint",
+      "s25.mcp.editTitle",
+      "s25.mcp.error",
+      "s25.mcp.healthy",
+      "s25.mcp.liveInSession",
+      "s25.mcp.notChecked",
+      "s25.mcp.saveChanges",
+      "s25.mcp.unhealthy",
+      "s25.mcp.updated",
       "settings.pages.extensionManagement"
     ],
     "keys": []
   },
   "general": {
     "i18n": [
+      "s25.general.newTaskDefault",
+      "s25.general.sharingLocal",
+      "s25.general.sharingOff",
+      "s25.general.useDefault",
       "settings.general.always",
       "settings.general.automationResult",
       "settings.general.automationResultDesc",
@@ -168,9 +189,9 @@
       "settings.general.waitingForAnswerDesc"
     ],
     "keys": [
-      "general.localData",
       "general.newTaskFileLocation",
       "general.notifications",
+      "general.privacy",
       "general.tray"
     ]
   },
@@ -266,6 +287,14 @@
   "network": {
     "i18n": [
       "s25.engine.restart",
+      "s25.proxy.applied",
+      "s25.proxy.direct",
+      "s25.proxy.engineRestart",
+      "s25.proxy.invalid",
+      "s25.proxy.modeDesc",
+      "s25.proxy.system",
+      "s25.proxy.title",
+      "s25.statusPill.restart",
       "s25.webSearch.auto",
       "s25.webSearch.duckduckgo",
       "s25.webSearch.keyDesc",
@@ -393,14 +422,29 @@
       "s24i.taskRuntimeSettingsPanel.thinkingStatus",
       "s24i.taskRuntimeSettingsPanel.threeDots",
       "s24i.taskRuntimeSettingsPanel.visualIndicatorShownWhileThe",
+      "s25.taskRuntime.artifactLocation",
+      "s25.taskRuntime.artifactLocationDesc",
+      "s25.taskRuntime.artifactModal",
+      "s25.taskRuntime.artifactRightSidebar",
+      "s25.taskRuntime.monitorDefault",
+      "s25.taskRuntime.monitorDefaultDesc",
+      "s25.taskRuntime.monitorHidden",
+      "s25.taskRuntime.monitorVisible",
+      "s25.taskRuntime.slashCategoriesOnly",
+      "s25.taskRuntime.slashDisplay",
+      "s25.taskRuntime.slashDisplayDesc",
+      "s25.taskRuntime.slashFlat",
+      "s25.taskRuntime.slashRecentAndCategories",
       "s25.taskRuntime.toolTimeout",
       "s25.taskRuntime.toolTimeoutDesc",
       "settings.pages.taskRuntime"
     ],
     "keys": [
       "taskRuntime.conversationDisplay",
+      "taskRuntime.defaultArtifactLocation",
       "taskRuntime.feed",
       "taskRuntime.inputWhileRunning",
+      "taskRuntime.slashCommandDisplay",
       "taskRuntime.taskMonitor",
       "taskRuntime.thinkingStatus",
       "taskRuntime.toolTimeoutSec"

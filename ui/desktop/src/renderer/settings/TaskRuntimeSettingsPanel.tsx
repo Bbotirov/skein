@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Send, Timer } from 'lucide-react';
+import { AppWindow, Send, SquareSlash, Timer } from 'lucide-react';
 import { DOCK_FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
@@ -81,6 +81,29 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               <option value="queue">{t('s24i.taskRuntimeSettingsPanel.queue')}</option>
               <option value="interrupt">{t('s24i.taskRuntimeSettingsPanel.interrupt')}</option>
               <option value="block">{t('s24i.taskRuntimeSettingsPanel.block')}</option>
+            </Select>
+          </SettingRow>
+          <SettingRow icon={<SquareSlash size={14} />} title={t('s25.taskRuntime.slashDisplay')} desc={t('s25.taskRuntime.slashDisplayDesc')}>
+            <Select
+              className="qv-select"
+              data-testid="taskRuntime-slashDisplay"
+              value={tr.slashCommandDisplay}
+              onChange={(e) => void update({ taskRuntime: { slashCommandDisplay: e.target.value } })}
+            >
+              <option value="recentAndCategories">{t('s25.taskRuntime.slashRecentAndCategories')}</option>
+              <option value="flat">{t('s25.taskRuntime.slashFlat')}</option>
+              <option value="categoriesOnly">{t('s25.taskRuntime.slashCategoriesOnly')}</option>
+            </Select>
+          </SettingRow>
+          <SettingRow icon={<AppWindow size={14} />} title={t('s25.taskRuntime.artifactLocation')} desc={t('s25.taskRuntime.artifactLocationDesc')}>
+            <Select
+              className="qv-select"
+              data-testid="taskRuntime-artifactLocation"
+              value={tr.defaultArtifactLocation === 'modal' ? 'modal' : 'rightSidebar'}
+              onChange={(e) => void update({ taskRuntime: { defaultArtifactLocation: e.target.value } })}
+            >
+              <option value="rightSidebar">{t('s25.taskRuntime.artifactRightSidebar')}</option>
+              <option value="modal">{t('s25.taskRuntime.artifactModal')}</option>
             </Select>
           </SettingRow>
           <SettingRow icon={<Timer size={14} />} title={t('s25.taskRuntime.toolTimeout')} desc={t('s25.taskRuntime.toolTimeoutDesc')} last>
@@ -174,6 +197,17 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
               <option value="fix">{t('s24i.taskRuntimeSettingsPanel.fixDockedRight')}</option>
               <option value="floating">{t('s24i.taskRuntimeSettingsPanel.floatingPanel')}</option>
               <option value="off">{t('s24i.taskRuntimeSettingsPanel.off')}</option>
+            </Select>
+          </SettingRow>
+          <SettingRow title={t('s25.taskRuntime.monitorDefault')} desc={t('s25.taskRuntime.monitorDefaultDesc')}>
+            <Select
+              className="qv-select"
+              data-testid="taskRuntime-monitorDefault"
+              value={tr.taskMonitor.defaultVisibility}
+              onChange={(e) => void update({ taskRuntime: { taskMonitor: { defaultVisibility: e.target.value } } })}
+            >
+              <option value="visible">{t('s25.taskRuntime.monitorVisible')}</option>
+              <option value="hidden">{t('s25.taskRuntime.monitorHidden')}</option>
             </Select>
           </SettingRow>
 
