@@ -373,3 +373,24 @@
 | Лента чата | Артефакт `BrowserScreenshotArtifact` (`FileCard`) | Открывает скриншот браузера в `Preview` / меню файла | `e2e-s21` (`screenshot-evidence`) |
 | `Settings → Built-in browser` | 3 тумблера (`allow-agent`, `links`, `allow-downloads`) + `Clear data` | Персистентные настройки, 403 на HTTP-мосту при OFF, подтверждение очистки партиции | `e2e-s21` (`settings-off`), `s25SettingsSearch.test.ts` |
 
+## S23 — Chrome Browser Connector + Browser Companion (2026-12-14)
+
+| Экран | Элемент | Действие | Проверка |
+|---|---|---|---|
+| `Settings → Computer use` | `connector-enabled-toggle` | Старт/стоп loopback-моста (`127.0.0.1`), сохраняется в настройках | `e2e-s23` (settings: running true → false) |
+| `Settings → Computer use` | `connector-install-host` / `connector-remove-host` | Запись/удаление native messaging host в HKCU (Chrome + Edge), манифест и `.cmd` в `<dataDir>/browser-connector/hosts` | `e2e-s23` (HKCU round-trip), `nativeHost.test.ts` |
+| `Settings → Computer use` | `connector-open-chrome` / `connector-open-edge` | Открывает `chrome://extensions` / `edge://extensions` через `cmd start` | `e2e-s23` (кнопки в DOM, IPC) |
+| `Settings → Computer use` | `connector-copy-path` | Копирует папку `resources/browser-companion/dist` для Load unpacked | `e2e-s23` (кнопка активна) |
+| `Settings → Computer use` | `connector-generate-code` | Одноразовый 6-значный код на 5 минут | `e2e-s23`, `browserConnectorServer.test.ts` |
+| `Settings → Computer use` | `connector-revoke` | Диалог подтверждения → отзыв токена, разрыв WS, очистка кода | `e2e-s23` (confirm-ok), `browserConnectorServer.test.ts` |
+| `Settings → Computer use` | `connector-switch-*` | Переключение активного браузера при нескольких подключениях | `browserConnectorServer.test.ts` (2 инстанса) |
+| `Settings → Computer use` | `connector-remove-site-*`, `connector-clear-log` | Удаление origin из allowlist, очистка Action Log | `browserConnectorServer.test.ts` |
+| Side panel | `send` / `composer` / model select | Чат через мост Skein со стримингом, выбор модели, RU/EN | `e2e-s23` (mock bridge, 12 проверок) |
+| Side panel | `use-page`, `ask-selection`, `open-tabs` | Контекст текущей вкладки, выделение, список вкладок | `e2e-s23` |
+| Side panel | `source-chip` | Открывает URL источника в новой вкладке | `e2e-s23` (`S23-05`) |
+| Side panel | `stop`, `new-chat`, `clear-history` | Остановка стрима и очереди действий, новый чат, очистка локальной истории | `e2e-s23` (`S23-10`) |
+| Side panel | `confirm-allow` / `confirm-cancel` | Подтверждение опасных действий (submit, оплата, пароль, чувствительная навигация) | `e2e-s23`, `browserConnectorServer.test.ts` (deny/allow) |
+| Side panel | `permission-allow` / `permission-always` / `permission-readonly` / `permission-deny` | Разрешение сайта: раз / всегда / только чтение / запрет | `e2e-s23`, `browserConnectorServer.test.ts` |
+| Side panel | `open-log`, `open-settings`, `pair-submit`, `disconnect` | Action Log, настройки/сопряжение, отключение токена | `e2e-s23` |
+| Content script | `page/context`, `page/snapshot`, `page/inspect`, `page/click`, `page/type`, `page/select`, `page/scroll` | Чтение и действия на локальной тестовой странице; refs; пароли не возвращаются | `e2e-s23` (`runContentScript`) |
+

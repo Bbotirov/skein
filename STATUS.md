@@ -1,8 +1,15 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-14  
-Текущий этап: **S21.1 закрыта (перевёрстка хрома встроенного браузера 1:1 по Qoder, пустое состояние `New tab` + персист, карточки инструментов в `NewTaskView` с `Open built-in browser` `Ctrl T`, токены `--br-*` для 4 тем × light/dark, RU/EN, `test:s21-e2e` / `s16-3-3` / `s24`, NSIS/portable + `smoke-installed`). Подробности в [docs/S21.1-REPORT.md](./docs/S21.1-REPORT.md). Дальше: S22 ([docs/S22-HANDOFF.md](./docs/S22-HANDOFF.md))**
+Текущий этап: **S23 закрыта: Chrome Browser Connector (MV3-расширение `skein-browser-connector`, native messaging host, loopback-мост с pairing/Origin/revoke, MCP `browser-connector` + скилл `skein-browser-connector`, Settings → Computer use) и Browser Companion (side panel с чатом на моделях Skein, контекст вкладки/выделения, веб-поиск с источниками, действия с разрешениями сайтов и подтверждениями, Action Log, RU/EN). Подробности — [docs/S23-REPORT.md](./docs/S23-REPORT.md).**
 Автор: `Bbotirov`
+
+## S23 — Chrome Browser Connector + Browser Companion (2026-12-14)
+
+- **A. Chrome Browser Connector**: собственное MV3-расширение `Skein Browser Connector` (`resources/browser-companion/extension` → `dist`, стабильный ID через `key`), native messaging host `com.skein.connector` (`resources/native-messaging-host/host.mjs`, чтение `clients/*.json`, проверка pid, watch/poll), установка/снятие в `HKCU` для Chrome и Edge из `Settings → Computer use`, loopback HTTP+WS мост в main (`/app/info`, `/pair`, `/extension/v2` с проверкой Origin, relayToken, rate-limit, heartbeat, `connector/ready`/`connector/revoked`). MCP-сервер `browser-connector` (`connector_list_tabs/read_tab/snapshot/screenshot/navigate/click/type/select/scroll/back/forward/reload/switch_tab/close_tab/web_search`) и стартовый скилл `skein-browser-connector`.
+- **B. Browser Companion**: side panel в Chrome/Edge — чат на моделях Skein через обычный сеанс Goose (стриминг, Stop, New chat, выбор модели, RU/EN, тема следует браузеру), контекст вкладки/выделения и список вкладок, Sources, локальная история, статус соединения и Disconnect. Действия на странице — только после разрешения сайта (Allow once / Always / Read only / Deny) и подтверждения опасных действий; `chrome://`, `edge://`, `file://`, Web Store, пароли и автозаполнение заблокированы/не читаются. Action Log до 200 записей.
+- **C. Веб-поиск**: `web-search-core.mjs` (DuckDuckGo keyless, Brave/Tavily из vault) используется и MCP `web-search`, и мостом Companion (`web-search-once.mjs`); источники показываются чипами и открываются вкладкой.
+- **D. Тесты/артефакты**: unit `browserConnector.test.ts`, `nativeHost.test.ts`, `browserConnectorServer.test.ts`; E2E `scripts/e2e-s23.mjs` (side panel mock, реальный `content.js` на локальной тестовой странице, Settings + HKCU round-trip); скриншоты `docs/shots/S23-01..12*.png`; сборка `pnpm run build`, `node scripts/package-skein.mjs`, `node scripts/smoke-installed.mjs`.
 
 ## Завершено в S16-1
 
