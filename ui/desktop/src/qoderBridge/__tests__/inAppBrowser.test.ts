@@ -3,8 +3,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InAppBrowserBridgeServer } from '../inAppBrowserServer';
-import type { InAppBrowserHost } from '../inAppBrowserHost';
+import { InAppBrowserHost } from '../inAppBrowserHost';
+import { BROWSER_BLANK_URL } from '../../shared/inAppBrowser';
 import { callBrowserBridge } from '../../../resources/mcp-servers/browser/browser-core.mjs';
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false },
+  dialog: { showMessageBox: vi.fn() },
+  nativeImage: { createFromBuffer: vi.fn() },
+  shell: { openExternal: vi.fn() },
+  WebContentsView: vi.fn(),
+  session: {
+    fromPartition: vi.fn(() => ({
+      on: vi.fn(),
+      removeListener: vi.fn(),
+      clearStorageData: vi.fn(async () => undefined),
+      clearCache: vi.fn(async () => undefined),
+    })),
+  },
+}));
 
 const tempDirs: string[] = [];
 const servers: InAppBrowserBridgeServer[] = [];
@@ -221,5 +238,42 @@ describe('InAppBrowserBridgeServer & MCP bridge', () => {
         { env: { SKEIN_BROWSER_PORT: String(port), SKEIN_BROWSER_TOKEN: srv.getToken() } },
       ),
     ).rejects.toThrow(/closed or does not exist/i);
+  });
+
+  it('persists and restores blank "New tab" across host restart', async () => {
+    const dir = makeTempDir();
+    const makeHost = () =>
+      new InAppBrowserHost({
+        getMainWindow: () => null,
+        getDataDir: () => dir,
+        getSettings: () => ({ inAppBrowser: { allowAgent: true, useForLinks: true, allowDownloads: false } }) as never,
+        getActiveSessionContext: () => ({ sessionId: null, cwd: null }),
+        registerVisibleFile: vi.fn(),
+        onStateChanged: vi.fn(),
+        onEvent: vi.fn(),
+      });
+
+    const hostA = makeHost();
+    const openRes = await hostA.openPanel();
+    expect(openRes.ok).toBe(true);
+    expect(openRes.snapshot.tabs).toHaveLength(1);
+    expect(openRes.snapshot.tabs[0].url).toBe(BROWSER_BLANK_URL);
+    expect(openRes.snapshot.tabs[0].title).toBe('New tab');
+    hostA.dispose();
+
+    const persistedFile = path.join(dir, 'browser-tabs.json');
+    expect(fs.existsSync(persistedFile)).toBe(true);
+    const saved = JSON.parse(fs.readFileSync(persistedFile, 'utf8')) as { open: boolean; tabs: Array<{ url: string; title: string }> };
+    expect(saved.open).toBe(true);
+    expect(saved.tabs).toHaveLength(1);
+    expect(saved.tabs[0].url).toBe(BROWSER_BLANK_URL);
+
+    const hostB = makeHost();
+    const restored = hostB.getSnapshot();
+    expect(restored.open).toBe(true);
+    expect(restored.tabs).toHaveLength(1);
+    expect(restored.tabs[0].url).toBe(BROWSER_BLANK_URL);
+    expect(restored.tabs[0].title).toBe('New tab');
+    hostB.dispose();
   });
 });

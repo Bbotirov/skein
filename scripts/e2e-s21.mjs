@@ -627,6 +627,139 @@ function buildMockHandlers(fixtureUrl) {
 // ---------------------------------------------------------------------------
 // Scenarios (1..8 + Phase B)
 // ---------------------------------------------------------------------------
+async function scenarioQoderChromeAndEntry(ctx) {
+  const { mainPage: page, electronApp, fixtureUrl } = ctx;
+  log('Scenario 0 (S21.1): new-task tool cards, New tab empty state, Qoder 3-row chrome, buttons, themes, 1180px');
+
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await sleep(200);
+
+  // Verify Ctrl+T toggles the built-in browser panel open and closed
+  await page.keyboard.press('Control+t');
+  await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.keyboard.press('Control+t');
+  await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // Ensure NewTaskView tool cards are visible and test keyboard/hover/click on Open built-in browser
+  await page.locator('[data-testid="newtask-tools-column"]').waitFor({ state: 'visible', timeout: 5000 });
+  const browserCard = page.locator('[data-testid="newtask-card-browser"]');
+  await browserCard.waitFor({ state: 'visible', timeout: 3000 });
+  await browserCard.hover();
+  await browserCard.focus();
+  await browserCard.click();
+
+  await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="browser-empty"]').waitFor({ state: 'visible', timeout: 3000 });
+
+  // Verify Qoder 3-row chrome elements on New tab empty state
+  const chipText = await page.locator('[data-testid="browser-surface-chip"]').innerText();
+  assert.match(chipText, /Browser/i, `Expected Browser surface chip, got ${chipText}`);
+  const firstTabText = await page.locator('[data-testid="browser-tab"]').first().innerText();
+  assert.match(firstTabText, /New tab/i, `Expected "New tab" chip, got ${firstTabText}`);
+  const urlPlaceholder = await page.locator('[data-testid="browser-url-input"]').getAttribute('placeholder');
+  assert.match(urlPlaceholder ?? '', /Enter a URL, for example localhost:3000/i);
+  assert.equal(await page.locator('[data-testid="browser-page-ref"]').isDisabled(), true, 'page-ref disabled on New tab');
+
+  ctx.shots.push(await shot(page, 'S21.1-01-newtask-cards-and-newtab.png'));
+
+  // Test globe tile quick links on New tab
+  await page.locator('[data-testid="browser-newtab-globe-tile"]').click();
+  await page.locator('[data-testid="browser-newtab-quicklinks"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="browser-newtab-quicklinks"]').waitFor({ state: 'hidden', timeout: 3000 });
+
+  // Test New tab search box -> navigate to fixture URL
+  const newTabSearch = page.locator('[data-testid="browser-newtab-search"]');
+  await newTabSearch.fill(`${fixtureUrl}/index`);
+  await newTabSearch.press('Enter');
+  await poll(async () => (await getBrowserViewText(electronApp))?.includes('Skein Live Browser Workspace'), {
+    timeoutMs: 10000,
+    label: 'New tab search navigated to /index',
+  });
+
+  // Verify S21.1-02 dark 1440px chrome with loaded page
+  ctx.shots.push(await shot(page, 'S21.1-02-chrome-dark-1440.png'));
+
+  // Test expand/restore button (⤢)
+  const panel = page.locator('[data-testid="browser-panel"]');
+  const widthBefore = await panel.evaluate((el) => el.getBoundingClientRect().width);
+  await page.locator('[data-testid="browser-expand"]').click();
+  await sleep(150);
+  const widthExpanded = await panel.evaluate((el) => el.getBoundingClientRect().width);
+  assert.ok(widthExpanded > widthBefore + 40, `Expand button should widen panel (${widthBefore} -> ${widthExpanded})`);
+  await page.locator('[data-testid="browser-expand"]').click();
+  await sleep(150);
+
+  // Test terminal surface toggle button (▭)
+  await page.locator('[data-testid="browser-toggle-terminal"]').click();
+  await page.locator('[data-testid="terminal-xterm"]').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('[data-testid="terminal-close"]').click();
+
+  // Test page reference button -> inserts [title](url) into composer
+  await page.locator('[data-testid="browser-page-ref"]').click();
+  const composerTa = page.locator('[data-testid="composer-drop-zone"] textarea');
+  const composerVal = await composerTa.inputValue();
+  assert.ok(composerVal.includes(`${fixtureUrl}/index`), `Expected page reference in composer, got: ${composerVal}`);
+  await composerTa.fill('');
+  // Dismiss toast so it does not cover subsequent chrome screenshots
+  await page.locator('[data-testid="toast-item"] button').first().click().catch(() => undefined);
+
+  // Test downloads button (⤓) opens popover & hides WebContentsView cleanly
+  await page.locator('[data-testid="browser-downloads"]').click();
+  await page.locator('[data-testid="browser-downloads-popover"]').waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await getBrowserViewCount(electronApp), 0, 'WebContentsView hides under downloads popover');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="browser-downloads-popover"]').waitFor({ state: 'hidden', timeout: 3000 });
+
+  // Open a New tab via '+' and verify history search in New tab search input
+  await page.locator('[data-testid="browser-new-tab"]').click();
+  await page.locator('[data-testid="browser-empty"]').waitFor({ state: 'visible', timeout: 3000 });
+  await newTabSearch.click();
+  await newTabSearch.fill('Skein');
+  await page.locator('[data-testid="browser-newtab-results"]').waitFor({ state: 'visible', timeout: 3000 });
+  const resultsText = await page.locator('[data-testid="browser-newtab-results"]').innerText();
+  assert.ok(resultsText.includes('Skein Browser Fixture'), `Expected history match in New tab search, got: ${resultsText}`);
+  await page.locator('[data-testid="browser-tab-close"]').last().click({ force: true });
+
+  // Test light theme + RU locale at 1440px
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'forest', themeMode: 'light', language: 'ru' } }),
+  );
+  await sleep(250);
+  const ruChipText = await page.locator('[data-testid="browser-surface-chip"]').innerText();
+  assert.match(ruChipText, /Браузер/, `Expected RU surface chip, got ${ruChipText}`);
+  ctx.shots.push(await shot(page, 'S21.1-03-chrome-light-ru-1440.png'));
+
+  // Test 1180px narrow floating drawer + zero horizontal overflow
+  await setWindowSize(electronApp, 1180, 820);
+  await page.locator('[data-testid="browser-collapsed-btn"]').waitFor({ state: 'visible', timeout: 5000 });
+  const overflow1180 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+  assert.equal(overflow1180, false, 'No horizontal overflow at 1180px with S21.1 chrome');
+  ctx.shots.push(await shot(page, 'S21.1-04-chrome-narrow-1180.png'));
+
+  // Restore bee dark EN 1440px, test close button (◫), then close the tab so Scenario 1 starts on empty New tab
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await setWindowSize(electronApp, 1440, 860);
+  await page.locator('[data-testid="browser-close"]').click();
+  await poll(async () => (await page.locator('[data-testid="browser-panel"]').count()) === 0, {
+    timeoutMs: 4000,
+    label: 'browser panel closed after S21.1 scenario',
+  });
+  await page.keyboard.press('Control+t');
+  await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="browser-tab-close"]').first().click({ force: true });
+  await poll(async () => (await page.locator('[data-testid="browser-panel"]').count()) === 0, {
+    timeoutMs: 4000,
+    label: 'last tab closed cleanly for Scenario 1',
+  });
+  log('Scenario 0 (S21.1) PASS');
+}
+
 async function scenarioBrowserPanelOpen(ctx) {
   const { mainPage: page, electronApp, fixtureUrl } = ctx;
   log('Scenario 1: browser-panel-open (toolbar, file:// block, Back/Forward/Reload, 1180/1440, themes, RU/EN)');
@@ -944,14 +1077,26 @@ async function scenarioUserTakeover(ctx) {
   });
   await page.locator('[data-testid="browser-takeover-badge"]').waitFor({ state: 'visible', timeout: 5000 });
   ctx.shots.push(await shot(page, 'S21-06-user-takeover.png'));
+
+  // Add a blank "New tab" before closing Instance A, keeping /index active, to verify both survive restart
+  const firstTab = page.locator('[data-testid="browser-tab"]').first();
+  await page.locator('[data-testid="browser-new-tab"]').click();
+  await page.locator('[data-testid="browser-empty"]').waitFor({ state: 'visible', timeout: 3000 });
+  await firstTab.click();
+  await poll(async () => (await getBrowserViewText(electronApp))?.includes('Skein Live Browser Workspace'), {
+    timeoutMs: 8000,
+    label: 're-focused /index tab before Phase B restart',
+  });
   log('Scenario 7 PASS');
 }
 
 async function verifyPhaseBRestart(ctx, pageB, electronAppB) {
-  log('Phase B: verifying persisted browser tabs survive restart');
+  log('Phase B: verifying persisted browser tabs (including New tab) survive restart');
   await pageB.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 10000 });
   const tabsCount = await pageB.locator('[data-testid="browser-tab"]').count();
-  assert.ok(tabsCount >= 1, `Expected at least 1 persisted tab after restart, got ${tabsCount}`);
+  assert.ok(tabsCount >= 2, `Expected loaded tab + New tab persisted after restart, got ${tabsCount}`);
+  const tabTitles = await pageB.locator('[data-testid="browser-tab"]').allInnerTexts();
+  assert.ok(tabTitles.some((txt) => /New tab/i.test(txt)), `Expected persisted "New tab" chip, got ${JSON.stringify(tabTitles)}`);
   await poll(async () => (await getBrowserViewText(electronAppB))?.includes('Skein Live Browser Workspace'), {
     timeoutMs: 12000,
     label: 'persisted tab reloaded after restart',
@@ -999,6 +1144,7 @@ async function main() {
       );
       await sleep(200);
 
+      if (want('qoder-chrome')) await scenarioQoderChromeAndEntry(ctx);
       if (want('browser-panel-open')) await scenarioBrowserPanelOpen(ctx);
       if (want('navigate-read-click')) await scenarioNavigateReadClick(ctx);
       if (want('screenshot-evidence')) await scenarioScreenshotEvidence(ctx);
