@@ -355,3 +355,21 @@
 | `ApprovalBanner` / `TerminalPanel` | `Dry-run` инспекция, профили PowerShell/CMD/Bash, CWD-копирование, история, Run selection | Безопасный разбор параметров, переключение оболочки, повтор команд из истории | `s26-g6-e5-e4`, `smoke-installed.mjs` |
 | Workspace (`RadialQuickMenu`) / Checkpoints / Search | Shift+F10 / ПКМ радиальное меню, `CheckpointsModal → Diff`, `GlobalSearch` (Web, `.ext`, truncated) | Быстрые действия без захвата textarea, превью diff, фильтрация и веб-поиск | `radial-menu`, `s26-g5-g2-g3`, `p2Features.test.ts` |
 
+## S21 — встроенный браузер агента (2026-12-14)
+
+Все контролы встроенного браузера (`BrowserPanel`, кнопки в шапке/поповере `Tools`/панели `Preview`, карточка скриншота `BrowserScreenshotArtifact`, настройки `Settings → Built-in browser`) подключены к реальному `InAppBrowserHost` через IPC/HTTP-мост и проверены `scripts/e2e-s21.mjs` (`test:s21-e2e`), `scripts/e2e-s16-3-3.mjs` и `scripts/smoke-installed.mjs`. Заглушек и нерабочих кнопок нет.
+
+| Где | Контрол | Действие | Проверка |
+|---|---|---|---|
+| `TitleBar` | Кнопка браузера (`titlebar-browser-btn`) | Открыть/свернуть встроенный браузер (`Ctrl+Shift+B`) | `e2e-s21` (`browser-panel-open`), `smoke-installed` |
+| `WorkspaceToolsButtons` → `Tools` | Карточка `Open built-in browser` (`tools-card-browser`) | Открывает встроенный браузер, закрывает поповер | `e2e-s16-3-3` (`tools`), `e2e-s21` |
+| `PreviewPanel` | Кнопка переключения `Open in Browser` | Переключает слот дока на встроенный браузер | `BrowserPanel` / `PreviewPanel` (`typecheck`, `e2e-s21`) |
+| `BrowserPanel` | Полоса вкладок (`br-tab`, `×`, `+`) | До 5 вкладок: переключение, закрытие, создание новой (`about:blank`) | `e2e-s21` (`tabs`) |
+| `BrowserPanel` | Назад / Вперёд / Обновить (`browser-back`, `browser-forward`, `browser-reload`) | Реальная навигация в `WebContentsView` (`goBack`, `goForward`, `reload`), актуальный `disabled` | `e2e-s21` (`browser-panel-open`) |
+| `BrowserPanel` | Адресная строка (`browser-url-input`) | Валидация URL (`https://`, `http://`, блокировка `file://`), `Enter` — переход, `Esc` — откат | `e2e-s21` (`browser-panel-open`, `tabs`) |
+| `BrowserPanel` → `⋯` | `Open in external browser` / `Copy URL` / `Clear browsing data` / `Browser settings…` | Внешний браузер (`forceExternal`), буфер обмена, очистка партиции, переход в настройки | `e2e-s21`, `BrowserPanel` |
+| `BrowserPanel` | Кнопка `×` и пустое состояние / ошибка загрузки (`Enter URL`, `Retry`) | Скрывает `WebContentsView` (без потери вкладок), фокус/повтор | `e2e-s21` |
+| `BrowserPanel` | Бейдж `Takeover` | Индикатор прямого взаимодействия пользователя с `WebContentsView` (`before-input-event` + `input-event`) | `e2e-s21` (`user-takeover`) |
+| Лента чата | Артефакт `BrowserScreenshotArtifact` (`FileCard`) | Открывает скриншот браузера в `Preview` / меню файла | `e2e-s21` (`screenshot-evidence`) |
+| `Settings → Built-in browser` | 3 тумблера (`allow-agent`, `links`, `allow-downloads`) + `Clear data` | Персистентные настройки, 403 на HTTP-мосту при OFF, подтверждение очистки партиции | `e2e-s21` (`settings-off`), `s25SettingsSearch.test.ts` |
+

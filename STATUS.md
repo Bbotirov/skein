@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
-Последнее обновление: 2026-12-13  
-Текущий этап: **S26 закрыта (остаток S25, OpenCode Go, блоки A–I, P2, детальный UI-проход, полный регресс `s16…s24` и сборка установщика + smoke). Подробности в [docs/S26-REPORT.md](./docs/S26-REPORT.md). Дальше: S21 (встроенный браузер)**
+Последнее обновление: 2026-12-14  
+Текущий этап: **S21 закрыта (встроенный Chromium-браузер агента в RightDock, stdio MCP `browser`, скилл `skein-browser`, `Settings → Built-in browser`, полный регресс `s16…s24`, NSIS/portable + `smoke-installed`). Подробности в [docs/S21-REPORT.md](./docs/S21-REPORT.md). Дальше: S22 ([docs/S22-HANDOFF.md](./docs/S22-HANDOFF.md))**
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -214,3 +214,10 @@ typecheck 0; unit 382 passed / 19 skipped; E2E S16 5/5, S16-2 8/8, S16-3 8/8, S1
 - **Ф3 (P2)**: `L-P2` (`pathGuards.ts` для shots/reveal/share/attach), `K-P2` (`MODEL_PRICING_CATALOG`, `global-search-truncated`, Composer `@file`, inline diff чекпоинтов), `J-P2` (`EmptyState`, `pluralRuEn`, light boot splash, аудит CSS-токенов).
 - **Ф4 (Детальный UI-проход)**: фокус-контуры, токены `--warn` в светлых темах, усечение модели в StatusBar, статический HTML5-шаблон сайтов; E2E `detail-polish` (1440px dark/light EN, 1180px dark RU).
 - **Ф5–Ф6 (Регресс и релизный пакет)**: `typecheck` exit `0`; `eslint` 0/0; `vitest` 115 passed / 2 skipped (759 passed / 19 skipped); все 12 E2E-наборов (`s16`…`s24`, включая 44 сценария `s24-e2e`) — Exit `0`; `package-skein.mjs` (NSIS 158.1 MB + portable 230.6 MB в `Agent-Workspace\skein-runs\s26-verify\`) и `smoke-installed.mjs` — Exit `0`, 0 остаточных процессов.
+
+## Завершено в S21 (встроенный браузер агента)
+
+- **Встроенный Chromium (`WebContentsView`)**: изолированная партиция `persist:skein-inapp-browser`, `BrowserPanel` в `RightDock` (до 5 вкладок, Back/Forward/Reload, адресная строка, `window.open` в новую вкладку, индикатор `Takeover` по клавиатуре и мыши, адаптивный drawer при `< 1400 px`, `Ctrl+Shift+B`), выключенный desktop HUD для `browser*`.
+- **Локальный stdio MCP `browser` и скилл `skein-browser`**: HTTP-мост `InAppBrowserBridgeServer` на `127.0.0.1:0` с 32-байтным Bearer-токеном (TTL 24 ч), 13 инструментов (`navigate`, `snapshot`, `read`, `click`, `type`, `press`, `scroll`, `back`, `forward`, `reload`, `screenshot`, `tabs`, `close`), карточка артефакта `BrowserScreenshotArtifact` в чате.
+- **Безопасность и настройки (`Settings → Built-in browser`)**: запрет `file://`, подтверждение внешних схем, блокировка загрузок по умолчанию (при включении — только в `<workspace>/downloads`), `DevTools` выключен в packaged-сборках, динамический переключатель доступа агента (HTTP 403 при OFF), очистка данных браузера с подтверждением, маршрутизация `{ preferInApp: true }` для ссылок из чата и терминала.
+- **Проверки и сборка**: `typecheck`, `eslint`, `vitest run` (`117 passed | 2 skipped`, `769 passed | 19 skipped`), `test:s21-e2e` (8 сценариев + Phase B + гигиена ярлыков, `docs/shots/S21-01..07`), полный регресс `s16…s24`, NSIS/portable + `SHA256SUMS.txt` в `Agent-Workspace\skein-runs\s21-verify\`, `smoke-installed.mjs` (холодный старт макс. `2020 ms`, idle RAM макс. `392 MB`, idle CPU макс. `4.6%`, `0` утечек ключа). Подробности — [docs/S21-REPORT.md](./docs/S21-REPORT.md), передача на S22 — [docs/S22-HANDOFF.md](./docs/S22-HANDOFF.md).
