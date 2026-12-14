@@ -73,6 +73,10 @@ export interface TaskItem {
   archived: boolean;
   isSideTask?: boolean;
   parentSessionId?: string | null;
+  /** S22a-C: side task tab of the parent task (forks set isSideTask only). */
+  sideTask?: boolean;
+  sideClosed?: boolean;
+  sideContext?: string;
   isBranch?: boolean;
   fileAccess?: 'workspace' | 'all';
   readOnlyRoots?: string[];
@@ -194,6 +198,11 @@ interface SessionState {
   resyncActiveRuns: () => Promise<void>;
   /** S25: adds tasks the app created itself (automation runs) without resetting the list. */
   syncTaskList: () => Promise<void>;
+  /** S22a-C: adds a side task session (tab of the current main task) without changing the active task. */
+  addSideTask: (summary: SessionSummary) => TaskItem;
+  markSideTaskClosed: (sessionId: string, closed: boolean) => void;
+  /** Removes a task from the renderer list only (the bridge already deleted it). */
+  removeTaskLocal: (taskId: string) => void;
   /** S25: drops the prompts waiting for the running turn. */
   clearQueue: (taskId: string) => void;
   removeQueued: (taskId: string, index: number) => void;
@@ -250,6 +259,9 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     archived: s.archived,
     isSideTask: s.isSideTask,
     parentSessionId: s.parentSessionId ?? null,
+    sideTask: s.sideTask,
+    sideClosed: s.sideClosed,
+    sideContext: s.sideContext,
     isBranch: s.isBranch,
     fileAccess: s.fileAccess ?? 'workspace',
     permissionMode: s.permissionMode,
@@ -685,7 +697,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const mappedTasks = sessList.map(summaryToTaskItem);
     const targetId =
       (preferredSessionId && mappedTasks.some((t) => t.id === preferredSessionId) ? preferredSessionId : null) ??
-      mappedTasks.find((t) => !t.archived)?.id ??
+      mappedTasks.find((t) => !t.archived && !t.sideTask)?.id ??
       null;
 
     const modelCfg = useSettingsStore.getState().settings.model;
@@ -715,7 +727,36 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const known = new Set(get().tasks.map((t) => t.id));
     const fresh = list.filter((t) => !known.has(t.id));
     if (fresh.length > 0) set((s) => ({ tasks: [...fresh, ...s.tasks.filter((t) => !fresh.some((f) => f.id === t.id))] }));
+    // S22a-C: side task flags (closed/recoverable) can change in another window or in Task monitor.
+    set((s) => ({
+      tasks: s.tasks.map((t) => {
+        const remote = list.find((x) => x.id === t.id);
+        if (!remote || !t.sideTask) return t;
+        if (Boolean(remote.sideClosed) === Boolean(t.sideClosed)) return t;
+        return { ...t, sideClosed: remote.sideClosed };
+      }),
+    }));
     await get().resyncActiveRuns();
+  },
+
+  addSideTask: (summary) => {
+    const side: TaskItem = { ...summaryToTaskItem(summary), loaded: true, status: 'idle', queuedPrompts: [] };
+    set((s) => ({
+      tasks: [side, ...s.tasks.filter((t) => t.id !== side.id)],
+    }));
+    return side;
+  },
+
+  markSideTaskClosed: (sessionId, closed) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === sessionId ? { ...t, sideClosed: closed } : t)),
+    }));
+  },
+
+  removeTaskLocal: (taskId) => {
+    set((s) => ({
+      tasks: s.tasks.filter((t) => t.id !== taskId),
+    }));
   },
 
   resyncActiveRuns: async () => {
@@ -1064,7 +1105,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       modelId: effectiveModelId,
       effort: task.effort || state.selectedEffort,
       cwd: task.cwd,
-      permissionMode: state.permissionMode,
+      // Side tasks keep their inherited preset; the bridge clamps it to the parent's current preset anyway.
+      permissionMode: task.sideTask ? (task.permissionMode ?? state.permissionMode) : state.permissionMode,
       planMode: get().planMode,
       ...(opts?.approvedPlan ? { approvedPlan: opts.approvedPlan } : {}),
       ...(opts?.goalAuto ? { goalAuto: true } : {}),

@@ -11,6 +11,7 @@ import {
   Bot,
   Users,
   GitFork,
+  MessageSquareText,
 } from 'lucide-react';
 import { ShareDialog } from './modals/ShareDialog';
 import type { TaskItem } from '../store/sessionStore';
@@ -189,6 +190,33 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: tight ? 4 : 6, flexShrink: 0 }}>
+        {task.sideTask && (
+          <span
+            data-testid="task-side-chip"
+            title={
+              task.sideContext
+                ? t('s22a.sideTasks.inheritedTitle', { summary: task.sideContext })
+                : t('s22a.sideTasks.permissionLocked')
+            }
+            style={{
+              height: 24,
+              padding: tight ? '0 7px' : '0 8px',
+              borderRadius: 9999,
+              border: '1px solid var(--info-border, var(--border-subtle))',
+              background: 'var(--info-dim)',
+              color: 'var(--info)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 11.5,
+              fontWeight: 500,
+              flexShrink: 0,
+            }}
+          >
+            <MessageSquareText size={12} />
+            {!ultraTight && <span>{t('s22a.sideTasks.sideView')}</span>}
+          </span>
+        )}
         {task.worktreeId && (
           <span
             data-testid="task-worktree-chip"
@@ -231,7 +259,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
         )}
         {!ultraTight && <GoalChip taskId={task.id} />}
         {!ultraTight && <SessionBudgetChip task={task} />}
-        <FileAccessChip task={task} />
+        {!task.sideTask && <FileAccessChip task={task} />}
         <button
           type="button"
           className="header-mode-chip"

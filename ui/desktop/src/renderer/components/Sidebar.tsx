@@ -92,7 +92,7 @@ export const Sidebar: React.FC = () => {
   const effectiveFilter = taskFilter === TASK_FILTER_ALL || taskFilter === TASK_FILTER_NONE || workspaces.some((w) => w.id === taskFilter) ? taskFilter : TASK_FILTER_ALL;
   const visibleTasks = useMemo(() => {
     // S22a-C: side tasks live in the tabs of their parent task, never as separate sidebar rows.
-    const active = filterTasksByWorkspace(tasks.filter((x) => !x.archived && !x.isSideTask), effectiveFilter, workspaces);
+    const active = filterTasksByWorkspace(tasks.filter((x) => !x.archived && !x.sideTask), effectiveFilter, workspaces);
     return [...active].sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();

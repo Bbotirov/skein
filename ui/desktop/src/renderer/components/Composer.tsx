@@ -33,6 +33,7 @@ import {
   Globe,
   GitFork,
   Camera,
+  MessageSquarePlus,
 } from 'lucide-react';
 import {
   deleteCustomSnippet,
@@ -90,6 +91,7 @@ import {
 import { ModelBrandIcon } from './ModelBrandIcon';
 import { activePlugins, startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
 import { cleanBridgeError } from '../utils/worktreeMessages';
+import { createSideTask, rootTaskId } from '../utils/sideTaskActions';
 
 export type ComposerAttachment = MessageAttachment;
 
@@ -120,6 +122,9 @@ export interface ComposerProps {
   worktreeReason?: string;
   worktreeName?: string;
   onWorktreeNameChange?: (name: string) => void;
+  /** S22a-C: side tasks inherit the permission preset of the main task and cannot widen it. */
+  permissionLocked?: boolean;
+  lockedPermissionMode?: PermissionMode;
 }
 
 const composerDrafts = new Map<string, string>();
@@ -145,6 +150,8 @@ export const Composer: React.FC<ComposerProps> = ({
   worktreeReason,
   worktreeName = '',
   onWorktreeNameChange,
+  permissionLocked = false,
+  lockedPermissionMode,
 }) => {
   const { t } = useTranslation();
   const inputPolicy = useSettingsStore((s) => s.settings.taskRuntime.inputWhileRunning);
@@ -537,12 +544,21 @@ export const Composer: React.FC<ComposerProps> = ({
     void ingestDroppedOrPickedFiles(files, { byPath });
   };
 
+  const effectivePermission: PermissionMode = permissionLocked && lockedPermissionMode ? lockedPermissionMode : permissionMode;
   const permColor =
-    permissionMode === 'fullAccess'
+    effectivePermission === 'fullAccess'
       ? 'var(--danger-soft)'
-      : permissionMode === 'autoApprove'
+      : effectivePermission === 'autoApprove'
         ? 'var(--accent)'
         : 'var(--text-secondary)';
+  const permIcon =
+    effectivePermission === 'fullAccess' ? (
+      <AlertTriangle size={13} style={{ flexShrink: 0 }} />
+    ) : effectivePermission === 'autoApprove' ? (
+      <ShieldAlert size={13} style={{ flexShrink: 0 }} />
+    ) : (
+      <ShieldCheck size={13} style={{ flexShrink: 0 }} />
+    );
 
   return (
     <div style={{ width: '100%', maxWidth: 'var(--content-max-width)', margin: '0 auto', position: 'relative' }} ref={controlsRef}>
@@ -986,33 +1002,52 @@ export const Composer: React.FC<ComposerProps> = ({
               <Paperclip size={14} />
             </button>
 
-            <button
-              type="button"
-              data-testid="composer-permission-btn"
-              onClick={() => setOpenMenu(openMenu === 'permissions' ? null : 'permissions')}
-              style={{
-                height: 26,
-                padding: '0 8px',
-                borderRadius: 7,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: 12.5,
-                color: permColor,
-                maxWidth: narrowComposer ? 148 : 240,
-                minWidth: 0,
-              }}
-            >
-              {permissionMode === 'fullAccess' ? (
-                <AlertTriangle size={13} style={{ flexShrink: 0 }} />
-              ) : permissionMode === 'autoApprove' ? (
-                <ShieldAlert size={13} style={{ flexShrink: 0 }} />
-              ) : (
-                <ShieldCheck size={13} style={{ flexShrink: 0 }} />
-              )}
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`composer.${permissionMode}`)}</span>
-              <ChevronDown size={12} style={{ flexShrink: 0 }} />
-            </button>
+            {permissionLocked ? (
+              <span
+                data-testid="composer-permission-locked"
+                data-mode={effectivePermission}
+                title={t('s22a.sideTasks.permissionLocked')}
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 7,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 12.5,
+                  color: permColor,
+                  maxWidth: narrowComposer ? 148 : 240,
+                  minWidth: 0,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-raised)',
+                }}
+              >
+                {permIcon}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`composer.${effectivePermission}`)}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-testid="composer-permission-btn"
+                onClick={() => setOpenMenu(openMenu === 'permissions' ? null : 'permissions')}
+                style={{
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 7,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: 12.5,
+                  color: permColor,
+                  maxWidth: narrowComposer ? 148 : 240,
+                  minWidth: 0,
+                }}
+              >
+                {permIcon}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`composer.${effectivePermission}`)}</span>
+                <ChevronDown size={12} style={{ flexShrink: 0 }} />
+              </button>
+            )}
           </div>
 
           {/* Right controls */}
@@ -1413,6 +1448,29 @@ export const Composer: React.FC<ComposerProps> = ({
             </span>
           </button>
           <div className="menu-separator" />
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="composer-plus-open-side-task"
+            disabled={!activeTaskId || mode !== 'chat'}
+            title={
+              mode === 'chat' && activeTaskId
+                ? t('s22a.sideTasks.openSideHint')
+                : mode === 'chat'
+                  ? t('s22a.sideTasks.needsTask')
+                  : t('s22a.sideTasks.needsTask')
+            }
+            onClick={() => {
+              if (mode !== 'chat' || !activeTaskId) return;
+              setOpenMenu(null);
+              void createSideTask(rootTaskId(activeTask) ?? activeTaskId);
+            }}
+          >
+            <span className="menu-item-left">
+              <MessageSquarePlus size={14} />
+              <span>{t('s22a.sideTasks.openSide')}</span>
+            </span>
+          </button>
           <button
             type="button"
             className="menu-item"

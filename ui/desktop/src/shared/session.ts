@@ -122,6 +122,10 @@ export interface SessionStateFile {
   worktreeName?: string;
   worktreeBranch?: string;
   worktreeRepoPath?: string;
+  /** S22a-C: side task tab of parentSessionId (separate from forks, which set isSideTask only). */
+  sideTask?: boolean;
+  sideClosed?: boolean;
+  sideContext?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   draft?: string;

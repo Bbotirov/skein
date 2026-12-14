@@ -78,6 +78,15 @@ import { WorktreesHost } from './worktreesHost';
 import type { WorktreeDeleteInput, WorktreeCreateInput, WorktreeRecord } from '../shared/worktrees';
 import { AppShotHost } from './appshotHost';
 import { effectiveAppshotShortcut } from '../shared/appshot';
+import {
+  buildSideTaskContext,
+  canCreateSideTask,
+  clampFileAccessToParent,
+  clampPresetToParent,
+  isSideTaskExpired,
+  sideTaskInheritance,
+  sideTaskTitleFrom,
+} from '../shared/sideTasks';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
 import { BgRegistry, bgIdsInToolOutput } from './bgRegistry';
@@ -170,7 +179,7 @@ import {
   extractLatestTodosFromReplay,
   extractTodoUpdateFromSessionUpdate,
 } from './todoParser';
-import { QoderUiStore } from './uiStore';
+import { QoderUiStore, type SessionUiMeta } from './uiStore';
 import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost, type UserHookGroup } from './hooksHost';
@@ -354,6 +363,7 @@ class QoderBridgeRuntime {
   private companionRequests = new Map<string, string>();
   private companionAuthorizedSessions = new Set<string>();
   private sessionsWithRules = new Set<string>();
+  private sideBootCleaned = false;
   private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
   private automations: AutomationsHost;
   private checkpoints: CheckpointsHost;
@@ -635,7 +645,8 @@ class QoderBridgeRuntime {
     let cwd = uiMeta?.cwd;
     let infoTitle = uiMeta?.title;
     let updatedAt = new Date().toISOString();
-    let createdAt = updatedAt;
+    // The side task TTL counts from the meta createdAt (kept in Skein), not from the bridge reload time.
+    let createdAt = uiMeta?.createdAt ?? updatedAt;
 
     try {
       const info = await host.getSessionInfo(sessionId);
@@ -1151,6 +1162,14 @@ class QoderBridgeRuntime {
 
   /** Goose messages, checkpoints, recap, goal and UI metadata of one task. */
   private async deleteSessionCompletely(sessionId: string, strict: boolean): Promise<void> {
+    // Side tasks of a deleted task go with it (no orphan tabs after the parent is gone).
+    const sideChildren = this.uiStore
+      .listSessionMetaEntries()
+      .filter(([sid, m]) => sid !== sessionId && m.sideTask === true && m.parentSessionId === sessionId)
+      .map(([sid]) => sid);
+    for (const child of sideChildren) {
+      await this.deleteSessionCompletely(child, false).catch(() => undefined);
+    }
     this.subagents.forgetSession(sessionId);
     this.preview.forgetSession(sessionId);
     this.detailCache.delete(sessionId);
@@ -1218,6 +1237,188 @@ class QoderBridgeRuntime {
       },
     });
     return this.shareHost;
+  }
+
+  /** Side task metadata rows (sideTask flag only — forks also set isSideTask and stay normal sidebar tasks). */
+  private sideTaskMetasFor(parentSessionId?: string): Array<[string, SessionUiMeta]> {
+    return this.uiStore
+      .listSessionMetaEntries()
+      .filter(([, m]) => m.sideTask === true && (!parentSessionId || m.parentSessionId === parentSessionId));
+  }
+
+  /**
+   * S22a-C: own Goose session in the parent's cwd/workspace, same model, permission mode and file access
+   * (never wider), context = parent title + recap [+ selected message], up to 5 non-expired side tasks per parent.
+   */
+  private async createSideTask(input: { parentSessionId: string; selectedMessage?: string }): Promise<SessionSummary> {
+    const parentId = String(input?.parentSessionId ?? '');
+    const parentMeta = this.uiStore.getSessionMeta(parentId);
+    if (!parentMeta) throw new Error('SIDE_TASK_NOT_FOUND: The main task was not found');
+    if (parentMeta.sideTask) throw new Error('SIDE_TASK_NOT_FOUND: Side tasks cannot be opened from another side task');
+    const now = Date.now();
+    const siblings = this.sideTaskMetasFor(parentId).map(([, m]) => ({ createdAt: m.createdAt }));
+    if (!canCreateSideTask(siblings, now)) {
+      throw new Error('SIDE_TASK_LIMIT: A task can have up to 5 side tasks. Close or clean up an existing one first.');
+    }
+    const settings = this.uiStore.getSettings();
+    const inherit = sideTaskInheritance(parentMeta, settings.permissions.defaultPreset);
+    const cwd = this.resolveEffectiveCwd(parentMeta.cwd);
+    const parentTitle = parentMeta.title?.trim() || 'Task';
+    let recapLines = this.recaps.get(parentId)?.lines ?? [];
+    if (recapLines.length === 0) {
+      const cached = this.detailCache.get(parentId) ?? [];
+      const textOf = (m: TranscriptMessage) =>
+        (m.blocks ?? [])
+          .filter((b) => b.type === 'text')
+          .map((b) => (b.type === 'text' ? b.text : ''))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      const lastAssistant = [...cached].reverse().find((m) => m.role === 'assistant');
+      const lastUser = [...cached].reverse().find((m) => m.role === 'user');
+      const goal = lastUser ? textOf(lastUser) : '';
+      const result = lastAssistant ? textOf(lastAssistant) : '';
+      recapLines = [goal ? `Goal: ${goal.slice(0, 110)}` : '', result ? `Result: ${result.slice(0, 110)}` : ''].filter(Boolean);
+    }
+    const selectedMessage = input?.selectedMessage?.trim() || undefined;
+    const context = buildSideTaskContext({ parentTitle, recapLines, selectedMessage });
+    const title = sideTaskTitleFrom(parentTitle, selectedMessage);
+    let host: AcpHostClient;
+    let sessionId: string;
+    try {
+      host = await this.ensureAcp();
+      const created = await host.newSession(cwd, await this.getSessionMcpServers(cwd));
+      sessionId = String(created.sessionId);
+    } catch (err) {
+      throw new Error(`Could not create the side task: ${describeTurnError(err)}`, { cause: err });
+    }
+    await host.renameSession(sessionId, title).catch(() => undefined);
+    const modelId = inherit.modelId || settings.model.defaultModelId;
+    const target = resolveProviderAndModel(modelId, settings);
+    if (target) {
+      await host
+        .setSessionProviderModel(sessionId, target.providerId, target.modelName, mapUiEffortToGooseValue(parentMeta.reasoningEffort) ?? undefined)
+        .catch(() => undefined);
+    }
+    await this.injectRulesIntoSession(host, sessionId, cwd, context);
+    const configOptions = host.getSessionConfigOptions(sessionId);
+    const availableEfforts = configOptions ? extractThinkingEffortOptions(configOptions).values : undefined;
+    const shortTitle = parentTitle.length > 60 ? `${parentTitle.slice(0, 59)}…` : parentTitle;
+    const sideContext = selectedMessage
+      ? `${shortTitle} · recap · selected message`
+      : `${shortTitle} · recap`;
+    const meta = this.uiStore.upsertSessionMeta(sessionId, {
+      title,
+      cwd,
+      workspaceId: inherit.workspaceId,
+      modelId,
+      reasoningEffort: (parentMeta.reasoningEffort ?? 'medium') as SessionUiMetaEffort,
+      contextWindow: this.contextWindowOf(modelId, parentMeta.contextWindow),
+      isSideTask: true,
+      sideTask: true,
+      sideClosed: false,
+      sideContext,
+      parentSessionId: parentId,
+      systemPrompt: context,
+      allowedTools: parentMeta.allowedTools,
+      permissionMode: inherit.permissionMode,
+      fileAccess: inherit.fileAccess,
+      ...(inherit.readOnlyRoots?.length ? { readOnlyRoots: inherit.readOnlyRoots } : {}),
+      ...(inherit.agentLabel ? { agentLabel: inherit.agentLabel } : {}),
+      createdAt: new Date(now).toISOString(),
+    });
+    this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId });
+    const nowIso = new Date(now).toISOString();
+    return {
+      sessionId,
+      title,
+      workspaceId: meta.workspaceId,
+      cwd,
+      slug: slugifyPath(cwd),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      pinned: false,
+      unread: false,
+      archived: false,
+      isSideTask: true,
+      parentSessionId: parentId,
+      ...s18MetaFields(meta),
+      systemPrompt: meta.systemPrompt,
+      allowedTools: meta.allowedTools,
+      modelId: meta.modelId,
+      reasoningEffort: meta.reasoningEffort,
+      contextWindow: meta.contextWindow,
+      generation: 1,
+      contextPercent: 0,
+      messageCount: 0,
+      ...(availableEfforts !== undefined ? { availableEfforts } : {}),
+    };
+  }
+
+  /** Closing a side tab: temporary side tasks are deleted, recoverable ones stay closed in Task monitor. */
+  private async closeSideTask(sessionId: string): Promise<{ deleted: boolean }> {
+    const meta = this.uiStore.getSessionMeta(sessionId);
+    if (!meta || !meta.sideTask) throw new Error('SIDE_TASK_NOT_FOUND: Not a side task');
+    const recoverable = this.uiStore.getSettings().experiments.recoverableSideTasks;
+    if (!recoverable || isSideTaskExpired(meta.createdAt)) {
+      await this.deleteSessionCompletely(sessionId, false);
+      this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId });
+      return { deleted: true };
+    }
+    this.uiStore.upsertSessionMeta(sessionId, { sideClosed: true });
+    this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId });
+    return { deleted: false };
+  }
+
+  private async reopenSideTask(sessionId: string): Promise<SessionStateFile | null> {
+    const meta = this.uiStore.getSessionMeta(sessionId);
+    if (!meta || !meta.sideTask) throw new Error('SIDE_TASK_NOT_FOUND: Not a side task');
+    if (isSideTaskExpired(meta.createdAt)) throw new Error('SIDE_TASK_EXPIRED: This side task has expired');
+    const next = this.uiStore.upsertSessionMeta(sessionId, { sideClosed: false });
+    this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId });
+    return this.metaToStateFile(sessionId, next);
+  }
+
+  private async cleanupSideTasks(input: { parentSessionId?: string; scope: 'expired' | 'all' }): Promise<{ deleted: string[]; closed: string[] }> {
+    const recoverable = this.uiStore.getSettings().experiments.recoverableSideTasks;
+    const now = Date.now();
+    const entries = this.sideTaskMetasFor(input?.parentSessionId || undefined);
+    const deleted: string[] = [];
+    const closed: string[] = [];
+    for (const [id, meta] of entries) {
+      if (isSideTaskExpired(meta.createdAt, now)) {
+        await this.deleteSessionCompletely(id, false).catch(() => undefined);
+        deleted.push(id);
+        continue;
+      }
+      if (input?.scope === 'all') {
+        if (recoverable) {
+          this.uiStore.upsertSessionMeta(id, { sideClosed: true });
+          closed.push(id);
+        } else {
+          await this.deleteSessionCompletely(id, false).catch(() => undefined);
+          deleted.push(id);
+        }
+      }
+    }
+    if (deleted.length > 0 || closed.length > 0) {
+      this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId: input?.parentSessionId ?? deleted[0] ?? closed[0] ?? '' });
+    }
+    return { deleted, closed };
+  }
+
+  /** Temporary side tasks never survive an app restart; orphans of deleted parents are dropped too. */
+  private async reconcileSideTasksOnBoot(): Promise<void> {
+    if (this.sideBootCleaned) return;
+    this.sideBootCleaned = true;
+    const recoverable = this.uiStore.getSettings().experiments.recoverableSideTasks;
+    const entries = this.sideTaskMetasFor();
+    for (const [id, meta] of entries) {
+      const parentMissing = !meta.parentSessionId || !this.uiStore.getSessionMeta(meta.parentSessionId);
+      if (parentMissing || !recoverable) {
+        await this.deleteSessionCompletely(id, false).catch(() => undefined);
+      }
+    }
   }
 
   private async branchSession(sessionId: string, uiIndex: number, uiRoles: Array<'user' | 'assistant'>): Promise<SessionDetail> {
@@ -1315,13 +1516,22 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.SESSIONS_FILE_ACCESS_ACK, () => this.uiStore.getFlag('fileAccessRiskAcknowledged'));
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SET_FILE_ACCESS, (_ev, sessionId: string, mode: unknown, acknowledge?: boolean) => {
       if (mode !== 'workspace' && mode !== 'all') throw new Error('File access must be "workspace" or "all"');
-      if (!this.uiStore.getSessionMeta(sessionId)) throw new Error(`Unknown task ${sessionId}`);
-      if (mode === 'all' && !this.uiStore.getFlag('fileAccessRiskAcknowledged')) {
+      const accessMeta = this.uiStore.getSessionMeta(sessionId);
+      if (!accessMeta) throw new Error(`Unknown task ${sessionId}`);
+      // S22a-C: a side task can never get wider file access than its parent.
+      let nextMode: 'workspace' | 'all' = mode;
+      if (accessMeta.sideTask) {
+        const parentAccess = accessMeta.parentSessionId
+          ? this.uiStore.getSessionMeta(accessMeta.parentSessionId)?.fileAccess
+          : undefined;
+        nextMode = clampFileAccessToParent(mode, parentAccess);
+      }
+      if (nextMode === 'all' && !this.uiStore.getFlag('fileAccessRiskAcknowledged')) {
         if (!acknowledge) throw new Error('Confirm the "All files" risk note first');
         this.uiStore.setFlag('fileAccessRiskAcknowledged', true);
       }
-      this.uiStore.upsertSessionMeta(sessionId, { fileAccess: mode });
-      return mode;
+      this.uiStore.upsertSessionMeta(sessionId, { fileAccess: nextMode });
+      return nextMode;
     });
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_DEFAULT_DIR, () => this.getShareHost().defaultDir());
     ipcMain.handle(IPC_CHANNELS.SESSIONS_SHARE_PREVIEW, (_ev, doc: ShareDoc, format: ShareFormat, includeImages: boolean) =>
@@ -2605,6 +2815,7 @@ class QoderBridgeRuntime {
 
   private async listSessionsSummary(): Promise<SessionSummary[]> {
     const host = await this.ensureAcp();
+    await this.reconcileSideTasksOnBoot();
     const res = await host.listSessions();
     const settings = this.uiStore.getSettings();
     const out: SessionSummary[] = [];
@@ -2614,9 +2825,8 @@ class QoderBridgeRuntime {
       const uiMeta = this.uiStore.getSessionMeta(String(s.sessionId));
       const cwd = s.cwd || uiMeta?.cwd || this.defaultWorkingDir;
       const createdAt =
-        typeof meta.createdAt === 'string'
-          ? meta.createdAt
-          : s.updatedAt || new Date().toISOString();
+        uiMeta?.createdAt ||
+        (typeof meta.createdAt === 'string' ? meta.createdAt : s.updatedAt || new Date().toISOString());
       const updatedAt = s.updatedAt || createdAt;
       const modelFromGoose =
         typeof meta.providerId === 'string' && typeof meta.modelId === 'string'
@@ -2650,6 +2860,8 @@ class QoderBridgeRuntime {
       });
     }
     out.push(...this.emptyClearedSessions(new Set(out.map((s) => s.sessionId)), settings));
+    // S22a-C: side tasks that have no messages yet are not returned by goose's session/list; they still exist.
+    out.push(...this.emptySideTasks(new Set(out.map((s) => s.sessionId)), settings));
 
     return out.sort(
       (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
@@ -2695,6 +2907,44 @@ class QoderBridgeRuntime {
       });
   }
 
+  /** Side tasks created but not used yet (no user message): Goose's session/list skips them, the meta does not. */
+  private emptySideTasks(listed: Set<string>, settings: AppSettings): SessionSummary[] {
+    const pending = this.uiStore
+      .listSessionMetaEntries()
+      .filter(([id, m]) => m.sideTask === true && !listed.has(id));
+    if (pending.length === 0) return [];
+    const existing = existingGooseSessions(gooseSessionsDb(this.gooseRoot), pending.map(([id]) => id));
+    return pending
+      .filter(([id]) => existing.has(id))
+      .map(([id, m]) => {
+        const cwd = m.cwd || this.defaultWorkingDir;
+        const at = m.createdAt || new Date().toISOString();
+        return {
+          sessionId: id,
+          title: m.title || 'Side task',
+          workspaceId: m.workspaceId ?? null,
+          cwd,
+          slug: slugifyPath(cwd),
+          createdAt: at,
+          updatedAt: at,
+          pinned: false,
+          unread: false,
+          archived: false,
+          isSideTask: true,
+          parentSessionId: m.parentSessionId ?? null,
+          ...s18MetaFields(m),
+          systemPrompt: m.systemPrompt,
+          allowedTools: m.allowedTools,
+          modelId: m.modelId || settings.model.defaultModelId,
+          reasoningEffort: m.reasoningEffort || settings.model.defaultReasoningEffort,
+          contextWindow: this.contextWindowOf(m.modelId || settings.model.defaultModelId, m.contextWindow),
+          generation: 1,
+          contextPercent: 0,
+          messageCount: 0,
+        };
+      });
+  }
+
   private async sendChatViaAcp(req: SendChatRequest, internal: InternalTurnOptions = {}): Promise<{ runId: string; messageId: string }> {
     // S25 reliability: one turn per ACP session. A second send while a turn runs is refused (the
     // renderer queues it); after Stop it waits for the cancelled turn to settle first.
@@ -2725,10 +2975,24 @@ class QoderBridgeRuntime {
         settleRun = resolve;
       }),
     };
-    run.preset = req.permissionMode;
+    // S22a-C: a side task never runs with wider permissions or file access than its parent.
+    let turnPreset: PermissionPreset = req.permissionMode;
+    if (uiMeta?.sideTask) {
+      const parentMeta = uiMeta.parentSessionId ? this.uiStore.getSessionMeta(uiMeta.parentSessionId) : undefined;
+      turnPreset = clampPresetToParent(
+        req.permissionMode,
+        parentMeta?.permissionMode,
+        this.uiStore.getSettings().permissions.defaultPreset,
+      );
+      const clampedAccess = clampFileAccessToParent(uiMeta.fileAccess, parentMeta?.fileAccess);
+      if ((uiMeta.fileAccess ?? 'workspace') !== clampedAccess) {
+        this.uiStore.upsertSessionMeta(req.sessionId, { fileAccess: clampedAccess });
+      }
+    }
+    run.preset = turnPreset;
     this.goalAutoTurns.set(req.sessionId, req.goalAuto ? (this.goalAutoTurns.get(req.sessionId) ?? 0) + 1 : 0);
-    if (this.uiStore.getSessionMeta(req.sessionId)?.permissionMode !== req.permissionMode) {
-      this.uiStore.upsertSessionMeta(req.sessionId, { permissionMode: req.permissionMode });
+    if (this.uiStore.getSessionMeta(req.sessionId)?.permissionMode !== turnPreset) {
+      this.uiStore.upsertSessionMeta(req.sessionId, { permissionMode: turnPreset });
     }
     this.activeRuns.set(req.sessionId, run);
     this.startGooseSignalWatch();
@@ -3796,6 +4060,17 @@ class QoderBridgeRuntime {
       await this.deleteSessionCompletely(sessionId, true);
       return true;
     });
+    ipcMain.handle(IPC_CHANNELS.SIDE_TASKS_CREATE, (_ev, input: { parentSessionId?: string; selectedMessage?: string }) =>
+      this.createSideTask({ parentSessionId: String(input?.parentSessionId ?? ''), selectedMessage: input?.selectedMessage }),
+    );
+    ipcMain.handle(IPC_CHANNELS.SIDE_TASKS_CLOSE, (_ev, sessionId: string) => this.closeSideTask(String(sessionId ?? '')));
+    ipcMain.handle(IPC_CHANNELS.SIDE_TASKS_REOPEN, (_ev, sessionId: string) => this.reopenSideTask(String(sessionId ?? '')));
+    ipcMain.handle(IPC_CHANNELS.SIDE_TASKS_CLEANUP, (_ev, input: { parentSessionId?: string; scope?: 'expired' | 'all' }) =>
+      this.cleanupSideTasks({
+        parentSessionId: input?.parentSessionId ? String(input.parentSessionId) : undefined,
+        scope: input?.scope === 'all' ? 'all' : 'expired',
+      }),
+    );
     ipcMain.handle(IPC_CHANNELS.SESSIONS_CLEAR_ARCHIVED, async () => {
       const list = await this.listSessionsSummary();
       const ids = archivedIdsToDelete(list.map((s) => ({ id: s.sessionId, title: s.title, archived: s.archived, updatedAt: s.updatedAt })));
@@ -3871,7 +4146,7 @@ class QoderBridgeRuntime {
       const q = query.trim().toLowerCase();
       const sessions = await this.listSessionsSummary().catch(() => []);
       return sessions
-        .filter((s) => !s.archived && (!q || s.title.toLowerCase().includes(q)))
+        .filter((s) => !s.archived && !s.sideTask && (!q || s.title.toLowerCase().includes(q)))
         .slice(0, 30)
         .map((s) => ({
           kind: 'chat' as const,
@@ -3887,7 +4162,7 @@ class QoderBridgeRuntime {
       if (!query.trim()) {
         const sessions = await this.listSessionsSummary().catch(() => []);
         const recent = sessions
-          .filter((s) => !s.archived)
+          .filter((s) => !s.archived && !s.sideTask)
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
           .slice(0, 8)
           .map((s) => ({ kind: 'task' as const, id: s.sessionId, sessionId: s.sessionId, title: s.title, subtitle: s.cwd || 'Default workspace' }));
@@ -5377,6 +5652,9 @@ function s18MetaFields(
         worktreeName?: string;
         worktreeBranch?: string;
         worktreeRepoPath?: string;
+        sideTask?: boolean;
+        sideClosed?: boolean;
+        sideContext?: string;
       }
     | undefined
     | null,
@@ -5387,6 +5665,8 @@ function s18MetaFields(
     fileAccess: meta?.fileAccess === 'all' ? ('all' as const) : ('workspace' as const),
     ...(meta?.readOnlyRoots?.length ? { readOnlyRoots: [...meta.readOnlyRoots] } : {}),
     ...(meta?.agentLabel ? { agentLabel: meta.agentLabel } : {}),
+    ...(meta?.sideTask ? { sideTask: true, ...(meta.sideClosed ? { sideClosed: true } : {}) } : {}),
+    ...(meta?.sideContext ? { sideContext: meta.sideContext } : {}),
     ...(meta?.worktreeId
       ? {
           worktreeId: meta.worktreeId,

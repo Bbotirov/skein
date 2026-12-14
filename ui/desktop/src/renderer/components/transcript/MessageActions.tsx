@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy, FileText, GitBranchPlus, Pencil, RotateCcw } from 'lucide-react';
+import { Check, Copy, FileText, GitBranchPlus, MessageSquarePlus, Pencil, RotateCcw } from 'lucide-react';
 import { useBranchFromMessage } from './MessageContextMenu';
+import { createSideTask, rootTaskId } from '../../utils/sideTaskActions';
 import type { TranscriptMessage } from '../../../shared/chat';
 import { findLastUserMessageIndex } from '../../../shared/turnRecovery';
 import { markdownToPlainText, messageMarkdown, retrySourceIndex } from '../../../shared/messageText';
@@ -74,6 +75,21 @@ export function MessageActions({ messages, index, sessionId }: Props) {
         <button type="button" className="message-action" data-testid="message-copy-text" title={t('messageActions.copyText')} aria-label={t('messageActions.copyText')} onClick={() => void copy('text')}>
           {copied === 'text' ? <Check size={13} /> : <FileText size={13} />}
         </button>
+        {sessionId && (
+          <button
+            type="button"
+            className="message-action"
+            data-testid="message-side-task"
+            title={t('s22a.sideTasks.askInSideHint')}
+            aria-label={t('s22a.sideTasks.askInSide')}
+            onClick={() => {
+              const parentId = rootTaskId(task) ?? sessionId;
+              void createSideTask(parentId, { selectedMessage: markdown });
+            }}
+          >
+            <MessageSquarePlus size={13} />
+          </button>
+        )}
         {isLastUser && sessionId && (
           <button
             type="button"

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppWindow, Send, SquareSlash, Timer } from 'lucide-react';
+import { AppWindow, MessagesSquare, Send, SquareSlash, Timer } from 'lucide-react';
 import { DOCK_FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
@@ -246,6 +246,27 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             })}
           </ExpanderCard>
         </div>
+      </div>
+
+      {/* 4. Side tasks (S22a-C) */}
+      <div>
+        <div style={sectionTitleStyle}>{t('s22a.sideTasks.settingsSection')}</div>
+        <div style={cardStyle}>
+          <SettingRow
+            icon={<MessagesSquare size={14} />}
+            title={t('s22a.sideTasks.recoverableTitle')}
+            desc={t('s22a.sideTasks.recoverableDesc')}
+            last
+          >
+            <Toggle
+              checked={settings.experiments.recoverableSideTasks}
+              testId="taskRuntime-recoverableSideTasks"
+              ariaLabel={t('s22a.sideTasks.recoverableTitle')}
+              onChange={(v) => void update({ experiments: { recoverableSideTasks: v } })}
+            />
+          </SettingRow>
+        </div>
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>{t('s22a.sideTasks.ttlHint')}</div>
       </div>
     </div>
   );

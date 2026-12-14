@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, GitBranchPlus } from 'lucide-react';
+import { Copy, GitBranchPlus, MessageSquarePlus } from 'lucide-react';
 import { isTaskBusy, useSessionStore } from '../../store/sessionStore';
 import { useAppStore } from '../../store/appStore';
+import { createSideTask, rootTaskId } from '../../utils/sideTaskActions';
 import { messageMarkdown } from '../../../shared/messageText';
 import type { TranscriptMessage } from '../../../shared/chat';
 
@@ -41,6 +42,8 @@ export function MessageContextMenu({ messages, index, sessionId, position, onClo
   const ref = useRef<HTMLDivElement>(null);
   const { branch, busy } = useBranchFromMessage(sessionId);
   const msg = messages[index];
+  const sourceTask = useSessionStore((s) => (sessionId ? s.tasks.find((x) => x.id === sessionId) : undefined));
+  const sideParentId = rootTaskId(sourceTask) ?? sessionId ?? null;
 
   useEffect(() => {
     const down = (e: MouseEvent) => {
@@ -97,6 +100,25 @@ export function MessageContextMenu({ messages, index, sessionId, position, onClo
           <span>{t('branch.fromHere')}</span>
         </span>
       </button>
+      {markdown && (
+        <button
+          type="button"
+          className="menu-item"
+          data-testid="message-context-side-task"
+          disabled={!sideParentId}
+          title={t('s22a.sideTasks.askInSideHint')}
+          onClick={() => {
+            if (!sideParentId) return;
+            onClose();
+            void createSideTask(sideParentId, { selectedMessage: markdown });
+          }}
+        >
+          <span className="menu-item-left">
+            <MessageSquarePlus size={14} />
+            <span>{t('s22a.sideTasks.askInSide')}</span>
+          </span>
+        </button>
+      )}
     </div>
   );
 }

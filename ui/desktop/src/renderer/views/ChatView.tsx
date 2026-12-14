@@ -1,13 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Upload } from 'lucide-react';
 import { hasExternalFileTransfer } from '../../shared/dnd';
+import { countOpenableSideTasks, resolveActiveSideTask, sideTasksOfParent, SIDE_TASK_MAX } from '../../shared/sideTasks';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
+import { useSideTasksStore } from '../store/sideTasksStore';
 import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
+import { closeSideTaskTab, createSideTask } from '../utils/sideTaskActions';
 import { TaskHeader } from '../components/TaskHeader';
 import { RightDock } from '../components/RightDock';
 import { Composer } from '../components/Composer';
+import { SideTaskTabs } from '../components/SideTaskTabs';
 import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
 import { StatusBar } from '../components/StatusBar';
 import { useTaskContextActions } from '../components/useTaskContextActions';
@@ -24,12 +28,14 @@ export const ChatView: React.FC = () => {
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const chatDropDepthRef = useRef(0);
   const [chatDragOver, setChatDragOver] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   const navigate = useAppStore((s) => s.navigate);
   const tasks = useSessionStore((s) => s.tasks);
   const hydrated = useSessionStore((s) => s.hydrated);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const bootSlow = useAppStore((s) => s.bootSlow);
+  const activeSideByParent = useSideTasksStore((s) => s.activeSideTaskByParent);
   useEffect(() => setAwayFromBottom(false), [activeTaskId]);
   const createTask = useSessionStore((s) => s.createTask);
   const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
@@ -37,8 +43,31 @@ export const ChatView: React.FC = () => {
   const clearQueue = useSessionStore((s) => s.clearQueue);
   const removeQueued = useSessionStore((s) => s.removeQueued);
 
-  const task = tasks.find((x) => x.id === activeTaskId) ?? tasks.find((x) => !x.archived) ?? null;
-  const contextActions = useTaskContextActions(task?.id);
+  // Expiry badges (24 h TTL) refresh without any user action.
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [activeTaskId]);
+
+  const task = tasks.find((x) => x.id === activeTaskId) ?? tasks.find((x) => !x.archived && !x.sideTask) ?? null;
+  const sideTasks = useMemo(
+    () => (task && !task.sideTask ? sideTasksOfParent(tasks, task.id) : []),
+    [tasks, task],
+  );
+  const activeSideRaw = task ? (activeSideByParent[task.id] ?? null) : null;
+  const activeSide = useMemo(
+    () => resolveActiveSideTask(sideTasks, activeSideRaw, now),
+    [sideTasks, activeSideRaw, now],
+  );
+  const openSideTabs = sideTasks.filter((s) => !s.sideClosed);
+  const viewedTask = activeSide ?? task;
+  const contextActions = useTaskContextActions(task && !activeSide ? task.id : undefined);
+
+  useEffect(() => {
+    if (activeSide && !activeSide.loaded) {
+      void useSessionStore.getState().loadTask(activeSide.id).catch(() => undefined);
+    }
+  }, [activeSide]);
 
   useEffect(() => {
     const resetDrag = () => {
@@ -102,7 +131,7 @@ export const ChatView: React.FC = () => {
     focusComposerTextarea();
   };
 
-  if (!task) {
+  if (!task || !viewedTask) {
     return (
       <div
         data-testid="chat-drop-zone"
@@ -140,9 +169,25 @@ export const ChatView: React.FC = () => {
     );
   }
 
+  const canAddSideTask = countOpenableSideTasks(sideTasks, now) < SIDE_TASK_MAX;
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <TaskHeader task={task} />
+      {task && !task.sideTask && openSideTabs.length > 0 && (
+        <SideTaskTabs
+          tabs={openSideTabs}
+          activeSideId={activeSide?.id ?? null}
+          now={now}
+          canAdd={canAddSideTask}
+          onSelect={(sideId) => {
+            if (sideId) useSideTasksStore.getState().openSideTask(task.id, sideId);
+            else useSideTasksStore.getState().showMain(task.id);
+          }}
+          onClose={(side) => void closeSideTaskTab(task.id, side)}
+          onAdd={() => void createSideTask(task.id)}
+        />
+      )}
+      <TaskHeader task={viewedTask} />
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -162,7 +207,7 @@ export const ChatView: React.FC = () => {
               position: 'relative',
             }}
           >
-            {!task.loaded && task.messages.length === 0 ? (
+            {!viewedTask.loaded && viewedTask.messages.length === 0 ? (
               <div style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24 }}>
                 <LoadingState
                   testId="chat-task-loading"
@@ -172,7 +217,13 @@ export const ChatView: React.FC = () => {
                 />
               </div>
             ) : (
-              <TranscriptView ref={transcriptRef} messages={task.messages} sessionId={task.id} modelId={task.modelId} onAwayFromBottomChange={setAwayFromBottom} />
+              <TranscriptView
+                ref={transcriptRef}
+                messages={viewedTask.messages}
+                sessionId={viewedTask.id}
+                modelId={viewedTask.modelId}
+                onAwayFromBottomChange={setAwayFromBottom}
+              />
             )}
             {chatDragOver && (
               <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
@@ -183,27 +234,37 @@ export const ChatView: React.FC = () => {
           </div>
 
           <div style={{ padding: '0 var(--chat-pad-x, 24px) 14px' }}>
-            <TodoPlanPanel taskId={task.id} />
-            <ChangesPanel taskId={task.id} busy={task.status === 'running' || task.status === 'waiting'} />
-            <PlanCard taskId={task.id} />
-            <ApprovalBanner taskId={task.id} />
+            <TodoPlanPanel taskId={viewedTask.id} />
+            <ChangesPanel taskId={viewedTask.id} busy={viewedTask.status === 'running' || viewedTask.status === 'waiting'} />
+            <PlanCard taskId={viewedTask.id} />
+            <ApprovalBanner taskId={viewedTask.id} />
             <BackgroundTasksPill />
             <Composer
               mode="chat"
-              draftKey={task.id}
-              isStreaming={task.status === 'running' || task.status === 'waiting'}
-              contextPercent={task.contextPercent}
-              onSend={(prompt, attachments) => sendMessageToTask(task.id, prompt, attachments)}
-              onStop={() => stopTask(task.id)}
-              queuedCount={task.queuedPrompts.length}
-              onClearQueue={() => clearQueue(task.id)}
-              queuedPrompts={task.queuedPrompts.map((q) => q.prompt)}
-              onRemoveQueued={(index) => removeQueued(task.id, index)}
+              draftKey={viewedTask.id}
+              isStreaming={viewedTask.status === 'running' || viewedTask.status === 'waiting'}
+              contextPercent={viewedTask.contextPercent}
+              permissionLocked={Boolean(viewedTask.sideTask)}
+              lockedPermissionMode={viewedTask.permissionMode}
+              onSend={(prompt, attachments) => sendMessageToTask(viewedTask.id, prompt, attachments)}
+              onStop={() => stopTask(viewedTask.id)}
+              queuedCount={viewedTask.queuedPrompts.length}
+              onClearQueue={() => clearQueue(viewedTask.id)}
+              queuedPrompts={viewedTask.queuedPrompts.map((q) => q.prompt)}
+              onRemoveQueued={(index) => removeQueued(viewedTask.id, index)}
               onScrollToBottom={awayFromBottom ? () => transcriptRef.current?.scrollToBottom() : undefined}
-              onCompact={() => contextActions.compact()}
-              onClear={() => void contextActions.clear()}
+              onCompact={() => {
+                if (viewedTask.sideTask) {
+                  return useSessionStore
+                    .getState()
+                    .compactTask(viewedTask.id)
+                    .then(() => true);
+                }
+                return contextActions.compact();
+              }}
+              onClear={viewedTask.sideTask ? undefined : () => void contextActions.clear()}
             />
-            <StatusBar task={task} />
+            <StatusBar task={viewedTask} />
           </div>
         </div>
 

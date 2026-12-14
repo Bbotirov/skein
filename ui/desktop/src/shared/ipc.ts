@@ -254,6 +254,10 @@ export const IPC_CHANNELS = {
   AUTOMATIONS_CHANGED: 'automations:changed',
   AUTOMATIONS_CANCEL: 'automations:cancel',
   SESSIONS_CHANGED: 'sessions:changed',
+  SIDE_TASKS_CREATE: 'side-tasks:create',
+  SIDE_TASKS_CLOSE: 'side-tasks:close',
+  SIDE_TASKS_REOPEN: 'side-tasks:reopen',
+  SIDE_TASKS_CLEANUP: 'side-tasks:cleanup',
   CHECKPOINTS_LIST: 'checkpoints:list',
   USAGE_REPORT: 'usage:report',
   USAGE_SET_PRICE: 'usage:setPrice',
@@ -813,6 +817,15 @@ export interface BrowserApi {
   onEvent: (cb: (event: BrowserEvent) => void) => () => void;
 }
 
+export interface SideTasksApi {
+  /** S22a-C: a new side task tab with its own Goose session in the parent's cwd and permissions. */
+  create: (input: { parentSessionId: string; selectedMessage?: string }) => Promise<SessionSummary>;
+  /** Temporary: deletes the session; recoverable: keeps it closed until reopened or expired. */
+  close: (sessionId: string) => Promise<{ deleted: boolean }>;
+  reopen: (sessionId: string) => Promise<SessionStateFile | null>;
+  cleanup: (input: { parentSessionId?: string; scope: 'expired' | 'all' }) => Promise<{ deleted: string[]; closed: string[] }>;
+}
+
 export interface WorktreeDeleteResponse extends WorktreeDeleteResult {
   archivedTaskId: string | null;
 }
@@ -877,4 +890,5 @@ export interface QoderApi {
   browser: BrowserApi;
   browserConnector: BrowserConnectorApi;
   worktrees: WorktreesApi;
+  sideTasks: SideTasksApi;
 }

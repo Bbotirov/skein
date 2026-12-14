@@ -714,6 +714,12 @@ const qoderAPI: QoderApi = {
     openExtensionsPage: (browser) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_OPEN_EXTENSIONS, browser),
     onChanged: (cb) => subscribeQoder<import('./shared/browserConnector').BrowserConnectorStatus>(IPC_CHANNELS.BROWSER_CONNECTOR_CHANGED, cb),
   },
+  sideTasks: {
+    create: (input) => ipcRenderer.invoke(IPC_CHANNELS.SIDE_TASKS_CREATE, input),
+    close: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SIDE_TASKS_CLOSE, sessionId),
+    reopen: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SIDE_TASKS_REOPEN, sessionId),
+    cleanup: (input) => ipcRenderer.invoke(IPC_CHANNELS.SIDE_TASKS_CLEANUP, input),
+  },
   worktrees: {
     snapshot: () => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_SNAPSHOT),
     check: (repoPath) => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_CHECK, repoPath),

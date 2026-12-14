@@ -589,6 +589,10 @@
   },
   "taskRuntime": {
     "i18n": [
+      "s22a.sideTasks.recoverableDesc",
+      "s22a.sideTasks.recoverableTitle",
+      "s22a.sideTasks.settingsSection",
+      "s22a.sideTasks.ttlHint",
       "s24i.taskRuntimeSettingsPanel.animationStyle",
       "s24i.taskRuntimeSettingsPanel.block",
       "s24i.taskRuntimeSettingsPanel.collapseMultiStepFileReads",
@@ -636,6 +640,7 @@
       "settings.pages.taskRuntime"
     ],
     "keys": [
+      "experiments.recoverableSideTasks",
       "taskRuntime.conversationDisplay",
       "taskRuntime.defaultArtifactLocation",
       "taskRuntime.feed",

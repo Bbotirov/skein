@@ -148,11 +148,20 @@ function startMockOpenAiServer(handlers) {
         body = {};
       }
       if (body.stream === false) {
+        const msgs = Array.isArray(body.messages) ? body.messages : [];
+        const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
+        const uText = contentToText(lastUser?.content);
+        let content = 'S22 Mock';
+        if (uText.includes('User goal:') && uText.includes('Assistant answer:')) {
+          const goal = /User goal: ([^\n]*)/.exec(uText)?.[1] ?? '';
+          const answer = /Assistant answer: ([^\n]*)/.exec(uText)?.[1] ?? '';
+          content = `Goal: ${goal.slice(0, 110)}\nResult: ${answer.slice(0, 110)}`;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           id: 'chatcmpl-nonstream',
           object: 'chat.completion',
-          choices: [{ index: 0, message: { role: 'assistant', content: 'S22 Mock' }, finish_reason: 'stop' }],
+          choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
           usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
         }));
         return;
@@ -188,6 +197,13 @@ function startMockOpenAiServer(handlers) {
           else send();
         },
       };
+      // Recap requests: answer with the goal + result lines so the stored recap is meaningful.
+      if (userText.includes('User goal:') && userText.includes('Assistant answer:')) {
+        const goal = /User goal: ([^\n]*)/.exec(userText)?.[1] ?? '';
+        const answer = /Assistant answer: ([^\n]*)/.exec(userText)?.[1] ?? '';
+        reply.text(`Goal: ${goal.slice(0, 110)}\nResult: ${answer.slice(0, 110)}`, 200);
+        return;
+      }
       for (const [marker, handler] of Object.entries(handlers)) {
         if (userText.includes(marker)) {
           handler({ body, userText, systemText, messages, stats, reply });
@@ -714,6 +730,7 @@ async function scenarioAppshot(mock) {
   const targetTitle = 'Skein AppShot Target';
   let targetWin = null;
   const baseline = getGoosePids();
+  try {
   // --- Launch 1: trigger via loopback bridge + "+ Add AppShot" + shortcut setting
   {
     const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
@@ -846,13 +863,381 @@ async function scenarioAppshot(mock) {
       await closeAndVerifyCleanExit(electronApp, baseline, 'appshot launch 3');
     }
   }
-  killTree(targetWin);
+  } finally {
+    killTree(targetWin);
+  }
   log('appshot scenario PASS');
+}
+
+// ---------------------------------------------------------------------------
+// Block C: Side tasks
+// ---------------------------------------------------------------------------
+async function storeTasks(page) {
+  return page.evaluate(() => window.__skeinTest.getTasks());
+}
+
+async function taskById(page, id) {
+  return (await storeTasks(page)).find((t) => t.id === id) ?? null;
+}
+
+async function activeSideTabId(page) {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-testid="side-task-tabs"] [role="tab"][aria-selected="true"]');
+    const id = el?.getAttribute('data-testid') || '';
+    return id.startsWith('side-tab-') && id !== 'side-tab-main' ? id.slice('side-tab-'.length) : null;
+  });
+}
+
+async function goBackToTask(page, taskId) {
+  const back = page.locator('aside button', { hasText: 'Back to app' }).first();
+  if (await back.isVisible().catch(() => false)) await back.click();
+  const row = page.locator(`[data-testid="sidebar-task-${taskId}"]`);
+  await row.waitFor({ state: 'visible', timeout: 10000 });
+  await row.click();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 10000 });
+}
+
+async function sessionText(page, id) {
+  const detail = await page.evaluate((sid) => window.qoder.sessions.load(sid), id);
+  return JSON.stringify(detail?.messages ?? []);
+}
+
+async function sendInComposer(page, text) {
+  const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
+  await ta.fill(text);
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+}
+
+async function scenarioSideTasks(mock) {
+  log('Scenario C: Side tasks — tabs, parallel streaming, inherited context, feed, Ask in Side task, close, limit 5, recoverable restart, expiry, clamped permissions');
+  const baseline = getGoosePids();
+  const metaPath = path.join(GOOSE_ROOT, 'qoder-ui', 'session-meta.json');
+  const recapsPath = path.join(GOOSE_ROOT, 'qoder-ui', 'recaps.json');
+  const state = { parentId: '', side1: '', recoverableSide: '', openSideId: '', firstLaunchErrors: [] };
+
+  // --- Launch 1: create parent, side task tabs, parallel turn, permissions, Ask in side, limit, recoverable close
+  {
+    const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
+    try {
+      await setWindowSize(electronApp, 1440, 860);
+      await setSettings(page, { appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+      await goNewTask(page);
+      await sendInComposer(page, 'S22_SIDE_PARENT');
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_PARENT_REPLY_ONE'), { timeoutMs: 60000, label: 'parent reply' });
+      await waitTurnIdle(page);
+      const parentId = await page.evaluate(() => window.__skeinTest.getActiveTaskId());
+      state.parentId = parentId;
+      assert.ok(parentId, 'parent task created');
+      // Parent recap exists before the side task inherits it.
+      await poll(async () => fs.existsSync(recapsPath) && fs.readFileSync(recapsPath, 'utf8').includes(parentId), { timeoutMs: 15000, label: 'parent recap stored' });
+
+      // Parent permission preset: Ask every time (and file access stays workspace).
+      await page.locator('[data-testid="composer-permission-btn"]').click();
+      await page.locator('[data-testid="composer-permission-askEveryTime"]').click();
+      await poll(async () => (await taskById(page, parentId))?.permissionMode === 'askEveryTime', { label: 'parent preset askEveryTime' });
+
+      // Open Side task from the "+" menu.
+      await page.locator('[data-testid="composer-plus-btn"]').click();
+      const openSideItem = page.locator('[data-testid="composer-plus-open-side-task"]');
+      await openSideItem.waitFor({ state: 'visible', timeout: 4000 });
+      assert.equal(await openSideItem.isDisabled(), false, 'Open Side task is enabled in a task');
+      await openSideItem.click();
+      await page.locator('[data-testid="side-task-tabs"]').waitFor({ state: 'visible', timeout: 15000 });
+      const side1 = await poll(async () => (await storeTasks(page)).find((t) => t.sideTask), { timeoutMs: 15000, label: 'side task created' });
+      state.side1 = side1.id;
+      assert.equal(await activeSideTabId(page), side1.id, 'new side task tab is selected');
+      assert.equal(await page.locator('[data-testid="side-tab-main"]').innerText(), 'Main task');
+      assert.equal(await page.locator(`[data-testid="side-tab-${side1.id}"]`).getAttribute('aria-selected'), 'true');
+      assert.ok(await page.locator('[data-testid="task-side-chip"]').isVisible(), 'task header marks the side task view');
+      // Same cwd/workspace/permission preset/file access as the parent, never wider.
+      const parentTask = await taskById(page, parentId);
+      assert.equal(side1.parentSessionId, parentId);
+      assert.equal(side1.cwd, parentTask.cwd);
+      assert.equal(side1.permissionMode, 'askEveryTime');
+      assert.equal(side1.fileAccess, 'workspace');
+      assert.match(side1.sideContext || '', /recap/i);
+      assert.equal(await page.locator('[data-testid="composer-permission-btn"]').count(), 0, 'permission menu is locked in a side task');
+      assert.equal(await page.locator('[data-testid="composer-permission-locked"]').getAttribute('data-mode'), 'askEveryTime');
+      // The bridge clamps file access widening for side tasks.
+      const widen = await page.evaluate((sid) => window.qoder.sessions.setFileAccess(sid, 'all', true), side1.id);
+      assert.equal(widen, 'workspace', 'side task cannot widen file access');
+      const sideDetail = await page.evaluate((sid) => window.qoder.sessions.load(sid), side1.id);
+      assert.equal(sideDetail.cwd, parentTask.cwd);
+      assert.equal(sideDetail.fileAccess, 'workspace');
+      assert.equal(sideDetail.permissionMode, 'askEveryTime');
+
+      // Slow question in the side task; while it streams, the main task answers its own question in parallel.
+      await sendInComposer(page, 'S22_SIDE_SLOW_Q');
+      await poll(async () => (await taskById(page, side1.id))?.status === 'running', { timeoutMs: 10000, label: 'side task streaming' });
+      assert.ok(await page.locator('[data-testid="side-tab-running"]').isVisible(), 'side tab shows running indicator');
+      await page.locator('[data-testid="side-tab-main"]').click();
+      await poll(async () => (await activeSideTabId(page)) === null, { label: 'main tab active' });
+      assert.equal(await page.locator('[data-testid="composer-permission-btn"]').count(), 1, 'main task keeps its own permission control');
+      assert.equal(await taskById(page, parentId).then((t) => t.status), 'idle', 'main task is idle while the side task streams');
+      await sendInComposer(page, 'S22_PARENT_QUESTION_TWO');
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_PARENT_REPLY_TWO'), { timeoutMs: 60000, label: 'parent second reply' });
+      await waitTurnIdle(page);
+      await poll(async () => {
+        const t = await taskById(page, side1.id);
+        return t && t.status === 'idle' && t.messages >= 2;
+      }, { timeoutMs: 60000, label: 'side task finished independently' });
+      const mainAfter = await taskById(page, parentId);
+      assert.equal(mainAfter.status, 'idle');
+      assert.equal(mainAfter.messages, 4, 'main task transcript unchanged by the side task');
+      const mainText = await sessionText(page, parentId);
+      assert.ok(mainText.includes('S22_PARENT_REPLY_ONE') && mainText.includes('S22_PARENT_REPLY_TWO'));
+      assert.equal(mainText.includes('S22_SIDE_REPLY_SLOW'), false, 'side task reply never leaks into the main task');
+      const side1Text = await sessionText(page, side1.id);
+      assert.ok(side1Text.includes('S22_SIDE_SLOW_Q') && side1Text.includes('S22_SIDE_REPLY_SLOW'));
+      assert.equal(side1Text.includes('S22_PARENT_REPLY_ONE'), false, 'main task history is not copied into the side task');
+      assert.equal(side1Text.includes('S22_PARENT_REPLY_TWO'), false, 'main task history is not copied into the side task');
+
+      // Inherited context reached the model: parent title + recap, not the full history.
+      const sideReq = mock.stats.requests.find((r) => r.userText.includes('S22_SIDE_SLOW_Q'));
+      assert.ok(sideReq, 'mock saw the side task request');
+      assert.match(sideReq.systemText, /Parent task: S22_SIDE_PARENT/);
+      assert.match(sideReq.systemText, /Parent recap:/);
+      assert.match(sideReq.systemText, /S22_PARENT_REPLY_ONE/);
+      assert.equal(sideReq.systemText.includes('S22_PARENT_REPLY_TWO'), false);
+      assert.ok(sideReq.messageCount <= 4, `side task starts with its own conversation (messages ${sideReq.messageCount})`);
+      const mainSecondReq = mock.stats.requests.find((r) => r.userText.includes('S22_PARENT_QUESTION_TWO'));
+      assert.ok(mainSecondReq && !mainSecondReq.systemText.includes('side task'), 'main task session is unaffected');
+      assert.equal(JSON.stringify(mainSecondReq).includes('S22_SIDE_REPLY_SLOW'), false);
+
+      // Side tab transcript + Task feed section + screenshot.
+      await page.locator(`[data-testid="side-tab-${side1.id}"]`).click();
+      await poll(async () => (await activeSideTabId(page)) === side1.id, { label: 'switched back to side tab' });
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_REPLY_SLOW'), { timeoutMs: 15000, label: 'side transcript rendered' });
+      await page.locator('[data-testid="right-dock-side-tasks"]').waitFor({ state: 'visible', timeout: 8000 });
+      assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '1');
+      assert.ok((await page.locator('[data-testid="right-dock-side-tasks"]').innerText()).includes('Side tasks · 1'));
+      assert.equal(await page.locator(`[data-testid="dock-side-task-${side1.id}"]`).getAttribute('data-active'), 'true');
+      assert.equal(await page.locator('[data-testid="side-tasks-cleanup-expired"]').isDisabled(), true, 'nothing expired yet');
+      await shot(page, 'S22-04-side-task-tab.png');
+
+      // Bridge clamp: even a direct request for Full access on the side session runs with the parent's preset.
+      const raw = await page.evaluate(
+        ({ sid, model }) => window.qoder.sessions.send({ sessionId: sid, prompt: 'S22_SIDE_PERM_PROBE', modelId: model, effort: 'medium', permissionMode: 'fullAccess', cwd: '' }),
+        { sid: side1.id, model: 'e2e-mock-model' },
+      );
+      assert.ok(raw && raw.runId, 'direct send accepted');
+      await poll(async () => mock.stats.requests.some((r) => r.userText.includes('S22_SIDE_PERM_PROBE')), { timeoutMs: 30000, label: 'perm probe request' });
+      await poll(async () => (await page.evaluate(() => window.qoder.chat.activeRuns())).every((r) => r.sessionId !== side1.id), { timeoutMs: 30000, label: 'perm probe finished' });
+      const clampedMeta = await page.evaluate((sid) => window.qoder.sessions.load(sid), side1.id);
+      assert.equal(clampedMeta.permissionMode, 'askEveryTime', 'bridge clamps a wider requested preset to the parent preset');
+      assert.equal(clampedMeta.fileAccess, 'workspace');
+
+      // Ask in Side task from a message context menu (selected message becomes inherited context).
+      await page.locator('[data-testid="side-tab-main"]').click();
+      await poll(async () => (await activeSideTabId(page)) === null, { label: 'main tab active for Ask in Side task' });
+      const lastAssistant = page.locator('[data-testid="transcript-message"][data-role="assistant"]').last();
+      await lastAssistant.waitFor({ state: 'visible', timeout: 10000 });
+      await lastAssistant.click({ button: 'right' });
+      await page.locator('[data-testid="message-context-menu"]').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal((await page.locator('[data-testid="message-context-side-task"]').innerText()).trim(), 'Ask in Side task');
+      await page.locator('[data-testid="message-context-side-task"]').click();
+      await poll(async () => (await activeSideTabId(page)) !== null && (await activeSideTabId(page)) !== side1.id, { timeoutMs: 15000, label: 'ask-in-side tab opened' });
+      const side2Id = await activeSideTabId(page);
+      const side2 = await taskById(page, side2Id);
+      assert.equal(side2.parentSessionId, parentId);
+      assert.match(side2.sideContext || '', /selected message/i);
+      await sendInComposer(page, 'S22_SIDE_ASK_Q');
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_ASK_OK'), { timeoutMs: 45000, label: 'ask-in-side reply' });
+      await poll(async () => (await taskById(page, side2Id))?.status === 'idle', { label: 'ask-in-side idle' });
+      const askReq = mock.stats.requests.find((r) => r.userText.includes('S22_SIDE_ASK_Q'));
+      assert.ok(askReq, 'mock saw the Ask-in-side request');
+      assert.match(askReq.systemText, /Selected message from the parent task:/);
+      assert.match(askReq.systemText, /S22_PARENT_REPLY_TWO/, 'selected message travels as inherited context');
+      assert.match(askReq.systemText, /Parent task: S22_SIDE_PARENT/);
+      assert.equal(askReq.systemText.includes('S22_SIDE_REPLY_SLOW'), false, 'other side task text is not inherited');
+      assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '2');
+
+      // Close side tab: confirmation; cancel keeps it, confirm deletes a temporary side task.
+      await page.locator(`[data-testid="side-tab-close-${side2Id}"]`).click();
+      await page.locator('[data-testid="side-task-close-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      const closeText = await page.locator('[data-testid="side-task-close-dialog"]').innerText();
+      assert.match(closeText, /temporary|deletes/i);
+      await page.locator('[data-testid="confirm-cancel"]').click();
+      assert.equal(await page.locator(`[data-testid="side-tab-${side2Id}"]`).count(), 1, 'cancel keeps the side task tab');
+      await page.locator(`[data-testid="side-tab-close-${side2Id}"]`).click();
+      await page.locator('[data-testid="side-task-close-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('[data-testid="confirm-ok"]').click();
+      await poll(async () => (await taskById(page, side2Id)) === null, { timeoutMs: 15000, label: 'temporary side task deleted' });
+      assert.equal(await page.locator(`[data-testid="side-tab-${side2Id}"]`).count(), 0);
+      await poll(async () => (await activeSideTabId(page)) === null, { label: 'closing the active side tab returns to Main task' });
+      assert.equal(await page.locator('[data-testid="side-tab-main"]').getAttribute('aria-selected'), 'true');
+      const afterCloseList = await page.evaluate(() => window.qoder.sessions.list());
+      assert.equal(afterCloseList.some((s) => s.sessionId === side2Id), false, 'temporary side task removed from goose/meta');
+      await poll(async () => (await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count')) === '1', { label: 'feed count back to 1' });
+
+      // Limit 5: add via the "+" tab button until the limit, then the button and the bridge refuse a 6th.
+      for (let n = 1; n < 5; n += 1) {
+        const before = (await storeTasks(page)).filter((t) => t.sideTask).length;
+        await page.locator('[data-testid="side-tab-add"]').click();
+        await poll(async () => (await storeTasks(page)).filter((t) => t.sideTask).length === before + 1, { timeoutMs: 15000, label: `side task ${before + 1} created` });
+      }
+      assert.equal((await storeTasks(page)).filter((t) => t.sideTask).length, 5);
+      await poll(async () => (await page.locator('[data-testid="side-tab-add"]').isDisabled()), { label: 'add button disabled at limit' });
+      assert.match(await page.locator('[data-testid="side-tab-add"]').getAttribute('title'), /5/);
+      const limitErr = await page.evaluate((pid) => window.qoder.sideTasks.create({ parentSessionId: pid }).then(() => 'created', (e) => String(e.message || e)), parentId);
+      assert.match(limitErr, /SIDE_TASK_LIMIT/);
+      assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '5');
+      // Close the newest temporary tab → slot frees up.
+      const newestSide = await activeSideTabId(page);
+      await page.locator(`[data-testid="side-tab-close-${newestSide}"]`).click();
+      await page.locator('[data-testid="side-task-close-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('[data-testid="confirm-ok"]').click();
+      await poll(async () => (await storeTasks(page)).filter((t) => t.sideTask).length === 4, { timeoutMs: 15000, label: 'one temporary side task deleted' });
+
+      // Settings → Task runtime → Recoverable side tasks.
+      await openSettingsPage(page, 'taskRuntime');
+      const recToggle = page.locator('[data-testid="taskRuntime-recoverableSideTasks"]');
+      await recToggle.waitFor({ state: 'visible', timeout: 8000 });
+      const runtimeText = await page.locator('[data-testid="settings-page-taskRuntime"]').innerText();
+      assert.ok(runtimeText.includes('Recoverable side tasks'));
+      assert.match(runtimeText, /24 h/);
+      await recToggle.click();
+      await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).experiments.recoverableSideTasks === true, { label: 'recoverable setting saved' });
+      await goBackToTask(page, parentId);
+      const mainTab = page.locator('[data-testid="side-tab-main"]');
+      if (await mainTab.isVisible().catch(() => false)) await mainTab.click();
+
+      // Create a recoverable side task, send a turn, close its tab (kept), reopen from Task monitor, close again for restart.
+      const beforeRecoverable = (await storeTasks(page)).filter((t) => t.sideTask).length;
+      await page.locator('[data-testid="side-tab-add"]').click();
+      await poll(async () => (await storeTasks(page)).filter((t) => t.sideTask).length === beforeRecoverable + 1, { timeoutMs: 15000, label: 'recoverable side task created' });
+      const recoverableId = await activeSideTabId(page);
+      state.recoverableSide = recoverableId;
+      await sendInComposer(page, 'S22_SIDE_RECOVER_Q');
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_RECOVER_OK'), { timeoutMs: 45000, label: 'recoverable side reply' });
+      await poll(async () => (await taskById(page, recoverableId))?.status === 'idle', { label: 'recoverable side idle' });
+      await page.locator(`[data-testid="side-tab-close-${recoverableId}"]`).click();
+      await page.locator('[data-testid="side-task-close-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      const recCloseText = await page.locator('[data-testid="side-task-close-dialog"]').innerText();
+      assert.match(recCloseText, /recoverable|Task monitor/i);
+      await page.locator('[data-testid="confirm-ok"]').click();
+      await poll(async () => (await taskById(page, recoverableId))?.sideClosed === true, { timeoutMs: 15000, label: 'recoverable side task closed (kept)' });
+      assert.equal(await page.locator(`[data-testid="side-tab-${recoverableId}"]`).count(), 0, 'closed tab removed from tab bar');
+      await poll(async () => (await page.locator(`[data-testid="dock-side-task-${recoverableId}"]`).getAttribute('data-closed')) === 'true', { label: 'feed shows closed recoverable side task' });
+      assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '5', 'closed recoverable side task stays in the feed');
+      await page.locator(`[data-testid="dock-side-task-reopen-${recoverableId}"]`).click();
+      await poll(async () => (await activeSideTabId(page)) === recoverableId, { timeoutMs: 15000, label: 'reopened from Task monitor' });
+      await poll(async () => (await taskById(page, recoverableId))?.sideClosed === false, { label: 'reopen clears closed flag' });
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_RECOVER_OK'), { timeoutMs: 15000, label: 'reopened transcript shown' });
+      await page.locator(`[data-testid="side-tab-close-${recoverableId}"]`).click();
+      await page.locator('[data-testid="side-task-close-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('[data-testid="confirm-ok"]').click();
+      await poll(async () => (await taskById(page, recoverableId))?.sideClosed === true, { timeoutMs: 15000, label: 'recoverable side task closed again' });
+      // Remember an open side task with a transcript to check after restart.
+      const openSides = (await storeTasks(page)).filter((t) => t.sideTask && !t.sideClosed);
+      state.openSideId = state.side1;
+      assert.equal(openSides.length, 4);
+      // Leave the app on the main tab.
+      const mainTab2 = page.locator('[data-testid="side-tab-main"]');
+      if (await mainTab2.isVisible().catch(() => false)) await mainTab2.click();
+      state.firstLaunchErrors = errors;
+      assert.deepEqual(errors, [], `no console/page errors (side tasks launch 1): ${errors.join('; ')}`);
+    } finally {
+      await closeAndVerifyCleanExit(electronApp, baseline, 'side tasks launch 1');
+    }
+  }
+
+  // --- Launch 2: recoverable side tasks survive the restart and come back from Task monitor
+  {
+    const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
+    try {
+      await setWindowSize(electronApp, 1440, 860);
+      await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 20000 });
+      assert.equal((await page.evaluate(() => window.qoder.settings.get())).experiments.recoverableSideTasks, true, 'recoverable setting survived restart');
+      assert.equal(await page.evaluate(() => window.__skeinTest.getActiveTaskId()), state.parentId, 'main task is the default view after restart');
+      await poll(async () => (await storeTasks(page)).filter((t) => t.sideTask && !t.sideClosed).length === 4, { timeoutMs: 20000, label: 'open side tasks restored after restart' });
+      await page.locator('[data-testid="side-task-tabs"]').waitFor({ state: 'visible', timeout: 10000 });
+      const closedRow = page.locator(`[data-testid="dock-side-task-${state.recoverableSide}"]`);
+      await closedRow.waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal(await closedRow.getAttribute('data-closed'), 'true');
+      assert.equal(await closedRow.getAttribute('data-expired'), 'false');
+      assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '5');
+      assert.equal(await page.locator(`[data-testid="side-tab-${state.recoverableSide}"]`).count(), 0, 'closed recoverable side task is not an open tab');
+      // Reopen from Task monitor: transcript is still there.
+      await page.locator(`[data-testid="dock-side-task-reopen-${state.recoverableSide}"]`).click();
+      await poll(async () => (await activeSideTabId(page)) === state.recoverableSide, { timeoutMs: 15000, label: 'recoverable side reopened after restart' });
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_RECOVER_OK'), { timeoutMs: 20000, label: 'recovered transcript after restart' });
+      // An open side tab keeps its own transcript across restart too.
+      const openTab = page.locator(`[data-testid="side-tab-${state.openSideId}"]`);
+      await openTab.waitFor({ state: 'visible', timeout: 10000 });
+      await openTab.click();
+      await poll(async () => (await activeSideTabId(page)) === state.openSideId, { label: 'switched to open side tab after restart' });
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_REPLY_SLOW'), { timeoutMs: 20000, label: 'open side transcript after restart' });
+      // Main task is still intact and selected via the sidebar.
+      const mainRow = page.locator(`[data-testid="sidebar-task-${state.parentId}"]`);
+      assert.equal(await mainRow.count(), 1, 'main task remains in the sidebar; side tasks do not appear there');
+      await page.locator('[data-testid="side-tab-main"]').click();
+      await poll(async () => (await page.locator('main').innerText()).includes('S22_PARENT_REPLY_TWO'), { timeoutMs: 15000, label: 'main transcript intact after restart' });
+      assert.deepEqual(errors, [], `no console/page errors (side tasks launch 2): ${errors.join('; ')}`);
+    } finally {
+      await closeAndVerifyCleanExit(electronApp, baseline, 'side tasks launch 2');
+    }
+  }
+
+  // --- Expiry: backdate one side task to 25 h ago, restart, Task monitor marks it expired and cleans it up
+  {
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    assert.ok(meta[state.recoverableSide], 'meta of the recoverable side task exists');
+    meta[state.recoverableSide].createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    fs.writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+
+    const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
+    try {
+      await setWindowSize(electronApp, 1440, 860);
+      await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 20000 });
+      await poll(async () => (await taskById(page, state.recoverableSide)) !== null, { timeoutMs: 20000, label: 'side task listed after restart' });
+      const row = page.locator(`[data-testid="dock-side-task-${state.recoverableSide}"]`);
+      await row.waitFor({ state: 'visible', timeout: 10000 });
+      await poll(async () => (await row.getAttribute('data-expired')) === 'true', { timeoutMs: 10000, label: 'expired badge on side task' });
+      assert.equal(await page.locator(`[data-testid="dock-side-task-open-${state.recoverableSide}"]`).isDisabled(), true, 'expired side task cannot be opened');
+      await poll(async () => (await page.locator(`[data-testid="side-tab-${state.recoverableSide}"]`).count()) > 0, { label: 'expired side tab visible after restart' });
+      assert.equal(await page.locator(`[data-testid="side-tab-${state.recoverableSide}"]`).isDisabled(), true, 'expired side tab cannot be opened');
+      assert.ok(await page.locator('[data-testid="side-tab-expired"]').isVisible(), 'expired tab badge');
+      assert.ok((await row.innerText()).includes('Expired'));
+      const reopenErr = await page.evaluate((sid) => window.qoder.sideTasks.reopen(sid).then(() => 'reopened', (e) => String(e.message || e)), state.recoverableSide);
+      assert.match(reopenErr, /SIDE_TASK_EXPIRED/);
+      assert.equal(await page.locator('[data-testid="side-tasks-cleanup-expired"]').isDisabled(), false, 'Clean up expired is enabled');
+      // Expired side task frees a limit slot.
+      assert.equal((await storeTasks(page)).filter((t) => t.sideTask).length, 5);
+      await page.locator('[data-testid="side-tasks-cleanup-expired"]').click();
+      await page.locator('[data-testid="side-task-cleanup-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      const cleanupText = await page.locator('[data-testid="side-task-cleanup-dialog"]').innerText();
+      assert.match(cleanupText, /1 expired side task/);
+      await page.locator('[data-testid="confirm-ok"]').click();
+      await poll(async () => (await taskById(page, state.recoverableSide)) === null, { timeoutMs: 15000, label: 'expired side task cleaned up' });
+      assert.equal(await page.locator('[data-testid="side-tasks-cleanup-expired"]').isDisabled(), true);
+      assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '4');
+      const listAfterCleanup = await page.evaluate(() => window.qoder.sessions.list());
+      assert.equal(listAfterCleanup.some((s) => s.sessionId === state.recoverableSide), false, 'expired side task deleted in goose/meta');
+      // Close all (recoverable on): remaining side tasks are marked closed and stay in Task monitor.
+      await page.locator('[data-testid="side-tasks-close-all"]').click();
+      await page.locator('[data-testid="side-task-close-all-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('[data-testid="confirm-ok"]').click();
+      await poll(async () => (await storeTasks(page)).filter((t) => t.sideTask && t.sideClosed).length === 4, { timeoutMs: 15000, label: 'close all marks recoverable side tasks closed' });
+      assert.equal(await page.locator('[data-testid="side-task-tabs"]').count(), 0, 'no open side tabs after Close all');
+      assert.equal(await page.locator('[data-testid="side-tasks-close-all"]').isDisabled(), false, 'closed recoverable side tasks still count in the feed');
+      assert.deepEqual(errors, [], `no console/page errors (side tasks launch 3): ${errors.join('; ')}`);
+    } finally {
+      await closeAndVerifyCleanExit(electronApp, baseline, 'side tasks launch 3');
+    }
+  }
+  log('side tasks scenario PASS');
 }
 
 const mockHandlers = {
   S22_WORKTREE_TASK_ONE: ({ reply }) => reply.text('S22_WORKTREE_REPLY_ONE'),
   S22_WORKTREE_TASK_TWO: ({ reply }) => reply.text('S22_WORKTREE_REPLY_TWO'),
+  S22_SIDE_PARENT: ({ reply }) => reply.text('S22_PARENT_REPLY_ONE'),
+  S22_PARENT_QUESTION_TWO: ({ reply }) => reply.text('S22_PARENT_REPLY_TWO'),
+  S22_SIDE_SLOW_Q: ({ reply }) => reply.text('S22_SIDE_REPLY_SLOW', 1800),
+  S22_SIDE_ASK_Q: ({ reply }) => reply.text('S22_SIDE_ASK_OK'),
+  S22_SIDE_PERM_PROBE: ({ reply }) => reply.text('S22_SIDE_PERM_OK'),
+  S22_SIDE_RECOVER_Q: ({ reply }) => reply.text('S22_SIDE_RECOVER_OK'),
 };
 
 const baselinePids = getGoosePids();
@@ -862,6 +1247,7 @@ let failed = false;
 try {
   if (want('worktrees')) await scenarioWorktrees(mock);
   if (want('appshot')) await scenarioAppshot(mock);
+  if (want('sideTasks')) await scenarioSideTasks(mock);
   log('ALL SELECTED SCENARIOS PASS');
 } catch (err) {
   failed = true;
@@ -871,6 +1257,12 @@ try {
   mock.server.closeAllConnections?.();
   await new Promise((r) => mock.server.close(() => r()));
   if (!failed) {
+    await poll(() => getNewGoosePids(baselinePids).length === 0, {
+      timeoutMs: 12000,
+      intervalMs: 250,
+      label: '0 lingering goose.exe after S22a scenarios',
+    });
+    log('processes: 0 lingering goose.exe');
     const line = hygiene.check();
     log(line);
     const after = snapshotUserGooseDirs();

@@ -31,7 +31,6 @@ const SCHEMA_ONLY = [
   'taskRuntime.skillEvolutionSuggestions',
   'remoteDevices.allowConnections',
   'mobile.remoteControl',
-  'experiments.recoverableSideTasks',
   'experiments.multiLevelDelegation',
   'experiments.responseAnnotations',
   'experiments.workspaceActions',

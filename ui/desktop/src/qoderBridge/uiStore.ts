@@ -52,6 +52,11 @@ export interface SessionUiMeta {
   worktreeName?: string;
   worktreeBranch?: string;
   worktreeRepoPath?: string;
+  /** S22a-C: a side task tab of parentSessionId (forks also set isSideTask, but not this flag). */
+  sideTask?: boolean;
+  sideClosed?: boolean;
+  /** Short label of the inherited context (parent title + recap [+ selected message]). */
+  sideContext?: string;
 }
 
 export class QoderUiStore {

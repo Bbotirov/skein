@@ -11,6 +11,7 @@ import {
   Globe,
   X,
   PanelRight,
+  MessageSquareText,
 } from 'lucide-react';
 import { usePreviewStore } from '../store/previewStore';
 import { useBrowserStore } from '../store/browserStore';
@@ -39,6 +40,9 @@ import {
   GoalDockRow,
 } from './dock/DockSections';
 import { useGoalStore, useTaskGoal } from '../store/goalStore';
+import { useSideTasksStore } from '../store/sideTasksStore';
+import { isSideTaskExpired, sideTasksOfParent } from '../../shared/sideTasks';
+import { cleanupExpiredSideTasks, closeAllSideTasks, reopenSideTask } from '../utils/sideTaskActions';
 import { recapSummaryLines, type TaskRecap } from '../../shared/recap';
 import type { TaskGoal } from '../../shared/goal';
 
@@ -264,13 +268,19 @@ export const RightDock: React.FC = () => {
     return undefined;
   }, [activeCwd, activeTaskId]);
   const taskProcesses = activeTaskId ? backgroundProcesses.filter((p) => p.sessionId === activeTaskId) : [];
+  const allTasks = useSessionStore((s) => s.tasks);
+  const sideTasks = activeTaskId ? sideTasksOfParent(allTasks, activeTaskId) : [];
+  const activeSideId = useSideTasksStore((s) => (activeTaskId ? (s.activeSideTaskByParent[activeTaskId] ?? null) : null));
+  const recoverableSideTasks = useSettingsStore((s) => s.settings.experiments.recoverableSideTasks);
   const now = useNow(
     taskProcesses.some((p) => p.status === 'running') ||
+      sideTasks.length > 0 ||
       subagentTools.some(({ tool }) => {
         const id = tool.subagent?.subagentSessionId;
         return resolveSubagentView(tool, id ? subagentEntries[id] : undefined).status === 'running';
       }),
   );
+  const expiredSideTasks = sideTasks.filter((st) => isSideTaskExpired(st.createdAt, now));
 
   const isSectionVisible = (key: FeedSectionKey): boolean =>
     taskRuntime.feed?.[key]?.visibility !== 'hidden';
@@ -724,6 +734,157 @@ export const RightDock: React.FC = () => {
         </section>
         );
       })()}
+
+      {/* Side tasks (S22a-C) */}
+      {activeTaskId && isSectionVisible('sideChats') && (
+        <section data-testid="right-dock-side-tasks" data-count={sideTasks.length}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="dock-side-tasks-toggle"
+              aria-expanded={!collapsed.sideTasks}
+              onClick={() => toggleSection('sideTasks')}
+              style={{ textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <MessageSquareText size={13} />
+              <span>{t('s22a.sideTasks.dockTitle')} · {sideTasks.length}</span>
+            </button>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="side-tasks-close-all"
+                disabled={sideTasks.length === 0}
+                title={sideTasks.length === 0 ? t('s22a.sideTasks.closeAllNone') : t('s22a.sideTasks.closeAll')}
+                onClick={() => void closeAllSideTasks(activeTaskId, sideTasks)}
+                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+              >
+                {t('s22a.sideTasks.closeAll')}
+              </button>
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="side-tasks-cleanup-expired"
+                disabled={expiredSideTasks.length === 0}
+                title={expiredSideTasks.length === 0 ? t('s22a.sideTasks.cleanupNone') : t('s22a.sideTasks.cleanupExpired')}
+                onClick={() => void cleanupExpiredSideTasks(activeTaskId, expiredSideTasks)}
+                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+              >
+                {t('s22a.sideTasks.cleanupExpired')}
+              </button>
+            </span>
+          </div>
+          {!collapsed.sideTasks && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {sideTasks.length === 0 ? (
+                <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('s22a.sideTasks.dockEmpty')}</div>
+              ) : (
+                sideTasks.map((st) => {
+                  const expired = isSideTaskExpired(st.createdAt, now);
+                  const running = st.status === 'running' || st.status === 'waiting';
+                  const isActive = activeSideId === st.id && !st.sideClosed && !expired;
+                  return (
+                    <div
+                      key={st.id}
+                      data-testid={`dock-side-task-${st.id}`}
+                      data-expired={expired ? 'true' : 'false'}
+                      data-closed={st.sideClosed ? 'true' : 'false'}
+                      data-running={running ? 'true' : 'false'}
+                      data-active={isActive ? 'true' : 'false'}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 8,
+                        background: isActive ? 'var(--accent-dim)' : 'var(--bg-raised)',
+                        border: `1px solid ${isActive ? 'var(--accent-border, var(--accent))' : 'var(--border-subtle)'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        minWidth: 0,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`dock-side-task-open-${st.id}`}
+                        disabled={expired}
+                        title={
+                          expired
+                            ? `${st.title} — ${t('s22a.sideTasks.expired')}`
+                            : st.sideClosed
+                              ? `${st.title}\n${t('s22a.sideTasks.reopen')}`
+                              : st.title
+                        }
+                        onClick={() => {
+                          if (expired) return;
+                          if (st.sideClosed) void reopenSideTask(activeTaskId, st);
+                          else {
+                            useSideTasksStore.getState().openSideTask(activeTaskId, st.id);
+                            useAppStore.getState().navigate('chat', { taskId: activeTaskId });
+                          }
+                        }}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: 2,
+                          minWidth: 0,
+                          flex: 1,
+                          textAlign: 'left',
+                          cursor: expired ? 'not-allowed' : 'pointer',
+                          opacity: expired ? 0.65 : 1,
+                        }}
+                      >
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+                          {st.title.replace(/^Side:\s*/i, '')}
+                        </span>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-faint)', display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                          <span
+                            aria-hidden
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 9999,
+                              background: expired ? 'var(--danger)' : running ? 'var(--accent)' : st.sideClosed ? 'var(--text-faint)' : 'var(--ok)',
+                            }}
+                          />
+                          {expired
+                            ? t('s22a.sideTasks.expired')
+                            : running
+                              ? t('s22a.sideTasks.running')
+                              : st.sideClosed
+                                ? t('s22a.sideTasks.closed')
+                                : t('s22a.sideTasks.idle')}
+                          <span>· {recoverableSideTasks ? t('s22a.sideTasks.recoverable') : t('s22a.sideTasks.temporary')}</span>
+                          {st.sideContext && <span title={st.sideContext}>· {st.sideContext}</span>}
+                        </span>
+                      </button>
+                      {st.sideClosed && !expired && (
+                        <button
+                          type="button"
+                          className="qv-btn qv-btn-accent"
+                          data-testid={`dock-side-task-reopen-${st.id}`}
+                          onClick={() => void reopenSideTask(activeTaskId, st)}
+                          style={{ height: 22, padding: '0 7px', fontSize: 11, flexShrink: 0 }}
+                        >
+                          {t('s22a.sideTasks.reopen')}
+                        </button>
+                      )}
+                      {expired && (
+                        <span
+                          data-testid={`dock-side-task-expired-${st.id}`}
+                          style={{ fontSize: 10.5, padding: '1px 6px', borderRadius: 999, background: 'var(--danger-dim)', color: 'var(--danger-soft)', flexShrink: 0 }}
+                        >
+                          {t('s22a.sideTasks.expired')}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Plan / Todos */}
       {isSectionVisible('plan') && activeTodos.length > 0 && (
