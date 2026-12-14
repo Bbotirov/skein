@@ -80,12 +80,12 @@ Skein main (Electron)
 - `pnpm run typecheck` — exit 0.
 - `pnpm exec eslint "src/**/*.{ts,tsx}" --max-warnings 0 --no-warn-ignored` — exit 0.
 - `pnpm run build` — exit 0.
-- `pnpm run test:run` — см. итог ниже (все зелёные).
-- `node scripts/e2e-s23.mjs` (`pnpm run test:s23-e2e`): side panel в Chrome (mock bridge) — 12 проверок и 9 скриншотов; реальный `content.js` на локальной тестовой странице — refs, context, selection, inspect, click, type, select, scroll, guard пароля; Settings → Computer use — включение моста, код сопряжения, установка/снятие native host в HKCU, allowlist, Revoke, остановка моста.
-- Регресс: `test:s21-e2e`, `test:s16-e2e`, `test:s16-3-3-e2e` — см. итог ниже.
-- `node scripts/package-skein.mjs` → `ui/desktop/out/release/`, артефакты скопированы в `skein-runs/s23-verify/` с `SHA256SUMS.txt`.
-- `node scripts/smoke-installed.mjs` — см. итог ниже.
-- Гигиена: `~/.qoder`, профиль Chrome, `%APPDATA%/Block/goose`, `~/.config/goose` не изменялись; `analysis/` лежит вне git.
+- `pnpm run test:run` — exit 0: **121 passed / 2 skipped** файлов, **792 passed / 19 skipped** тестов.
+- `node scripts/e2e-s23.mjs` (`pnpm run test:s23-e2e`) — exit 0: side panel в Chrome (mock bridge) — 12 проверок и 9 скриншотов; реальный `content.js` на локальной тестовой странице — refs, context, selection, inspect, click, type, select, scroll, guard пароля; Settings → Computer use — включение моста, код сопряжения, установка/снятие native host в HKCU, allowlist, Revoke, остановка моста.
+- Регресс — exit 0: `test:s16-e2e` (5/5 + hygiene), `test:s16-3-3-e2e` (5/5 + Phase B), `test:s21-e2e` (8/8 + Phase B + hygiene).
+- `node scripts/package-skein.mjs` — exit 0; setup `fa2a9978dbb11053d3cef1729ce0e02fa0cf163e52e041e309ceec0c4c5cf322`, portable `a5cf0ba6a30d23758ae805fc6929cc446a30e93d03b030107858650aead3dc53`; артефакты и `SHA256SUMS.txt` в `skein-runs/s23-verify/`.
+- `node scripts/smoke-installed.mjs` — exit 0: установка, живая задача NVIDIA NIM `4759 ms`, ConPTY, plugin UI + hooks, 18 bundled MCP из каталога установки, S21 browser MCP/skill/toggle, удаление модели, деинсталляция, 0 новых ярлыков; `coldStartMs` max `1805` (бюджет 3500), `idleMainRendererMB` max `233` (400), `idleCpuPercent` max `2.3%` (5%).
+- Гигиена: `~/.qoder`, профиль Chrome, `%APPDATA%/Block/goose`, `~/.config/goose` не изменялись; `analysis/` лежит вне git; `git status` чистый; push не выполнялся.
 
 ### Скриншоты
 
@@ -171,16 +171,15 @@ The Qoder Connector v1.7.13 reference was copied to `skein-runs/browser-connecto
 
 ### Verification summary
 
-Filled at the end of the shift after the final gate run:
-
 - typecheck: PASS
-- eslint: PASS
+- eslint: PASS (0 warnings)
 - build: PASS
-- unit (`test:run`): see below
-- `test:s23-e2e`: PASS (side panel 12 checks, content script, Settings + HKCU round-trip)
-- regression `test:s21-e2e`, `test:s16-e2e`, `test:s16-3-3-e2e`: see below
-- `package-skein.mjs` + `smoke-installed.mjs`: see below
-- git status clean; no push.
+- unit (`test:run`): PASS — 121 files passed / 2 skipped; 792 tests passed / 19 skipped
+- `test:s23-e2e`: PASS — side panel (12 checks, 9 screenshots), real `content.js` on a local test page (refs, context, selection, inspect, click, type, select, scroll, password guard), Settings + HKCU native host round-trip
+- regression: `test:s16-e2e` 5/5 + hygiene; `test:s16-3-3-e2e` 5/5 + Phase B; `test:s21-e2e` 8/8 + Phase B + hygiene — all exit 0
+- `package-skein.mjs`: exit 0 — setup `fa2a9978dbb11053d3cef1729ce0e02fa0cf163e52e041e309ceec0c4c5cf322`, portable `a5cf0ba6a30d23758ae805fc6929cc446a30e93d03b030107858650aead3dc53`, copied to `skein-runs/s23-verify/` with `SHA256SUMS.txt`
+- `smoke-installed.mjs`: exit 0 — live NVIDIA NIM task 4759 ms, 18 bundled MCP servers from the install dir, S21 browser MCP/skill/toggle, clean uninstall, 0 new shortcuts; cold start max 1805 ms (3500), main+renderer max 233 MB (400), idle CPU max 2.3% (5%)
+- git status clean; no push, no GitHub Release.
 
 ### Manual Chrome/Edge smoke (Bbotirov)
 
