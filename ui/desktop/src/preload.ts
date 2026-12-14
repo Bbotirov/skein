@@ -643,6 +643,7 @@ const qoderAPI: QoderApi = {
     saveAnnotated: (sessionId, sourcePath, pngBase64) =>
       ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_SAVE_ANNOTATED, sessionId, sourcePath, pngBase64),
     checkFresh: (grantId) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_CHECK_FRESH, grantId),
+    parseOffice: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_PARSE_OFFICE, sessionId, filePath),
   },
   files: {
     root: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.FILES_ROOT, cwd),

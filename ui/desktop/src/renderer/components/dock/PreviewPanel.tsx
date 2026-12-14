@@ -40,6 +40,7 @@ import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
 import { Select } from '../ui/Select';
 import { ModalShell } from '../ui/Modal';
 import { ImageAnnotator } from './ImageAnnotator';
+import { isOfficePreviewKind, OfficeTools, OfficeView, useOfficePreview, type OfficeViewControls } from './OfficePreview';
 
 const ZOOM_STEP = 1.25;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -559,11 +560,16 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const [fullscreen, setFullscreen] = useState(false);
   const [annotating, setAnnotating] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const [officeFilter, setOfficeFilter] = useState('');
+  const [csvMode, setCsvMode] = useState<'table' | 'raw'>('table');
   const [textOpts, setTextOpts] = useState<TextOptions>({ wrap: false, lineNumbers: true, toc: true, source: false });
   const [pdf, setPdf] = useState<PdfState>({ page: 1, pages: null, zoom: 'fit' });
   const image = useImageControls();
   const isText = Boolean(g && g.fitsInline && (g.kind === 'markdown' || g.kind === 'code' || g.kind === 'text'));
+  const isOffice = Boolean(g && g.fitsInline && isOfficePreviewKind(g.kind));
   const text = useFileText(g ?? ({ url: '', size: 0 } as PreviewGrant), isText);
+  const office = useOfficePreview(g, active?.sessionId ?? '__composer__', isOffice);
   const pdfPages = usePdfPages(g ?? ({ url: '' } as PreviewGrant), Boolean(g && g.kind === 'pdf' && g.fitsInline));
 
   // Per-file view state starts fresh on every tab switch.
@@ -576,6 +582,9 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     setSpeed(1);
     setMoreOpen(false);
     setAnnotating(false);
+    setSheetIndex(0);
+    setOfficeFilter('');
+    setCsvMode('table');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grantId]);
   useEffect(() => setPdf((p) => ({ ...p, pages: pdfPages })), [pdfPages]);
@@ -610,6 +619,14 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
 
   if (!active || !g) return null;
   const sid = active.sessionId;
+  const officeControls: OfficeViewControls = {
+    sheetIndex,
+    setSheetIndex,
+    filter: officeFilter,
+    setFilter: setOfficeFilter,
+    csvMode,
+    setCsvMode,
+  };
   const act = (action: FileActionKind) => () => void runFileAction(g.path, action, sid);
   const { label: typeLabel } = fileTypeVisual(g.name);
   const canAdd = composerAvailable();
@@ -707,6 +724,11 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
             </Select>
           </>
         );
+      case 'docx':
+      case 'xlsx':
+      case 'csv':
+      case 'pptx':
+        return <OfficeTools grant={g} sessionId={sid} state={office} controls={officeControls} />;
       default:
         return null;
     }
@@ -758,6 +780,11 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
       case 'code':
       case 'text':
         return <TextView key={`${g.grantId}:${active?.line ?? ''}`} grant={g} state={text} opts={line ? { ...textOpts, source: true } : textOpts} line={line} />;
+      case 'docx':
+      case 'xlsx':
+      case 'csv':
+      case 'pptx':
+        return <OfficeView key={g.grantId} grant={g} sessionId={sid} state={office} controls={officeControls} />;
       default:
         return <TooLarge grant={g} sessionId={sid} />;
     }

@@ -135,6 +135,7 @@ export const IPC_CHANNELS = {
   PREVIEW_PICK: 'preview:pick',
   PREVIEW_SAVE_ANNOTATED: 'preview:save-annotated',
   PREVIEW_CHECK_FRESH: 'preview:check-fresh',
+  PREVIEW_PARSE_OFFICE: 'preview:parse-office',
   FILE_ACTION: 'files:action',
 
   MODELS_LIST: 'models:list',
@@ -781,6 +782,7 @@ export interface PreviewApi {
     pngBase64: string,
   ) => Promise<import('./filePreview').SaveAnnotatedResult>;
   checkFresh: (grantId: string) => Promise<import('./filePreview').PreviewFreshnessResult>;
+  parseOffice: (sessionId: string, filePath: string) => Promise<import('./officePreview').OfficePreviewResult>;
 }
 
 export interface SitesApi {

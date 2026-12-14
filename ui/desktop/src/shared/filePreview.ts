@@ -3,7 +3,7 @@
  * Pure functions: used by the main process (grants, protocol, Open confirmation) and the renderer.
  */
 
-export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'code' | 'text' | 'html' | 'other';
+export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'code' | 'text' | 'html' | 'docx' | 'xlsx' | 'csv' | 'pptx' | 'other';
 
 /** What the renderer gets for a file it may preview: a URL on the preview scheme, never a file:// path. */
 export interface PreviewGrant {
@@ -88,6 +88,8 @@ export const PREVIEW_INLINE_LIMIT_BYTES = 200 * 1024 * 1024;
 export const PREVIEW_STREAM_LIMIT_BYTES = 4 * 1024 * 1024 * 1024;
 /** Markdown / code / text bodies rendered in the panel. */
 export const PREVIEW_TEXT_LIMIT_BYTES = 2 * 1024 * 1024;
+/** Office documents (DOCX / XLSX / CSV / PPTX) rendered in the panel. */
+export const PREVIEW_OFFICE_LIMIT_BYTES = 25 * 1024 * 1024;
 /** How long a preview grant lives without being renewed. */
 export const PREVIEW_GRANT_TTL_MS = 6 * 60 * 60 * 1000;
 export const PREVIEW_MAX_TABS = 5;
@@ -156,7 +158,7 @@ const CODE: Record<string, string> = {
   '.dockerfile': 'docker',
   '.ini': 'ini',
 };
-const TEXT = new Set(['.txt', '.log', '.csv', '.tsv', '.env.example', '.gitignore', '.editorconfig', '.cfg', '.conf']);
+const TEXT = new Set(['.txt', '.log', '.env.example', '.gitignore', '.editorconfig', '.cfg', '.conf']);
 
 /** Running these (or letting Windows run them) executes code or changes the system. */
 const RISKY = new Set([
@@ -184,6 +186,10 @@ export function classifyFile(name: string): FileClass {
   if (ext === '.pdf') return { kind: 'pdf', mime: 'application/pdf', risky, ext };
   if (ext === '.md' || ext === '.markdown' || ext === '.mdx') return { kind: 'markdown', mime: 'text/markdown; charset=utf-8', risky, ext };
   if (ext === '.html' || ext === '.htm') return { kind: 'html', mime: 'text/html; charset=utf-8', risky, ext };
+  if (ext === '.docx') return { kind: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', risky, ext };
+  if (ext === '.xlsx' || ext === '.xls') return { kind: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', risky, ext };
+  if (ext === '.pptx') return { kind: 'pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', risky, ext };
+  if (ext === '.csv' || ext === '.tsv') return { kind: 'csv', mime: ext === '.tsv' ? 'text/tab-separated-values; charset=utf-8' : 'text/csv; charset=utf-8', risky, ext };
   if (CODE[ext]) return { kind: 'code', mime: 'text/plain; charset=utf-8', risky, ext, language: CODE[ext] };
   if (TEXT.has(ext)) return { kind: 'text', mime: 'text/plain; charset=utf-8', risky, ext };
   return { kind: 'other', mime: 'application/octet-stream', risky, ext };
@@ -211,6 +217,9 @@ export function isVideoFile(name: string, mimeType?: string): boolean {
 /** Whether the panel renders the file itself or offers the external app (by size). */
 export function previewFitsInline(kind: PreviewKind, size: number): boolean {
   if (kind === 'video' || kind === 'audio') return size <= PREVIEW_STREAM_LIMIT_BYTES;
+  if (kind === 'docx' || kind === 'xlsx' || kind === 'pptx' || kind === 'csv') {
+    return size <= PREVIEW_OFFICE_LIMIT_BYTES;
+  }
   return size <= PREVIEW_INLINE_LIMIT_BYTES;
 }
 
@@ -229,7 +238,7 @@ export function shouldAttachByPath(file: { name: string; size?: number; path?: s
   const c = classifyFile(file.name);
   if (c.kind === 'image' && c.ext !== '.svg' && c.ext !== '.ico') return false;
   if (CONTENT_TYPES.has(c.ext)) return false;
-  if (c.kind === 'markdown' || c.kind === 'code' || c.kind === 'text' || c.kind === 'html' || c.ext === '.svg') return false;
+  if (c.kind === 'markdown' || c.kind === 'code' || c.kind === 'text' || c.kind === 'html' || c.kind === 'csv' || c.ext === '.svg') return false;
   if (file.mimeType?.startsWith('text/')) return false;
   return true;
 }

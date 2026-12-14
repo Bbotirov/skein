@@ -13,3 +13,8 @@ Skein (renderer UI, the window.qoder bridge, MCP servers, packaging).
 Skein's own code (ui/desktop/src/renderer, ui/desktop/src/shared,
 ui/desktop/src/qoderBridge, ui/desktop/resources/mcp-servers, scripts/e2e-*)
 is licensed under the MIT License, see LICENSE-MIT.
+
+Third-party Office preview libraries bundled in ui/desktop:
+- mammoth 1.13.1 (https://github.com/mwilliamson/mammoth.js) — BSD-2-Clause License
+- xlsx (SheetJS Community Edition) 0.18.5 (https://sheetjs.com) — Apache License, Version 2.0
+- jszip 3.10.2 (https://stuk.github.io/jszip, vendored in resources/mcp-servers) — MIT License (dual-licensed MIT / GPL-3.0-or-later; used under MIT)

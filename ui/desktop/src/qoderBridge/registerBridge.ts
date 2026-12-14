@@ -191,6 +191,7 @@ import {
   readInteractiveArtifact,
   saveInteractiveArtifactState,
 } from './mcpAppHost';
+import { parseOfficeFile } from './officePreview';
 import type { TerminalCreateRequest } from '../shared/workspaceTools';
 import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
@@ -1263,6 +1264,14 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.PREVIEW_CHECK_FRESH, (_ev, grantId: string) =>
       this.preview.checkFresh(String(grantId ?? '')),
     );
+    ipcMain.handle(IPC_CHANNELS.PREVIEW_PARSE_OFFICE, async (_ev, sessionId: string, filePath: string) => {
+      try {
+        const resolved = this.preview.resolveAllowed(String(sessionId ?? ''), String(filePath ?? ''));
+        return await parseOfficeFile(resolved);
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
     const rendererSession = session.fromPartition('persist:goose');
     if (!rendererSession.protocol.isProtocolHandled(PREVIEW_SCHEME)) {
       rendererSession.protocol.handle(PREVIEW_SCHEME, (request) => this.preview.handleRequest(request));
