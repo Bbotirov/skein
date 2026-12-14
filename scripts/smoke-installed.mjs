@@ -167,7 +167,9 @@ async function main() {
     'resources/bin/goose.exe',
     'resources/app.asar.unpacked/node_modules/node-pty/package.json',
     'resources/mcp-servers/web-search-mcp.mjs',
+    'resources/mcp-servers/browser/browser-mcp.mjs',
     'resources/starter-skills',
+    'resources/starter-skills/browser/skein-browser/SKILL.md',
     'resources/plugin-template/plugin.json',
   ];
   for (const rel of must) assert.ok(fs.existsSync(path.join(INSTALL_DIR, rel)), `installed file missing: ${rel}`);
@@ -277,6 +279,18 @@ async function main() {
       assert.deepEqual(outside, [], 'bundled MCP servers run from the install dir');
       row.bundledMcp = { running: scripts.length, fromInstallDir: true };
       log(`bundled MCP servers: ${scripts.length}, all from ${path.join(INSTALL_DIR, 'resources')}`);
+
+      // S21: verify browser MCP + skein-browser skill are registered and built-in browser panel opens/closes cleanly.
+      const mcpList = await page.evaluate(() => window.qoder.mcp.list());
+      assert.ok(mcpList.some((m) => m.name === 'browser'), 'browser MCP registered in installed build');
+      const skillList = await page.evaluate(() => window.qoder.knowledge.listSkills());
+      assert.ok(skillList.some((s) => s.slug === 'skein-browser'), 'skein-browser starter skill installed');
+      await page.locator('[data-testid="titlebar-browser-btn"]').click();
+      await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+      await page.locator('[data-testid="browser-close"]').click();
+      await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'hidden', timeout: 5000 });
+      row.inAppBrowser = { mcpRegistered: true, starterSkill: true, panelToggle: true };
+      log('S21 built-in browser MCP, skein-browser skill, and panel toggle ok');
     }
 
     if (run === RUNS) {
@@ -306,10 +320,13 @@ async function main() {
     assert.ok(uninst, 'uninstaller present');
     execFileSync(path.join(INSTALL_DIR, uninst), ['/S'], { windowsHide: true });
     await poll(() => !fs.existsSync(EXE), { timeoutMs: 120000, label: 'Skein.exe removed' });
-    const left = ps(
-      `Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq 'Skein' } | Measure-Object | Select-Object -ExpandProperty Count`,
+    await poll(
+      () =>
+        ps(
+          `Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq 'Skein' } | Measure-Object | Select-Object -ExpandProperty Count`,
+        ) === '0',
+      { timeoutMs: 15000, intervalMs: 500, label: 'Apps & features entry removed' },
     );
-    assert.equal(left, '0', 'Apps & features entry removed');
     report.uninstall = { exeRemoved: true, appsEntryRemoved: true, userDataKept: fs.existsSync(USER_DATA) };
     log('uninstalled');
   }

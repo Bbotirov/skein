@@ -4537,10 +4537,10 @@ class QoderBridgeRuntime {
       shell.showItemInFolder(guarded);
       return true;
     });
-    ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string, opts?: { forceExternal?: boolean }) => {
+    ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string, opts?: { forceExternal?: boolean; preferInApp?: boolean }) => {
       if (/^https?:\/\//i.test(url)) {
         const useInApp = this.uiStore.getSettings().inAppBrowser?.useForTerminalLinks !== false;
-        if (useInApp && !opts?.forceExternal) {
+        if (opts?.preferInApp && useInApp && !opts?.forceExternal) {
           await this.inAppBrowser.openPanel(url);
           return;
         }

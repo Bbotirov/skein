@@ -673,10 +673,11 @@ async function scenarioTools(ctx) {
   await more.click();
   await pop.waitFor({ state: 'visible', timeout: 3000 });
   const cards = await pop.locator('.tools-card').allInnerTexts();
-  assert.equal(cards.length, 3, `3 cards, got ${JSON.stringify(cards)}`);
+  assert.equal(cards.length, 4, `4 cards, got ${JSON.stringify(cards)}`);
   assert.match(cards[0], /Open workspace files[\s\S]*Ctrl[\s\S]*Alt[\s\S]*E/);
   assert.match(cards[1], /Open terminal[\s\S]*Ctrl[\s\S]*Shift[\s\S]*J/);
-  assert.match(cards[2], /More tools/);
+  assert.match(cards[2], /Open built-in browser[\s\S]*Ctrl[\s\S]*Shift[\s\S]*B/);
+  assert.match(cards[3], /More tools/);
   assert.equal(await pop.getByText('No apps are available').count(), 0, 'no "No apps" placeholder');
   await page.keyboard.press('Escape');
   await pop.waitFor({ state: 'hidden', timeout: 3000 });

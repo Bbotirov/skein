@@ -39,7 +39,7 @@ const RES = path.join(PACKAGED, 'resources');
 const walk = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)])) : []);
 const testFiles = walk(path.join(RES, 'bin')).filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
 if (testFiles.length) throw new Error(`test files in the package: ${testFiles.join(', ')}`);
-for (const rel of ['bin/goose.exe', 'bin/rg.exe', 'bin/ripgrep-LICENSE.txt', 'mcp-servers/grep-mcp.mjs', 'mcp-servers/ppt/ppt-mcp.mjs', 'mcp-servers/ppt/node_modules/pptxgenjs', 'starter-skills', 'plugin-template']) {
+for (const rel of ['bin/goose.exe', 'bin/rg.exe', 'bin/ripgrep-LICENSE.txt', 'mcp-servers/grep-mcp.mjs', 'mcp-servers/ppt/ppt-mcp.mjs', 'mcp-servers/ppt/node_modules/pptxgenjs', 'mcp-servers/browser/browser-mcp.mjs', 'starter-skills', 'starter-skills/browser/skein-browser/SKILL.md', 'plugin-template']) {
   if (!fs.existsSync(path.join(RES, rel))) throw new Error(`missing from the package: resources/${rel}`);
 }
 const ptyNode = walk(path.join(RES, 'app.asar.unpacked', 'node_modules', 'node-pty')).filter((f) => f.endsWith('.node'));

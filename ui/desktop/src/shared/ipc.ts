@@ -711,7 +711,7 @@ export interface EngineApi {
 export interface AppApi {
   getInfo: () => Promise<AppInfo>;
   openDataDir: () => Promise<void>;
-  openExternal: (url: string, opts?: { forceExternal?: boolean }) => Promise<void>;
+  openExternal: (url: string, opts?: { forceExternal?: boolean; preferInApp?: boolean }) => Promise<void>;
   /** Reveals an existing local file in Explorer; false when the path is not an existing absolute file. */
   showInFolder: (filePath: string) => Promise<boolean>;
   getLaunchContext: () => Promise<LaunchContext>;

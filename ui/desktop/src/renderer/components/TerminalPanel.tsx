@@ -118,7 +118,7 @@ function XtermView({
             },
             text: url,
             activate: () => {
-              void window.qoder.app.openExternal(url);
+              void window.qoder.app.openExternal(url, { preferInApp: true });
             },
           });
         }

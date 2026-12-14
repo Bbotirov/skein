@@ -314,7 +314,7 @@ function renderInlineTokens(
             href={link.href}
             onClick={(e) => {
               e.preventDefault();
-              void window.qoder.app.openExternal(link.href);
+              void window.qoder.app.openExternal(link.href, { preferInApp: true });
             }}
           >
             {renderInlineTokens(link.tokens, onFileRefClick, key)}
