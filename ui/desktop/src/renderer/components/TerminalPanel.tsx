@@ -325,7 +325,7 @@ export function TerminalPanel({ cwd }: Props) {
               <button type="button" className="terminal-tab-label" title={`${tab.shell} · ${tab.cwd}`} onClick={() => { useTerminalStore.getState().setActive(tab.id); if (minimized) setPanel('open'); }}>
                 <SquareTerminal size={13} />
                 <span>{tab.title}</span>
-                {tab.profile && tab.profile !== 'default' && <span className="terminal-limited">{tab.profile}</span>}
+                {tab.profile && tab.profile !== 'default' && <span className="terminal-profile-badge">{tab.profile}</span>}
                 {!tab.pty && <span className="terminal-limited">{t('tools.limitedTerminal')}</span>}
                 {tab.exitCode !== undefined && <span className="terminal-limited">exit {tab.exitCode}</span>}
               </button>

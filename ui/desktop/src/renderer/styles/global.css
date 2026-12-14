@@ -1098,6 +1098,14 @@ body:has(.terminal-panel) .help-fab {
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   color: var(--warn);
 }
+.terminal-profile-badge {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
 
 .terminal-actions {
   display: flex;
