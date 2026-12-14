@@ -430,7 +430,7 @@ export const SettingsSchema = z
         appshot: z
           .object({
             enabled: z.boolean().default(true),
-            shortcut: z.enum(['shiftShift', 'ctrlCtrl', 'altAlt']).default('shiftShift'),
+            shortcut: z.enum(['shiftShift', 'ctrlCtrl', 'altAlt', 'off']).default('shiftShift'),
           })
           .passthrough()
           .default({ enabled: true, shortcut: 'shiftShift' }),

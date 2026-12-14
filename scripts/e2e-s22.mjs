@@ -1,7 +1,7 @@
 // S22a E2E: Worktrees + AppShot + Side tasks (real goose.exe, mock OpenAI provider, isolated profile).
 // Usage: node scripts/e2e-s22.mjs [worktrees] [appshot] [sideTasks]   (or S22_ONLY=worktrees,appshot)
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -628,6 +628,228 @@ async function scenarioWorktrees(mock) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Block B: AppShot
+// ---------------------------------------------------------------------------
+function spawnTargetWindow(title) {
+  const script = `
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+if (-not ('SkeinFg' -as [type])) {
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class SkeinFg {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+}
+"@
+}
+$f = New-Object System.Windows.Forms.Form
+$f.Text = '${title.replace(/'/g, "''")}'
+$f.StartPosition = 'Manual'
+$f.Location = New-Object System.Drawing.Point(90, 90)
+$f.Size = New-Object System.Drawing.Size(520, 360)
+$f.BackColor = [System.Drawing.Color]::FromArgb(30, 82, 140)
+$f.TopMost = $true
+$l = New-Object System.Windows.Forms.Label
+$l.Text = 'Skein AppShot target window'
+$l.ForeColor = [System.Drawing.Color]::White
+$l.Font = New-Object System.Drawing.Font('Segoe UI', 16)
+$l.Dock = 'Fill'
+$l.TextAlign = 'MiddleCenter'
+$f.Controls.Add($l)
+$f.Add_Shown({
+  [SkeinFg]::ShowWindow($f.Handle, 9) | Out-Null
+  $fg = [SkeinFg]::GetForegroundWindow()
+  $fgPid = 0
+  $fgThread = [SkeinFg]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+  [SkeinFg]::AttachThreadInput([SkeinFg]::GetCurrentThreadId(), $fgThread, $true) | Out-Null
+  [SkeinFg]::SetForegroundWindow($f.Handle) | Out-Null
+  [SkeinFg]::AttachThreadInput([SkeinFg]::GetCurrentThreadId(), $fgThread, $false) | Out-Null
+})
+[System.Windows.Forms.Application]::Run($f)
+`;
+  return spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-Command', script], {
+    windowsHide: true,
+    stdio: 'ignore',
+  });
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    else child.kill('SIGKILL');
+  } catch {
+    try {
+      child.kill();
+    } catch {
+      // already gone
+    }
+  }
+}
+
+function readPngSize(file) {
+  const buf = fs.readFileSync(file);
+  assert.ok(buf.length > 24, 'png is not empty');
+  assert.equal(buf[0], 0x89);
+  assert.equal(buf.toString('ascii', 1, 4), 'PNG');
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length };
+}
+
+async function bridgePost(url, token, body) {
+  const res = await fetch(`${url}/appshot-trigger`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Skein-Token': token ?? '' },
+    body: JSON.stringify(body ?? { modifier: 'shiftShift' }),
+  });
+  return { status: res.status, text: await res.text() };
+}
+
+async function scenarioAppshot(mock) {
+  log('Scenario B: AppShot — loopback trigger, capture chip, "+" menu, settings, restart persistence, Test, Off');
+  const targetTitle = 'Skein AppShot Target';
+  let targetWin = null;
+  const baseline = getGoosePids();
+  // --- Launch 1: trigger via loopback bridge + "+ Add AppShot" + shortcut setting
+  {
+    const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
+    try {
+      await setWindowSize(electronApp, 1440, 860);
+      await setSettings(page, { appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } });
+      await goNewTask(page);
+      const appInfo = await page.evaluate(() => window.qoder.app.getInfo());
+      const dataDir = path.join(appInfo.dataDir, 'data');
+
+      const status = await page.evaluate(() => window.qoder.computerUse.getStatus());
+      assert.equal(status.appshotEnabled, true, 'AppShot is on by default');
+      assert.equal(status.appshotShortcut, 'shiftShift', 'default shortcut is Shift+Shift');
+      assert.equal(status.appshotHelperAvailable, true, 'PowerShell helper runtime is available on this machine');
+      assert.equal(status.appshotHookRunning, false, 'E2E does not start a real keyboard hook');
+      assert.ok(status.appshotBridge && status.appshotBridge.url.startsWith('http://127.0.0.1:'), 'loopback endpoint is exposed to E2E');
+      assert.match(status.appshotReason, /Test mode/i);
+
+      targetWin = spawnTargetWindow(targetTitle);
+      await sleep(2200);
+
+      // Wrong token / wrong path: refused, nothing attached.
+      assert.equal((await bridgePost(status.appshotBridge.url, 'wrong-token')).status, 403);
+      const getRes = await fetch(`${status.appshotBridge.url}/appshot-trigger`, { headers: { 'X-Skein-Token': status.appshotBridge.token } });
+      assert.equal(getRes.status, 405);
+
+      // Trigger through the loopback bridge (same request the keyboard helper makes).
+      const trig = await bridgePost(status.appshotBridge.url, status.appshotBridge.token, { modifier: 'shiftShift' });
+      assert.equal(trig.status, 200);
+      const chip = page.locator('[data-testid="composer-attachment-chip"][data-appshot="true"]').first();
+      await chip.waitFor({ state: 'visible', timeout: 25000 });
+      const name = await chip.locator('[data-testid="composer-attachment-name"]').innerText();
+      assert.equal(name, `AppShot · ${targetTitle}`, 'composer chip shows AppShot · window title');
+      assert.equal(await chip.locator('[data-testid="composer-attachment-by-path"]').count(), 0, 'AppShot is an inline image attachment, not a by-path file');
+      const pngPath = await chip.getAttribute('title');
+      assert.ok(pngPath && pngPath.startsWith(path.join(dataDir, 'appshots')), `AppShot PNG lives in dataDir: ${pngPath}`);
+      assert.ok(fs.existsSync(pngPath), 'AppShot PNG exists');
+      const png = readPngSize(pngPath);
+      // Form is 520x360 DIP at 125% (650x450 physical) inside a 1920x1080 screen: the crop is the window, not the screen.
+      assert.ok(png.width >= 520 && png.width <= 760, `crop width matches the window (${png.width})`);
+      assert.ok(png.height >= 360 && png.height <= 560, `crop height matches the window (${png.height})`);
+      assert.ok(png.width < 1800 && png.height < 1000, 'crop is not the full screen');
+      assert.ok(await chip.locator('img.qv-att-thumb-img').count() === 1, 'image thumbnail is rendered');
+      const thumbSrc = await chip.locator('img.qv-att-thumb-img').getAttribute('src');
+      assert.match(thumbSrc, /^data:image\/png;base64,/);
+      await shot(page, 'S22-03-appshot-chip.png');
+
+      // "+" menu → Add AppShot does the same capture by click.
+      await page.locator('[data-testid="composer-plus-btn"]').click();
+      await page.locator('[data-testid="composer-plus-appshot"]').waitFor({ state: 'visible', timeout: 4000 });
+      assert.equal((await page.locator('[data-testid="composer-plus-appshot"]').innerText()).trim(), 'Add AppShot');
+      await page.locator('[data-testid="composer-plus-appshot"]').click();
+      await poll(async () => (await page.locator('[data-testid="composer-attachment-chip"][data-appshot="true"]').count()) === 2, { timeoutMs: 25000, label: 'second AppShot from + menu' });
+      const names = await page.locator('[data-testid="composer-attachment-chip"][data-appshot="true"] [data-testid="composer-attachment-name"]').allInnerTexts();
+      assert.ok(names.every((n) => n.startsWith('AppShot · ')));
+
+      // Settings → Computer use → AppShot: selector, honest status, Test button.
+      await openSettingsPage(page, 'computerUse');
+      await page.locator('[data-testid="appshot-settings-section"]').waitFor({ state: 'visible', timeout: 8000 });
+      assert.equal(await page.locator('[data-testid="appshot-shortcut-select"]').inputValue(), 'shiftShift');
+      await poll(async () => (await page.locator('[data-testid="appshot-status"]').getAttribute('data-available')) === 'true', { label: 'AppShot status available' });
+      assert.equal(await page.locator('[data-testid="appshot-status"]').getAttribute('data-enabled'), 'true');
+      assert.equal(await page.locator('[data-testid="appshot-status"]').getAttribute('data-shortcut'), 'shiftShift');
+      assert.match(await page.locator('[data-testid="appshot-status"]').innerText(), /Ready/i);
+      assert.equal(await page.locator('[data-testid="appshot-test-btn"]').isDisabled(), false, 'Test is enabled when the runtime is available');
+      await shot(page, 'S22-03b-settings-appshot.png');
+
+      // Change the shortcut to Ctrl+Ctrl; it must survive a restart.
+      await page.locator('[data-testid="appshot-shortcut-select"]').selectOption('ctrlCtrl');
+      await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).computerUse.appshot.shortcut === 'ctrlCtrl', { label: 'ctrlCtrl saved' });
+      await poll(async () => (await page.locator('[data-testid="appshot-status"]').getAttribute('data-shortcut')) === 'ctrlCtrl', { label: 'listener switched to ctrlCtrl' });
+      // Persisted settings file on disk (no secrets in it).
+      const uiSettings = JSON.parse(fs.readFileSync(path.join(dataDir, '..', 'qoder-ui', 'ui-settings.json'), 'utf8'));
+      assert.equal(uiSettings.computerUse.appshot.shortcut, 'ctrlCtrl');
+      assert.deepEqual(errors, [], `no console/page errors (launch 1): ${errors.join('; ')}`);
+    } finally {
+      await closeAndVerifyCleanExit(electronApp, baseline, 'appshot launch 1');
+    }
+  }
+  assert.equal(getNewGoosePids(baseline).length, 0, 'no goose processes left after launch 1');
+
+  // --- Launch 2: setting survived restart; Test puts a shot into a new task; Off disables the listener
+  {
+    const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
+    try {
+      await setWindowSize(electronApp, 1440, 860);
+      await openSettingsPage(page, 'computerUse');
+      await page.locator('[data-testid="appshot-settings-section"]').waitFor({ state: 'visible', timeout: 8000 });
+      await poll(async () => (await page.locator('[data-testid="appshot-shortcut-select"]').inputValue()) === 'ctrlCtrl', { label: 'ctrlCtrl survived restart' });
+      await poll(async () => (await page.locator('[data-testid="appshot-status"]').getAttribute('data-shortcut')) === 'ctrlCtrl', { label: 'listener restored ctrlCtrl' });
+
+      // Test: captures the foreground window and puts it into a new task composer.
+      await page.locator('[data-testid="appshot-test-btn"]').click();
+      await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 15000 });
+      const chip = page.locator('[data-testid="composer-attachment-chip"][data-appshot="true"]').first();
+      await chip.waitFor({ state: 'visible', timeout: 25000 });
+      assert.equal(await chip.locator('[data-testid="composer-attachment-name"]').innerText(), `AppShot · ${targetTitle}`);
+      assert.equal(await page.evaluate(() => window.__skeinTest.getActiveTaskId()), null, 'Test opens a fresh new task');
+
+      // Off: listener stops, endpoint is gone.
+      await openSettingsPage(page, 'computerUse');
+      await page.locator('[data-testid="appshot-shortcut-select"]').selectOption('off');
+      await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).computerUse.appshot.shortcut === 'off', { label: 'off saved' });
+      await poll(async () => {
+        const s = await page.evaluate(() => window.qoder.computerUse.getStatus());
+        return s.appshotShortcut === 'off' && s.appshotEnabled === false && !s.appshotBridge;
+      }, { label: 'listener off' });
+      assert.equal(await page.locator('[data-testid="appshot-status"]').getAttribute('data-enabled'), 'false');
+      assert.match(await page.locator('[data-testid="appshot-status"]').innerText(), /Off|Выкл/i);
+      assert.deepEqual(errors, [], `no console/page errors (launch 2): ${errors.join('; ')}`);
+    } finally {
+      await closeAndVerifyCleanExit(electronApp, baseline, 'appshot launch 2');
+    }
+  }
+
+  // --- Launch 3: Off survived restart; restore default Shift+Shift
+  {
+    const { electronApp, page, errors } = await launchApp({ QODER_E2E_MOCK_URL: mock.baseUrl });
+    try {
+      await openSettingsPage(page, 'computerUse');
+      await page.locator('[data-testid="appshot-settings-section"]').waitFor({ state: 'visible', timeout: 8000 });
+      await poll(async () => (await page.locator('[data-testid="appshot-shortcut-select"]').inputValue()) === 'off', { label: 'off survived restart' });
+      const offStatus = await page.evaluate(() => window.qoder.computerUse.getStatus());
+      assert.equal(offStatus.appshotEnabled, false);
+      assert.equal(offStatus.appshotShortcut, 'off');
+      await page.locator('[data-testid="appshot-shortcut-select"]').selectOption('shiftShift');
+      await poll(async () => (await page.locator('[data-testid="appshot-status"]').getAttribute('data-shortcut')) === 'shiftShift', { label: 'restored shiftShift' });
+      assert.deepEqual(errors, [], `no console/page errors (launch 3): ${errors.join('; ')}`);
+    } finally {
+      await closeAndVerifyCleanExit(electronApp, baseline, 'appshot launch 3');
+    }
+  }
+  killTree(targetWin);
+  log('appshot scenario PASS');
+}
+
 const mockHandlers = {
   S22_WORKTREE_TASK_ONE: ({ reply }) => reply.text('S22_WORKTREE_REPLY_ONE'),
   S22_WORKTREE_TASK_TWO: ({ reply }) => reply.text('S22_WORKTREE_REPLY_TWO'),
@@ -639,6 +861,7 @@ const mock = await startMockOpenAiServer(mockHandlers);
 let failed = false;
 try {
   if (want('worktrees')) await scenarioWorktrees(mock);
+  if (want('appshot')) await scenarioAppshot(mock);
   log('ALL SELECTED SCENARIOS PASS');
 } catch (err) {
   failed = true;

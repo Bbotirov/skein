@@ -32,6 +32,7 @@ import {
   Trash2,
   Globe,
   GitFork,
+  Camera,
 } from 'lucide-react';
 import {
   deleteCustomSnippet,
@@ -185,6 +186,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const [atFiles, setAtFiles] = useState<WorkspaceFileEntry[]>([]);
   const [caret, setCaret] = useState(0);
   const [creatingTask, setCreatingTask] = useState(false);
+  const [appshotBusy, setAppshotBusy] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -210,6 +212,20 @@ export const Composer: React.FC<ComposerProps> = ({
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const pushToast = useAppStore((s) => s.pushToast);
   const addComposerAttachments = useSessionStore((s) => s.addComposerAttachments);
+  const enqueueComposerAttachment = useSessionStore((s) => s.enqueueComposerAttachment);
+  const captureAppShotIntoComposer = async () => {
+    if (appshotBusy) return;
+    setAppshotBusy(true);
+    try {
+      const payload = await window.qoder.computerUse.captureAppShot({ allowSelf: true });
+      enqueueComposerAttachment(payload.attachment);
+      pushToast(t('s22a.appshot.capturedToast', { title: payload.window.title || payload.window.app }), 'success');
+    } catch (err) {
+      pushToast(t('s22a.appshot.failed', { message: cleanBridgeError(err) }), 'error');
+    } finally {
+      setAppshotBusy(false);
+    }
+  };
   /** S20-B: Alt held on "Add file" sends every picked file by path. */
   const attachFromDialog = async (kind: 'file' | 'folder', byPath = false) => {
     setOpenMenu(null);
@@ -1360,6 +1376,23 @@ export const Composer: React.FC<ComposerProps> = ({
               <FolderPlus size={14} />
               <span>{t('attachPlus.addFolder')}</span>
             </span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="composer-plus-appshot"
+            disabled={appshotBusy}
+            title={t('s22a.appshot.addMenuHint')}
+            onClick={() => {
+              setOpenMenu(null);
+              void captureAppShotIntoComposer();
+            }}
+          >
+            <span className="menu-item-left">
+              <Camera size={14} />
+              <span>{t('s22a.appshot.addMenu')}</span>
+            </span>
+            {appshotBusy && <span className="menu-shortcut">{t('s22a.appshot.testing')}</span>}
           </button>
           <button
             type="button"

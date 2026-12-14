@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cpu, Globe, Info, ShieldCheck } from 'lucide-react';
+import { Camera, Cpu, Globe, Info, ShieldCheck } from 'lucide-react';
 import type { ComputerUseRuntimeStatus } from '../../shared/computerUse';
+import { effectiveAppshotShortcut, type AppshotShortcut } from '../../shared/appshot';
 import type { AppSettings } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
+import { Select } from '../components/ui/Select';
 import { useAppStore } from '../store/appStore';
+import { useSessionStore } from '../store/sessionStore';
+import { cleanBridgeError } from '../utils/worktreeMessages';
 import { cardStyle, lastRowStyle, rowStyle } from './SettingsPrimitives';
 import { BrowserConnectorSettingsSection } from './BrowserConnectorSettingsSection';
 
@@ -19,13 +23,65 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
   const cu = settings.computerUse;
   const [runtimeStatus, setRuntimeStatus] = useState<ComputerUseRuntimeStatus | null>(null);
   const [pingResult, setPingResult] = useState<string>('');
+  const [appshotTesting, setAppshotTesting] = useState(false);
+  const appshotShortcut = effectiveAppshotShortcut(cu.appshot);
 
   useEffect(() => {
     void window.qoder.computerUse
       ?.getStatus()
       .then((res) => setRuntimeStatus(res))
       .catch(() => undefined);
-  }, [cu.enabled, cu.browser.connectorEnabled]);
+  }, [cu.enabled, cu.browser.connectorEnabled, cu.appshot.shortcut, cu.appshot.enabled]);
+
+  const refreshAppshotStatus = async (expected?: AppshotShortcut) => {
+    // The listener applies the setting asynchronously in main; poll briefly until the reported shortcut matches.
+    for (let i = 0; i < 20; i += 1) {
+      const status = await window.qoder.computerUse?.getStatus().catch(() => null);
+      if (status) {
+        setRuntimeStatus(status);
+        if (!expected || status.appshotShortcut === expected) return;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+
+  const appshotStatusText = (() => {
+    if (!runtimeStatus) return t('s22a.appshot.statusChecking');
+    if (runtimeStatus.appshotShortcut === 'off') return t('s22a.appshot.statusOff');
+    if (!runtimeStatus.appshotHelperAvailable) return t('s22a.appshot.statusUnavailable');
+    if (runtimeStatus.appshotHookRunning) {
+      return t('s22a.appshot.statusRunning', { shortcut: t(`s22a.appshot.shortcut_${runtimeStatus.appshotShortcut}`) });
+    }
+    return t('s22a.appshot.statusReady');
+  })();
+
+  const setAppshotShortcut = async (value: AppshotShortcut) => {
+    try {
+      await update({ computerUse: { appshot: { shortcut: value, enabled: value !== 'off' } } });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    }
+    await refreshAppshotStatus(value);
+  };
+
+  const runAppshotTest = async () => {
+    if (appshotTesting) return;
+    setAppshotTesting(true);
+    try {
+      const payload = await window.qoder.computerUse.captureAppShot({ allowSelf: true, emitEvent: false });
+      const sess = useSessionStore.getState();
+      sess.setActiveTaskId(null);
+      sess.enqueueComposerAttachment(payload.attachment);
+      useAppStore.getState().navigate('new-task');
+      pushToast(t('s22a.appshot.capturedToast', { title: payload.window.title || payload.window.app }), 'success');
+    } catch (err) {
+      pushToast(t('s22a.appshot.failed', { message: cleanBridgeError(err) }), 'error');
+    } finally {
+      setAppshotTesting(false);
+      const status = await window.qoder.computerUse?.getStatus().catch(() => null);
+      if (status) setRuntimeStatus(status);
+    }
+  };
 
   const refreshStatus = async () => {
     const status = await window.qoder.computerUse?.getStatus().catch(() => null);
@@ -124,6 +180,105 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 onChange={(v) => void setBrowserConnector(v)}
               />
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* AppShot section (S22a-B) */}
+      <div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('s22a.appshot.sectionTitle')}</div>
+        <div style={cardStyle} data-testid="appshot-settings-section">
+          <div style={rowStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+              <div
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 8,
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: 'var(--text-secondary)',
+                  flexShrink: 0,
+                }}
+              >
+                <Camera size={16} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>{t('s22a.appshot.shortcutLabel')}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{t('s22a.appshot.shortcutDesc')}</div>
+              </div>
+            </div>
+            <Select
+              className="qv-select"
+              data-testid="appshot-shortcut-select"
+              aria-label={t('s22a.appshot.shortcutLabel')}
+              value={appshotShortcut}
+              onChange={(e) => void setAppshotShortcut(e.target.value as AppshotShortcut)}
+            >
+              <option value="shiftShift">{t('s22a.appshot.shortcut_shiftShift')}</option>
+              <option value="ctrlCtrl">{t('s22a.appshot.shortcut_ctrlCtrl')}</option>
+              <option value="altAlt">{t('s22a.appshot.shortcut_altAlt')}</option>
+              <option value="off">{t('s22a.appshot.shortcut_off')}</option>
+            </Select>
+          </div>
+          <div style={lastRowStyle}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>{t('s22a.appshot.statusTitle')}</span>
+                <span
+                  data-testid="appshot-status"
+                  data-running={String(Boolean(runtimeStatus?.appshotHookRunning))}
+                  data-available={runtimeStatus ? String(runtimeStatus.appshotHelperAvailable) : 'unknown'}
+                  data-enabled={runtimeStatus ? String(runtimeStatus.appshotEnabled) : 'unknown'}
+                  data-shortcut={runtimeStatus?.appshotShortcut ?? appshotShortcut}
+                  style={{
+                    fontSize: 11,
+                    padding: '1px 7px',
+                    borderRadius: 999,
+                    background: !runtimeStatus
+                      ? 'var(--bg-elevated)'
+                      : runtimeStatus.appshotShortcut === 'off'
+                        ? 'var(--bg-elevated)'
+                        : runtimeStatus.appshotHookRunning
+                          ? 'var(--ok-dim)'
+                          : runtimeStatus.appshotHelperAvailable
+                            ? 'var(--accent-dim)'
+                            : 'var(--danger-dim)',
+                    color: !runtimeStatus
+                      ? 'var(--text-muted)'
+                      : runtimeStatus.appshotShortcut === 'off'
+                        ? 'var(--text-secondary)'
+                        : runtimeStatus.appshotHookRunning
+                          ? 'var(--ok)'
+                          : runtimeStatus.appshotHelperAvailable
+                            ? 'var(--accent)'
+                            : 'var(--danger-soft)',
+                  }}
+                >
+                  {appshotStatusText}
+                </span>
+              </div>
+              <div data-testid="appshot-status-detail" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4, wordBreak: 'break-word' }}>
+                {runtimeStatus?.appshotReason || t('s22a.appshot.subtitle')}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="qv-btn qv-btn-accent"
+              data-testid="appshot-test-btn"
+              disabled={!runtimeStatus?.appshotHelperAvailable || appshotTesting}
+              title={
+                runtimeStatus?.appshotHelperAvailable
+                  ? t('s22a.appshot.testHint')
+                  : t('s22a.appshot.testDisabledHint', { reason: runtimeStatus?.appshotReason || t('s22a.appshot.helperMissing') })
+              }
+              onClick={() => void runAppshotTest()}
+              style={{ flexShrink: 0 }}
+            >
+              <Camera size={13} /> {appshotTesting ? t('s22a.appshot.testing') : t('s22a.appshot.test')}
+            </button>
           </div>
         </div>
       </div>

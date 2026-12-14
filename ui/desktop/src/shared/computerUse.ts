@@ -66,7 +66,9 @@ export interface AppShotAttachment {
   name: string;
   kind: 'image';
   path: string;
-  previewUrl: string;
+  previewUrl?: string;
+  size?: number;
+  mimeType?: string;
   contextText?: string;
 }
 
@@ -83,7 +85,12 @@ export interface ComputerUseRuntimeStatus {
   helperAvailable: boolean;
   helperPath: string;
   appshotEnabled: boolean;
-  appshotShortcut: 'shiftShift' | 'ctrlCtrl' | 'altAlt';
+  appshotShortcut: import('./appshot').AppshotShortcut;
+  appshotHookRunning: boolean;
+  appshotHelperAvailable: boolean;
+  appshotReason?: string;
+  /** E2E only: loopback trigger endpoint + one-run token of the AppShot listener (no real hook process is started). */
+  appshotBridge?: { url: string; token: string };
   browserConnectorEnabled: boolean;
   /** A "playwright" MCP server exists in the Goose config; the browser toggle switches it. */
   browserConnectorConfigured?: boolean;

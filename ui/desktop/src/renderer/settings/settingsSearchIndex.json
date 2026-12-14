@@ -147,6 +147,27 @@
   },
   "computerUse": {
     "i18n": [
+      "s22a.appshot.capturedToast",
+      "s22a.appshot.failed",
+      "s22a.appshot.helperMissing",
+      "s22a.appshot.sectionTitle",
+      "s22a.appshot.shortcutDesc",
+      "s22a.appshot.shortcutLabel",
+      "s22a.appshot.shortcut_altAlt",
+      "s22a.appshot.shortcut_ctrlCtrl",
+      "s22a.appshot.shortcut_off",
+      "s22a.appshot.shortcut_shiftShift",
+      "s22a.appshot.statusChecking",
+      "s22a.appshot.statusOff",
+      "s22a.appshot.statusReady",
+      "s22a.appshot.statusRunning",
+      "s22a.appshot.statusTitle",
+      "s22a.appshot.statusUnavailable",
+      "s22a.appshot.subtitle",
+      "s22a.appshot.test",
+      "s22a.appshot.testDisabledHint",
+      "s22a.appshot.testHint",
+      "s22a.appshot.testing",
       "s23.connector.active",
       "s23.connector.browsersTitle",
       "s23.connector.clearLog",
@@ -205,6 +226,7 @@
       "s25.cu.online"
     ],
     "keys": [
+      "computerUse.appshot",
       "computerUse.browser",
       "computerUse.enabled"
     ]

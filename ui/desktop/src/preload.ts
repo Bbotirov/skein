@@ -593,6 +593,7 @@ const qoderAPI: QoderApi = {
     ping: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_PING),
     listApps: (includeAll?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_LIST_APPS, includeAll),
     captureAppShot: (opts) => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, opts),
+    onAppShotCaptured: (cb) => subscribeQoder<import('./shared/computerUse').AppShotPayload>(IPC_CHANNELS.COMPUTER_USE_APPSHOT_CAPTURED, cb),
     getBannerState: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_BANNER_STATE),
     cancelActive: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CANCEL_ACTIVE),
     onBannerStateChanged: (cb) =>

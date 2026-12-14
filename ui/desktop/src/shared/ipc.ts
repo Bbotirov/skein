@@ -233,6 +233,7 @@ export const IPC_CHANNELS = {
   COMPUTER_USE_PING: 'computer-use:ping',
   COMPUTER_USE_LIST_APPS: 'computer-use:list-apps',
   COMPUTER_USE_CAPTURE_APPSHOT: 'computer-use:capture-appshot',
+  COMPUTER_USE_APPSHOT_CAPTURED: 'computer-use:appshot-captured',
   COMPUTER_USE_BANNER_STATE: 'computer-use:banner-state',
   COMPUTER_USE_CANCEL_ACTIVE: 'computer-use:cancel-active',
   COMPUTER_USE_BANNER_CHANGED: 'computer-use:banner-changed',
@@ -617,6 +618,8 @@ export interface ComputerUseApi {
   ping: () => Promise<{ ok: boolean; version: string; dpiAware: boolean; toolCount?: number; latencyMs?: number }>;
   listApps: (includeAll?: boolean) => Promise<ComputerAppInfo[]>;
   captureAppShot: (opts?: { allowSelf?: boolean; emitEvent?: boolean }) => Promise<AppShotPayload>;
+  /** S22a-B: a shortcut/loopback trigger captured a window; the attachment goes into the composer. */
+  onAppShotCaptured: (cb: (payload: AppShotPayload) => void) => () => void;
   getBannerState: () => Promise<ComputerUseBannerState>;
   cancelActive: () => Promise<boolean>;
   onBannerStateChanged: (cb: (state: ComputerUseBannerState) => void) => () => void;

@@ -1446,7 +1446,7 @@ async function scenarioSettingsTruth(ctx) {
   await startNewMockTask(page);
   await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Composer options"]').click();
   await page.locator('.menu-popup').first().waitFor({ state: 'visible', timeout: 3000 });
-  assert.equal(await page.locator('.menu-popup').getByText('AppShot').count(), 0, 'AppShot stub hidden from the composer menu');
+  assert.equal(await page.locator('.menu-popup').getByText('Add AppShot').count(), 1, 'Add AppShot is a working composer menu item (S22a)');
   await page.keyboard.press('Escape');
   await sendAndWait(page, 'Check git prefs S16_4_GITNOTE', /S16_4_GITNOTE_OK/);
   assert.deepEqual(mock.stats.gitNote, { prefix: true, rule: true }, 'Settings → Git reached the system prompt');

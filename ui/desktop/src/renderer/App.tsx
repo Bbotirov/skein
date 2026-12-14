@@ -379,6 +379,18 @@ export const App: React.FC = () => {
       },
     );
     const unsubStream = window.qoder.chat.onStreamEvent((ev) => frameCoalescer.push(ev));
+    // S22a-B: the global AppShot shortcut/hook captures in main; the image goes into the composer.
+    const unsubAppShot = window.qoder.computerUse?.onAppShotCaptured
+      ? window.qoder.computerUse.onAppShotCaptured((payload) => {
+          useSessionStore.getState().enqueueComposerAttachment(payload.attachment);
+          pushToast(i18n.t('s22a.appshot.capturedToast', { title: payload.window.title || payload.window.app }), 'success');
+          const view = useAppStore.getState().activeView;
+          if (view !== 'new-task' && view !== 'chat') {
+            useSessionStore.getState().setActiveTaskId(null);
+            useAppStore.getState().navigate('new-task');
+          }
+        })
+      : undefined;
     const unsubApproval = window.qoder.tools?.onApprovalRequest
       ? window.qoder.tools.onApprovalRequest((req) => setPendingApproval(req))
       : undefined;
@@ -497,6 +509,7 @@ export const App: React.FC = () => {
     return () => {
       frameCoalescer.flushAll();
       unsubStream();
+      unsubAppShot?.();
       unsubApproval?.();
       unsubAskUser?.();
       unsubProcs?.();

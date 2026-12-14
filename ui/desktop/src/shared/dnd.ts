@@ -193,7 +193,10 @@ export function mergeAttachmentsWithLimits(
 
     const fileSize = typeof cand.size === 'number' && Number.isFinite(cand.size) ? Math.max(0, cand.size) : undefined;
     // S20-B: big, binary or Alt-added files travel as a local path; their size does not count.
-    const byPath = shouldAttachByPath({ name: cleanName, size: fileSize, path: cand.path, mimeType: cand.mimeType }, Boolean(cand.byPath));
+    // S22a-B: image attachments use their real MIME kind even when the display name has no extension ("AppShot · title").
+    const classifyName =
+      cand.kind === 'image' && !/\.[a-z0-9]+$/i.test(cleanName) ? `${cleanName}.png` : cleanName;
+    const byPath = shouldAttachByPath({ name: classifyName, size: fileSize, path: cand.path, mimeType: cand.mimeType }, Boolean(cand.byPath));
     if (!byPath && fileSize !== undefined && fileSize > maxFileSizeBytes) {
       skippedOversize.push(cleanName);
       continue;

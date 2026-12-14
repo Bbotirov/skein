@@ -39,6 +39,7 @@ export const ComposerAttachmentTile: React.FC<ComposerAttachmentTileProps> = ({
   const isImage = att.kind === 'image';
   const isVideo = att.kind === 'video' || isVideoFile(att.name, att.mimeType);
   const isFolder = att.kind === 'folder';
+  const isAppShot = att.kind === 'image' && att.name.startsWith('AppShot · ');
 
   const { url: mediaUrl } = useMediaGrantUrl(
     isImage || isVideo ? att.previewUrl : undefined,
@@ -62,6 +63,7 @@ export const ComposerAttachmentTile: React.FC<ComposerAttachmentTileProps> = ({
       data-attachment-id={att.id}
       data-attachment-name={att.name}
       data-attachment-kind={att.kind}
+      data-appshot={isAppShot ? 'true' : undefined}
       data-tile-variant={tileVariant}
       data-dragging={dragging ? 'true' : 'false'}
       data-reorder-target={reorderTarget ? 'true' : 'false'}
@@ -165,7 +167,7 @@ export const ComposerAttachmentTile: React.FC<ComposerAttachmentTileProps> = ({
               {t('attachPlus.byPath')}
             </span>
           )}
-          {att.contextText && !isFolder && (
+          {att.contextText && !isFolder && !isAppShot && (
             <span className="qv-att-badge qv-att-badge--uia">UIA</span>
           )}
         </div>

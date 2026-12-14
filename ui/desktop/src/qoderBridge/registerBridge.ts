@@ -76,6 +76,8 @@ import { RunReplayLog, type ActiveRunReplay } from '../shared/runReplay';
 import { CheckpointsHost } from './checkpointsHost';
 import { WorktreesHost } from './worktreesHost';
 import type { WorktreeDeleteInput, WorktreeCreateInput, WorktreeRecord } from '../shared/worktrees';
+import { AppShotHost } from './appshotHost';
+import { effectiveAppshotShortcut } from '../shared/appshot';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
 import { BgRegistry, bgIdsInToolOutput } from './bgRegistry';
@@ -356,6 +358,7 @@ class QoderBridgeRuntime {
   private automations: AutomationsHost;
   private checkpoints: CheckpointsHost;
   private worktrees: WorktreesHost;
+  private appshot: AppShotHost;
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -579,6 +582,12 @@ class QoderBridgeRuntime {
       },
     });
     this.usage = new UsageStore(this.getDataDir());
+    this.appshot = new AppShotHost({
+      dataDir: this.getDataDir(),
+      getSettings: () => this.uiStore.getSettings().computerUse.appshot,
+      onCaptured: (payload) => this.emitToRenderer(IPC_CHANNELS.COMPUTER_USE_APPSHOT_CAPTURED, payload),
+    });
+    void this.appshot.applySettings(this.uiStore.getSettings().computerUse.appshot);
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
       runner: async (auto, trigger, onSession, signal) => {
@@ -1676,6 +1685,7 @@ class QoderBridgeRuntime {
     await this.askUserServer.close().catch(() => undefined);
     await this.inAppBrowserServer.close().catch(() => undefined);
     await this.browserConnector?.close().catch(() => undefined);
+    await this.appshot.dispose().catch(() => undefined);
     this.inAppBrowser.dispose();
     await this.hooks.close().catch(() => undefined);
     this.overlayHooks?.closeAll();
@@ -3389,6 +3399,9 @@ class QoderBridgeRuntime {
       if (patch && typeof patch === 'object' && 'browserConnector' in patch) {
         void this.syncBrowserConnector(next.browserConnector?.enabled === true);
       }
+      if (JSON.stringify(next.computerUse.appshot) !== JSON.stringify(beforeSettings.computerUse.appshot)) {
+        void this.appshot.applySettings(next.computerUse.appshot);
+      }
       if (patch && typeof patch === 'object' && 'hooks' in patch) this.hooks?.refreshUserHooks();
       if (JSON.stringify(next.network.proxy) !== JSON.stringify(beforeSettings.network.proxy)) {
         void this.applyProxy().catch((err) => log.warn('[proxy] apply failed', err));
@@ -4687,12 +4700,18 @@ class QoderBridgeRuntime {
             .then((r) => r.extensions.find((e) => (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === 'playwright' || e.configKey === 'playwright'))
             .catch(() => undefined)
         : undefined;
+      const appshotShortcut = effectiveAppshotShortcut(this.uiStore.getSettings().computerUse.appshot);
+      const bridge = process.env.QODER_E2E === '1' ? this.appshot.bridgeInfo() : null;
       return {
         enabled: this.isSessionMcpEnabled('computer-use'),
         helperAvailable: process.platform === 'win32' && fs.existsSync(computerUseScript()),
         helperPath: computerUseScript(),
-        appshotEnabled: false,
-        appshotShortcut: 'shiftShift' as const,
+        appshotEnabled: appshotShortcut !== 'off',
+        appshotShortcut,
+        appshotHookRunning: this.appshot.isHookRunning(),
+        appshotHelperAvailable: this.appshot.isHelperAvailable(),
+        appshotReason: this.appshot.statusReason(),
+        ...(bridge ? { appshotBridge: bridge } : {}),
         browserConnectorEnabled: Boolean(browser?.enabled),
         browserConnectorConfigured: Boolean(browser),
       };
@@ -4709,8 +4728,13 @@ class QoderBridgeRuntime {
       return { ok: true, version: probe.serverName ? `${probe.serverName}` : 'computer-use', dpiAware: true, toolCount: probe.toolCount, latencyMs: probe.latencyMs };
     });
     ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_LIST_APPS, () => []);
-    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, () => {
-      throw new Error('AppShot is not enabled in S16-1');
+    ipcMain.handle(IPC_CHANNELS.COMPUTER_USE_CAPTURE_APPSHOT, async (_ev, opts?: { allowSelf?: boolean; emitEvent?: boolean }) => {
+      await this.appshot.applySettings(this.uiStore.getSettings().computerUse.appshot);
+      return this.appshot.capture({
+        allowSelf: opts?.allowSelf !== false,
+        emitEvent: opts?.emitEvent === true,
+        trigger: 'click',
+      });
     });
     ipcMain.handle(
       IPC_CHANNELS.COMPUTER_USE_BANNER_STATE,
