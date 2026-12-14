@@ -2765,6 +2765,18 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.qv-pet-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.qv-pet-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.qv-pet-btn[data-open='false'] {
+  opacity: 0.6;
 }
 .qv-pet-btn[data-phase='running'] {
   color: var(--task-run);
@@ -2776,13 +2788,13 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   color: var(--danger, var(--task-attention));
 }
 
-/* S25: activity cards next to the pet (one per task, compact stack, hover expands). */
+/* S25 / S21.1: activity cards anchored at Qoduck's body/laptop level (one per task, compact stack, hover expands). */
 .qv-pet-bubble {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 34px;
 }
 .qv-pet-stack {
   position: relative;
@@ -3624,4 +3636,65 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 }
 .qv-notif-item:hover {
   border-color: var(--border-default);
+}
+
+/* S21.1 Item 4: Token speed & output counters inside Composer footer line */
+.composer-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.composer-local-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.composer-token-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.composer-token-metrics:hover {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+.composer-token-metrics:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+.composer-token-metrics[data-streaming='true'] {
+  color: var(--text-secondary);
+}
+.composer-token-metrics[data-streaming='true'] .composer-token-num {
+  color: var(--accent);
+}
+.composer-token-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.composer-token-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.composer-token-sep {
+  opacity: 0.6;
+  flex-shrink: 0;
 }

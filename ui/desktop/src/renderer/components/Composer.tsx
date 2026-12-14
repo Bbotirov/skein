@@ -70,6 +70,7 @@ import { ingestDroppedOrPickedFiles } from '../utils/dndFiles';
 import { ContextMeter } from './ContextMeter';
 import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
 import { ContextPopover } from './composer/ContextPopover';
+import { ComposerTokenMetrics } from './composer/ComposerTokenMetrics';
 import { Select } from './ui/Select';
 import {
   SLASH_ACTIONS,
@@ -1156,12 +1157,15 @@ export const Composer: React.FC<ComposerProps> = ({
 
       {/* Footer line under composer */}
       <div
+        className="composer-footer-line"
         style={{
           marginTop: 6,
           padding: '0 4px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: 8,
+          minWidth: 0,
           fontSize: 12,
           color: 'var(--text-muted)',
         }}
@@ -1184,10 +1188,16 @@ export const Composer: React.FC<ComposerProps> = ({
             <span>{activeWorkspace ? activeWorkspace.name : t('composer.noWorkspaceSelected')}</span>
           </button>
         ) : (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Laptop size={13} />
-            <span>{t('composer.localExecution')}</span>
-          </span>
+          <div className="composer-footer-left">
+            <span className="composer-local-label">
+              <Laptop size={13} />
+              <span>{t('composer.localExecution')}</span>
+            </span>
+            <ComposerTokenMetrics
+              messages={activeTask?.messages ?? []}
+              isStreaming={isStreaming}
+            />
+          </div>
         )}
 
         {mode === 'chat' && queuedCount > 0 && (

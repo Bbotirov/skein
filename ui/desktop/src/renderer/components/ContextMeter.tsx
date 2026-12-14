@@ -20,7 +20,7 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
       <button
         type="button"
         data-testid="context-meter"

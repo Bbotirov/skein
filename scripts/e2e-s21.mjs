@@ -398,6 +398,60 @@ function startMockOpenAiServer(handlers) {
           res.write('data: [DONE]\n\n');
           res.end();
         },
+        delayedUsageText(chunks, initialDelayMs, stepDelayMs, usage) {
+          setTimeout(() => {
+            if (res.writableEnded) return;
+            res.write(
+              `data: ${JSON.stringify({
+                id: `cmpl-stream-${++callCounter}`,
+                object: 'chat.completion.chunk',
+                model: 'e2e-mock-model',
+                created: 1796000000,
+                choices: [{ index: 0, delta: { role: 'assistant', content: chunks[0] ?? '' }, finish_reason: null }],
+              })}\n\n`,
+            );
+            let i = 1;
+            const sendNext = () => {
+              if (res.writableEnded) return;
+              if (i < chunks.length) {
+                const textPart = chunks[i++];
+                res.write(
+                  `data: ${JSON.stringify({
+                    id: `cmpl-stream-${callCounter}-${i}`,
+                    object: 'chat.completion.chunk',
+                    model: 'e2e-mock-model',
+                    created: 1796000000,
+                    choices: [{ index: 0, delta: { content: textPart }, finish_reason: null }],
+                  })}\n\n`,
+                );
+                setTimeout(sendNext, stepDelayMs);
+                return;
+              }
+              res.write(
+                `data: ${JSON.stringify({
+                  id: `cmpl-stop-${callCounter}`,
+                  object: 'chat.completion.chunk',
+                  model: 'e2e-mock-model',
+                  created: 1796000000,
+                  choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+                })}\n\n`,
+              );
+              res.write(
+                `data: ${JSON.stringify({
+                  id: `cmpl-usage-${callCounter}`,
+                  object: 'chat.completion.chunk',
+                  model: 'e2e-mock-model',
+                  created: 1796000000,
+                  choices: [],
+                  usage,
+                })}\n\n`,
+              );
+              res.write('data: [DONE]\n\n');
+              res.end();
+            };
+            setTimeout(sendNext, stepDelayMs);
+          }, initialDelayMs);
+        },
       };
 
       for (const [marker, handler] of Object.entries(handlers)) {
@@ -620,6 +674,33 @@ function buildMockHandlers(fixtureUrl) {
         return;
       }
       reply.text(`S21_TAKEOVER_DONE ${toolText.includes('Count: 3') ? 'COUNT_3' : 'READ_OK'}`);
+    },
+
+    S21_TOKEN_METRICS_1: ({ reply }) => {
+      reply.delayedUsageText(
+        ['S21_TM_1_PART ', 'streamed ', 'S21_TM_1_DONE'],
+        260,
+        220,
+        { prompt_tokens: 180, completion_tokens: 64, total_tokens: 244 },
+      );
+    },
+
+    S21_TOKEN_METRICS_2: ({ reply }) => {
+      reply.delayedUsageText(
+        ['S21_TM_2_PART ', 'S21_TM_2_DONE'],
+        220,
+        200,
+        { prompt_tokens: 260, completion_tokens: 36, total_tokens: 296 },
+      );
+    },
+
+    S21_TOKEN_RESET_CHECK: ({ reply }) => {
+      reply.delayedUsageText(
+        ['S21_TM_RESET_OK'],
+        200,
+        180,
+        { prompt_tokens: 50, completion_tokens: 15, total_tokens: 65 },
+      );
     },
   };
 }
@@ -1090,6 +1171,127 @@ async function scenarioUserTakeover(ctx) {
   log('Scenario 7 PASS');
 }
 
+async function scenarioComposerTokenMetrics(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario 9 (S21.1 Item 4): Composer footer token speed & cumulative output counters');
+
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await sleep(150);
+
+  // Start a clean task so cumulative output tokens begin from 0
+  await page.keyboard.press('Control+n');
+  await page.locator('[data-testid="newtask-tools-column"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  await sendPromptFromComposer(page, 'S21_TOKEN_METRICS_1 measure turn 1');
+  await page.locator('[data-testid="composer-token-metrics"][data-streaming="true"]').waitFor({ state: 'visible', timeout: 10000 });
+  await poll(
+    async () => (await page.locator('main').innerText().catch(() => '')).includes('S21_TM_1_DONE'),
+    { timeoutMs: 45000, label: 'reply S21_TM_1_DONE' },
+  );
+  await waitTurnIdle(page, 45000);
+  await page.locator('[data-testid="composer-token-metrics"][data-streaming="false"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  const metricsEl = page.locator('[data-testid="composer-token-metrics"]');
+  await metricsEl.waitFor({ state: 'visible', timeout: 5000 });
+
+  // Verify it is inside Composer footer line next to Local (not a separate bottom bar)
+  const layoutCheck = await page.evaluate(() => {
+    const footer = document.querySelector('.composer-footer-line');
+    const localLabel = document.querySelector('.composer-local-label');
+    const metrics = document.querySelector('[data-testid="composer-token-metrics"]');
+    const ctxMeter = document.querySelector('[data-testid="context-meter"]');
+    if (!footer || !localLabel || !metrics || !ctxMeter) return null;
+    const fRect = footer.getBoundingClientRect();
+    const lRect = localLabel.getBoundingClientRect();
+    const mRect = metrics.getBoundingClientRect();
+    const cRect = ctxMeter.getBoundingClientRect();
+    return {
+      insideFooter: footer.contains(metrics),
+      rightOfLocal: mRect.left >= lRect.right - 2,
+      leftOfContext: mRect.right <= cRect.left + 2,
+      sameRow: Math.abs(mRect.top - lRect.top) < 12 && Math.abs(cRect.top - lRect.top) < 12,
+      noOverflow: footer.scrollWidth <= footer.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1,
+      footerBottomGap: window.innerHeight - fRect.bottom,
+    };
+  });
+  assert.ok(layoutCheck && layoutCheck.insideFooter, `Token metrics must sit inside composer footer: ${JSON.stringify(layoutCheck)}`);
+  assert.ok(layoutCheck.rightOfLocal && layoutCheck.leftOfContext && layoutCheck.sameRow, `Token metrics must align cleanly between Local and ContextMeter: ${JSON.stringify(layoutCheck)}`);
+  assert.ok(layoutCheck.noOverflow, `No horizontal overflow at 1440px: ${JSON.stringify(layoutCheck)}`);
+
+  const totalAfter1 = await page.locator('[data-testid="token-output-total"]').getAttribute('data-value');
+  assert.equal(totalAfter1, '64', `Expected exact turn-1 output tokens=64, got ${totalAfter1}`);
+
+  // Send Turn 2 -> cumulative 64 + 36 = 100 out + non-zero input/output speeds
+  await sendAndWait(page, 'S21_TOKEN_METRICS_2 measure turn 2', 'S21_TM_2_DONE', 45000);
+
+  const inSpeedVal = Number(await page.locator('[data-testid="token-speed-in"]').getAttribute('data-value'));
+  const outSpeedVal = Number(await page.locator('[data-testid="token-speed-out"]').getAttribute('data-value'));
+  const totalAfter2 = await page.locator('[data-testid="token-output-total"]').getAttribute('data-value');
+  assert.equal(totalAfter2, '100', `Expected cumulative output tokens=100 after turn 2, got ${totalAfter2}`);
+  assert.ok(Number.isFinite(inSpeedVal) && inSpeedVal > 0, `Expected positive input tok/s, got ${inSpeedVal}`);
+  assert.ok(Number.isFinite(outSpeedVal) && outSpeedVal > 0, `Expected positive output tok/s, got ${outSpeedVal}`);
+
+  const metricsTextEn = await metricsEl.innerText();
+  assert.match(metricsTextEn, /tok\/s/i);
+  assert.match(metricsTextEn, /100\s*out/i);
+  const titleEn = (await metricsEl.getAttribute('title')) ?? '';
+  assert.match(titleEn, /Input read speed/i);
+  assert.match(titleEn, /Output written \(task total\)/i);
+
+  // Hover + capture screenshot at 1440px dark theme with BrowserPanel open beside chat
+  await metricsEl.hover();
+  ctx.shots.push(await shot(page, 'S21.1-05-token-metrics.png'));
+
+  // Verify RU locale and light theme + narrow 1180px width with BrowserPanel open
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'forest', themeMode: 'light', language: 'ru' } }),
+  );
+  await setWindowSize(electronApp, 1180, 760);
+  await sleep(200);
+  const metricsTextRu = await metricsEl.innerText();
+  assert.match(metricsTextRu, /ток\/с/i, `Expected Russian unit ток/с, got ${metricsTextRu}`);
+  const titleRu = (await metricsEl.getAttribute('title')) ?? '';
+  assert.match(titleRu, /Скорость чтения/i);
+  assert.match(titleRu, /Написано output/i);
+
+  const narrowCheck = await page.evaluate(() => {
+    const footer = document.querySelector('.composer-footer-line');
+    const ctxMeter = document.querySelector('[data-testid="context-meter"]');
+    if (!footer || !ctxMeter) return null;
+    const cRect = ctxMeter.getBoundingClientRect();
+    return {
+      noFooterOverflow: footer.scrollWidth <= footer.clientWidth + 1,
+      ctxVisible: cRect.width > 40 && cRect.right <= window.innerWidth + 1,
+    };
+  });
+  assert.ok(narrowCheck?.noFooterOverflow && narrowCheck?.ctxVisible, `Expected no overflow and visible ContextMeter at 1180px: ${JSON.stringify(narrowCheck)}`);
+
+  // Restore 1440px EN dark layout before switching to a fresh task and checking counter reset
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await sleep(200);
+
+  // Verify switching to a fresh task resets task cumulative counter cleanly
+  await page.keyboard.press('Control+n');
+  await page.locator('[data-testid="newtask-tools-column"]').waitFor({ state: 'visible', timeout: 5000 });
+  await sendAndWait(page, 'S21_TOKEN_RESET_CHECK', 'S21_TM_RESET_OK', 45000);
+  await page.locator('[data-testid="composer-token-metrics"][data-streaming="false"]').waitFor({ state: 'visible', timeout: 5000 });
+  await poll(
+    async () => (await page.locator('[data-testid="token-output-total"]').getAttribute('data-value')) === '15',
+    { timeoutMs: 5000, label: 'task-scoped reset counter = 15' },
+  );
+  const resetTotal = await page.locator('[data-testid="token-output-total"]').getAttribute('data-value');
+  assert.equal(resetTotal, '15', `Expected task-scoped reset counter=15 on new task, got ${resetTotal}`);
+
+  await sleep(150);
+  log('Scenario 9 (S21.1 Item 4) PASS');
+}
+
 async function verifyPhaseBRestart(ctx, pageB, electronAppB) {
   log('Phase B: verifying persisted browser tabs (including New tab) survive restart');
   await pageB.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 10000 });
@@ -1152,6 +1354,7 @@ async function main() {
       if (want('settings-off')) await scenarioSettingsOff(ctx);
       if (want('downloads-blocked')) await scenarioDownloadsBlocked(ctx);
       if (want('user-takeover')) await scenarioUserTakeover(ctx);
+      if (want('token-metrics')) await scenarioComposerTokenMetrics(ctx);
 
       allErrors.push(...instA.errors);
     } finally {

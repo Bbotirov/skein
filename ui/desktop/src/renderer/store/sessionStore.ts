@@ -452,7 +452,15 @@ export function reduceStreamEventOnMessages(
       break;
     }
     case 'usage':
-      msg.usage = ev.usage;
+      msg.usage = {
+        inputTokens: ev.usage.inputTokens || msg.usage?.inputTokens || 0,
+        outputTokens: ev.usage.outputTokens || msg.usage?.outputTokens || 0,
+        ...(ev.usage.costUsd !== undefined
+          ? { costUsd: ev.usage.costUsd }
+          : msg.usage?.costUsd !== undefined
+            ? { costUsd: msg.usage.costUsd }
+            : {}),
+      };
       break;
     case 'notice': {
       if (ev.kind === 'retry') {
@@ -478,7 +486,17 @@ export function reduceStreamEventOnMessages(
             : b,
       );
       msg.status = 'done';
-      if (ev.usage) msg.usage = ev.usage;
+      if (ev.usage) {
+        msg.usage = {
+          inputTokens: ev.usage.inputTokens || msg.usage?.inputTokens || 0,
+          outputTokens: ev.usage.outputTokens || msg.usage?.outputTokens || 0,
+          ...(ev.usage.costUsd !== undefined
+            ? { costUsd: ev.usage.costUsd }
+            : msg.usage?.costUsd !== undefined
+              ? { costUsd: msg.usage.costUsd }
+              : {}),
+        };
+      }
       if (msg.metrics) msg.metrics.finishedAt = Date.now();
       break;
     case 'aborted':
