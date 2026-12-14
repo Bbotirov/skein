@@ -209,6 +209,11 @@ export const App: React.FC = () => {
     const unsubBrowserEvent = window.qoder.browser?.onEvent
       ? window.qoder.browser.onEvent((ev) => {
           if (ev.kind === 'download-blocked') {
+            useBrowserStore.getState().recordDownload({
+              filename: ev.filename,
+              url: ev.url,
+              status: 'blocked',
+            });
             pushToast(i18n.t('browser.toast.downloadBlocked', { name: ev.filename }), 'info', {
               action: {
                 label: i18n.t('browser.toast.openSettings'),
@@ -216,6 +221,12 @@ export const App: React.FC = () => {
               },
             });
           } else if (ev.kind === 'download-saved') {
+            useBrowserStore.getState().recordDownload({
+              filename: ev.filename,
+              url: ev.url,
+              path: ev.path,
+              status: 'saved',
+            });
             pushToast(i18n.t('browser.toast.downloadSaved', { name: ev.filename }), 'success');
           } else if (ev.kind === 'navigation-blocked') {
             pushToast(ev.reason, 'error');

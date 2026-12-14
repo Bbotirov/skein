@@ -213,7 +213,7 @@ export class InAppBrowserHost {
         open: this.open,
         activeTabId: this.activeTabId,
         tabs: this.tabs
-          .filter((t) => !t.closed && /^https?:\/\//i.test(t.url))
+          .filter((t) => !t.closed && (t.url === BROWSER_BLANK_URL || /^https?:\/\//i.test(t.url)))
           .slice(-BROWSER_MAX_TABS)
           .map((t) => ({ id: t.id, url: t.url, title: t.title })),
       };
@@ -235,14 +235,15 @@ export class InAppBrowserHost {
       const now = Date.now();
       for (const item of raw.tabs.slice(-BROWSER_MAX_TABS)) {
         if (!item || typeof item.url !== 'string') continue;
-        const v = validateBrowserUrl(item.url);
+        const v = validateBrowserUrl(item.url, { allowBlank: true });
         if (!v.ok) continue;
+        const isBlank = v.url === BROWSER_BLANK_URL;
         this.tabs.push({
           id: typeof item.id === 'string' && item.id ? item.id : `tab-${crypto.randomUUID().slice(0, 8)}`,
           view: null,
           url: v.url,
-          pendingUrl: v.url,
-          title: typeof item.title === 'string' && item.title ? item.title : v.url,
+          pendingUrl: isBlank ? undefined : v.url,
+          title: typeof item.title === 'string' && item.title ? item.title : isBlank ? 'New tab' : v.url,
           loading: false,
           canGoBack: false,
           canGoForward: false,
@@ -540,7 +541,7 @@ export class InAppBrowserHost {
       this.activeTabId = last.id;
       return last;
     }
-    return this.createTabRecord(BROWSER_BLANK_URL, 'New Tab');
+    return this.createTabRecord(BROWSER_BLANK_URL, 'New tab');
   }
 
   private createTabRecord(url: string, title: string): TabRecord {
@@ -779,7 +780,7 @@ export class InAppBrowserHost {
       const navRes = await this.loadTabUrl(tab, checked.url, opts);
       return { ...navRes, tabId: tab.id };
     }
-    const tab = this.createTabRecord(BROWSER_BLANK_URL, 'New Tab');
+    const tab = this.createTabRecord(BROWSER_BLANK_URL, 'New tab');
     this.syncAttachment();
     this.scheduleStateEmit(true);
     this.persistTabsSoon();

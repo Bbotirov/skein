@@ -166,7 +166,7 @@ export function useGlobalShortcuts(): void {
         else void preview.pickAndPreview();
         return;
       }
-      if (matches('tools.browser', 'Ctrl+Shift+B')) {
+      if (matches('tools.browser', 'Ctrl+T') || eventMatchesCombo(e, 'Ctrl+Shift+B')) {
         e.preventDefault();
         if (store.activeView === 'settings') return;
         void useBrowserStore.getState().togglePanel();

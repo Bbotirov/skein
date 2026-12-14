@@ -108,7 +108,7 @@ export function WorkspaceToolsButtons() {
         className="titlebar-icon-btn"
         data-active={browserActive}
         data-testid="titlebar-browser-btn"
-        title={`${t('tools.browser')} (Ctrl+Shift+B)`}
+        title={`${t('tools.browser')} (Ctrl+T)`}
         aria-label={t('tools.browser')}
         aria-pressed={browserActive}
         onClick={() => void useBrowserStore.getState().togglePanel()}
@@ -149,7 +149,7 @@ export function WorkspaceToolsButtons() {
             testId="tools-card-browser"
             icon={<Globe size={17} />}
             title={t('tools.openBrowser')}
-            hint="Ctrl Shift B"
+            hint="Ctrl T"
             onClick={() => run(() => useBrowserStore.getState().openPanel())}
           />
           <ToolCard
