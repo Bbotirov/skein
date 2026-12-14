@@ -6,7 +6,7 @@ import { resolveResourcePath, writeUtf8NoBom } from './providerConfig';
 const STATE_FILE = 'skills-state.json';
 const SEEDED_MARKER = '.starter-seeded';
 /** Packs added after the first release: seeded once into data dirs that were already seeded. */
-const LATE_STARTER_PACKS = ['commands', 'office'];
+const LATE_STARTER_PACKS = ['commands', 'office', 'browser'];
 
 export function getSkillsRootDir(dataDir: string): string {
   return path.join(path.resolve(dataDir), 'skills');

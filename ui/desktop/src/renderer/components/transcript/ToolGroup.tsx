@@ -7,6 +7,7 @@ import { computeDiffHunks } from '../../../shared/diffHunks';
 import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
 import { PptArtifacts } from './PptArtifact';
+import { BrowserScreenshotArtifacts } from './BrowserScreenshotArtifact';
 import { filePathsOfToolInput } from '../../../shared/filePreview';
 import { FileCard } from '../files/FileCard';
 import { JsonViewer } from './JsonViewer';
@@ -493,6 +494,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
       )}
       <ToolMedia tools={tools} />
       <PptArtifacts tools={tools} />
+      <BrowserScreenshotArtifacts tools={tools} />
     </div>
   );
 };

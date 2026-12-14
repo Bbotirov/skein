@@ -256,12 +256,18 @@ function baseName(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
-/** Files the task created or changed (Write/Edit that did not fail), newest first. */
+/** Files the task created or changed (Write/Edit or browser_screenshot that did not fail), newest first. */
 export function collectArtifacts(messages: TranscriptMessage[], cwd?: string): TaskFile[] {
   const byPath = new Map<string, TaskFile>();
   for (const { tool, at } of collectTaskTools(messages)) {
-    if (!WRITE_TOOLS.has(tool.name) || tool.status === 'failed' || tool.status === 'aborted') continue;
-    const raw = toolPath(tool);
+    if (tool.status === 'failed' || tool.status === 'aborted') continue;
+    let raw: string | null = null;
+    if (WRITE_TOOLS.has(tool.name)) {
+      raw = toolPath(tool);
+    } else if (tool.output) {
+      const m = /Saved browser screenshot: (.+?\.png)\s*$/im.exec(tool.output);
+      if (m) raw = m[1].trim();
+    }
     if (!raw) continue;
     const full = resolveTaskPath(raw, cwd);
     const prev = byPath.get(fileKey(full));

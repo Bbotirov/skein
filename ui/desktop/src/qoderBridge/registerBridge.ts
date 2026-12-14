@@ -87,6 +87,7 @@ import {
   parseGooseRetryLine,
 } from './gooseSignals';
 import { AskUserBridgeServer } from './askUserServer';
+import { InAppBrowserBridgeServer } from './inAppBrowserServer';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
 import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
 import { effectiveEffort, extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
@@ -335,6 +336,7 @@ class QoderBridgeRuntime {
   private proxyEnvAtSpawn: string | null = null;
   private askUserServer: AskUserBridgeServer;
   private inAppBrowser!: InAppBrowserHost;
+  private inAppBrowserServer!: InAppBrowserBridgeServer;
   private sessionsWithRules = new Set<string>();
   private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
   private automations: AutomationsHost;
@@ -529,6 +531,11 @@ class QoderBridgeRuntime {
       onEvent: (event) => {
         this.emitToRenderer(IPC_CHANNELS.BROWSER_EVENT, event);
       },
+    });
+    this.inAppBrowserServer = new InAppBrowserBridgeServer({
+      host: this.inAppBrowser,
+      getTokenRootDir: () => this.gooseRoot ?? this.getDataDir(),
+      isAgentAllowed: () => this.uiStore.getSettings().inAppBrowser?.allowAgent !== false,
     });
     this.overlayManager = new ComputerUseOverlayManager({
       getMainWindow: () => this.getMainWindow(),
@@ -1499,6 +1506,7 @@ class QoderBridgeRuntime {
     this.activeRuns.clear();
     this.elicitationAdapters.clear();
     await this.askUserServer.close().catch(() => undefined);
+    await this.inAppBrowserServer.close().catch(() => undefined);
     this.inAppBrowser.dispose();
     await this.hooks.close().catch(() => undefined);
     this.overlayHooks?.closeAll();
@@ -1888,6 +1896,7 @@ class QoderBridgeRuntime {
 
   private async getSessionMcpServers(cwd: string): Promise<McpServer[]> {
     await this.askUserServer.ensureStarted();
+    await this.inAppBrowserServer.ensureStarted();
     const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
     const servers: McpServer[] = [this.askUserServer.getMcpServerConfig(askUserScript)];
     for (const def of SESSION_MCP_SERVERS) {
@@ -1909,6 +1918,13 @@ class QoderBridgeRuntime {
   }
 
   private buildSessionMcpServer(name: SessionMcpName, cwd: string): McpServer {
+    if (name === 'browser') {
+      return this.inAppBrowserServer.getMcpServerConfig(
+        resolveResourcePath('mcp-servers', 'browser', 'browser-mcp.mjs'),
+        cwd,
+        this.lastActiveSessionId ?? undefined,
+      );
+    }
     const def = SESSION_MCP_SERVERS.find((d) => d.name === name)!;
     return {
       name,
@@ -4971,7 +4987,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process';
+type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -5030,6 +5046,12 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     script: 'ppt/ppt-mcp.mjs',
     description: 'PowerPoint (.pptx) decks built locally with pptxgenjs (MIT), saved in the task folder; used by the skein-ppt skill',
     readOnlyTools: [],
+  },
+  {
+    name: 'browser',
+    script: 'browser/browser-mcp.mjs',
+    description: 'Built-in Chromium browser in Skein right dock (navigate, snapshot, read, click, type, press, scroll, back/forward/reload, screenshot, tabs, close)',
+    readOnlyTools: ['browser_snapshot', 'browser_read', 'browser_screenshot', 'browser_tabs'],
   },
   ...(process.platform === 'win32'
     ? [
