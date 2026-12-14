@@ -46,6 +46,29 @@ export interface FileActionResult {
   error?: string;
 }
 
+export interface SaveAnnotatedRequest {
+  sessionId: string;
+  sourcePath: string;
+  pngBase64: string;
+}
+
+export interface SaveAnnotatedResult {
+  ok: boolean;
+  path?: string;
+  name?: string;
+  size?: number;
+  grant?: PreviewGrant;
+  error?: string;
+}
+
+export interface PreviewFreshnessResult {
+  fresh: boolean;
+  status: number;
+  mtimeMs?: number;
+  size?: number;
+  reason?: string;
+}
+
 export interface FileClass {
   kind: PreviewKind;
   mime: string;

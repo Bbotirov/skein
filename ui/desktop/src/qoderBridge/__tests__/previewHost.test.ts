@@ -170,4 +170,36 @@ describe('qoderBridge/previewHost', () => {
     expect(await host.fileAction('s1', outsideFile, 'share')).toMatchObject({ ok: false });
     expect(deps.shareFile).toHaveBeenCalledTimes(1);
   });
+
+  it('S22b-D: saves annotated PNG copy without modifying original and detects stale grants', async () => {
+    const srcPng = path.join(cwd, 'shot.png');
+    const validPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    fs.writeFileSync(srcPng, validPng);
+    const { host } = makeHost();
+
+    const grant = host.grant('s1', srcPng);
+    expect(host.checkFresh(grant.grantId)).toMatchObject({ fresh: true, status: 200 });
+
+    const res1 = await host.saveAnnotatedImage('s1', srcPng, `data:image/png;base64,${validPng.toString('base64')}`);
+    expect(res1.ok).toBe(true);
+    expect(res1.name).toBe('shot-annotated.png');
+    expect(res1.path).toBe(path.join(cwd, 'shot-annotated.png'));
+    expect(fs.readFileSync(srcPng)).toEqual(validPng);
+
+    // Second save creates -2 without overwriting the first annotated copy or original
+    const res2 = await host.saveAnnotatedImage('s1', srcPng, validPng.toString('base64'));
+    expect(res2.ok).toBe(true);
+    expect(res2.name).toBe('shot-annotated-2.png');
+
+    // Invalid PNG rejected
+    const bad = await host.saveAnnotatedImage('s1', srcPng, Buffer.from('not-a-png').toString('base64'));
+    expect(bad.ok).toBe(false);
+
+    // Modifying source image marks grant stale (409)
+    fs.writeFileSync(srcPng, Buffer.concat([validPng, Buffer.from([0])]));
+    expect(host.checkFresh(grant.grantId)).toMatchObject({ fresh: false, status: 409 });
+  });
 });

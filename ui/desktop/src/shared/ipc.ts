@@ -133,6 +133,8 @@ export const IPC_CHANNELS = {
   PREVIEW_GRANT: 'preview:grant',
   PREVIEW_REVOKE: 'preview:revoke',
   PREVIEW_PICK: 'preview:pick',
+  PREVIEW_SAVE_ANNOTATED: 'preview:save-annotated',
+  PREVIEW_CHECK_FRESH: 'preview:check-fresh',
   FILE_ACTION: 'files:action',
 
   MODELS_LIST: 'models:list',
@@ -767,6 +769,12 @@ export interface PreviewApi {
   /** S25-J: a file dialog (starting in the task folder); the chosen file counts as one the user listed. */
   pick: (sessionId: string, defaultDir?: string) => Promise<string | null>;
   fileAction: (sessionId: string, filePath: string, action: FileActionKind) => Promise<FileActionResult>;
+  saveAnnotated: (
+    sessionId: string,
+    sourcePath: string,
+    pngBase64: string,
+  ) => Promise<import('./filePreview').SaveAnnotatedResult>;
+  checkFresh: (grantId: string) => Promise<import('./filePreview').PreviewFreshnessResult>;
 }
 
 export interface SitesApi {

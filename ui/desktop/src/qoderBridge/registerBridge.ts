@@ -1249,6 +1249,14 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.FILE_ACTION, (_ev, sessionId: string, filePath: string, action: FileActionKind) =>
       this.preview.fileAction(String(sessionId ?? ''), String(filePath ?? ''), action),
     );
+    ipcMain.handle(
+      IPC_CHANNELS.PREVIEW_SAVE_ANNOTATED,
+      (_ev, sessionId: string, sourcePath: string, pngBase64: string) =>
+        this.preview.saveAnnotatedImage(String(sessionId ?? ''), String(sourcePath ?? ''), String(pngBase64 ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.PREVIEW_CHECK_FRESH, (_ev, grantId: string) =>
+      this.preview.checkFresh(String(grantId ?? '')),
+    );
     const rendererSession = session.fromPartition('persist:goose');
     if (!rendererSession.protocol.isProtocolHandled(PREVIEW_SCHEME)) {
       rendererSession.protocol.handle(PREVIEW_SCHEME, (request) => this.preview.handleRequest(request));

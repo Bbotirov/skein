@@ -15,6 +15,7 @@ import {
   Maximize2,
   Minimize2,
   MoreHorizontal,
+  PenLine,
   Plus,
   RotateCw,
   Save,
@@ -38,6 +39,7 @@ import { CodeBlock, MarkdownContent } from '../transcript/MarkdownContent';
 import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
 import { Select } from '../ui/Select';
 import { ModalShell } from '../ui/Modal';
+import { ImageAnnotator } from './ImageAnnotator';
 
 const ZOOM_STEP = 1.25;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -194,20 +196,36 @@ function ImageView({ grant, c }: { grant: PreviewGrant; c: ImageState }) {
   );
 }
 
-function ImageTools({ c }: { c: ImageState }) {
+function ImageTools({
+  c,
+  annotating,
+  onToggleAnnotate,
+}: {
+  c: ImageState;
+  annotating: boolean;
+  onToggleAnnotate: () => void;
+}) {
   const { t } = useTranslation();
   const img = c.imgRef.current;
   const percent = img && img.naturalWidth > 0 && img.offsetWidth > 0 ? Math.round((c.scale * img.offsetWidth * 100) / img.naturalWidth) : Math.round(c.scale * 100);
   return (
     <>
-      <ToolButton icon={ZoomOut} label={t('preview.tools.zoomOut')} shortcut="-" testId="preview-zoom-out" onClick={() => c.setScale((s) => s / ZOOM_STEP)} />
+      <ToolButton
+        icon={PenLine}
+        label={annotating ? t('s22b.canvas.stopAnnotating') : t('s22b.canvas.annotate')}
+        testId="preview-annotate-toggle"
+        pressed={annotating}
+        onClick={onToggleAnnotate}
+      />
+      <span className="pv-divider" />
+      <ToolButton icon={ZoomOut} label={t('preview.tools.zoomOut')} shortcut="-" testId="preview-zoom-out" disabled={annotating} onClick={() => c.setScale((s) => s / ZOOM_STEP)} />
       <span className="pv-readout" data-testid="preview-zoom-level">{percent}%</span>
-      <ToolButton icon={ZoomIn} label={t('preview.tools.zoomIn')} shortcut="+" testId="preview-zoom-in" onClick={() => c.setScale((s) => s * ZOOM_STEP)} />
-      <ToolButton icon={Scan} label={t('preview.tools.fit')} shortcut="0" testId="preview-zoom-fit" onClick={c.fit} />
-      <button type="button" className="pv-btn pv-btn--text" data-testid="preview-zoom-actual" title={`${t('preview.tools.actual')} (1)`} aria-keyshortcuts="1" onClick={c.actual}>
+      <ToolButton icon={ZoomIn} label={t('preview.tools.zoomIn')} shortcut="+" testId="preview-zoom-in" disabled={annotating} onClick={() => c.setScale((s) => s * ZOOM_STEP)} />
+      <ToolButton icon={Scan} label={t('preview.tools.fit')} shortcut="0" testId="preview-zoom-fit" disabled={annotating} onClick={c.fit} />
+      <button type="button" className="pv-btn pv-btn--text" data-testid="preview-zoom-actual" title={`${t('preview.tools.actual')} (1)`} aria-keyshortcuts="1" disabled={annotating} onClick={c.actual}>
         1:1
       </button>
-      <ToolButton icon={RotateCw} label={t('preview.tools.rotate')} shortcut="R" testId="preview-rotate" onClick={c.rotate} />
+      <ToolButton icon={RotateCw} label={t('preview.tools.rotate')} shortcut="R" testId="preview-rotate" disabled={annotating} onClick={c.rotate} />
       <span className="pv-spacer" />
       {c.natural && (
         <span className="pv-readout pv-readout--muted" data-testid="preview-dimensions">
@@ -539,6 +557,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [annotating, setAnnotating] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [textOpts, setTextOpts] = useState<TextOptions>({ wrap: false, lineNumbers: true, toc: true, source: false });
   const [pdf, setPdf] = useState<PdfState>({ page: 1, pages: null, zoom: 'fit' });
@@ -556,6 +575,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     setPdf({ page: 1, pages: null, zoom: 'fit' });
     setSpeed(1);
     setMoreOpen(false);
+    setAnnotating(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grantId]);
   useEffect(() => setPdf((p) => ({ ...p, pages: pdfPages })), [pdfPages]);
@@ -575,13 +595,13 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
 
   const onKey = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || annotating) return;
       if (document.fullscreenElement) return;
       if (document.querySelector('.modal-backdrop, [data-testid="file-context-menu"], [data-testid="preview-overflow-menu"]')) return;
       e.preventDefault();
       closePanel();
     },
-    [closePanel],
+    [closePanel, annotating],
   );
   useEffect(() => {
     window.addEventListener('keydown', onKey);
@@ -600,7 +620,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
     const k = e.key;
     let handled = true;
-    if (g.kind === 'image' && g.fitsInline) {
+    if (g.kind === 'image' && g.fitsInline && !annotating) {
       if (k === '+' || k === '=') image.setScale((s) => s * ZOOM_STEP);
       else if (k === '-') image.setScale((s) => s / ZOOM_STEP);
       else if (k === '0') image.fit();
@@ -649,7 +669,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     if (!g.fitsInline) return null;
     switch (g.kind) {
       case 'image':
-        return <ImageTools c={image} />;
+        return <ImageTools c={image} annotating={annotating} onToggleAnnotate={() => setAnnotating((a) => !a)} />;
       case 'pdf':
         return <PdfTools s={pdf} set={setPdf} />;
       case 'markdown':
@@ -696,7 +716,11 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     if (!g.fitsInline) return <TooLarge grant={g} sessionId={sid} />;
     switch (g.kind) {
       case 'image':
-        return <ImageView key={g.grantId} grant={g} c={image} />;
+        return annotating ? (
+          <ImageAnnotator key={g.grantId} grant={g} sessionId={sid} onExit={() => setAnnotating(false)} />
+        ) : (
+          <ImageView key={g.grantId} grant={g} c={image} />
+        );
       case 'video':
         return (
           <video

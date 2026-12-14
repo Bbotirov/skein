@@ -640,6 +640,9 @@ const qoderAPI: QoderApi = {
     revoke: (grantId) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_REVOKE, grantId),
     pick: (sessionId, defaultDir) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_PICK, sessionId, defaultDir),
     fileAction: (sessionId, filePath, action) => ipcRenderer.invoke(IPC_CHANNELS.FILE_ACTION, sessionId, filePath, action),
+    saveAnnotated: (sessionId, sourcePath, pngBase64) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_SAVE_ANNOTATED, sessionId, sourcePath, pngBase64),
+    checkFresh: (grantId) => ipcRenderer.invoke(IPC_CHANNELS.PREVIEW_CHECK_FRESH, grantId),
   },
   files: {
     root: (cwd) => ipcRenderer.invoke(IPC_CHANNELS.FILES_ROOT, cwd),

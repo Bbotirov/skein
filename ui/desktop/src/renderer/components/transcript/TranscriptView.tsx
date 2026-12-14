@@ -5,6 +5,7 @@ import type { TranscriptMessage } from '../../../shared/chat';
 import { useAppStore } from '../../store/appStore';
 import { UserMessage } from './UserMessage';
 import { AssistantVideoArtifacts } from './AssistantVideoArtifacts';
+import { AnnotatedImageArtifact } from './AnnotatedImageArtifact';
 import { ToolGroup } from './ToolGroup';
 import { ThinkingIndicator } from './ThinkingIndicator';
 import { MarkdownContent } from './MarkdownContent';
@@ -337,6 +338,21 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                             {block.text}
                           </div>
                         );
+                      }
+                      if (block.type === 'artifact') {
+                        if (block.artifactKind === 'annotated-image') {
+                          return (
+                            <AnnotatedImageArtifact
+                              key={block.id}
+                              path={block.path}
+                              name={block.name}
+                              size={block.size}
+                              annotationCount={block.annotationCount}
+                              sessionId={sessionId}
+                            />
+                          );
+                        }
+                        return null;
                       }
                       return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} streaming={msg.status === 'streaming'} />;
                     })}
