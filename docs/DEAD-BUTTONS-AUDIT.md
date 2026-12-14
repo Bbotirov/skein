@@ -338,3 +338,20 @@
 | Тосты | Действие, закрыть, детали, пауза на hover | `role=status`, справа внизу | `audit-regressions` |
 | Окно питомца | Перетаскивание, двойной клик, правый клик (Open Skein / Show activity / Close pet), кнопки активности и Close | Реальное окно always-on-top, размер из настроек, Close выключает настройку | `pet-window` |
 
+## S25–S26 — P1, блоки A–I, P2 и детальный UI-проход (2026-12-13)
+
+Все элементы S25 и S26 прошли сквозной аудит (`Qoder-vibe/docs/12-UI-CONTROL-INVENTORY.md` и чек-лист состояний UI); заглушки и «мёртвые» обработчики отсутствуют, все переходы и настройки имеют реальных потребителей и E2E-покрытие в `scripts/e2e-s24.mjs`.
+
+| Где | Контрол | Действие | Проверка |
+|---|---|---|---|
+| `Settings → Agent` | Create / Edit / Delete профиля агента | Реальный CRUD локальных `.md` профилей агентов | `parity-gaps` |
+| `Settings → My Attention` | 4 тумблера системных уведомлений | Реальные потребители при завершении/ожидании/ошибке | `settingsConsumers.test.ts`, `parity-gaps` |
+| `Settings → Models → Add model` | Пресет OpenCode Go + `x-opencode-session` | Base URL `/inference/go`, выбор OpenAI/Anthropic протокола, Vault key, per-task `ses_…` | `opencodeGoProxy.test.ts`, `opencode-go` |
+| `ToolGroup` / `TurnSummary` | Бейдж модели/субагента, копирование, фильтр ошибок, actual model | Выводит исполненную модель, фильтрует упавшие вызовы, копирует output | `s26-a1-timeline`, `s26-g6-e5-e4` |
+| `Composer` | Меню `+ → Skill / Snippets / Sites`, `@file`-пикер, Fallback chain & Auto-switch | Реальный выбор скиллов/сниппетов, создание локальных сайтов, поиск файлов `@`, авто-фолбэк при сбое | `s26-b4-skill-submenu`, `s26-e1-e2-tasks-snippets`, `s26-e6-sites`, `s26-g6-e5-e4`, `s26-f3-p2` |
+| `TaskHeader` / Над композером | `SessionBudgetChip`, `BackgroundTasksPill`, шорткат `?` и `CommandPalette` | Лимиты ходов/минут/токенов, список активных задач, 21 экран настроек, Preview-команды | `s26-a3-budget`, `s26-h8-bg-pill`, `s26-c1-palette`, `s26-c2-shortcuts` |
+| `TranscriptView` | Retry инструмента, Resume хода, Edit/Resend, `SelectionQuickActions`, Diff per-hunk Accept/Reject + Explain | Повтор/возобновление хода, плавающая панель Copy/Quote/Explain, гранулярный diff | `s26-a4-recovery`, `s26-g5-g2-g3`, `s26-f-polish` |
+| `StatusBar` / `TitleBar` / `RightDock` | Экспорт debug JSON (без секретов), `NotificationCenter`, ресайз `RightDock`, окно субагента | Скрытие секретов, история уведомлений, сохранение ширины дока, singleton окно субагента | `s26-g5-g2-g3`, `s26-f-polish`, `subagent-window` |
+| `ApprovalBanner` / `TerminalPanel` | `Dry-run` инспекция, профили PowerShell/CMD/Bash, CWD-копирование, история, Run selection | Безопасный разбор параметров, переключение оболочки, повтор команд из истории | `s26-g6-e5-e4`, `smoke-installed.mjs` |
+| Workspace (`RadialQuickMenu`) / Checkpoints / Search | Shift+F10 / ПКМ радиальное меню, `CheckpointsModal → Diff`, `GlobalSearch` (Web, `.ext`, truncated) | Быстрые действия без захвата textarea, превью diff, фильтрация и веб-поиск | `radial-menu`, `s26-g5-g2-g3`, `p2Features.test.ts` |
+

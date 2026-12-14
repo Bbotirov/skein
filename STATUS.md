@@ -1,7 +1,7 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-13  
-Текущий этап: **S24 — этап P0 сдан (безопасность и шлюз инструментов, capabilities моделей, goal-цикл, approval, i18n P0, окно питомца, страница Permissions). P1 и P2 не начаты — точный остаток в [docs/S25-HANDOFF.md](./docs/S25-HANDOFF.md). Дальше: остаток S24 (P1 → P2), затем S21 (встроенный браузер)**
+Текущий этап: **S26 закрыта (остаток S25, OpenCode Go, блоки A–I, P2, детальный UI-проход, полный регресс `s16…s24` и сборка установщика + smoke). Подробности в [docs/S26-REPORT.md](./docs/S26-REPORT.md). Дальше: S21 (встроенный браузер)**
 Автор: `Bbotirov`
 
 ## Завершено в S16-1
@@ -204,3 +204,13 @@ typecheck 0; unit 382 passed / 19 skipped; E2E S16 5/5, S16-2 8/8, S16-3 8/8, S1
 - **Approval**: баннер переживает перезагрузку окна, таймаут, журнал решений; Settings → Permissions (preset, таймаут, правила allow/ask/deny, журнал).
 - **i18n/UI P0**: `window.confirm` → ConfirmDialog, тосты, focus-ring, контраст; окно питомца как настоящее окно.
 - Проверки: tsc чисто; vitest 81 файл / 614 тестов; `test:s24-e2e` 8/8 + Phase B + гигиена; регресс s16…s20 зелёный.
+
+## Завершено в S26 (2026-12-13)
+
+Отчёт: [docs/S26-REPORT.md](./docs/S26-REPORT.md). Все изменения на `main` (без `git push` и GitHub Release).
+
+- **Ф1 (Паритет + OpenCode Go)**: Agent CRUD (`Settings → Agent`), потребители 4 тумблеров уведомлений, провайдер **OpenCode Go** (`/inference/go`, OpenAI Chat/Responses + Anthropic Messages, Vault `oc_sk_`, scoped `x-opencode-session`).
+- **Ф2 (Блоки A–I, 18 шагов)**: A1/A3/A4, B4 (`+ → Skill/Snippets/Sites`), C1/C2, D1/D2/D3 (источник памяти, проектные `AGENTS.md`, редактор/тест скиллов), E1/E2/E4/E5/E6, F8/F12 (i18n хвосты), Polish F + B2 (Tooltip 400мс, Skeleton, NotificationCenter, ресайз RightDock, SelectionQuickActions), G2/G3/G5/G6 (StatusBar + redacted debug bundle, hunk Accept/Reject + Explain diff, Approval Dry-run), H1/H2/H4/H5/H8 (singleton-окно субагента, BackgroundTasksPill), I1–I7 (RadialQuickMenu).
+- **Ф3 (P2)**: `L-P2` (`pathGuards.ts` для shots/reveal/share/attach), `K-P2` (`MODEL_PRICING_CATALOG`, `global-search-truncated`, Composer `@file`, inline diff чекпоинтов), `J-P2` (`EmptyState`, `pluralRuEn`, light boot splash, аудит CSS-токенов).
+- **Ф4 (Детальный UI-проход)**: фокус-контуры, токены `--warn` в светлых темах, усечение модели в StatusBar, статический HTML5-шаблон сайтов; E2E `detail-polish` (1440px dark/light EN, 1180px dark RU).
+- **Ф5–Ф6 (Регресс и релизный пакет)**: `typecheck` exit `0`; `eslint` 0/0; `vitest` 115 passed / 2 skipped (759 passed / 19 skipped); все 12 E2E-наборов (`s16`…`s24`, включая 44 сценария `s24-e2e`) — Exit `0`; `package-skein.mjs` (NSIS 158.1 MB + portable 230.6 MB в `Agent-Workspace\skein-runs\s26-verify\`) и `smoke-installed.mjs` — Exit `0`, 0 остаточных процессов.
