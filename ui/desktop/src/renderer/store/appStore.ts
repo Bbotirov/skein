@@ -170,6 +170,8 @@ interface AppState {
   clearNotifications: () => void;
   clearToastHistory: () => void;
   dismissToast: (id: string) => void;
+  bootSlow: boolean;
+  setBootSlow: (slow: boolean) => void;
 }
 
 const DOCK_WIDTH_KEY = 'skein.rightDockWidth';
@@ -362,4 +364,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearToastHistory: () => set({ toastHistory: [], unreadNotifications: 0 }),
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  bootSlow: false,
+  setBootSlow: (bootSlow) => set({ bootSlow }),
 }));

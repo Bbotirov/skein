@@ -11,17 +11,23 @@ import {
   CheckSquare,
   Archive,
   Trash2,
+  HelpCircle,
+  ShieldAlert,
+  AlertCircle,
 } from 'lucide-react';
 import { hasWorkspaceDropTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore, type TaskItem } from '../store/sessionStore';
+import { useAttentionBadge } from '../hooks/useAttentionBadge';
 import { handleWorkspaceFolderDrop } from '../utils/dndFiles';
 import { LeftRail } from './LeftRail';
 import { TaskContextMenu } from './TaskContextMenu';
 import { WorkspaceMenu } from './WorkspaceMenu';
 import { confirmDialog } from './ui/ConfirmDialog';
+import { LoadingState } from './ui/LoadingState';
 import { Select } from './ui/Select';
 import { filterTasksByWorkspace, readTaskFilter, TASK_FILTER_ALL, TASK_FILTER_NONE, writeTaskFilter } from './sidebarTaskFilter';
+import { resolveSidebarTaskState } from './sidebarTaskState';
 
 export const Sidebar: React.FC = () => {
   const { t } = useTranslation();
@@ -38,7 +44,11 @@ export const Sidebar: React.FC = () => {
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
   const tasks = useSessionStore((s) => s.tasks);
+  const hydrated = useSessionStore((s) => s.hydrated);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
+  const pendingApprovals = useSessionStore((s) => s.pendingApprovals);
+  const bootSlow = useAppStore((s) => s.bootSlow);
+  const { askUserTaskId } = useAttentionBadge();
   const setActiveWorkspaceId = useSessionStore((s) => s.setActiveWorkspaceId);
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
   const renameTask = useSessionStore((s) => s.renameTask);
@@ -551,24 +561,59 @@ export const Sidebar: React.FC = () => {
           })()}
 
           {visibleTasks.length === 0 ? (
-            <div style={{ padding: '4px 6px', fontSize: 12, color: 'var(--text-faint)' }} data-testid="sidebar-tasks-empty">
-              {effectiveFilter === TASK_FILTER_ALL ? t('nav.noTasks') : t('s25.sidebar.noTasksHere')}
-            </div>
+            !hydrated ? (
+              <LoadingState
+                testId="sidebar-tasks-loading"
+                label={t('s21_2.loading.tasks')}
+                hint={bootSlow ? t('s21_2.loading.slowBoot') : undefined}
+                skeletonLines={4}
+              />
+            ) : (
+              <div style={{ padding: '4px 6px', fontSize: 12, color: 'var(--text-faint)' }} data-testid="sidebar-tasks-empty">
+                {effectiveFilter === TASK_FILTER_ALL ? t('nav.noTasks') : t('s25.sidebar.noTasksHere')}
+              </div>
+            )
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {bootSlow && (
+                <LoadingState
+                  compact
+                  testId="sidebar-slow-banner"
+                  label={t('s21_2.loading.slowBoot')}
+                />
+              )}
               {visibleTasks.map((task) => {
                 const isActive = activeView === 'chat' && activeTaskId === task.id;
                 const isRenaming = renamingId === task.id;
+                const visualState = resolveSidebarTaskState(task, {
+                  pendingApprovalIds: pendingApprovals,
+                  askUserTaskId,
+                });
+                const stateLabel =
+                  visualState === 'running'
+                    ? t('s21_2.taskState.running')
+                    : visualState === 'question'
+                      ? t('s21_2.taskState.question')
+                      : visualState === 'approval'
+                        ? t('s21_2.taskState.approval')
+                        : visualState === 'error'
+                          ? t('s21_2.taskState.error')
+                          : visualState === 'unread'
+                            ? t('s21_2.taskState.unread')
+                            : '';
+                const rowAriaLabel = stateLabel ? `${task.title} — ${stateLabel}` : task.title;
 
                 return (
                   <div
                     key={task.id}
                     data-testid={`sidebar-task-${task.id}`}
                     data-status={task.status}
+                    data-state={visualState}
                     className="task-row"
                     data-active={isActive}
                     role="button"
                     tabIndex={isRenaming ? -1 : 0}
+                    aria-label={isRenaming ? undefined : rowAriaLabel}
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       if (isRenaming) return;
@@ -615,7 +660,7 @@ export const Sidebar: React.FC = () => {
                       />
                     ) : (
                       <>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <span className="task-row-main">
                           {bulkMode && (
                             <input
                               type="checkbox"
@@ -643,58 +688,46 @@ export const Sidebar: React.FC = () => {
                               <GitBranch size={11} />
                             </span>
                           )}
-                          {task.unread && (
-                            <span
-                              style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: 9999,
-                                background: 'var(--accent)',
-                                flexShrink: 0,
-                              }}
-                            />
-                          )}
-                          {task.status === 'running' && (
-                            <span
-                              title="Running"
-                              style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: 9999,
-                                background: 'var(--ok)',
-                                flexShrink: 0,
-                              }}
-                            />
-                          )}
-                          {task.status === 'waiting' && (
-                            <span
-                              title="Waiting for approval"
-                              style={{
-                                width: 7,
-                                height: 7,
-                                borderRadius: 9999,
-                                background: 'var(--accent)',
-                                boxShadow: '0 0 0 2px rgba(250, 204, 21, 0.25)',
-                                flexShrink: 0,
-                              }}
-                            />
-                          )}
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span className="task-row-title" title={rowAriaLabel}>
                             {task.title}
                           </span>
                         </span>
-                        <button
-                          type="button"
-                          className="task-row-more"
-                          aria-label="Task menu"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            setMenuState({ task, left: rect.right + 4, top: rect.top });
-                          }}
-                        >
-                          <MoreHorizontal size={14} />
-                        </button>
+                        <span className="task-row-right">
+                          {visualState !== 'idle' && (
+                            <span
+                              className="task-state-ind"
+                              data-testid="sidebar-task-state"
+                              data-state={visualState}
+                              role="img"
+                              title={stateLabel}
+                              aria-label={stateLabel}
+                            >
+                              {visualState === 'running' && (
+                                <span className="task-dots-3x3" data-testid="sidebar-task-dots-3x3" aria-hidden="true">
+                                  {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => (
+                                    <span key={cell} className="task-dot-cell" data-cell={cell} />
+                                  ))}
+                                </span>
+                              )}
+                              {visualState === 'question' && <HelpCircle size={13} aria-hidden="true" />}
+                              {visualState === 'approval' && <ShieldAlert size={13} aria-hidden="true" />}
+                              {visualState === 'error' && <AlertCircle size={13} aria-hidden="true" />}
+                              {visualState === 'unread' && <span className="task-state-dot" aria-hidden="true" />}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="task-row-more"
+                            aria-label="Task menu"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setMenuState({ task, left: rect.right + 4, top: rect.top });
+                            }}
+                          >
+                            <MoreHorizontal size={14} />
+                          </button>
+                        </span>
                       </>
                     )}
                   </div>

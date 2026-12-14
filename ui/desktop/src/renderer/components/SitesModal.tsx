@@ -5,6 +5,7 @@ import type { LocalSiteDescriptor } from '../../shared/sites';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
 import { useSessionStore } from '../store/sessionStore';
+import { LoadingState } from './ui/LoadingState';
 import { Modal } from './ui/Modal';
 
 export const SitesModal: React.FC = () => {
@@ -153,9 +154,7 @@ export const SitesModal: React.FC = () => {
         </div>
 
         {loading ? (
-          <div style={{ fontSize: 12.5, color: 'var(--text-faint)', padding: '12px 0' }}>
-            {t('s26.sites.loading')}
-          </div>
+          <LoadingState testId="sites-loading" label={t('s26.sites.loading')} skeletonLines={2} />
         ) : sites.length === 0 ? (
           <div
             data-testid="sites-empty"

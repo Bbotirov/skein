@@ -4,6 +4,7 @@ import { History, RotateCcw, Camera, X, FileDiff } from 'lucide-react';
 import type { CheckpointRecord, TurnFileDiff } from '../../../shared/checkpoints';
 import { useAppStore } from '../../store/appStore';
 import { confirmDialog } from '../ui/ConfirmDialog';
+import { LoadingState } from '../ui/LoadingState';
 import { Modal } from '../ui/Modal';
 
 function formatTime(iso: string, lang: string): string {
@@ -115,7 +116,9 @@ export const CheckpointsModal: React.FC = () => {
           {t('s24.checkpoints.hint')}
         </div>
         <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {loading && items.length === 0 && <div style={{ color: 'var(--text-muted)' }}>{t('s24.checkpoints.loading')}</div>}
+          {loading && items.length === 0 && (
+            <LoadingState testId="checkpoints-loading" label={t('s24.checkpoints.loading')} skeletonLines={3} />
+          )}
           {gitMissing && (
             <div role="status" style={{ padding: 16, textAlign: 'center', color: 'var(--danger-soft)' }} data-testid="checkpoints-no-git">
               {t('s25.checkpoints.noGit')}
@@ -230,7 +233,7 @@ export const CheckpointsModal: React.FC = () => {
                   }}
                 >
                   {diffByCp[cp.id].loading
-                    ? t('s26.p2.loadingDiff')
+                    ? <LoadingState compact label={t('s26.p2.loadingDiff')} />
                     : diffByCp[cp.id].diff?.diff || t('s26.p2.noLiveDiff', { file: diffByCp[cp.id].file })}
                 </pre>
               )}

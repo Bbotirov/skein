@@ -15,6 +15,7 @@ import { MarkdownContent } from './MarkdownContent';
 import { colorWithAlpha, SUBAGENT_PALETTE, subagentGradient } from './subagentColors';
 import { SubagentModelBadge } from './SubagentModelBadge';
 import { SubagentThumbnails } from './SubagentThumbnails';
+import { LoadingState } from '../ui/LoadingState';
 
 export const SUBAGENT_PAGE_SIZE = 8;
 
@@ -374,9 +375,7 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
             </button>
           )}
           {view.phase === 'loading' && items.length === 0 && (
-            <div data-testid="subagent-loading" style={{ fontSize: 12, color: 'var(--text-faint)' }}>
-              {t('subagents.loadingHistory')}
-            </div>
+            <LoadingState testId="subagent-loading" compact label={t('subagents.loadingHistory')} />
           )}
           {items.slice(win.start, win.end).map((item) => (
             <ActivityRow key={item.id} item={item} parentSessionId={parentSessionId} />

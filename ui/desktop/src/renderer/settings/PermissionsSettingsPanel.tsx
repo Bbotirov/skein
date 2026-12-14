@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { PermissionAuditEntryDto } from '../../shared/tools';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
+import { LoadingState } from '../components/ui/LoadingState';
 import { useAppStore } from '../store/appStore';
 import { SettingRow, cardStyle, sectionTitleStyle, type SettingsPanelProps } from './SettingsPrimitives';
 import { Select } from '../components/ui/Select';
@@ -236,7 +237,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
         </div>
         <div style={cardStyle}>
           {audit === null ? (
-            <div className="qv-audit-empty">{t('s24.permissions.loading')}</div>
+            <LoadingState testId="permissions-loading" label={t('s24.permissions.loading')} skeletonLines={2} />
           ) : audit.length === 0 ? (
             <div className="qv-audit-empty" data-testid="permissions-audit-empty">
               {t('s24.permissions.auditEmpty')}

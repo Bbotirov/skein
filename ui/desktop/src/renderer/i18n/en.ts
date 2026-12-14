@@ -1365,6 +1365,20 @@ export const en = {
       settingsBrowse: 'All sections',
       sidebarDrawer: 'Tasks and workspaces',
     },
+    taskState: {
+      running: 'Running',
+      question: 'Agent asked a question',
+      approval: 'Waiting for approval',
+      error: 'Error',
+      unread: 'New reply',
+    },
+    loading: {
+      app: 'Loading…',
+      slowBoot: 'Still loading…',
+      tasks: 'Loading tasks…',
+      sessions: 'Loading sessions…',
+      conversation: 'Loading conversation…',
+    },
   },
   common: {
     confirmClearArchived: 'Delete all {{count}} archived tasks for good? Their history cannot be restored.',

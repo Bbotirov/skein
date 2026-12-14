@@ -352,17 +352,17 @@ a:hover {
 }
 
 .task-row {
-  height: 30px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 0 8px;
-  border-radius: 7px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
   font-size: 13px;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background var(--transition-fast), color var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .task-row:hover {
@@ -370,10 +370,241 @@ a:hover {
   color: var(--text-primary);
 }
 
+.task-row:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
 .task-row[data-active='true'] {
   background: var(--bg-active);
   color: var(--text-primary);
   font-weight: 500;
+}
+
+.task-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.task-state-ind {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.task-state-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+/* S21.2 P7: Qoder 3x3 clockwise animated dot matrix for running tasks */
+.task-dots-3x3 {
+  display: grid;
+  grid-template-columns: repeat(3, 2.5px);
+  grid-template-rows: repeat(3, 2.5px);
+  gap: 2px;
+  width: 12px;
+  height: 12px;
+}
+
+.task-dot-cell {
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.28;
+  animation: task-dot-wave 0.96s ease-in-out infinite;
+}
+
+/* Clockwise perimeter order: 0 -> 1 -> 2 -> 5 -> 8 -> 7 -> 6 -> 3 */
+.task-dot-cell[data-cell='0'] { animation-delay: 0s; }
+.task-dot-cell[data-cell='1'] { animation-delay: 0.12s; }
+.task-dot-cell[data-cell='2'] { animation-delay: 0.24s; }
+.task-dot-cell[data-cell='5'] { animation-delay: 0.36s; }
+.task-dot-cell[data-cell='8'] { animation-delay: 0.48s; }
+.task-dot-cell[data-cell='7'] { animation-delay: 0.6s; }
+.task-dot-cell[data-cell='6'] { animation-delay: 0.72s; }
+.task-dot-cell[data-cell='3'] { animation-delay: 0.84s; }
+.task-dot-cell[data-cell='4'] {
+  animation: none;
+  opacity: 0.22;
+}
+
+.task-state-ind[data-state='running'] {
+  color: var(--ok);
+}
+
+.task-state-ind[data-state='question'] {
+  color: var(--accent);
+}
+
+.task-state-ind[data-state='approval'] {
+  color: var(--warn);
+}
+
+.task-state-ind[data-state='error'] {
+  color: var(--danger);
+}
+
+.task-state-ind[data-state='unread'] {
+  color: var(--accent);
+}
+
+.task-row[data-state='running'] {
+  background: color-mix(in srgb, var(--ok) 12%, var(--bg-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 24%, transparent);
+  color: var(--text-primary);
+}
+
+.task-row[data-state='question'] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--text-primary);
+}
+
+.task-row[data-state='approval'] {
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-raised));
+  box-shadow:
+    inset 3px 0 0 var(--warn),
+    inset 0 0 0 1px color-mix(in srgb, var(--warn) 24%, transparent);
+  color: var(--text-primary);
+}
+
+.task-row[data-state='error'] {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-raised));
+  box-shadow:
+    inset 3px 0 0 var(--danger),
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 24%, transparent);
+  color: var(--text-primary);
+}
+
+.task-row[data-state='running'][data-active='true'] {
+  background: color-mix(in srgb, var(--ok) 17%, var(--bg-active));
+}
+
+.task-row[data-state='question'][data-active='true'] {
+  background: color-mix(in srgb, var(--accent) 19%, var(--bg-active));
+}
+
+.task-row[data-state='approval'][data-active='true'] {
+  background: color-mix(in srgb, var(--warn) 19%, var(--bg-active));
+}
+
+.task-row[data-state='error'][data-active='true'] {
+  background: color-mix(in srgb, var(--danger) 17%, var(--bg-active));
+}
+
+.task-row[data-state='question'] .task-row-title,
+.task-row[data-state='approval'] .task-row-title,
+.task-row[data-state='unread'] .task-row-title {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.task-row[data-state='running'] .task-row-title,
+.task-row[data-state='error'] .task-row-title {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+@keyframes task-dot-wave {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  18% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.42;
+  }
+}
+
+/* S21.2 P8: Unified in-app loading indicator */
+.qv-loading-state {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 10px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  width: 100%;
+  min-width: 0;
+}
+
+.qv-loading-state--compact {
+  padding: 4px 2px;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.qv-loading-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+}
+
+.qv-loading-hint {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.qv-loading-spin {
+  color: var(--accent);
+  flex-shrink: 0;
+  animation: qv-loading-spin 0.9s linear infinite;
+}
+
+@keyframes qv-loading-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-row {
+    transition: none;
+  }
+  .task-dot-cell {
+    animation: none;
+    opacity: 0.32;
+  }
+  .task-dot-cell[data-cell='0'],
+  .task-dot-cell[data-cell='1'] {
+    opacity: 0.95;
+  }
+  .qv-loading-spin {
+    animation: none;
+  }
 }
 
 .task-row-more {

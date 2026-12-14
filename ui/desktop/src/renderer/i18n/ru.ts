@@ -1379,6 +1379,20 @@ export const ru = {
       settingsBrowse: 'Все разделы',
       sidebarDrawer: 'Задачи и проекты',
     },
+    taskState: {
+      running: 'Выполняется',
+      question: 'Агент задал вопрос',
+      approval: 'Ждёт подтверждения',
+      error: 'Ошибка',
+      unread: 'Новый ответ',
+    },
+    loading: {
+      app: 'Загрузка…',
+      slowBoot: 'Загрузка занимает дольше обычного…',
+      tasks: 'Загрузка задач…',
+      sessions: 'Загрузка сессий…',
+      conversation: 'Загрузка переписки…',
+    },
   },
   common: {
     confirmClearArchived: 'Удалить все архивные задачи ({{count}}) навсегда? Их историю не восстановить.',
