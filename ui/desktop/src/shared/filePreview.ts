@@ -81,7 +81,7 @@ const IMAGE: Record<string, string> = {
   '.avif': 'image/avif',
   '.ico': 'image/x-icon',
 };
-const VIDEO: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg', '.mov': 'video/quicktime' };
+const VIDEO: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska' };
 const AUDIO: Record<string, string> = {
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
@@ -176,6 +176,13 @@ export function needsOpenConfirmation(name: string): boolean {
 
 export function isPreviewable(name: string): boolean {
   return classifyFile(name).kind !== 'other';
+}
+
+export function isVideoFile(name: string, mimeType?: string): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith('video/')) {
+    return true;
+  }
+  return classifyFile(name).kind === 'video';
 }
 
 /** Whether the panel renders the file itself or offers the external app (by size). */

@@ -6,19 +6,20 @@ import { setMainWindowFocused, useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 
 /** Badge text for the My Attention rail button, or null when hidden or empty. */
-export function useAttentionBadge(): { count: number; label: string | null } {
+export function useAttentionBadge(): { count: number; label: string | null; askUserTaskId: string | null } {
   const tasks = useSessionStore((s) => s.tasks);
   const approvals = useSessionStore((s) => s.pendingApprovals);
   const askUser = useSessionStore((s) => s.pendingAskUser);
   const attention = useSettingsStore((s) => s.settings.myAttention);
   return useMemo(() => {
+    const askUserTaskId = askUser?.sessionId ?? null;
     const count = attentionCount(
       tasks.map((t) => ({ id: t.id, unread: t.unread, archived: Boolean(t.archived), status: t.status })),
       Object.keys(approvals),
-      askUser?.sessionId ?? null,
+      askUserTaskId,
       attention.myTasks !== false,
     );
-    return { count, label: badgeLabel(count, attention) };
+    return { count, label: badgeLabel(count, attention), askUserTaskId };
   }, [tasks, approvals, askUser, attention]);
 }
 

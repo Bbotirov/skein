@@ -531,15 +531,55 @@ async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
 }
 
 async function setWindowSize(electronApp, width, height) {
-  await electronApp.evaluate(
-    ({ BrowserWindow, screen }, { w, h }) => {
-      const area = screen.getPrimaryDisplay().workArea;
-      const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
-      win?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, w), height: Math.min(area.height, h) });
-    },
-    { w: width, h: height },
-  );
-  await sleep(350);
+  let lastDiag = null;
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    const res = await electronApp.evaluate(
+      async ({ BrowserWindow, screen }, { w, h, useContentSize }) => {
+        const area = screen.getPrimaryDisplay().workArea;
+        const wins = BrowserWindow.getAllWindows().map((x) => ({
+          destroyed: x.isDestroyed(),
+          visible: !x.isDestroyed() && x.isVisible(),
+          title: !x.isDestroyed() ? x.getTitle() : '',
+          url: !x.isDestroyed() ? x.webContents.getURL() : '',
+          bounds: !x.isDestroyed() ? x.getBounds() : null,
+        }));
+        const win =
+          BrowserWindow.getAllWindows().find(
+            (x) =>
+              !x.isDestroyed() &&
+              x.isVisible() &&
+              x.getTitle() === 'Skein' &&
+              !x.webContents.getURL().includes('surface='),
+          ) ??
+          BrowserWindow.getAllWindows().find(
+            (x) => !x.isDestroyed() && x.isVisible() && !x.webContents.getURL().includes('surface='),
+          );
+        if (!win) return { ok: false, reason: 'no-win', wins };
+        if (win.isFullScreen()) win.setFullScreen(false);
+        if (win.isMaximized()) win.unmaximize();
+        win.setMinimumSize(560, 560);
+        const targetW = Math.min(area.width, w);
+        const targetH = Math.min(area.height, h);
+        if (useContentSize) {
+          win.setContentSize(targetW, targetH);
+        } else {
+          win.setBounds({ x: area.x, y: area.y, width: targetW, height: targetH });
+        }
+        const b = win.getBounds();
+        const iw = await win.webContents.executeJavaScript('window.innerWidth').catch(() => b.width);
+        const ok = Math.abs(b.width - targetW) <= 16 && Math.abs(iw - targetW) <= 16;
+        return { ok, targetW, targetH, b, iw, minSize: win.getMinimumSize(), wins };
+      },
+      { w: width, h: height, useContentSize: attempt >= 5 },
+    );
+    lastDiag = res;
+    if (res.ok) {
+      await sleep(180);
+      return;
+    }
+    await sleep(150);
+  }
+  throw new Error(`setWindowSize(${width}, ${height}) failed after retries: ${JSON.stringify(lastDiag)}`);
 }
 
 async function startNewMockTask(page) {
@@ -547,8 +587,18 @@ async function startNewMockTask(page) {
 }
 
 async function setComposerPreset(page, preset) {
-  await page.locator('[data-testid="composer-permission-btn"]').click();
-  await page.locator(`[data-testid="composer-permission-${preset}"]`).click();
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      await page.locator('[data-testid="composer-permission-btn"]').click();
+      const item = page.locator(`[data-testid="composer-permission-${preset}"]`);
+      await item.waitFor({ state: 'visible', timeout: 2500 });
+      await item.click({ timeout: 3000 });
+      return;
+    } catch (err) {
+      if (i === 2) throw err;
+      await sleep(150);
+    }
+  }
 }
 
 async function sendPromptFromComposer(page, text) {
@@ -594,7 +644,9 @@ async function shot(page, name) {
 
 async function getBrowserViewText(electronApp) {
   return electronApp.evaluate(async ({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    const win = BrowserWindow.getAllWindows().find(
+      (x) => !x.isDestroyed() && x.isVisible() && !x.webContents.getURL().includes('surface='),
+    );
     const child = win?.contentView.children[0];
     if (!child || !child.webContents || child.webContents.isDestroyed()) return null;
     return child.webContents.executeJavaScript('document.body?.innerText || ""');
@@ -603,16 +655,60 @@ async function getBrowserViewText(electronApp) {
 
 async function getBrowserViewCount(electronApp) {
   return electronApp.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    const win = BrowserWindow.getAllWindows().find(
+      (x) => !x.isDestroyed() && x.isVisible() && !x.webContents.getURL().includes('surface='),
+    );
     return win?.contentView.children.length ?? 0;
   });
+}
+
+function createS212Fixtures(baseDir) {
+  const dir = path.join(baseDir, 's21-2-media');
+  fs.mkdirSync(dir, { recursive: true });
+  const webm = path.join(dir, 'demo.webm');
+  const mp4 = path.join(dir, 'demo.mp4');
+  const broken = path.join(dir, 'broken.mp4');
+  const photo1 = path.join(dir, 'photo1.png');
+  const photo2 = path.join(dir, 'photo2.png');
+  const notes = path.join(dir, 'notes.txt');
+
+  execFileSync(
+    'ffmpeg',
+    ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-t', '2', '-c:v', 'libvpx', '-b:v', '220k', webm],
+    { windowsHide: true },
+  );
+  execFileSync(
+    'ffmpeg',
+    ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'smptebars=size=320x180:rate=15', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4],
+    { windowsHide: true },
+  );
+  execFileSync(
+    'ffmpeg',
+    ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x2e7d52:size=240x160', '-frames:v', '1', photo1],
+    { windowsHide: true },
+  );
+  execFileSync(
+    'ffmpeg',
+    ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0xd4a72c:size=240x160', '-frames:v', '1', photo2],
+    { windowsHide: true },
+  );
+  fs.writeFileSync(broken, Buffer.from('NOT_A_VALID_MP4_CONTAINER_PAYLOAD'));
+  fs.writeFileSync(notes, 'S21.2 fixture attachment text content\nLine 2\n', 'utf8');
+  return { dir, webm, mp4, broken, photo1, photo2, notes };
 }
 
 // ---------------------------------------------------------------------------
 // Mock handlers for Goose agent tool-calls
 // ---------------------------------------------------------------------------
-function buildMockHandlers(fixtureUrl) {
+function buildMockHandlers(fixtureUrl, mediaFixtures) {
   return {
+    S21_2_VIDEO_DEMO: ({ reply }) => {
+      reply.text(`S21_2_VIDEO_READY\nRendered demo clip: ${mediaFixtures.webm}`);
+    },
+
+    S21_2_VIDEO_BROKEN: ({ reply }) => {
+      reply.text(`S21_2_BROKEN_READY\nCorrupted output: ${mediaFixtures.broken}`);
+    },
     S21_NAV_READ_CLICK: ({ body, toolTurns, toolText, reply, stats }) => {
       stats.toolOutputs.push(toolText);
       const step = toolTurns.length;
@@ -943,6 +1039,13 @@ async function scenarioNavigateReadClick(ctx) {
   await sendAndWait(page, 'S21_NAV_READ_CLICK run browser tools', 'S21_NAV_DONE', 60000);
 
   await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await poll(
+    async () => {
+      const txt = await getBrowserViewText(electronApp);
+      return Boolean(txt && txt.includes('Count: 1') && txt.includes('Saved: S21 Agent Note'));
+    },
+    { timeoutMs: 5000, intervalMs: 120, label: 'WebContentsView attached with updated DOM' },
+  );
   const viewText = await getBrowserViewText(electronApp);
   assert.ok(viewText?.includes('Count: 1'), `Expected Count: 1 in live view, got: ${viewText}`);
   assert.ok(viewText?.includes('Saved: S21 Agent Note'), `Expected Saved: S21 Agent Note in live view, got: ${viewText}`);
@@ -1292,6 +1395,569 @@ async function scenarioComposerTokenMetrics(ctx) {
   log('Scenario 9 (S21.1 Item 4) PASS');
 }
 
+async function scenarioS212VideoPlayer(ctx) {
+  const { mainPage: page, electronApp, mediaFixtures } = ctx;
+  log('Scenario 10 (S21.2 P2): inline video player in chat, play/pause/seek/mute/fullscreen/Preview/error');
+
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await page.evaluate(() => window.qoder.browser.close());
+  await sleep(150);
+
+  await page.keyboard.press('Control+n');
+  await page.locator('[data-testid="newtask-tools-column"]').waitFor({ state: 'visible', timeout: 5000 });
+  await sendAndWait(page, 'S21_2_VIDEO_DEMO render video', 'S21_2_VIDEO_READY', 45000);
+
+  const player = page.locator('[data-testid="inline-video-player"]').first();
+  await player.waitFor({ state: 'visible', timeout: 10000 });
+  await poll(async () => {
+    const st = await player.getAttribute('data-state');
+    if (st === 'error') {
+      const errMsg = await player.locator('[data-testid="inline-video-error"]').innerText().catch(() => '');
+      throw new Error(`Inline video player entered error state: ${errMsg}`);
+    }
+    return st === 'ready';
+  }, {
+    timeoutMs: 10000,
+    label: 'inline video player ready state',
+  });
+
+  // Play & verify playback progresses, then pause
+  const videoEl = player.locator('[data-testid="inline-video-element"]');
+  await player.locator('[data-testid="inline-video-play"]').click();
+  await poll(
+    async () =>
+      (await player.getAttribute('data-playing')) === 'true' ||
+      (await videoEl.evaluate((v) => !v.paused || v.currentTime > 0)),
+    { timeoutMs: 5000, label: 'inline video started playing' },
+  );
+  await sleep(350);
+  await player.locator('[data-testid="inline-video-play"]').click();
+  await poll(async () => (await player.getAttribute('data-playing')) === 'false', {
+    timeoutMs: 4000,
+    label: 'inline video paused',
+  });
+
+  // Seek & keyboard mute (M)
+  await videoEl.evaluate((v) => {
+    v.currentTime = 0.6;
+  });
+  await player.focus();
+  await page.keyboard.press('m');
+  await poll(async () => (await player.getAttribute('data-muted')) === 'true', {
+    timeoutMs: 3000,
+    label: 'inline video muted via M shortcut',
+  });
+  await player.locator('[data-testid="inline-video-mute"]').click();
+  await poll(async () => (await player.getAttribute('data-muted')) === 'false', {
+    timeoutMs: 3000,
+    label: 'inline video unmuted via button',
+  });
+
+  // Fullscreen button clickable & time readout populated
+  const fsBtn = player.locator('[data-testid="inline-video-fullscreen"]');
+  assert.equal(await fsBtn.isEnabled(), true, 'Fullscreen button must be enabled');
+  const timeText = await player.locator('[data-testid="inline-video-time"]').innerText();
+  assert.match(timeText, /\d+:\d{2}\s*\/\s*\d+:\d{2}/, `Expected formatted time readout, got: ${timeText}`);
+
+  ctx.shots.push(await shot(page, 'S21.2-01-video-chat-dark.png'));
+
+  // Verify "Open in Preview" button still opens PreviewPanel with preview-video
+  await player.locator('[data-testid="inline-video-open-preview"]').click();
+  await page.locator('[data-testid="preview-video"]').waitFor({ state: 'visible', timeout: 6000 });
+  await page.locator('[data-testid="preview-panel"] [data-testid="preview-tab-close"]').first().click({ force: true });
+  await poll(async () => (await page.locator('[data-testid="preview-panel"]').count()) === 0, {
+    timeoutMs: 4000,
+    label: 'preview panel closed',
+  });
+
+  // Verify broken video error state + light RU theme + 1180px + cycle 4 themes
+  await sendAndWait(page, 'S21_2_VIDEO_BROKEN check error', 'S21_2_BROKEN_READY', 45000);
+  const errorPlayer = page.locator('[data-testid="inline-video-player"][data-video-name="broken.mp4"]');
+  await errorPlayer.waitFor({ state: 'visible', timeout: 8000 });
+  await poll(async () => (await errorPlayer.getAttribute('data-state')) === 'error', {
+    timeoutMs: 10000,
+    label: 'broken video error state',
+  });
+  await errorPlayer.locator('[data-testid="inline-video-error"]').waitFor({ state: 'visible', timeout: 3000 });
+
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'forest', themeMode: 'light', language: 'ru' } }),
+  );
+  await sleep(250);
+  ctx.shots.push(await shot(page, 'S21.2-02-video-chat-light-ru.png'));
+
+  await setWindowSize(electronApp, 1180, 820);
+  await sleep(150);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2),
+    true,
+    'No horizontal overflow at 1180px with inline video player',
+  );
+  for (const theme of ['mint', 'parchment', 'bee']) {
+    await page.evaluate((th) => window.qoder.settings.update({ appearance: { theme: th, themeMode: 'dark' } }), theme);
+    await sleep(100);
+  }
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await setWindowSize(electronApp, 1440, 860);
+  assert.ok(mediaFixtures.mp4, 'mp4 fixture generated');
+  log('Scenario 10 (S21.2 P2) PASS');
+}
+
+async function scenarioS212AttachmentsLightbox(ctx) {
+  const { mainPage: page, electronApp, mediaFixtures } = ctx;
+  log('Scenario 11 (S21.2 P3): composer attachment preview tiles + fullscreen lightbox + UserMessage click');
+
+  await setWindowSize(electronApp, 1440, 860);
+  await page.keyboard.press('Control+n');
+  await page.locator('[data-testid="newtask-tools-column"]').waitFor({ state: 'visible', timeout: 5000 });
+
+  // Empty state: no lightbox
+  assert.equal(await page.locator('[data-testid="attachment-lightbox"]').count(), 0, 'No lightbox when no attachments');
+
+  // Attach image1, image2, video, text file via file input
+  const fileInput = page.locator('[data-testid="composer-drop-zone"] input[type="file"]');
+  await fileInput.setInputFiles([mediaFixtures.photo1, mediaFixtures.photo2, mediaFixtures.webm, mediaFixtures.notes]);
+  await poll(async () => (await page.locator('[data-testid="composer-attachment-chip"]').count()) === 4, {
+    timeoutMs: 8000,
+    label: '4 composer attachment tiles rendered',
+  });
+
+  // Verify tiles are large previews (height >= 56px)
+  const tileBox = await page.locator('[data-testid="composer-attachment-chip"]').first().boundingBox();
+  assert.ok(tileBox && tileBox.width >= 90 && tileBox.height >= 56, `Expected large preview tile, got ${JSON.stringify(tileBox)}`);
+
+  ctx.shots.push(await shot(page, 'S21.2-03-composer-tiles.png'));
+
+  // Click first tile -> lightbox opens fullscreen
+  await page.locator('[data-testid="composer-attachment-chip"]').first().click();
+  const lightbox = page.locator('[data-testid="attachment-lightbox"]');
+  await lightbox.waitFor({ state: 'visible', timeout: 5000 });
+  const lbBox = await lightbox.boundingBox();
+  const vp = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  assert.ok(lbBox && lbBox.width >= vp.w - 4 && lbBox.height >= vp.h - 4, `Lightbox must fill window (${JSON.stringify(lbBox)} vs ${JSON.stringify(vp)})`);
+  assert.equal(await page.locator('[data-testid="lightbox-counter"]').innerText(), '1 / 4');
+
+  // Zoom in & reset
+  await page.locator('[data-testid="lightbox-zoom-in"]').click();
+  const scaleAfter = Number(await page.locator('[data-testid="lightbox-image"]').getAttribute('data-scale'));
+  assert.ok(scaleAfter > 1.1, `Expected zoom > 1.1, got ${scaleAfter}`);
+  await page.locator('[data-testid="lightbox-zoom-reset"]').click();
+
+  ctx.shots.push(await shot(page, 'S21.2-04-lightbox-fullscreen.png'));
+
+  // Arrow navigation across image -> image -> video -> file, plus Tab focus trap
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('[data-testid="lightbox-counter"]').innerText(), '2 / 4');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('[data-testid="lightbox-counter"]').innerText(), '3 / 4');
+  await page.locator('[data-testid="lightbox-video"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="lightbox-next"]').click();
+  assert.equal(await page.locator('[data-testid="lightbox-counter"]').innerText(), '4 / 4');
+  await page.locator('[data-testid="lightbox-file-card"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.locator('[data-testid="lightbox-counter"]').innerText(), '3 / 4');
+
+  await page.keyboard.press('Tab');
+  const focusInside = await page.evaluate(() =>
+    Boolean(document.activeElement?.closest('[data-testid="attachment-lightbox"]')),
+  );
+  assert.equal(focusInside, true, 'Tab focus trap must remain inside lightbox');
+
+  // Esc closes lightbox
+  await page.keyboard.press('Escape');
+  await poll(async () => (await page.locator('[data-testid="attachment-lightbox"]').count()) === 0, {
+    timeoutMs: 4000,
+    label: 'lightbox closed via Escape',
+  });
+
+  // Send message with attachments -> click sent image opens lightbox -> click backdrop closes
+  await sendAndWait(page, 'S21_2_ATTACH_MSG check sent attachments', 'S21_MOCK_OK', 45000);
+  const sentImg = page.locator('[data-testid="user-attachment-image"]').first();
+  await sentImg.waitFor({ state: 'visible', timeout: 8000 });
+  await sentImg.click();
+  await lightbox.waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="lightbox-backdrop"]').click({ position: { x: 16, y: 120 } });
+  await poll(async () => (await page.locator('[data-testid="attachment-lightbox"]').count()) === 0, {
+    timeoutMs: 4000,
+    label: 'lightbox closed via backdrop click',
+  });
+  log('Scenario 11 (S21.2 P3) PASS');
+}
+
+async function scenarioS212SnapMultitasking(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario 12 (S21.2 P4): snap multitasking 960x700 and 640x700 (rail, dock drawer, settings, zero overflow)');
+
+  if ((await page.locator('[data-testid="transcript-message"]').count()) === 0) {
+    await sendAndWait(page, 'S21_2_SNAP_MSG verify snap chat', 'S21_MOCK_OK', 45000);
+  }
+
+  // 1) 960x700 snap half-screen
+  await setWindowSize(electronApp, 960, 700);
+  await sleep(250);
+  const check960 = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
+    railVisible: Boolean(document.querySelector('.left-rail')?.getBoundingClientRect().width),
+    composerVisible: Boolean(document.querySelector('[data-testid="composer-drop-zone"]')?.getBoundingClientRect().height),
+    messageCount: document.querySelectorAll('[data-testid="transcript-message"]').length,
+  }));
+  assert.ok(check960.innerWidth <= 965, `Expected window width <= 965, got ${check960.innerWidth}`);
+  assert.equal(check960.docOverflow, false, `Expected zero horizontal overflow at 960px: ${JSON.stringify(check960)}`);
+  assert.ok(check960.railVisible && check960.composerVisible && check960.messageCount >= 1, `Expected rail/composer/messages visible at 960px: ${JSON.stringify(check960)}`);
+
+  // Open RightDock drawer at 960px
+  await page.locator('[data-testid="right-dock-drawer-btn"]').click();
+  await page.locator('[data-testid="right-dock-drawer-close"]').waitFor({ state: 'visible', timeout: 4000 });
+  ctx.shots.push(await shot(page, 'S21.2-05-snap-960.png'));
+  await page.locator('[data-testid="right-dock-drawer-close"]').click();
+
+  // Check Settings at 960px (zero overflow)
+  await page.keyboard.press('Control+,');
+  await page.locator('[data-testid="settings-search"]').waitFor({ state: 'visible', timeout: 4000 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2),
+    true,
+    'Settings must have zero horizontal overflow at 960px',
+  );
+
+  // 2) 640x700 snap third-screen
+  await setWindowSize(electronApp, 640, 700);
+  await sleep(250);
+  const settings640 = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
+    mainOverflow: (document.querySelector('.main-surface')?.scrollWidth ?? 0) > (document.querySelector('.main-surface')?.clientWidth ?? 0) + 2,
+  }));
+  assert.ok(settings640.innerWidth <= 650, `Expected window width <= 650, got ${settings640.innerWidth}`);
+  assert.equal(settings640.docOverflow || settings640.mainOverflow, false, `Settings must fit 640px cleanly: ${JSON.stringify(settings640)}`);
+
+  // Test Settings mobile nav toggle on 640px
+  await page.locator('[data-testid="settings-mobile-nav-toggle"]').click();
+  await page.locator('[data-testid="settings-nav-drawer"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="settings-nav-appearance"]').click();
+  await page.locator('[data-testid="settings-nav-drawer"]').waitFor({ state: 'hidden', timeout: 3000 });
+
+  // Return to chat & test floating dock + sidebar drawer + zero overflow at 640x700
+  await page.locator('.settings-snap-back').click();
+  await page.locator('[data-testid="left-rail-new-task"]').waitFor({ state: 'visible', timeout: 4000 });
+  // Open last chat via sidebar drawer button in TitleBar
+  await page.locator('header.titlebar button').first().click();
+  await page.locator('[data-testid="sidebar-drawer"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="sidebar-drawer"] [data-testid^="sidebar-task-"]').first().click();
+  await page.locator('[data-testid="transcript-message"]').first().waitFor({ state: 'visible', timeout: 5000 });
+
+  const chat640 = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
+    railVisible: Boolean(document.querySelector('.left-rail')?.getBoundingClientRect().width),
+    composerVisible: Boolean(document.querySelector('[data-testid="composer-drop-zone"]')?.getBoundingClientRect().height),
+  }));
+  assert.equal(chat640.docOverflow, false, `Chat must have zero horizontal overflow at 640px: ${JSON.stringify(chat640)}`);
+  assert.ok(chat640.railVisible && chat640.composerVisible, `Rail and composer must remain visible at 640px: ${JSON.stringify(chat640)}`);
+
+  // Open RightDock drawer at 640px & capture screenshot
+  await page.locator('[data-testid="right-dock-drawer-btn"]').click();
+  await page.locator('[data-testid="right-dock-drawer-close"]').waitFor({ state: 'visible', timeout: 4000 });
+  ctx.shots.push(await shot(page, 'S21.2-06-snap-640.png'));
+  await page.locator('[data-testid="right-dock-drawer-close"]').click();
+
+  // Restore 1440x860 bee dark EN + restore open BrowserPanel tabs for Phase B
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await page.evaluate(() => window.qoder.browser.open());
+  await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="browser-tab"]').first().click();
+  await sleep(250);
+  log('Scenario 12 (S21.2 P4) PASS');
+}
+
+async function scenarioS212BlackSplash(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario 13 (S21.2 P6/P8): pure black boot splash with title/spinner/slow-path under prefers-color-scheme: light');
+
+  if ((await page.locator('[data-testid="browser-close"]').count()) > 0) {
+    await page.locator('[data-testid="browser-close"]').click();
+    await poll(async () => (await getBrowserViewCount(electronApp)) === 0, {
+      timeoutMs: 4000,
+      label: 'detach WebContentsView before splash capture',
+    });
+  }
+
+  const winBg = await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find(
+      (x) => !x.isDestroyed() && !x.webContents.getURL().includes('surface='),
+    );
+    return win ? win.getBackgroundColor() : null;
+  });
+  assert.equal(
+    String(winBg ?? '').toLowerCase(),
+    '#000000',
+    `Expected main BrowserWindow backgroundColor #000000, got ${winBg}`,
+  );
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await sleep(100);
+  try {
+    const res = await page.evaluate(() => {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const bootBgVar = rootStyle.getPropertyValue('--qoder-boot-bg').trim().toLowerCase();
+      const stylesText = Array.from(document.querySelectorAll('style'))
+        .map((el) => el.textContent ?? '')
+        .join('\n');
+      const hasLightOverride = /prefers-color-scheme:\s*light/i.test(stylesText) && /#f6f6f3/i.test(stylesText);
+
+      const splash = document.createElement('div');
+      splash.id = 'qoder-boot-splash';
+      splash.setAttribute('role', 'status');
+      splash.setAttribute('aria-live', 'polite');
+      splash.setAttribute('aria-busy', 'true');
+      splash.innerHTML =
+        '<div class="qoder-boot-stack">' +
+        '<div class="qoder-boot-mark" aria-hidden="true">' +
+        '<svg viewBox="40 130 432 250" width="72" height="42" fill="currentColor">' +
+        '<path d="M256 150 l46 34 -46 -12 -46 12z" />' +
+        '<path d="M196 214 l40 30 -40 -11 -40 11z" opacity=".92" />' +
+        '<path d="M142 276 l36 27 -36 -10 -36 10z" opacity=".82" />' +
+        '<path d="M94 334 l32 24 -32 -9 -32 9z" opacity=".7" />' +
+        '<path d="M316 214 l40 30 -40 -11 -40 11z" opacity=".92" />' +
+        '<path d="M370 276 l36 27 -36 -10 -36 10z" opacity=".82" />' +
+        '<path d="M418 334 l32 24 -32 -9 -32 9z" opacity=".7" />' +
+        '</svg></div>' +
+        '<div class="qoder-boot-title">Skein</div>' +
+        '<div class="qoder-boot-status-row"><span class="qoder-boot-spinner" aria-hidden="true"></span><span id="qoder-boot-status" class="qoder-boot-status">Loading…</span></div>' +
+        '<div id="qoder-boot-slow" class="qoder-boot-slow" hidden></div>' +
+        '</div>';
+      document.body.appendChild(splash);
+
+      const cs = getComputedStyle(splash);
+      const titleEl = splash.querySelector('.qoder-boot-title');
+      const statusEl = splash.querySelector('#qoder-boot-status');
+      const spinnerEl = splash.querySelector('.qoder-boot-spinner');
+      return {
+        prefersLight: window.matchMedia('(prefers-color-scheme: light)').matches,
+        bootBgVar,
+        hasLightOverride,
+        splashBg: cs.backgroundColor,
+        titleText: titleEl?.textContent ?? '',
+        statusText: statusEl?.textContent ?? '',
+        spinnerWidth: spinnerEl?.getBoundingClientRect().width ?? 0,
+      };
+    });
+
+    assert.equal(res.prefersLight, true, 'Media emulation prefers-color-scheme: light must be active');
+    assert.ok(
+      res.bootBgVar === '#000000' || res.bootBgVar === '#000',
+      `Expected --qoder-boot-bg #000000 or #000, got ${res.bootBgVar}`,
+    );
+    assert.equal(res.hasLightOverride, false, 'Built index.html must not contain #f6f6f3 light boot override');
+    assert.equal(res.splashBg, 'rgb(0, 0, 0)', `Expected pure black splash rgb(0, 0, 0), got ${res.splashBg}`);
+    assert.equal(res.titleText, 'Skein');
+    assert.equal(res.statusText, 'Loading…');
+    assert.ok(res.spinnerWidth > 0, 'Boot splash spinner must be visible');
+
+    ctx.shots.push(await shot(page, 'S21.2-07-black-splash-light-os.png'));
+
+    // Also verify slow-boot state renders localized notice cleanly on black splash
+    await page.evaluate(() => {
+      const splash = document.getElementById('qoder-boot-splash');
+      const slow = document.getElementById('qoder-boot-slow');
+      if (splash) splash.setAttribute('data-slow', 'true');
+      if (slow) {
+        slow.textContent = 'Still loading…';
+        slow.removeAttribute('hidden');
+      }
+    });
+    assert.equal(await page.locator('#qoder-boot-slow').isVisible(), true);
+    assert.equal(await page.locator('#qoder-boot-slow').innerText(), 'Still loading…');
+    ctx.shots.push(await shot(page, 'S21.2-09-boot-slow-path.png'));
+  } finally {
+    await page.evaluate(() => {
+      document.getElementById('qoder-boot-splash')?.remove();
+    });
+    await page.emulateMedia({ colorScheme: 'dark' });
+  }
+  log('Scenario 13 (S21.2 P6/P8 splash) PASS');
+}
+
+async function scenarioS212SidebarTaskStates(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario 14 (S21.2 P7): sidebar task status indicators (running/question/approval/error/unread/idle)');
+
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await sleep(150);
+
+  await page.evaluate(() => {
+    window.__skeinTest.seedSidebarStates({ includeAskModal: true });
+  });
+
+  try {
+    const rowQ = page.locator('[data-testid="sidebar-task-s212-st-question"]');
+    await rowQ.waitFor({ state: 'visible', timeout: 4000 });
+
+    const expectedEn = [
+      { id: 's212-st-question', state: 'question', label: 'Agent asked a question', highlighted: true },
+      { id: 's212-st-approval', state: 'approval', label: 'Waiting for approval', highlighted: true },
+      { id: 's212-st-running', state: 'running', label: 'Running', highlighted: true },
+      { id: 's212-st-error', state: 'error', label: 'Error', highlighted: true },
+      { id: 's212-st-unread', state: 'unread', label: 'New reply', highlighted: false },
+      { id: 's212-st-idle', state: 'idle', label: '', highlighted: false },
+    ];
+
+    for (const item of expectedEn) {
+      const row = page.locator(`[data-testid="sidebar-task-${item.id}"]`);
+      assert.equal(await row.getAttribute('data-state'), item.state, `Row ${item.id} data-state mismatch`);
+      const ind = row.locator('[data-testid="sidebar-task-state"]');
+      if (item.state === 'idle') {
+        assert.equal(await ind.count(), 0, 'Idle row must not render a status indicator');
+      } else {
+        assert.equal(await ind.count(), 1, `Row ${item.id} must render single status indicator`);
+        assert.equal(await ind.getAttribute('data-state'), item.state);
+        assert.equal(await ind.getAttribute('title'), item.label);
+        assert.equal(await ind.getAttribute('aria-label'), item.label);
+        assert.match((await row.getAttribute('aria-label')) ?? '', new RegExp(item.label));
+      }
+      if (item.highlighted) {
+        const styles = await row.evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return { bg: cs.backgroundColor, shadow: cs.boxShadow };
+        });
+        assert.notEqual(styles.bg, 'rgba(0, 0, 0, 0)', `Highlighted row ${item.id} must have background tint`);
+        assert.notEqual(styles.shadow, 'none', `Highlighted row ${item.id} must have pill border or accent stripe`);
+      }
+    }
+
+    // Verify 3x3 animated clockwise dot matrix on running task row
+    const dotsMatrix = page.locator('[data-testid="sidebar-task-s212-st-running"] [data-testid="sidebar-task-dots-3x3"]');
+    await dotsMatrix.waitFor({ state: 'visible', timeout: 3000 });
+    const dotInfo = await dotsMatrix.evaluate((el) => {
+      const cells = Array.from(el.querySelectorAll('.task-dot-cell'));
+      return cells.map((c) => ({
+        cell: c.getAttribute('data-cell'),
+        delay: getComputedStyle(c).animationDelay,
+      }));
+    });
+    assert.equal(dotInfo.length, 9, 'Running 3x3 matrix must contain 9 dots');
+    assert.equal(dotInfo.find((d) => d.cell === '2')?.delay, '0.24s');
+    assert.equal(dotInfo.find((d) => d.cell === '5')?.delay, '0.36s');
+    assert.equal(dotInfo.find((d) => d.cell === '8')?.delay, '0.48s');
+
+    // Check 1180px narrow desktop layout has zero sidebar/doc horizontal overflow
+    await setWindowSize(electronApp, 1180, 820);
+    await sleep(150);
+    const overflow1180 = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
+    );
+    assert.equal(overflow1180, false, 'Expected zero horizontal overflow at 1180px with sidebar states');
+
+    // Switch to RU + light theme and verify localization + contrast
+    await page.evaluate(() =>
+      window.qoder.settings.update({ appearance: { theme: 'mint', themeMode: 'light', language: 'ru' } }),
+    );
+    await sleep(200);
+    const expectedRu = [
+      { id: 's212-st-question', label: 'Агент задал вопрос' },
+      { id: 's212-st-approval', label: 'Ждёт подтверждения' },
+      { id: 's212-st-running', label: 'Выполняется' },
+      { id: 's212-st-error', label: 'Ошибка' },
+      { id: 's212-st-unread', label: 'Новый ответ' },
+    ];
+    for (const item of expectedRu) {
+      const ind = page.locator(`[data-testid="sidebar-task-${item.id}"] [data-testid="sidebar-task-state"]`);
+      assert.equal(await ind.getAttribute('title'), item.label, `RU tooltip mismatch for ${item.id}`);
+      assert.equal(await ind.getAttribute('aria-label'), item.label, `RU aria-label mismatch for ${item.id}`);
+    }
+
+    // Capture clear screenshot at 1440x860 bee dark EN
+    await setWindowSize(electronApp, 1440, 860);
+    await page.evaluate(() =>
+      window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+    );
+    await sleep(200);
+    ctx.shots.push(await shot(page, 'S21.2-08-sidebar-task-states.png'));
+  } finally {
+    await page.evaluate(() => {
+      window.__skeinTest.clearSidebarStates();
+    });
+    await setWindowSize(electronApp, 1440, 860);
+    await page.evaluate(() =>
+      window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+    );
+    await page.evaluate(() => window.qoder.browser.open());
+    await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="browser-tab"]').first().click();
+    await sleep(200);
+  }
+  log('Scenario 14 (S21.2 P7) PASS');
+}
+
+async function scenarioS212LoadingClarity(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  log('Scenario 15 (S21.2 P8): in-app loading clarity (sidebar/chat spinner + skeleton + slow hint RU/EN)');
+
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() =>
+    window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+  );
+  await sleep(150);
+
+  try {
+    await page.evaluate(() => {
+      window.__skeinTest.setLoadingPreviewForTest({ sidebarLoading: true, bootSlow: true });
+    });
+    const sidebarLoad = page.locator('[data-testid="sidebar-tasks-loading"]');
+    const chatBootLoad = page.locator('[data-testid="chat-boot-loading"]');
+    await sidebarLoad.waitFor({ state: 'visible', timeout: 4000 });
+    await chatBootLoad.waitFor({ state: 'visible', timeout: 4000 });
+    assert.equal(await sidebarLoad.getAttribute('aria-busy'), 'true');
+    assert.equal(await chatBootLoad.getAttribute('aria-busy'), 'true');
+    assert.match(await sidebarLoad.innerText(), /Loading tasks/);
+    assert.match(await sidebarLoad.innerText(), /Still loading/);
+    assert.ok((await sidebarLoad.locator('[data-testid="ui-skeleton"]').count()) >= 1);
+
+    await page.evaluate(() => {
+      window.__skeinTest.setLoadingPreviewForTest({ chatLoading: true, bootSlow: true });
+    });
+    const chatTaskLoad = page.locator('[data-testid="chat-task-loading"]');
+    await chatTaskLoad.waitFor({ state: 'visible', timeout: 4000 });
+    assert.equal(await chatTaskLoad.getAttribute('aria-busy'), 'true');
+    assert.match(await chatTaskLoad.innerText(), /Loading conversation/);
+
+    // Also verify Russian localization of loading clarity states
+    await page.evaluate(() =>
+      window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'ru' } }),
+    );
+    await sleep(150);
+    assert.match(await chatTaskLoad.innerText(), /Загрузка переписки/);
+    assert.match(await chatTaskLoad.innerText(), /Загрузка занимает дольше обычного/);
+
+    ctx.shots.push(await shot(page, 'S21.2-10-loading-states.png'));
+  } finally {
+    await page.evaluate(() => {
+      window.__skeinTest.setLoadingPreviewForTest(null);
+    });
+    await setWindowSize(electronApp, 1440, 860);
+    await page.evaluate(() =>
+      window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
+    );
+    await page.evaluate(() => window.qoder.browser.open());
+    await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('[data-testid="browser-tab"]').first().click();
+    await sleep(200);
+  }
+  log('Scenario 15 (S21.2 P8 loading clarity) PASS');
+}
+
 async function verifyPhaseBRestart(ctx, pageB, electronAppB) {
   log('Phase B: verifying persisted browser tabs (including New tab) survive restart');
   await pageB.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 10000 });
@@ -1329,8 +1995,9 @@ async function main() {
   fs.writeFileSync(path.join(defaultCwd, 'README.md'), '# S21 Workspace\n');
 
   const fixture = await startFixtureWebServer();
-  const mock = await startMockOpenAiServer(buildMockHandlers(fixture.baseUrl));
-  const ctx = { mock, fixtureUrl: fixture.baseUrl, defaultCwd, shots: [] };
+  const mediaFixtures = createS212Fixtures(defaultCwd);
+  const mock = await startMockOpenAiServer(buildMockHandlers(fixture.baseUrl, mediaFixtures));
+  const ctx = { mock, fixtureUrl: fixture.baseUrl, defaultCwd, mediaFixtures, shots: [] };
   const allErrors = [];
 
   try {
@@ -1355,6 +2022,12 @@ async function main() {
       if (want('downloads-blocked')) await scenarioDownloadsBlocked(ctx);
       if (want('user-takeover')) await scenarioUserTakeover(ctx);
       if (want('token-metrics')) await scenarioComposerTokenMetrics(ctx);
+      if (want('s21-2-video-player')) await scenarioS212VideoPlayer(ctx);
+      if (want('s21-2-attachments-lightbox')) await scenarioS212AttachmentsLightbox(ctx);
+      if (want('s21-2-snap-multitasking')) await scenarioS212SnapMultitasking(ctx);
+      if (want('s21-2-black-splash')) await scenarioS212BlackSplash(ctx);
+      if (want('s21-2-sidebar-task-states')) await scenarioS212SidebarTaskStates(ctx);
+      if (want('s21-2-loading-states')) await scenarioS212LoadingClarity(ctx);
 
       allErrors.push(...instA.errors);
     } finally {

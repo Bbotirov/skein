@@ -105,6 +105,8 @@ interface AppState {
   historyIndex: number;
   leftSidebarCollapsed: boolean;
   leftSidebarWidth: number;
+  narrowSidebarDrawerOpen: boolean;
+  setNarrowSidebarDrawerOpen: (open: boolean) => void;
   rightDockOpen: boolean;
   rightDockExpandedProcessId: string | null;
   activeDockSurface: 'preview' | 'browser';
@@ -168,6 +170,8 @@ interface AppState {
   clearNotifications: () => void;
   clearToastHistory: () => void;
   dismissToast: (id: string) => void;
+  bootSlow: boolean;
+  setBootSlow: (slow: boolean) => void;
 }
 
 const DOCK_WIDTH_KEY = 'skein.rightDockWidth';
@@ -193,6 +197,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   historyIndex: 0,
   leftSidebarCollapsed: false,
   leftSidebarWidth: 224,
+  narrowSidebarDrawerOpen: false,
+  setNarrowSidebarDrawerOpen: (open) => set({ narrowSidebarDrawerOpen: open }),
   rightDockWidth: loadRightDockWidth(),
   rightDockOpen: true,
   rightDockExpandedProcessId: null,
@@ -204,7 +210,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   editingModelProviderId: null,
   editingAutomationId: null,
   checkpointsTaskId: null,
-  windowWidth: 1445,
+  windowWidth: typeof window !== 'undefined' ? window.innerWidth : 1445,
   toasts: [],
   filesPanelByTask: loadFilesPanelState(),
   terminalPanel: 'closed',
@@ -285,7 +291,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     return target;
   },
 
-  toggleLeftSidebar: () => set((s) => ({ leftSidebarCollapsed: !s.leftSidebarCollapsed })),
+  toggleLeftSidebar: () =>
+    set((s) =>
+      s.windowWidth < 1100
+        ? { narrowSidebarDrawerOpen: !s.narrowSidebarDrawerOpen }
+        : { leftSidebarCollapsed: !s.leftSidebarCollapsed },
+    ),
 
   setLeftSidebarWidth: (width) =>
     set({ leftSidebarWidth: Math.max(190, Math.min(360, Math.round(width))) }),
@@ -328,7 +339,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   openAutomationEditor: (automationId) => set({ openModal: 'createAutomation', editingAutomationId: automationId }),
   setCheckpointsTaskId: (taskId) => set({ checkpointsTaskId: taskId }),
 
-  setWindowWidth: (width) => set({ windowWidth: width }),
+  setWindowWidth: (width) =>
+    set((s) => ({
+      windowWidth: width,
+      narrowSidebarDrawerOpen: width >= 1100 ? false : s.narrowSidebarDrawerOpen,
+    })),
 
   pushToast: (message, tone = 'info', opts) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -349,4 +364,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearToastHistory: () => set({ toastHistory: [], unreadNotifications: 0 }),
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  bootSlow: false,
+  setBootSlow: (bootSlow) => set({ bootSlow }),
 }));

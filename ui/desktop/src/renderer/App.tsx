@@ -35,6 +35,7 @@ import { TerminalPanel } from './components/TerminalPanel';
 import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
 import { PreviewModal, PreviewPanel } from './components/dock/PreviewPanel';
+import { AttachmentLightbox } from './components/media/AttachmentLightbox';
 import { DockSurfaceSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
 import { useBrowserStore } from './store/browserStore';
@@ -55,6 +56,7 @@ export const App: React.FC = () => {
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const setWindowWidth = useAppStore((s) => s.setWindowWidth);
+  const windowWidth = useAppStore((s) => s.windowWidth);
   const pushToast = useAppStore((s) => s.pushToast);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
@@ -85,6 +87,19 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!window.qoder?.app?.isE2E) return;
+    let savedSidebarSnapshot: {
+      tasks: ReturnType<typeof useSessionStore.getState>['tasks'];
+      activeTaskId: string | null;
+      pendingApprovals: ReturnType<typeof useSessionStore.getState>['pendingApprovals'];
+      pendingAskUser: ReturnType<typeof useSessionStore.getState>['pendingAskUser'];
+    } | null = null;
+    let savedLoadingSnapshot: {
+      tasks: ReturnType<typeof useSessionStore.getState>['tasks'];
+      activeTaskId: string | null;
+      hydrated: boolean;
+      activeView: ReturnType<typeof useAppStore.getState>['activeView'];
+      bootSlow: boolean;
+    } | null = null;
     (window as unknown as { __skeinTest?: unknown }).__skeinTest = {
       seedMessages: (taskId: string, messages: TranscriptMessage[]) => useSessionStore.getState().seedMessagesForTest(taskId, messages),
       openModal: (id: ModalId) => useAppStore.getState().setOpenModal(id),
@@ -93,6 +108,222 @@ export const App: React.FC = () => {
         const st = useSessionStore.getState();
         const t = st.tasks.find((x) => x.id === taskId);
         return { active: st.activeTaskId, known: Boolean(t), status: t?.status, loaded: t?.loaded, messages: t?.messages.length, tasks: st.tasks.length };
+      },
+      seedSidebarStates: (opts?: { includeAskModal?: boolean }) => {
+        const st = useSessionStore.getState();
+        if (!savedSidebarSnapshot) {
+          savedSidebarSnapshot = {
+            tasks: st.tasks,
+            activeTaskId: st.activeTaskId,
+            pendingApprovals: st.pendingApprovals,
+            pendingAskUser: st.pendingAskUser,
+          };
+        }
+        const baseTs = Date.now() + 3600_000;
+        const seeded: ReturnType<typeof useSessionStore.getState>['tasks'] = [
+          {
+            id: 's212-st-question',
+            title: 'Ask user clarification prompt',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date(baseTs).toISOString(),
+            pinned: false,
+            unread: false,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium',
+            contextWindow: 128000,
+            contextPercent: 10,
+            status: 'waiting',
+            messages: [],
+            loaded: true,
+            queuedPrompts: [],
+          },
+          {
+            id: 's212-st-approval',
+            title: 'Approve dangerous shell command',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date(baseTs - 1000).toISOString(),
+            pinned: false,
+            unread: false,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium',
+            contextWindow: 128000,
+            contextPercent: 10,
+            status: 'waiting',
+            messages: [],
+            loaded: true,
+            queuedPrompts: [],
+          },
+          {
+            id: 's212-st-running',
+            title: 'Build bundle in background',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date(baseTs - 2000).toISOString(),
+            pinned: false,
+            unread: false,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium',
+            contextWindow: 128000,
+            contextPercent: 10,
+            status: 'running',
+            messages: [],
+            loaded: true,
+            queuedPrompts: [],
+          },
+          {
+            id: 's212-st-error',
+            title: 'Deploy migration check failed',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date(baseTs - 3000).toISOString(),
+            pinned: false,
+            unread: false,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium',
+            contextWindow: 128000,
+            contextPercent: 10,
+            status: 'failed',
+            messages: [],
+            loaded: true,
+            queuedPrompts: [],
+          },
+          {
+            id: 's212-st-unread',
+            title: 'Completed refactor review ready',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date(baseTs - 4000).toISOString(),
+            pinned: false,
+            unread: true,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium',
+            contextWindow: 128000,
+            contextPercent: 10,
+            status: 'idle',
+            messages: [],
+            loaded: true,
+            queuedPrompts: [],
+          },
+          {
+            id: 's212-st-idle',
+            title: 'Quiet reference notes task',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date(baseTs - 5000).toISOString(),
+            pinned: false,
+            unread: false,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium',
+            contextWindow: 128000,
+            contextPercent: 10,
+            status: 'idle',
+            messages: [],
+            loaded: true,
+            queuedPrompts: [],
+          },
+        ];
+        const filteredExisting = savedSidebarSnapshot.tasks.filter((x) => !x.id.startsWith('s212-st-'));
+        useSessionStore.setState({
+          tasks: [...seeded, ...filteredExisting],
+          pendingApprovals: {
+            ...savedSidebarSnapshot.pendingApprovals,
+            's212-st-approval': {
+              approvalId: 's212-appr-1',
+              sessionId: 's212-st-approval',
+              runId: 's212-run-1',
+              toolName: 'bash',
+              summary: 'rm -rf dist',
+              riskLevel: 'dangerous',
+              reason: 'Requires confirmation before deleting directory',
+              input: { command: 'rm -rf dist' },
+              createdAt: new Date(baseTs - 1000).toISOString(),
+            },
+          },
+          pendingAskUser:
+            opts?.includeAskModal === false
+              ? null
+              : {
+                  requestId: 's212-ask-1',
+                  sessionId: 's212-st-question',
+                  question: 'Proceed with release packaging?',
+                  options: [{ label: 'Continue' }],
+                  allowCustom: false,
+                },
+        });
+      },
+      clearSidebarStates: () => {
+        if (!savedSidebarSnapshot) return;
+        useSessionStore.setState(savedSidebarSnapshot);
+        savedSidebarSnapshot = null;
+      },
+      setLoadingPreviewForTest: (
+        opts: { sidebarLoading?: boolean; chatLoading?: boolean; bootSlow?: boolean } | null,
+      ) => {
+        if (!opts) {
+          if (!savedLoadingSnapshot) return;
+          useSessionStore.setState({
+            tasks: savedLoadingSnapshot.tasks,
+            activeTaskId: savedLoadingSnapshot.activeTaskId,
+            hydrated: savedLoadingSnapshot.hydrated,
+          });
+          useAppStore.getState().setBootSlow(savedLoadingSnapshot.bootSlow);
+          useAppStore.getState().navigate(savedLoadingSnapshot.activeView, {
+            taskId: savedLoadingSnapshot.activeTaskId,
+          });
+          savedLoadingSnapshot = null;
+          return;
+        }
+        const sess = useSessionStore.getState();
+        const appSt = useAppStore.getState();
+        if (!savedLoadingSnapshot) {
+          savedLoadingSnapshot = {
+            tasks: sess.tasks,
+            activeTaskId: sess.activeTaskId,
+            hydrated: sess.hydrated,
+            activeView: appSt.activeView,
+            bootSlow: appSt.bootSlow,
+          };
+        }
+        appSt.setBootSlow(Boolean(opts.bootSlow));
+        if (opts.sidebarLoading) {
+          useSessionStore.setState({ tasks: [], activeTaskId: null, hydrated: false });
+          appSt.navigate('chat', { taskId: null });
+          return;
+        }
+        if (opts.chatLoading) {
+          const loadingTask = {
+            id: 's212-loading-task',
+            title: 'Loading session transcript…',
+            workspaceId: null,
+            cwd: '.',
+            updatedAt: new Date().toISOString(),
+            pinned: false,
+            unread: false,
+            archived: false,
+            modelId: 'e2e-mock-model',
+            effort: 'medium' as const,
+            contextWindow: 128000,
+            contextPercent: 0,
+            status: 'idle' as const,
+            messages: [],
+            loaded: false,
+            queuedPrompts: [],
+          };
+          useSessionStore.setState({
+            tasks: [loadingTask, ...savedLoadingSnapshot.tasks.filter((x) => x.id !== loadingTask.id)],
+            activeTaskId: loadingTask.id,
+            hydrated: true,
+          });
+          appSt.navigate('chat', { taskId: loadingTask.id });
+        }
       },
     };
   }, []);
@@ -842,7 +1073,7 @@ export const App: React.FC = () => {
         });
         appState.navigate('chat', { taskId: s10Task.id });
         useAppStore.getState().setRightDockOpen(true);
-        useAppStore.getState().setWindowWidth(Math.max(window.innerWidth, 1440));
+        useAppStore.getState().setWindowWidth(window.innerWidth);
         await waitMs(250);
         await waitPaint();
 
@@ -1132,7 +1363,15 @@ export const App: React.FC = () => {
       }
     };
 
+    let slowHintTimer: ReturnType<typeof setTimeout> | null = null;
+    const isRuLocale = typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language || '');
+
     const boot = async () => {
+      const bootStatusEl = document.getElementById('qoder-boot-status');
+      if (bootStatusEl) {
+        bootStatusEl.textContent = isRuLocale ? 'Загрузка…' : 'Loading…';
+      }
+
       cleanup = await initSettings();
       if (cancelled) return;
 
@@ -1142,14 +1381,39 @@ export const App: React.FC = () => {
       };
       try {
         launchCtx = await window.qoder.app.getLaunchContext();
-        // The splash must never outlive a slow engine start: after 8 s the app shows and tasks fill in when ready.
+        slowHintTimer = setTimeout(() => {
+          if (cancelled) return;
+          const splashEl = document.getElementById('qoder-boot-splash');
+          const slowEl = document.getElementById('qoder-boot-slow');
+          if (splashEl) splashEl.setAttribute('data-slow', 'true');
+          if (slowEl) {
+            slowEl.textContent = isRuLocale
+              ? 'Загрузка занимает дольше обычного…'
+              : 'Still loading…';
+            slowEl.removeAttribute('hidden');
+          }
+        }, 3500);
+        // The splash must never outlive a slow engine start: after 8 s the app shows with an explicit slow indicator until ready.
         const hydrate = useSessionStore.getState().initFromMain(launchCtx.sessionId);
         const slow = await Promise.race([hydrate.then(() => false), waitMs(8000).then(() => true)]);
+        if (slowHintTimer) {
+          clearTimeout(slowHintTimer);
+          slowHintTimer = null;
+        }
         if (slow) {
           console.warn('[boot] session list is slow; showing the app before it arrives');
-          void hydrate.catch((err) => console.warn('[boot] session list failed:', err));
+          useAppStore.getState().setBootSlow(true);
+          void hydrate
+            .catch((err) => console.warn('[boot] session list failed:', err))
+            .finally(() => {
+              if (!cancelled) useAppStore.getState().setBootSlow(false);
+            });
         }
       } catch {
+        if (slowHintTimer) {
+          clearTimeout(slowHintTimer);
+          slowHintTimer = null;
+        }
         // Fallback when running outside Electron preload
       }
 
@@ -1197,6 +1461,10 @@ export const App: React.FC = () => {
 
     return () => {
       cancelled = true;
+      if (slowHintTimer) {
+        clearTimeout(slowHintTimer);
+        slowHintTimer = null;
+      }
       window.removeEventListener('resize', onResize);
       window.removeEventListener('dragover', onWindowDragOver);
       window.removeEventListener('drop', onWindowDrop);
@@ -1231,8 +1499,11 @@ export const App: React.FC = () => {
     }
   };
 
+  const viewportTier =
+    windowWidth >= 1400 ? 'wide' : windowWidth >= 1100 ? 'medium' : windowWidth >= 780 ? 'compact' : 'snap';
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-viewport={viewportTier}>
       <FileContextMenu />
       {previewOpen && previewModal && <PreviewModal />}
       {previewOpen && !previewModal && activeView === 'settings' && <PreviewPanel floating />}
@@ -1289,6 +1560,7 @@ export const App: React.FC = () => {
       <GlobalSearch />
       <CheckpointsModal />
       <AskUserModal />
+      <AttachmentLightbox />
       <HelpButton />
 
       <Toasts />

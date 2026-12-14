@@ -15,6 +15,7 @@ import { ApprovalBanner } from '../components/ApprovalBanner';
 import { TodoPlanPanel } from '../components/TodoPlanPanel';
 import { PlanCard } from '../components/PlanCard';
 import { ChangesPanel } from '../components/ChangesPanel';
+import { LoadingState } from '../components/ui/LoadingState';
 import { TranscriptView, type TranscriptViewHandle } from '../components/transcript/TranscriptView';
 
 export const ChatView: React.FC = () => {
@@ -26,7 +27,9 @@ export const ChatView: React.FC = () => {
 
   const navigate = useAppStore((s) => s.navigate);
   const tasks = useSessionStore((s) => s.tasks);
+  const hydrated = useSessionStore((s) => s.hydrated);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
+  const bootSlow = useAppStore((s) => s.bootSlow);
   useEffect(() => setAwayFromBottom(false), [activeTaskId]);
   const createTask = useSessionStore((s) => s.createTask);
   const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
@@ -117,7 +120,16 @@ export const ChatView: React.FC = () => {
           color: 'var(--text-muted)',
         }}
       >
-        <span>{t('nav.noTasks')}</span>
+        {!hydrated ? (
+          <LoadingState
+            testId="chat-boot-loading"
+            label={t('s21_2.loading.sessions')}
+            hint={bootSlow ? t('s21_2.loading.slowBoot') : undefined}
+            skeletonLines={3}
+          />
+        ) : (
+          <span>{t('nav.noTasks')}</span>
+        )}
         {chatDragOver && (
           <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
             <Upload size={22} style={{ color: 'var(--accent)' }} />
@@ -150,7 +162,18 @@ export const ChatView: React.FC = () => {
               position: 'relative',
             }}
           >
-            <TranscriptView ref={transcriptRef} messages={task.messages} sessionId={task.id} modelId={task.modelId} onAwayFromBottomChange={setAwayFromBottom} />
+            {!task.loaded && task.messages.length === 0 ? (
+              <div style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24 }}>
+                <LoadingState
+                  testId="chat-task-loading"
+                  label={t('s21_2.loading.conversation')}
+                  hint={bootSlow ? t('s21_2.loading.slowBoot') : undefined}
+                  skeletonLines={3}
+                />
+              </div>
+            ) : (
+              <TranscriptView ref={transcriptRef} messages={task.messages} sessionId={task.id} modelId={task.modelId} onAwayFromBottomChange={setAwayFromBottom} />
+            )}
             {chatDragOver && (
               <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
                 <Upload size={22} style={{ color: 'var(--accent)' }} />
@@ -159,7 +182,7 @@ export const ChatView: React.FC = () => {
             )}
           </div>
 
-          <div style={{ padding: '0 24px 14px' }}>
+          <div style={{ padding: '0 var(--chat-pad-x, 24px) 14px' }}>
             <TodoPlanPanel taskId={task.id} />
             <ChangesPanel taskId={task.id} busy={task.status === 'running' || task.status === 'waiting'} />
             <PlanCard taskId={task.id} />

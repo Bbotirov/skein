@@ -200,7 +200,7 @@ import { evaluateFileAccess, isInside, type FileAccessPolicy } from '../shared/f
 import type { ApprovalRequest } from '../shared/tools';
 import { PermissionAudit } from './permissionAudit';
 import { folderAttachment } from './folderAttach';
-import { isImageFile, type IncomingAttachmentCandidate } from '../shared/dnd';
+import { isImageFile, isVideoFile, type IncomingAttachmentCandidate } from '../shared/dnd';
 import { existingGooseSessions, gooseParentSession, gooseSessionsDb, searchFiles, searchMessages } from './searchHost';
 import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
@@ -1270,7 +1270,7 @@ class QoderBridgeRuntime {
         const st = fs.statSync(abs);
         if (!st.isFile()) throw new Error(`${abs} is not a file`);
         const name = path.basename(abs);
-        out.push({ name, path: abs, size: st.size, mtimeMs: st.mtimeMs, kind: isImageFile(name) ? 'image' : 'file' });
+        out.push({ name, path: abs, size: st.size, mtimeMs: st.mtimeMs, kind: isImageFile(name) ? 'image' : isVideoFile(name) ? 'video' : 'file' });
       }
       this.preview.registerVisible(COMPOSER_SCOPE, out.map((a) => a.path ?? ''), 'user');
       return out;

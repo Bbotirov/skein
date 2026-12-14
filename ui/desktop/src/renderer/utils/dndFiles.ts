@@ -112,10 +112,16 @@ export async function ingestDroppedOrPickedFiles(
     let contextText: string | undefined;
     const size = item.size ?? file.size;
 
-    if (item.byPath) {
-      // S20-B: nothing is read in the renderer; the agent gets the path.
+    if (item.kind === 'video') {
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        previewUrl = URL.createObjectURL(file);
+      }
     } else if (item.kind === 'image') {
-      if (size <= MAX_INLINE_IMAGE_DATA_URL_BYTES) {
+      if (item.byPath) {
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          previewUrl = URL.createObjectURL(file);
+        }
+      } else if (size <= MAX_INLINE_IMAGE_DATA_URL_BYTES) {
         try {
           previewUrl = await readFileAsDataUrl(file);
         } catch {
@@ -126,6 +132,8 @@ export async function ingestDroppedOrPickedFiles(
       } else if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
         previewUrl = URL.createObjectURL(file);
       }
+    } else if (item.byPath) {
+      // S20-B: nothing is read in the renderer; the agent gets the path.
     } else if (
       !item.path &&
       isTextContextFile(item.name, item.mimeType) &&

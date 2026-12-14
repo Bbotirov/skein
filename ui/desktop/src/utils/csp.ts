@@ -106,7 +106,7 @@ export function buildCSP(externalBackend?: ExternalBackendConfig): string {
     "object-src 'none';" +
     "frame-src 'self' https: http: skein-preview:;" +
     "font-src 'self' data: https:;" +
-    "media-src 'self' mediastream: skein-preview:;" +
+    "media-src 'self' blob: mediastream: skein-preview:;" +
     "form-action 'none';" +
     "base-uri 'self';" +
     "manifest-src 'self';" +

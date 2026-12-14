@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { TranscriptMessage } from '../../../shared/chat';
 import { useAppStore } from '../../store/appStore';
 import { UserMessage } from './UserMessage';
+import { AssistantVideoArtifacts } from './AssistantVideoArtifacts';
 import { ToolGroup } from './ToolGroup';
 import { ThinkingIndicator } from './ThinkingIndicator';
 import { MarkdownContent } from './MarkdownContent';
@@ -204,7 +205,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
           flex: 1,
           minHeight: 0,
           overflowY: 'auto',
-          padding: '14px 24px 18px',
+          padding: '14px var(--chat-pad-x, 24px) 18px',
         }}
       >
         <div
@@ -255,6 +256,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                   <UserMessage
                     text={msg.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n')}
                     attachments={msg.attachments}
+                    sessionId={sessionId}
                   />
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -339,6 +341,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                       return <MarkdownContent key={`${msg.id}-tx-${bIdx}`} content={block.text} streaming={msg.status === 'streaming'} />;
                     })}
 
+                    <AssistantVideoArtifacts message={msg} sessionId={sessionId} cwd={activeTask?.cwd} />
                     <InlineSources message={msg} />
                     <TurnSummary message={msg} />
                     {hookTurnByMessage.has(msg.id) && (

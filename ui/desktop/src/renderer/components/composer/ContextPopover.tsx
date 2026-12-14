@@ -89,7 +89,7 @@ export function ContextPopover({ percent, windowTokens, messages, cwd, systemPro
       role="dialog"
       aria-label={t('contextPopover.title')}
       className="menu-popup"
-      style={{ position: 'absolute', right: 10, bottom: 72, width: 340, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+      style={{ position: 'absolute', right: 10, bottom: 72, width: 'min(340px, calc(100vw - 24px))', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
         <span style={{ fontSize: 13.5, fontWeight: 600 }}>{t('contextPopover.title')}</span>
