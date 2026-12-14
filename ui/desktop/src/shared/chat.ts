@@ -87,7 +87,7 @@ export interface MessageAttachment {
   id: string;
   name: string;
   /** 'folder' (S18-J): attached read-only; contextText holds its manifest. */
-  kind: 'file' | 'image' | 'folder';
+  kind: 'file' | 'image' | 'video' | 'folder';
   path?: string;
   size?: number;
   mimeType?: string;

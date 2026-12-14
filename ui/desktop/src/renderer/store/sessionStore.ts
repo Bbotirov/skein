@@ -1442,6 +1442,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   deleteTask: (taskId) => {
     let nextActiveId: string | null = null;
+    const removed = get().tasks.find((t) => t.id === taskId);
+    if (removed) {
+      for (const msg of removed.messages) {
+        for (const att of msg.attachments ?? []) {
+          if (att.previewUrl?.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            try {
+              URL.revokeObjectURL(att.previewUrl);
+            } catch {
+              // Ignore object URL revocation failures
+            }
+          }
+        }
+      }
+    }
     set((s) => {
       const remaining = s.tasks.filter((t) => t.id !== taskId);
       if (s.activeTaskId === taskId) {

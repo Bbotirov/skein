@@ -1,5 +1,7 @@
-import { shouldAttachByPath } from './filePreview';
+import { isVideoFile, shouldAttachByPath } from './filePreview';
 import type { MessageAttachment } from './chat';
+
+export { isVideoFile };
 
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_SIZE_BYTES = 20 * 1024 * 1024;
@@ -33,7 +35,7 @@ export interface WorkspacePathValidationResult {
 export interface IncomingAttachmentCandidate {
   id?: string;
   name: string;
-  kind?: 'file' | 'image' | 'folder';
+  kind?: 'file' | 'image' | 'video' | 'folder';
   path?: string;
   size?: number;
   mimeType?: string;
@@ -212,7 +214,7 @@ export function mergeAttachmentsWithLimits(
         cand.id?.trim() ||
         `att-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
       name: cleanName,
-      kind: cand.kind ?? (isImageFile(cleanName, cand.mimeType) ? 'image' : 'file'),
+      kind: cand.kind ?? (isImageFile(cleanName, cand.mimeType) ? 'image' : isVideoFile(cleanName, cand.mimeType) ? 'video' : 'file'),
       ...(cand.path?.trim() ? { path: cand.path.trim() } : {}),
       ...(fileSize !== undefined ? { size: fileSize } : {}),
       ...(cand.mimeType?.trim() ? { mimeType: cand.mimeType.trim() } : {}),

@@ -3698,3 +3698,286 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   opacity: 0.6;
   flex-shrink: 0;
 }
+
+/* S21.2 P2: Inline chat video player */
+.ivp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 540px;
+}
+.ivp-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 540px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: var(--bg-raised);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.ivp-card--compact {
+  max-width: 360px;
+}
+.ivp-card:hover {
+  border-color: var(--border-strong);
+}
+.ivp-card:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+.ivp-card--fullscreen {
+  max-width: 100%;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border: none;
+  background: var(--bg-app);
+}
+.ivp-card--fullscreen .ivp-stage {
+  flex: 1 1 auto;
+  max-height: none;
+}
+.ivp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+.ivp-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ivp-title-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.ivp-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ivp-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ivp-icon-btn,
+.ivp-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+.ivp-icon-btn {
+  width: 24px;
+  padding: 0;
+}
+.ivp-icon-btn:hover:not(:disabled),
+.ivp-preview-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+.ivp-icon-btn:active:not(:disabled),
+.ivp-preview-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.ivp-icon-btn:focus-visible,
+.ivp-preview-btn:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+.ivp-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  max-height: 340px;
+  background: var(--bg-app);
+  overflow: hidden;
+}
+.ivp-card--compact .ivp-stage {
+  min-height: 140px;
+  max-height: 220px;
+}
+.ivp-video {
+  width: 100%;
+  height: 100%;
+  max-height: 340px;
+  display: block;
+  object-fit: contain;
+  cursor: pointer;
+}
+.ivp-card--compact .ivp-video {
+  max-height: 220px;
+}
+.ivp-card--fullscreen .ivp-video {
+  max-height: 100%;
+}
+.ivp-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: color-mix(in srgb, var(--bg-app) 80%, transparent);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.ivp-play-overlay {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg-app) 76%, transparent);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  transition: transform var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
+}
+.ivp-play-overlay:hover {
+  transform: scale(1.06);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.ivp-play-overlay:active {
+  transform: scale(0.96);
+}
+.ivp-play-overlay:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+.ivp-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 20px 16px;
+  color: var(--danger-soft);
+}
+.ivp-error-icon {
+  color: var(--danger);
+}
+.ivp-error-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ivp-error-msg {
+  font-size: 12px;
+  color: var(--text-muted);
+  max-width: 360px;
+}
+.ivp-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ivp-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+.ivp-ctrl-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+.ivp-ctrl-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.ivp-ctrl-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.ivp-ctrl-btn:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+.ivp-ctrl-btn[aria-pressed='true'] {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.ivp-ctrl-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.ivp-seek {
+  flex: 1 1 auto;
+  min-width: 56px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ivp-seek:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ivp-volume {
+  width: 56px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ivp-volume:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ivp-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ivp-card,
+  .ivp-icon-btn,
+  .ivp-preview-btn,
+  .ivp-play-overlay,
+  .ivp-ctrl-btn {
+    transition: none;
+  }
+}
