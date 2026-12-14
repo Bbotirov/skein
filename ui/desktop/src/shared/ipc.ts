@@ -64,6 +64,15 @@ import type {
 import type { PluginsSnapshot } from './plugins';
 import type { WebSearchProvider, WebSearchStatus, WebSearchTestResult } from './webSearch';
 import type { BrowserBounds, BrowserEvent, BrowserStateSnapshot } from './inAppBrowser';
+import type {
+  WorktreeCreateInput,
+  WorktreeCreateResult,
+  WorktreeDeleteInput,
+  WorktreeDeleteResult,
+  WorktreeEligibility,
+  WorktreeRecord,
+  WorktreeSnapshot,
+} from './worktrees';
 
 export const IPC_CHANNELS = {
   WINDOW_MINIMIZE: 'window:minimize',
@@ -227,6 +236,13 @@ export const IPC_CHANNELS = {
   COMPUTER_USE_BANNER_STATE: 'computer-use:banner-state',
   COMPUTER_USE_CANCEL_ACTIVE: 'computer-use:cancel-active',
   COMPUTER_USE_BANNER_CHANGED: 'computer-use:banner-changed',
+
+  WORKTREES_SNAPSHOT: 'worktrees:snapshot',
+  WORKTREES_CHECK: 'worktrees:check',
+  WORKTREES_CREATE: 'worktrees:create',
+  WORKTREES_DELETE: 'worktrees:delete',
+  WORKTREES_RESTORE: 'worktrees:restore',
+  WORKTREES_REVEAL: 'worktrees:reveal',
 
   AUTOMATIONS_LIST: 'automations:list',
   AUTOMATIONS_CREATE: 'automations:create',
@@ -433,6 +449,8 @@ export interface SessionsApi {
     allowedTools?: string[];
     clearedFrom?: string;
     agentLabel?: string;
+    /** S22a-A: create the task inside a new git worktree of this cwd. */
+    worktree?: { enabled?: boolean; name?: string };
   }) => Promise<SessionSummary>;
   load: (sessionId: string) => Promise<SessionDetail | null>;
   fork: (sessionId: string) => Promise<SessionDetail | null>;
@@ -792,6 +810,19 @@ export interface BrowserApi {
   onEvent: (cb: (event: BrowserEvent) => void) => () => void;
 }
 
+export interface WorktreeDeleteResponse extends WorktreeDeleteResult {
+  archivedTaskId: string | null;
+}
+
+export interface WorktreesApi {
+  snapshot: () => Promise<WorktreeSnapshot>;
+  check: (repoPath: string) => Promise<WorktreeEligibility>;
+  create: (input: WorktreeCreateInput) => Promise<WorktreeCreateResult>;
+  remove: (input: WorktreeDeleteInput) => Promise<WorktreeDeleteResponse>;
+  restore: (id: string) => Promise<WorktreeRecord>;
+  reveal: (id: string) => Promise<boolean>;
+}
+
 export interface BrowserConnectorApi {
   getStatus: () => Promise<BrowserConnectorStatus>;
   setEnabled: (enabled: boolean) => Promise<BrowserConnectorStatus>;
@@ -842,4 +873,5 @@ export interface QoderApi {
   sites: SitesApi;
   browser: BrowserApi;
   browserConnector: BrowserConnectorApi;
+  worktrees: WorktreesApi;
 }

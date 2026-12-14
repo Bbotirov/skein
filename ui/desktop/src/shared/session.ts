@@ -117,6 +117,11 @@ export interface SessionStateFile {
   readOnlyRoots?: string[];
   /** S18-I: "Agent: X" / "Team: X" chosen on the New Task home. */
   agentLabel?: string;
+  /** S22a-A: the task runs inside a Skein-managed git worktree (`cwd` is the worktree folder). */
+  worktreeId?: string;
+  worktreeName?: string;
+  worktreeBranch?: string;
+  worktreeRepoPath?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   draft?: string;

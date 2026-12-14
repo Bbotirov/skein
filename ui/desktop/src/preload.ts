@@ -713,6 +713,14 @@ const qoderAPI: QoderApi = {
     openExtensionsPage: (browser) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_OPEN_EXTENSIONS, browser),
     onChanged: (cb) => subscribeQoder<import('./shared/browserConnector').BrowserConnectorStatus>(IPC_CHANNELS.BROWSER_CONNECTOR_CHANGED, cb),
   },
+  worktrees: {
+    snapshot: () => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_SNAPSHOT),
+    check: (repoPath) => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_CHECK, repoPath),
+    create: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_CREATE, input),
+    remove: (input) => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_DELETE, input),
+    restore: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_RESTORE, id),
+    reveal: (id) => ipcRenderer.invoke(IPC_CHANNELS.WORKTREES_REVEAL, id),
+  },
   dnd: {
     getPathForFile: (file) => {
       try {

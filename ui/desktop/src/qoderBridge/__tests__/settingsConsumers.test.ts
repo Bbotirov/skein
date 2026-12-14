@@ -46,8 +46,6 @@ const PENDING_UI_WITHOUT_CONSUMER = [
   'general.localData.dataLocation',
   'autoMemoryEnabled',
   'autoMemoryUserScopeEnabled',
-  'worktrees.fetchUpstream',
-  'worktrees.autoDelete',
   'security.scan.staticCheckEnabled',
   'security.scan.lightweightScanEnabled',
   'security.scan.deepScanEnabled',

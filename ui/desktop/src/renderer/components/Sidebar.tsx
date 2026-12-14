@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Pin,
   GitBranch,
+  GitFork,
   CheckSquare,
   Archive,
   Trash2,
@@ -90,7 +91,8 @@ export const Sidebar: React.FC = () => {
 
   const effectiveFilter = taskFilter === TASK_FILTER_ALL || taskFilter === TASK_FILTER_NONE || workspaces.some((w) => w.id === taskFilter) ? taskFilter : TASK_FILTER_ALL;
   const visibleTasks = useMemo(() => {
-    const active = filterTasksByWorkspace(tasks.filter((x) => !x.archived), effectiveFilter, workspaces);
+    // S22a-C: side tasks live in the tabs of their parent task, never as separate sidebar rows.
+    const active = filterTasksByWorkspace(tasks.filter((x) => !x.archived && !x.isSideTask), effectiveFilter, workspaces);
     return [...active].sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
@@ -688,9 +690,47 @@ export const Sidebar: React.FC = () => {
                               <GitBranch size={11} />
                             </span>
                           )}
-                          <span className="task-row-title" title={rowAriaLabel}>
-                            {task.title}
-                          </span>
+                          {task.worktreeId && (
+                            <span
+                              data-testid="sidebar-task-worktree"
+                              title={t('s22a.worktrees.sidebarHint', {
+                                branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+                                path: task.cwd,
+                              })}
+                              style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--accent)' }}
+                            >
+                              <GitFork size={11} />
+                            </span>
+                          )}
+                          {task.worktreeId ? (
+                            <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                              <span className="task-row-title" title={rowAriaLabel}>
+                                {task.title}
+                              </span>
+                              <span
+                                data-testid="sidebar-task-worktree-path"
+                                title={task.cwd}
+                                style={{
+                                  fontSize: 10.5,
+                                  lineHeight: 1.3,
+                                  color: 'var(--text-faint)',
+                                  fontFamily: 'var(--font-mono)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {t('s22a.worktrees.sidebarPath', {
+                                  branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+                                  path: task.cwd,
+                                })}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="task-row-title" title={rowAriaLabel}>
+                              {task.title}
+                            </span>
+                          )}
                         </span>
                         <span className="task-row-right">
                           {visualState !== 'idle' && (

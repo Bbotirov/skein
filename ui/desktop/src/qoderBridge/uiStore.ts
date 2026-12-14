@@ -47,6 +47,11 @@ export interface SessionUiMeta {
   agentLabel?: string;
   /** S24-K: the task's permission preset, kept across restarts. */
   permissionMode?: 'askEveryTime' | 'autoApprove' | 'fullAccess';
+  /** S22a-A: managed git worktree of the task. */
+  worktreeId?: string;
+  worktreeName?: string;
+  worktreeBranch?: string;
+  worktreeRepoPath?: string;
 }
 
 export class QoderUiStore {

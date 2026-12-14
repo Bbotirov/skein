@@ -10,6 +10,7 @@ import {
   Share2,
   Bot,
   Users,
+  GitFork,
 } from 'lucide-react';
 import { ShareDialog } from './modals/ShareDialog';
 import type { TaskItem } from '../store/sessionStore';
@@ -109,6 +110,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   const compact = windowWidth < TASK_HEADER_COMPACT_WIDTH;
   const tight = windowWidth < 860;
   const ultraTight = windowWidth < 720;
+  const worktreeDir = task.worktreeId ? (task.cwd.split(/[\\/]/).filter(Boolean).pop() ?? task.worktreeName ?? task.worktreeId) : '';
   const [overflowPos, setOverflowPos] = useState<{ left: number; top: number } | null>(null);
   const forkHere = async () => {
     try {
@@ -187,6 +189,40 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: tight ? 4 : 6, flexShrink: 0 }}>
+        {task.worktreeId && (
+          <span
+            data-testid="task-worktree-chip"
+            data-worktree-id={task.worktreeId}
+            title={t('s22a.worktrees.headerChipTitle', {
+              branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+              path: task.cwd,
+            })}
+            style={{
+              height: 24,
+              maxWidth: ultraTight ? 34 : tight ? 150 : 260,
+              padding: tight ? '0 7px' : '0 8px',
+              borderRadius: 9999,
+              border: '1px solid var(--accent-border, var(--border-subtle))',
+              background: 'var(--accent-dim)',
+              color: 'var(--accent)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              fontSize: 11.5,
+              fontWeight: 500,
+              minWidth: 0,
+              overflow: 'hidden',
+            }}
+          >
+            <GitFork size={12} style={{ flexShrink: 0 }} />
+            {!ultraTight && (
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {t('s22a.worktrees.headerChip')}
+                {!tight && worktreeDir ? ` · ${worktreeDir}` : ''}
+              </span>
+            )}
+          </span>
+        )}
         {!ultraTight && task.agentLabel && (
           <span className="home-agent-chip" data-testid="task-agent-chip" title={task.agentLabel}>
             {task.agentLabel.startsWith('Team:') ? <Users size={11} /> : <Bot size={11} />}

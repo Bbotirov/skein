@@ -1,16 +1,23 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CheckCircle2,
   Database,
+  Eye,
   GitBranch,
+  GitFork,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import type { WorkspaceScanResult } from '../../shared/ipc';
+import { worktreeErrorCode, type WorktreeRecord, type WorktreeSnapshot } from '../../shared/worktrees';
 import { Toggle } from '../components/Toggle';
+import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
+import { cleanBridgeError, worktreeErrorMessage } from '../utils/worktreeMessages';
 import { cardStyle, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 
 function useActiveWorkspacePath(): { activePath: string; workspaceName: string } {
@@ -111,8 +118,25 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
   const { activePath } = useActiveWorkspacePath();
   const [scan, setScan] = useState<WorkspaceScanResult | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [snapshot, setSnapshot] = useState<WorktreeSnapshot | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const markTaskArchived = useSessionStore((s) => s.markTaskArchived);
 
   const wt = settings.worktrees;
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      const snap = await window.qoder.worktrees.snapshot();
+      setSnapshot(snap);
+    } catch {
+      setSnapshot({ worktrees: [], root: '' });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const handleScan = async (): Promise<void> => {
     if (!activePath) return;
@@ -124,8 +148,73 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
     }
   };
 
+  const performDelete = async (rec: WorktreeRecord, backup: boolean): Promise<void> => {
+    setBusyId(rec.id);
+    try {
+      const res = await window.qoder.worktrees.remove({ id: rec.id, backup });
+      if (res.archivedTaskId) markTaskArchived(res.archivedTaskId);
+      pushToast(
+        t(res.backedUp ? 's22a.worktrees.settings.backupDeletedToast' : 's22a.worktrees.settings.deletedToast'),
+        'success',
+      );
+      await refresh();
+    } catch (err) {
+      const code = worktreeErrorCode(cleanBridgeError(err));
+      if (code === 'WORKTREE_DIRTY' && !backup) {
+        const ok = await confirmDialog({
+          title: t('s22a.worktrees.settings.dirtyTitle'),
+          body: (
+            <span style={{ whiteSpace: 'pre-wrap' }}>
+              {t('s22a.worktrees.settings.dirtyBody', { path: rec.path, id: rec.id })}
+            </span>
+          ),
+          confirmLabel: t('s22a.worktrees.settings.backupAndDelete'),
+          danger: true,
+          testId: 'worktree-dirty-dialog',
+        });
+        if (ok) await performDelete(rec, true);
+        return;
+      }
+      pushToast(worktreeErrorMessage(t, err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (rec: WorktreeRecord): Promise<void> => {
+    const ok = await confirmDialog({
+      title: t('s22a.worktrees.settings.deleteTitle', { name: rec.name }),
+      body: (
+        <span style={{ whiteSpace: 'pre-wrap' }}>
+          {t('s22a.worktrees.settings.deleteBody', { path: rec.path, branch: rec.branch })}
+        </span>
+      ),
+      confirmLabel: t('s22a.worktrees.settings.deleteConfirm'),
+      danger: true,
+      testId: 'worktree-delete-dialog',
+    });
+    if (!ok) return;
+    await performDelete(rec, false);
+  };
+
+  const handleRestore = async (rec: WorktreeRecord): Promise<void> => {
+    setBusyId(rec.id);
+    try {
+      await window.qoder.worktrees.restore(rec.id);
+      pushToast(t('s22a.worktrees.settings.restoredToast'), 'success');
+      await refresh();
+    } catch (err) {
+      pushToast(worktreeErrorMessage(t, err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const activeRecords = (snapshot?.worktrees ?? []).filter((r) => r.status === 'active');
+  const backupRecords = (snapshot?.worktrees ?? []).filter((r) => r.status === 'removed');
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="settings-page-worktrees">
       <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.worktrees')}</h1>
 
       <div style={cardStyle}>
@@ -135,6 +224,8 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
         >
           <Toggle
             checked={wt.fetchUpstream}
+            testId="worktrees-fetch-toggle"
+            ariaLabel={t('s24i.codingAndDevicesPanels.fetchUpstreamBeforeCreatingWorktrees')}
             onChange={(v) => void update({ worktrees: { fetchUpstream: v } })}
           />
         </SettingRow>
@@ -144,6 +235,8 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
         >
           <Toggle
             checked={wt.autoDelete}
+            testId="worktrees-autodelete-toggle"
+            ariaLabel={t('s24i.codingAndDevicesPanels.autoDeleteIdleWorktrees')}
             onChange={(v) => void update({ worktrees: { autoDelete: v } })}
           />
         </SettingRow>
@@ -153,6 +246,7 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
             min={1}
             max={50}
             className="qv-input"
+            data-testid="worktrees-limit-input"
             style={{ width: 84 }}
             value={wt.limit}
             onChange={(e) => {
@@ -161,6 +255,122 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
             }}
           />
         </SettingRow>
+      </div>
+
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
+          <div>
+            <div style={{ ...sectionTitleStyle, marginBottom: 2 }}>{t('s22a.worktrees.settings.managedTitle')}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s22a.worktrees.settings.managedDesc')}</div>
+          </div>
+          <button
+            type="button"
+            className="qv-btn"
+            data-testid="worktrees-refresh"
+            onClick={() => void refresh()}
+            style={{ flexShrink: 0 }}
+          >
+            <RefreshCw size={13} /> {t('s22a.worktrees.settings.refresh')}
+          </button>
+        </div>
+        <div style={cardStyle} data-testid="worktrees-managed-list">
+          {!snapshot || activeRecords.length + backupRecords.length === 0 ? (
+            <div
+              data-testid="worktrees-empty"
+              style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}
+            >
+              {t('s22a.worktrees.settings.empty')}
+            </div>
+          ) : (
+            <>
+              {activeRecords.map((rec, idx) => (
+                <SettingRow
+                  key={rec.id}
+                  icon={<GitFork size={14} />}
+                  title={
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span data-testid={`worktree-row-${rec.id}`} data-status="active" data-path={rec.path} data-branch={rec.branch}>
+                        {rec.name}
+                      </span>
+                      <code style={{ fontSize: 11, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{rec.branch}</code>
+                      <span className="qv-badge-beta" style={{ background: 'var(--ok-dim)', color: 'var(--ok)' }}>
+                        {t('s22a.worktrees.settings.active')}
+                      </span>
+                    </span>
+                  }
+                  desc={
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <code style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>{rec.path}</code>
+                      <span style={{ fontSize: 11.5 }}>
+                        {rec.taskId ? t('s22a.worktrees.settings.taskLinked', { id: rec.taskId }) : t('s22a.worktrees.settings.noTask')} ·{' '}
+                        {t('s22a.worktrees.settings.created', { time: new Date(rec.createdAt).toLocaleString() })}
+                      </span>
+                    </span>
+                  }
+                  last={idx === activeRecords.length - 1 && backupRecords.length === 0}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      data-testid={`worktrees-reveal-${rec.id}`}
+                      disabled={busyId === rec.id}
+                      onClick={() => void window.qoder.worktrees.reveal(rec.id)}
+                    >
+                      <Eye size={13} /> {t('s22a.worktrees.settings.reveal')}
+                    </button>
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      data-testid={`worktrees-delete-${rec.id}`}
+                      disabled={busyId === rec.id}
+                      style={{ color: 'var(--danger-soft)' }}
+                      onClick={() => void handleDelete(rec)}
+                    >
+                      <Trash2 size={13} /> {t('s22a.worktrees.settings.delete')}
+                    </button>
+                  </span>
+                </SettingRow>
+              ))}
+              {backupRecords.map((rec, idx) => (
+                <SettingRow
+                  key={rec.id}
+                  icon={<GitFork size={14} />}
+                  title={
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span data-testid={`worktree-row-${rec.id}`} data-status="removed" data-path={rec.path} data-branch={rec.branch}>
+                        {rec.name}
+                      </span>
+                      <code style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{rec.branch}</code>
+                      <span className="qv-badge-beta">{t('s22a.worktrees.settings.backup')}</span>
+                    </span>
+                  }
+                  desc={
+                    <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <code style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>{rec.path}</code>
+                      <span style={{ fontSize: 11.5, wordBreak: 'break-all' }}>
+                        {rec.backupRef}
+                        {rec.patchPath ? ` · ${rec.patchPath}` : ''}
+                      </span>
+                    </span>
+                  }
+                  last={idx === backupRecords.length - 1}
+                >
+                  <button
+                    type="button"
+                    className="qv-btn qv-btn-accent"
+                    data-testid={`worktrees-restore-${rec.id}`}
+                    disabled={busyId === rec.id}
+                    title={t('s22a.worktrees.settings.restoreHint')}
+                    onClick={() => void handleRestore(rec)}
+                  >
+                    <RotateCcw size={13} /> {t('s22a.worktrees.settings.restore')}
+                  </button>
+                </SettingRow>
+              ))}
+            </>
+          )}
+        </div>
       </div>
 
       <div>

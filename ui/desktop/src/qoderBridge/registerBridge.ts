@@ -74,6 +74,8 @@ import { AcpHostClient } from './acpHost';
 import type { EngineSupervisorSnapshot } from '../engineSupervisor';
 import { RunReplayLog, type ActiveRunReplay } from '../shared/runReplay';
 import { CheckpointsHost } from './checkpointsHost';
+import { WorktreesHost } from './worktreesHost';
+import type { WorktreeDeleteInput, WorktreeCreateInput, WorktreeRecord } from '../shared/worktrees';
 import { UsageStore } from './usageStore';
 import { ToolProcessTracker } from './processTracker';
 import { BgRegistry, bgIdsInToolOutput } from './bgRegistry';
@@ -353,6 +355,7 @@ class QoderBridgeRuntime {
   private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
   private automations: AutomationsHost;
   private checkpoints: CheckpointsHost;
+  private worktrees: WorktreesHost;
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -567,6 +570,14 @@ class QoderBridgeRuntime {
     });
     this.overlayHooks = this.overlayManager;
     this.checkpoints = new CheckpointsHost({ dataDir: this.getDataDir() });
+    this.worktrees = new WorktreesHost({
+      dataDir: this.getDataDir(),
+      getSettings: () => this.uiStore.getSettings().worktrees,
+      isTaskActive: (taskId) => {
+        const meta = this.uiStore.getSessionMeta(taskId);
+        return Boolean(meta && !meta.archived);
+      },
+    });
     this.usage = new UsageStore(this.getDataDir());
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
@@ -1148,6 +1159,10 @@ class QoderBridgeRuntime {
     this.goals.clear(sessionId);
     if (this.lastActiveSessionId === sessionId) {
       this.lastActiveSessionId = null;
+    }
+    const linkedWorktree = this.worktrees.list().worktrees.some((w) => w.taskId === sessionId && w.status === 'active');
+    if (linkedWorktree || this.uiStore.getSettings().worktrees.autoDelete) {
+      this.worktrees.cleanup({});
     }
   }
 
@@ -2655,6 +2670,9 @@ class QoderBridgeRuntime {
           pinned: m.pinned ?? false,
           unread: m.unread ?? false,
           archived: m.archived ?? false,
+          isSideTask: m.isSideTask,
+          parentSessionId: m.parentSessionId ?? null,
+          ...s18MetaFields(m),
           systemPrompt: m.systemPrompt,
           allowedTools: m.allowedTools,
           modelId: m.modelId || settings.model.defaultModelId,
@@ -3427,6 +3445,50 @@ class QoderBridgeRuntime {
       this.uiStore.updateWorkspace(String(id ?? ''), (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>),
     );
 
+    // Worktrees (S22a-A): managed git worktrees with manifest, backup refs + patches, limit cleanup and restore.
+    ipcMain.handle(IPC_CHANNELS.WORKTREES_SNAPSHOT, () => this.worktrees.list());
+    ipcMain.handle(IPC_CHANNELS.WORKTREES_CHECK, (_ev, repoPath: string) =>
+      this.worktrees.checkEligibility(String(repoPath ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.WORKTREES_CREATE, (_ev, input: WorktreeCreateInput) => {
+      const res = this.worktrees.createWorktree({
+        repoPath: String(input?.repoPath ?? ''),
+        name: input?.name,
+        taskId: input?.taskId ?? null,
+      });
+      this.worktrees.cleanup({ repoPath: res.record.repoPath });
+      return res;
+    });
+    ipcMain.handle(IPC_CHANNELS.WORKTREES_DELETE, async (_ev, input: WorktreeDeleteInput) => {
+      const res = this.worktrees.removeWorktree({
+        id: input?.id,
+        path: input?.path,
+        backup: input?.backup === true,
+      });
+      let archivedTaskId: string | null = null;
+      const taskId = res.record.taskId;
+      if (taskId) {
+        const meta = this.uiStore.getSessionMeta(taskId);
+        if (meta && !meta.archived) {
+          this.uiStore.upsertSessionMeta(taskId, { archived: true });
+          if (this.acpHost?.isConnected()) await this.acpHost.setArchived(taskId, true).catch(() => undefined);
+          archivedTaskId = taskId;
+          this.emitToRenderer(IPC_CHANNELS.SESSIONS_CHANGED, { sessionId: taskId });
+        }
+      }
+      this.worktrees.cleanup({ repoPath: res.record.repoPath });
+      return { ...res, archivedTaskId };
+    });
+    ipcMain.handle(IPC_CHANNELS.WORKTREES_RESTORE, (_ev, id: string) =>
+      this.worktrees.restoreWorktree(String(id ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.WORKTREES_REVEAL, (_ev, id: string) => {
+      const target = this.worktrees.revealPath(String(id ?? ''));
+      if (!target) return false;
+      shell.showItemInFolder(target);
+      return true;
+    });
+
     // Sessions & Chat -> Goose ACP
     ipcMain.handle(IPC_CHANNELS.SESSIONS_LIST, () => this.listSessionsSummary());
     ipcMain.handle(
@@ -3441,16 +3503,38 @@ class QoderBridgeRuntime {
           reasoningEffort: string;
           contextWindow: number;
           isSideTask?: boolean;
+          parentSessionId?: string | null;
           systemPrompt?: string;
           allowedTools?: string[];
           clearedFrom?: string;
           agentLabel?: string;
+          worktree?: { enabled?: boolean; name?: string };
         },
       ): Promise<SessionSummary> => {
-        const host = await this.ensureAcp();
-        const cwd = this.resolveEffectiveCwd(input.cwd);
-        const created = await host.newSession(cwd, await this.getSessionMcpServers(cwd));
-        const sessionId = String(created.sessionId);
+        let cwd = this.resolveEffectiveCwd(input.cwd);
+        // S22a-A: Worktree mode — validate and create the managed worktree before any Goose session exists,
+        // so a git error leaves no orphan session and the renderer keeps the draft.
+        let wtRecord: WorktreeRecord | null = null;
+        if (input.worktree?.enabled) {
+          wtRecord = this.worktrees.createWorktree({ repoPath: cwd, name: input.worktree.name }).record;
+          cwd = wtRecord.path;
+        }
+        let host: AcpHostClient;
+        let sessionId: string;
+        try {
+          host = await this.ensureAcp();
+          const created = await host.newSession(cwd, await this.getSessionMcpServers(cwd));
+          sessionId = String(created.sessionId);
+        } catch (err) {
+          if (wtRecord) {
+            try {
+              this.worktrees.removeWorktree({ id: wtRecord.id });
+            } catch {
+              // the failed cleanup leaves the manifest entry for Settings → Worktrees
+            }
+          }
+          throw err;
+        }
         this.lastActiveSessionId = sessionId;
         const title = input.title?.trim() || 'New task';
         await host.renameSession(sessionId, title).catch(() => undefined);
@@ -3473,6 +3557,11 @@ class QoderBridgeRuntime {
           ? extractThinkingEffortOptions(configOptions).values
           : undefined;
 
+        const sourceMeta = input.clearedFrom ? this.uiStore.getSessionMeta(input.clearedFrom) : undefined;
+        const inheritedWorktree =
+          !wtRecord && sourceMeta?.worktreeId && sourceMeta.cwd && path.resolve(sourceMeta.cwd) === path.resolve(cwd)
+            ? sourceMeta
+            : null;
         const meta = this.uiStore.upsertSessionMeta(sessionId, {
           title,
           cwd,
@@ -3482,12 +3571,32 @@ class QoderBridgeRuntime {
           // S20-I: the model's configured window (goose's context_limit), not the renderer's placeholder.
           contextWindow: this.contextWindowOf(input.modelId, input.contextWindow),
           isSideTask: input.isSideTask,
+          parentSessionId: input.parentSessionId ?? null,
           systemPrompt: input.systemPrompt,
           allowedTools: input.allowedTools,
           createdAt: new Date().toISOString(),
           ...(input.clearedFrom ? { clearedFrom: input.clearedFrom } : {}),
           ...(input.agentLabel?.trim() ? { agentLabel: input.agentLabel.trim().slice(0, 80) } : {}),
+          ...(wtRecord
+            ? {
+                worktreeId: wtRecord.id,
+                worktreeName: wtRecord.name,
+                worktreeBranch: wtRecord.branch,
+                worktreeRepoPath: wtRecord.repoPath,
+              }
+            : inheritedWorktree
+              ? {
+                  worktreeId: inheritedWorktree.worktreeId,
+                  worktreeName: inheritedWorktree.worktreeName,
+                  worktreeBranch: inheritedWorktree.worktreeBranch,
+                  worktreeRepoPath: inheritedWorktree.worktreeRepoPath,
+                }
+              : {}),
         });
+        if (wtRecord) {
+          this.worktrees.attachTask(wtRecord.id, sessionId);
+          this.worktrees.cleanup({ repoPath: wtRecord.repoPath });
+        }
 
         const now = new Date().toISOString();
         return {
@@ -3664,6 +3773,9 @@ class QoderBridgeRuntime {
         const host = await this.ensureAcp();
         await host.setArchived(sessionId, archived).catch(() => undefined);
         const meta = this.uiStore.upsertSessionMeta(sessionId, { archived });
+        if (archived && this.uiStore.getSettings().worktrees.autoDelete) {
+          this.worktrees.cleanup({});
+        }
         return this.metaToStateFile(sessionId, meta);
       },
     );
@@ -5230,7 +5342,20 @@ class QoderBridgeRuntime {
 type SessionUiMetaEffort = import('../shared/settings').ThinkingEffort;
 
 function s18MetaFields(
-  meta: { isBranch?: boolean; fileAccess?: 'workspace' | 'all'; readOnlyRoots?: string[]; agentLabel?: string; permissionMode?: PermissionPreset } | undefined | null,
+  meta:
+    | {
+        isBranch?: boolean;
+        fileAccess?: 'workspace' | 'all';
+        readOnlyRoots?: string[];
+        agentLabel?: string;
+        permissionMode?: PermissionPreset;
+        worktreeId?: string;
+        worktreeName?: string;
+        worktreeBranch?: string;
+        worktreeRepoPath?: string;
+      }
+    | undefined
+    | null,
 ) {
   return {
     ...(meta?.permissionMode ? { permissionMode: meta.permissionMode } : {}),
@@ -5238,6 +5363,14 @@ function s18MetaFields(
     fileAccess: meta?.fileAccess === 'all' ? ('all' as const) : ('workspace' as const),
     ...(meta?.readOnlyRoots?.length ? { readOnlyRoots: [...meta.readOnlyRoots] } : {}),
     ...(meta?.agentLabel ? { agentLabel: meta.agentLabel } : {}),
+    ...(meta?.worktreeId
+      ? {
+          worktreeId: meta.worktreeId,
+          ...(meta.worktreeName ? { worktreeName: meta.worktreeName } : {}),
+          ...(meta.worktreeBranch ? { worktreeBranch: meta.worktreeBranch } : {}),
+          ...(meta.worktreeRepoPath ? { worktreeRepoPath: meta.worktreeRepoPath } : {}),
+        }
+      : {}),
   };
 }
 

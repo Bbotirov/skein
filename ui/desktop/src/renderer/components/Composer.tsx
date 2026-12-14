@@ -31,6 +31,7 @@ import {
   Bookmark,
   Trash2,
   Globe,
+  GitFork,
 } from 'lucide-react';
 import {
   deleteCustomSnippet,
@@ -87,6 +88,7 @@ import {
 } from './composer/slashItems';
 import { ModelBrandIcon } from './ModelBrandIcon';
 import { activePlugins, startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
+import { cleanBridgeError } from '../utils/worktreeMessages';
 
 export type ComposerAttachment = MessageAttachment;
 
@@ -94,7 +96,7 @@ export interface ComposerProps {
   mode: 'new-task' | 'chat';
   isStreaming?: boolean;
   contextPercent?: number;
-  onSend: (text: string, attachments: ComposerAttachment[]) => void;
+  onSend: (text: string, attachments: ComposerAttachment[]) => void | Promise<void>;
   onStop?: () => void;
   onScrollToBottom?: () => void;
   /** Manual compaction of the current task (`/compact`); omitted on the new-task screen. */
@@ -109,6 +111,14 @@ export interface ComposerProps {
   /** Queued prompt texts, in run order; with onRemoveQueued the counter opens a list. */
   queuedPrompts?: string[];
   onRemoveQueued?: (index: number) => void;
+  /** S22a-A: Local / Worktree mode of a new task (existing tasks keep the mode they were created with). */
+  taskMode?: 'local' | 'worktree';
+  onTaskModeChange?: (mode: 'local' | 'worktree') => void;
+  worktreeEligible?: boolean;
+  worktreeChecking?: boolean;
+  worktreeReason?: string;
+  worktreeName?: string;
+  onWorktreeNameChange?: (name: string) => void;
 }
 
 const composerDrafts = new Map<string, string>();
@@ -127,6 +137,13 @@ export const Composer: React.FC<ComposerProps> = ({
   onClearQueue,
   queuedPrompts,
   onRemoveQueued,
+  taskMode = 'local',
+  onTaskModeChange,
+  worktreeEligible = false,
+  worktreeChecking = false,
+  worktreeReason,
+  worktreeName = '',
+  onWorktreeNameChange,
 }) => {
   const { t } = useTranslation();
   const inputPolicy = useSettingsStore((s) => s.settings.taskRuntime.inputWhileRunning);
@@ -167,6 +184,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const [atIndex, setAtIndex] = useState(0);
   const [atFiles, setAtFiles] = useState<WorkspaceFileEntry[]>([]);
   const [caret, setCaret] = useState(0);
+  const [creatingTask, setCreatingTask] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -478,10 +496,25 @@ export const Composer: React.FC<ComposerProps> = ({
     const trimmed = composeSlashPrompt(chips, text);
     const combined = [...pendingAttachments];
     if (!trimmed && combined.length === 0) return;
+    const clear = () => {
+      setText('');
+      setChips([]);
+      clearPendingAttachments();
+    };
+    if (mode === 'new-task') {
+      if (creatingTask) return;
+      // S22a-A: creating a worktree can fail (git); the draft and attachments stay until the task really exists.
+      setCreatingTask(true);
+      void Promise.resolve(onSend(trimmed, combined))
+        .then(clear)
+        .catch((err) => {
+          pushToast(cleanBridgeError(err), 'error');
+        })
+        .finally(() => setCreatingTask(false));
+      return;
+    }
     onSend(trimmed, combined);
-    setText('');
-    setChips([]);
-    clearPendingAttachments();
+    clear();
   };
 
   const addFiles = (files: FileList | File[], byPath = false) => {
@@ -497,6 +530,39 @@ export const Composer: React.FC<ComposerProps> = ({
 
   return (
     <div style={{ width: '100%', maxWidth: 'var(--content-max-width)', margin: '0 auto', position: 'relative' }} ref={controlsRef}>
+      {mode === 'new-task' && taskMode === 'worktree' && (
+        <div
+          data-testid="composer-worktree-note"
+          style={{
+            marginBottom: 8,
+            padding: '7px 10px',
+            borderRadius: 10,
+            border: '1px solid var(--accent-border, var(--border-subtle))',
+            background: 'var(--accent-dim)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <GitFork size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <span style={{ flex: '1 1 240px', minWidth: 0 }}>{t('s22a.worktrees.note')}</span>
+          {onWorktreeNameChange && (
+            <input
+              className="qv-input"
+              data-testid="composer-worktree-name"
+              aria-label={t('s22a.worktrees.nameLabel')}
+              placeholder={t('s22a.worktrees.namePlaceholder')}
+              value={worktreeName}
+              maxLength={40}
+              onChange={(e) => onWorktreeNameChange(e.target.value)}
+              style={{ height: 26, fontSize: 12, width: 240, maxWidth: '100%' }}
+            />
+          )}
+        </div>
+      )}
       <div
         data-testid="composer-drop-zone"
         data-drag-over={isDragOver ? 'true' : 'false'}
@@ -1092,22 +1158,102 @@ export const Composer: React.FC<ComposerProps> = ({
         }}
       >
         {mode === 'new-task' ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (workspaces.length === 0) {
-                setOpenModal('newWorkspace');
-              } else {
-                const idx = workspaces.findIndex((w) => w.id === activeWorkspaceId);
-                const next = workspaces[(idx + 1) % (workspaces.length + 1)];
-                setActiveWorkspaceId(next ? next.id : null);
-              }
-            }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: 12 }}
-          >
-            <Folder size={13} />
-            <span>{activeWorkspace ? activeWorkspace.name : t('composer.noWorkspaceSelected')}</span>
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (workspaces.length === 0) {
+                  setOpenModal('newWorkspace');
+                } else {
+                  const idx = workspaces.findIndex((w) => w.id === activeWorkspaceId);
+                  const next = workspaces[(idx + 1) % (workspaces.length + 1)];
+                  setActiveWorkspaceId(next ? next.id : null);
+                }
+              }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: 12 }}
+            >
+              <Folder size={13} />
+              <span>{activeWorkspace ? activeWorkspace.name : t('composer.noWorkspaceSelected')}</span>
+            </button>
+            {onTaskModeChange && (
+              <span
+                data-testid="composer-task-mode"
+                role="group"
+                aria-label={t('s22a.worktrees.modeLabel')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: 2,
+                  borderRadius: 8,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-raised)',
+                  gap: 2,
+                }}
+              >
+                <button
+                  type="button"
+                  data-testid="composer-task-mode-local"
+                  aria-pressed={taskMode !== 'worktree'}
+                  data-active={taskMode !== 'worktree' ? 'true' : 'false'}
+                  title={t('s22a.worktrees.modeLocalHint')}
+                  onClick={() => onTaskModeChange('local')}
+                  style={{
+                    height: 22,
+                    padding: '0 8px',
+                    borderRadius: 6,
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    color: taskMode !== 'worktree' ? 'var(--text-primary)' : 'var(--text-muted)',
+                    background: taskMode !== 'worktree' ? 'var(--bg-active)' : 'transparent',
+                  }}
+                >
+                  {t('s22a.worktrees.modeLocal')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="composer-task-mode-worktree"
+                  aria-pressed={taskMode === 'worktree'}
+                  data-active={taskMode === 'worktree' ? 'true' : 'false'}
+                  disabled={!worktreeEligible || worktreeChecking}
+                  title={
+                    worktreeEligible
+                      ? t('s22a.worktrees.modeWorktreeHint')
+                      : worktreeChecking
+                        ? t('s22a.worktrees.checking')
+                        : worktreeReason || t('s22a.worktrees.worktreeHint')
+                  }
+                  onClick={() => {
+                    if (worktreeEligible) onTaskModeChange('worktree');
+                  }}
+                  style={{
+                    height: 22,
+                    padding: '0 8px',
+                    borderRadius: 6,
+                    fontSize: 11.5,
+                    fontWeight: 500,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    color: taskMode === 'worktree' ? 'var(--accent)' : worktreeEligible ? 'var(--text-secondary)' : 'var(--text-faint)',
+                    background: taskMode === 'worktree' ? 'var(--accent-dim)' : 'transparent',
+                    opacity: worktreeEligible ? 1 : 0.6,
+                    cursor: worktreeEligible ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  <GitFork size={12} />
+                  <span>{t('s22a.worktrees.modeWorktree')}</span>
+                </button>
+              </span>
+            )}
+            {onTaskModeChange && !worktreeChecking && !worktreeEligible && (
+              <span
+                data-testid="composer-worktree-reason"
+                style={{ fontSize: 11.5, color: 'var(--text-faint)', minWidth: 0 }}
+              >
+                {worktreeReason || t('s22a.worktrees.worktreeHint')}
+              </span>
+            )}
+          </div>
         ) : (
           <div className="composer-footer-left">
             <span className="composer-local-label">

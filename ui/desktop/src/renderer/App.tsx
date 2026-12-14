@@ -102,6 +102,28 @@ export const App: React.FC = () => {
     } | null = null;
     (window as unknown as { __skeinTest?: unknown }).__skeinTest = {
       seedMessages: (taskId: string, messages: TranscriptMessage[]) => useSessionStore.getState().seedMessagesForTest(taskId, messages),
+      addWorkspace: (ws: { name: string; path: string; icon: string; color: string; indexed: boolean }) =>
+        useSessionStore.getState().addWorkspace(ws),
+      setActiveWorkspaceId: (id: string | null) => useSessionStore.getState().setActiveWorkspaceId(id),
+      setActiveTaskId: (id: string | null) => {
+        useSessionStore.getState().setActiveTaskId(id);
+        if (id) useAppStore.getState().navigate('chat', { taskId: id });
+      },
+      getTasks: () =>
+        useSessionStore.getState().tasks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          cwd: t.cwd,
+          archived: t.archived,
+          isSideTask: Boolean(t.isSideTask),
+          parentSessionId: t.parentSessionId ?? null,
+          worktreeId: t.worktreeId ?? null,
+          worktreeBranch: t.worktreeBranch ?? null,
+          worktreeRepoPath: t.worktreeRepoPath ?? null,
+          status: t.status,
+          messages: t.messages.length,
+        })),
+      getActiveTaskId: () => useSessionStore.getState().activeTaskId,
       openModal: (id: ModalId) => useAppStore.getState().setOpenModal(id),
       taskStatus: (taskId: string) => useSessionStore.getState().tasks.find((t) => t.id === taskId)?.status ?? null,
       taskDebug: (taskId: string) => {

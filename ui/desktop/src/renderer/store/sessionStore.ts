@@ -79,6 +79,11 @@ export interface TaskItem {
   agentLabel?: string;
   /** S24-K: the task's own permission preset. */
   permissionMode?: PermissionMode;
+  /** S22a-A: managed git worktree the task runs in (cwd is the worktree folder). */
+  worktreeId?: string;
+  worktreeName?: string;
+  worktreeBranch?: string;
+  worktreeRepoPath?: string;
   systemPrompt?: string;
   allowedTools?: string[];
   modelId: string;
@@ -169,6 +174,8 @@ interface SessionState {
       clearedFrom?: string;
       /** S18-I: chip text; its name (after "Agent: "/"Team: ") prefixes the title. */
       agentLabel?: string;
+      /** S22a-A: create the task inside a new managed git worktree of the selected workspace. */
+      worktree?: { name?: string };
     },
   ) => Promise<TaskItem>;
   sendMessageToTask: (
@@ -197,6 +204,8 @@ interface SessionState {
   togglePinTask: (taskId: string) => void;
   toggleUnreadTask: (taskId: string, unread?: boolean) => void;
   archiveTask: (taskId: string) => void;
+  /** S22a-A: the bridge archived this task itself (deleting its worktree); only the local list changes. */
+  markTaskArchived: (taskId: string) => void;
   unarchiveTask: (taskId: string) => void;
   deleteTask: (taskId: string) => void;
   /** S24-J: remove from the list only (the delete itself waits for the Undo window). */
@@ -246,6 +255,10 @@ function summaryToTaskItem(s: SessionSummary): TaskItem {
     permissionMode: s.permissionMode,
     readOnlyRoots: s.readOnlyRoots,
     agentLabel: s.agentLabel,
+    worktreeId: s.worktreeId,
+    worktreeName: s.worktreeName,
+    worktreeBranch: s.worktreeBranch,
+    worktreeRepoPath: s.worktreeRepoPath,
     systemPrompt: s.systemPrompt,
     allowedTools: s.allowedTools,
     modelId: s.modelId,
@@ -903,6 +916,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         allowedTools: opts?.allowedTools,
         ...(opts?.clearedFrom ? { clearedFrom: opts.clearedFrom } : {}),
         ...(opts?.agentLabel ? { agentLabel: opts.agentLabel } : {}),
+        ...(opts?.worktree ? { worktree: { enabled: true, name: opts.worktree.name } } : {}),
       });
       task = { ...summaryToTaskItem(summary), loaded: true };
     } else {
@@ -1408,6 +1422,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (typeof window !== 'undefined' && window.qoder?.sessions) {
       void window.qoder.sessions.archive(taskId, true);
     }
+  },
+
+  markTaskArchived: (taskId) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, archived: true } : t)),
+      activeTaskId: s.activeTaskId === taskId ? null : s.activeTaskId,
+    }));
   },
 
   unarchiveTask: (taskId) => {

@@ -60,6 +60,7 @@
     "test:s18-e2e": "node ../../scripts/e2e-s18.mjs",
     "test:s20-e2e": "node ../../scripts/e2e-s20.mjs",
     "test:s21-e2e": "node ../../scripts/e2e-s21.mjs",
+    "test:s22-e2e": "node ../../scripts/e2e-s22.mjs",
     "test:s23-e2e": "node ../../scripts/e2e-s23.mjs",
     "build:browser-companion": "node ../../scripts/build-browser-companion.mjs",
     "test:s24-e2e": "node ../../scripts/e2e-s24.mjs",

@@ -13,6 +13,8 @@ import { Composer } from '../components/Composer';
 import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
 import { HomeAgentSelector } from '../components/HomeAgentSelector';
 import { selectionLabel, selectionSystemPrompt } from '../../shared/agents';
+import type { WorktreeEligibility } from '../../shared/worktrees';
+import { cleanBridgeError, worktreeErrorMessage } from '../utils/worktreeMessages';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -27,6 +29,43 @@ export const NewTaskView: React.FC = () => {
   const tasks = useSessionStore((s) => s.tasks);
   const dailyCounts = useSessionStore((s) => s.dailyCounts);
   const createTask = useSessionStore((s) => s.createTask);
+  const workspaces = useSessionStore((s) => s.workspaces);
+  const activeWorkspaceId = useSessionStore((s) => s.activeWorkspaceId);
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+  const workspacePath = activeWorkspace?.path ?? '';
+
+  const [taskMode, setTaskMode] = useState<'local' | 'worktree'>('local');
+  const [worktreeName, setWorktreeName] = useState('');
+  const [eligibility, setEligibility] = useState<WorktreeEligibility | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setEligibility(null);
+    if (!window.qoder?.worktrees) {
+      setEligibility({ eligible: false, reason: 'notFound' });
+      setTaskMode((prev) => (prev === 'worktree' ? 'local' : prev));
+      return;
+    }
+    void window.qoder.worktrees
+      .check(workspacePath)
+      .then((res) => {
+        if (!alive) return;
+        setEligibility(res);
+        if (!res.eligible) setTaskMode((prev) => (prev === 'worktree' ? 'local' : prev));
+      })
+      .catch(() => {
+        if (!alive) return;
+        setEligibility({ eligible: false, reason: 'notGit' });
+        setTaskMode((prev) => (prev === 'worktree' ? 'local' : prev));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [workspacePath]);
+
+  const worktreeReason = eligibility?.reason
+    ? t(`s22a.worktrees.reason${eligibility.reason.charAt(0).toUpperCase()}${eligibility.reason.slice(1)}`)
+    : undefined;
 
   const [dropActive, setDropActive] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -335,16 +374,29 @@ export const NewTaskView: React.FC = () => {
         <BackgroundTasksPill />
         <Composer
         mode="new-task"
+        taskMode={taskMode}
+        onTaskModeChange={setTaskMode}
+        worktreeEligible={eligibility?.eligible === true}
+        worktreeChecking={eligibility === null}
+        worktreeReason={worktreeReason}
+        worktreeName={worktreeName}
+        onWorktreeNameChange={setWorktreeName}
         onSend={async (prompt, attachments) => {
           const selection = useAppStore.getState().homeSelection;
-          const created = await createTask(
-            prompt,
-            selection
-              ? { attachments, systemPrompt: selectionSystemPrompt(selection), agentLabel: selectionLabel(selection) }
-              : { attachments },
-          );
-          if (selection) useAppStore.getState().setHomeSelection(null);
-          navigate('chat', { taskId: created.id });
+          try {
+            const created = await createTask(prompt, {
+              ...(selection
+                ? { systemPrompt: selectionSystemPrompt(selection), agentLabel: selectionLabel(selection) }
+                : {}),
+              attachments,
+              ...(taskMode === 'worktree' ? { worktree: { name: worktreeName.trim() || undefined } } : {}),
+            });
+            if (selection) useAppStore.getState().setHomeSelection(null);
+            navigate('chat', { taskId: created.id });
+          } catch (err) {
+            // S22a-A: creation failed (e.g. git worktree add) — the draft stays in the composer.
+            throw new Error(taskMode === 'worktree' ? worktreeErrorMessage(t, err) : cleanBridgeError(err), { cause: err });
+          }
         }}
       />
       </div>

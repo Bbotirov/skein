@@ -19,6 +19,7 @@ import {
   LayoutGrid,
   Bot,
   GitBranch,
+  GitFork,
   Database,
   Globe,
   ShieldCheck,
@@ -79,6 +80,7 @@ const GROUPS: SettingsGroup[] = [
     groupKey: 'coding',
     items: [
       { id: 'git', Icon: GitBranch },
+      { id: 'worktrees', Icon: GitFork },
       { id: 'workspaceIndex', Icon: Database },
       { id: 'codeSecurity', Icon: ShieldCheck },
     ],

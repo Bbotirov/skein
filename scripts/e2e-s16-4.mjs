@@ -1422,7 +1422,7 @@ async function scenarioSettingsTruth(ctx) {
   await page.locator('[data-testid="command-palette-input"]').fill('settings');
   await page.locator('[data-testid="command-palette-item"][data-id="cmd:settings"]').click();
   await page.locator('[data-testid="settings-nav-git"]').waitFor({ state: 'visible', timeout: 5000 });
-  assert.equal(await page.locator('[data-testid="settings-nav-worktrees"]').count(), 0, 'Worktrees page is hidden');
+  assert.equal(await page.locator('[data-testid="settings-nav-worktrees"]').count(), 1, 'Worktrees page is in settings navigation (S22a)');
   await page.locator('[data-testid="settings-nav-git"]').click();
   await page.locator('[data-testid="settings-git-branch-prefix"]').fill('s164/');
   await page.locator('[data-testid="settings-git-commit-instructions"]').fill('Start every commit subject with S16_4_COMMIT_RULE');
