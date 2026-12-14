@@ -103,8 +103,9 @@ export const PetSurface: React.FC = () => {
     activeDetail: 'Ready',
     tasks: [],
     bubbleOpen: true,
+    bubbleSide: 'left',
   });
-  const [pointer, setPointer] = useState<PetPointerSample>({ direction: null, dx: 0, dy: 0, withinRadius: false });
+  const [pointer, setPointer] = useState<PetPointerSample>({ direction: null, dx: 0, dy: 0, withinRadius: false, onPet: false });
   const [waving, setWaving] = useState(true);
   const [jumping, setJumping] = useState(false);
   const [blinking, setBlinking] = useState(false);
@@ -120,6 +121,7 @@ export const PetSurface: React.FC = () => {
 
   const dragOriginRef = useRef<{ startX: number; startY: number; lastX: number; dragging: boolean } | null>(null);
   const suppressClickRef = useRef(false);
+  const wasOnPetRef = useRef(false);
   const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const lastLayoutRef = useRef<string>('');
@@ -143,7 +145,7 @@ export const PetSurface: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (petState.phase !== 'idle' || waving || pointer.direction !== null || dragDir) {
+    if (petState.phase !== 'idle' || waving || pointer.withinRadius || dragDir) {
       setBlinking(false);
       return;
     }
@@ -156,8 +158,29 @@ export const PetSurface: React.FC = () => {
       clearInterval(interval);
       if (blinkReset) clearTimeout(blinkReset);
     };
-  }, [petState.phase, waving, pointer.direction, dragDir]);
+  }, [petState.phase, waving, pointer.withinRadius, dragDir]);
 
+  const triggerJump = useMemo(
+    () => () => {
+      setJumping(true);
+      if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
+      jumpTimerRef.current = setTimeout(() => setJumping(false), JUMP_DURATION_MS);
+    },
+    [],
+  );
+
+  // Trigger a single jump right when the cursor enters Qoduck's sprite area.
+  useEffect(() => {
+    const onPetNow = Boolean(pointer.onPet);
+    if (onPetNow && !wasOnPetRef.current && !dragDir && !reducedMotion) {
+      wasOnPetRef.current = true;
+      triggerJump();
+    } else if (!onPetNow) {
+      wasOnPetRef.current = false;
+    }
+  }, [pointer.onPet, dragDir, reducedMotion, triggerJump]);
+
+  const bubbleSide = petState.bubbleSide === 'right' ? 'right' : 'left';
   const spriteSize = spriteSizeFor(petState.sizePercent);
   const columnWidth = Math.max(spriteSize + 24, 120);
   const columnHeight = spriteSize + 44;
@@ -170,12 +193,12 @@ export const PetSurface: React.FC = () => {
     if (!showBubble) setStackHovered(false);
   }, [showBubble]);
 
-  // The pet window is exactly as large as what it shows: the main process anchors its bottom-right corner.
+  // The pet window is exactly as large as what it shows: the main process anchors Qoduck's own column.
   useLayoutEffect(() => {
     const send = () => {
       const bubble = bubbleRef.current;
       const width = showBubble ? columnWidth + BUBBLE_GAP_PX + bubbleWidth : columnWidth;
-      const height = showBubble && bubble ? Math.max(columnHeight, Math.ceil(bubble.getBoundingClientRect().height) + 14) : columnHeight;
+      const height = showBubble && bubble ? Math.max(columnHeight, Math.ceil(bubble.getBoundingClientRect().height) + 42) : columnHeight;
       const key = `${width}x${height}`;
       if (key === lastLayoutRef.current) return;
       lastLayoutRef.current = key;
@@ -189,21 +212,43 @@ export const PetSurface: React.FC = () => {
     return () => ro.disconnect();
   }, [showBubble, columnWidth, columnHeight, bubbleWidth, expanded, cards]);
 
-  const { visualKey, imgSrc } = useMemo((): { visualKey: string; imgSrc: string } => {
-    const pick = (k: PetVisualKey) => ({ visualKey: k, imgSrc: reducedMotion ? sprites[k].stillSrc : sprites[k].animatedSrc });
+  const { visualKey, imgSrc, lookOffset } = useMemo((): {
+    visualKey: string;
+    imgSrc: string;
+    lookOffset: { x: number; y: number };
+  } => {
+    const zero = { x: 0, y: 0 };
+    const pick = (k: PetVisualKey) => ({
+      visualKey: k,
+      imgSrc: reducedMotion ? sprites[k].stillSrc : sprites[k].animatedSrc,
+      lookOffset: zero,
+    });
     if (dragDir === 'left') return pick('runningLeft');
     if (dragDir === 'right') return pick('runningRight');
     if (jumping) return pick('jumping');
+    if (!reducedMotion && pointer.withinRadius && !pointer.onPet) {
+      const look = lookVisualFor(pointer.direction);
+      if (look) {
+        const dist = Math.hypot(pointer.dx, pointer.dy) || 1;
+        const shift = Math.min(4, Math.max(1, dist * 0.035));
+        return {
+          visualKey: `${look}-${pointer.direction}`,
+          imgSrc: sprites[look].animatedSrc,
+          lookOffset: {
+            x: Math.round((pointer.dx / dist) * shift * 10) / 10,
+            y: Math.round((pointer.dy / dist) * shift * 10) / 10,
+          },
+        };
+      }
+    }
     if (petState.phase !== 'idle') return pick(petState.phase);
     if (waving) return pick('waving');
-    const look = reducedMotion ? null : lookVisualFor(pointer.direction);
-    if (look) return { visualKey: `${look}-${pointer.direction}`, imgSrc: sprites[look].animatedSrc };
     if (blinking) return pick('idleEye');
     // S24: the pet is its own always-on-top window from the first launch, so a looping idle sprite would keep
     // the compositor busy all day (idle CPU 3–9 % of a core in smoke-installed). Idle is a still frame; the
     // blink above and the active phases still animate.
-    return { visualKey: 'idle', imgSrc: sprites.idle.stillSrc };
-  }, [dragDir, jumping, petState.phase, waving, pointer.direction, blinking, reducedMotion]);
+    return { visualKey: 'idle', imgSrc: sprites.idle.stillSrc, lookOffset: zero };
+  }, [dragDir, jumping, petState.phase, waving, pointer.withinRadius, pointer.onPet, pointer.direction, pointer.dx, pointer.dy, blinking, reducedMotion]);
 
   const displayedSrc = imageFailed ? sprites.idle.stillSrc : imgSrc;
 
@@ -240,12 +285,6 @@ export const PetSurface: React.FC = () => {
     if (!origin?.dragging) suppressClickRef.current = false;
   };
 
-  const triggerJump = () => {
-    setJumping(true);
-    if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
-    jumpTimerRef.current = setTimeout(() => setJumping(false), JUMP_DURATION_MS);
-  };
-
   const slivers = expanded ? 0 : Math.min(MAX_SLIVERS, cards.length - 1);
   const hiddenCount = expanded ? 0 : cards.length - 1;
 
@@ -253,6 +292,7 @@ export const PetSurface: React.FC = () => {
     <div
       data-testid="pet-surface"
       data-phase={petState.phase}
+      data-bubble-side={bubbleSide}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       style={{
@@ -260,9 +300,9 @@ export const PetSurface: React.FC = () => {
         height: '100%',
         background: 'transparent',
         display: 'flex',
-        flexDirection: 'row',
+        flexDirection: bubbleSide === 'right' ? 'row-reverse' : 'row',
         alignItems: 'flex-end',
-        justifyContent: 'flex-end',
+        justifyContent: bubbleSide === 'right' ? 'flex-start' : 'flex-end',
         gap: showBubble ? BUBBLE_GAP_PX : 0,
         userSelect: 'none',
         overflow: 'hidden',
@@ -352,7 +392,14 @@ export const PetSurface: React.FC = () => {
             draggable={false}
             onError={() => setImageFailed(true)}
             onLoad={() => setImageFailed(false)}
-            style={{ width: spriteSize, height: spriteSize, objectFit: 'contain', pointerEvents: 'none' }}
+            style={{
+              width: spriteSize,
+              height: spriteSize,
+              objectFit: 'contain',
+              pointerEvents: 'none',
+              transform: `translate(${lookOffset.x}px, ${lookOffset.y}px)`,
+              transition: reducedMotion ? 'none' : 'transform 140ms ease-out',
+            }}
           />
         </div>
 
@@ -363,8 +410,8 @@ export const PetSurface: React.FC = () => {
             data-testid="pet-toggle-activity"
             data-phase={petState.phase}
             data-open={petState.bubbleOpen ? 'true' : 'false'}
-            title={t('s24.pet.toggleActivity')}
-            aria-label={t('s24.pet.toggleActivity')}
+            title={petState.bubbleOpen ? t('s24.pet.hideTasks') : t('s24.pet.showTasks')}
+            aria-label={petState.bubbleOpen ? t('s24.pet.hideTasks') : t('s24.pet.showTasks')}
             aria-pressed={petState.bubbleOpen}
             onClick={() => void window.qoder.pet.action({ action: 'toggleActivity' })}
           >

@@ -683,6 +683,15 @@ async function main() {
     assert.ok(disabledList.find((m) => m.name === 'computercontroller')?.enabled === false);
 
     // New task in fullAccess so computer-use MCP tool starts executing immediately
+    await mainPage.evaluate(() =>
+      window.qoder.settings.update({ desktopPet: { enabled: true, showTasks: true } }),
+    );
+    const petPage = await poll(
+      async () => electronApp.windows().find((w) => w.url().includes('surface=pet')) ?? null,
+      { timeoutMs: 15000, label: 'pet BrowserWindow' },
+    );
+    await petPage.waitForLoadState('domcontentloaded');
+
     await mainPage.locator('aside button', { hasText: 'New Task' }).click();
     await mainPage.locator('[data-testid="composer-model-btn"]').click();
     await mainPage
@@ -707,17 +716,19 @@ async function main() {
       async () => electronApp.windows().find((w) => w.url().includes('surface=computer-use-banner')) ?? null,
       { timeoutMs: 10000, label: 'computer-use-banner BrowserWindow' },
     );
-    const companionPage = await poll(
-      async () => electronApp.windows().find((w) => w.url().includes('surface=companion')) ?? null,
-      { timeoutMs: 10000, label: 'companion BrowserWindow' },
+    assert.equal(
+      electronApp.windows().filter((w) => w.url().includes('surface=companion')).length,
+      0,
+      'Companion bottom bar window must be completely removed',
     );
 
     await bannerPage.locator('[data-testid="computer-use-banner"]').waitFor({ state: 'visible', timeout: 5000 });
     const bannerText = await bannerPage.locator('[data-testid="computer-use-banner"]').innerText();
     assert.match(bannerText, /Skein is using your computer · Esc to cancel/);
 
-    const companionText = await companionPage.locator('body').innerText();
-    assert.match(companionText, /Running · Tool call/);
+    await petPage.locator('[data-testid="pet-card"]').first().waitFor({ state: 'visible', timeout: 8000 });
+    const petCardDetail = await petPage.locator('[data-testid="pet-card-detail"]').first().innerText();
+    assert.match(petCardDetail, /Running ·/);
 
     // Check top-center screen bounds of banner window
     const bannerBounds = await electronApp.evaluate(({ BrowserWindow }) => {
@@ -729,9 +740,11 @@ async function main() {
     assert.ok(bannerBounds && bannerBounds.alwaysOnTop && bannerBounds.visible, 'Banner window must be visible and alwaysOnTop');
 
     await sleep(250);
-    const { petShot, companionShot } = await mainPage.evaluate(() => window.qoder.pet.captureShots());
+    const { petShot } = await mainPage.evaluate(() => window.qoder.pet.captureShots());
     assert.ok(petShot && fs.existsSync(petShot), 'S16-05-computer-use-banner.png should exist');
-    assert.ok(companionShot && fs.existsSync(companionShot), 'S16-06-companion-activity.png should exist');
+    const companionShot = path.join(SHOTS_DIR, 'S16-06-companion-activity.png');
+    await petPage.screenshot({ path: companionShot, omitBackground: true });
+    assert.ok(fs.existsSync(companionShot), 'S16-06-companion-activity.png should exist');
 
     // Focus banner window & cancel with Escape!
     await bannerPage.bringToFront();

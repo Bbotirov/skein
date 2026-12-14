@@ -243,6 +243,8 @@ export interface OverlayBridgeHooks {
   closeAll(): void;
   handlePetAction?(payload: PetActionPayload): boolean;
   setOnPetHidden?(cb: () => void): void;
+  setPetBubbleOpen?(open: boolean): DesktopPetState;
+  setOnPetBubbleChanged?(cb: (open: boolean) => void): void;
   isPetWindowOpen?(): boolean;
   petWindowBounds?(): { x: number; y: number; width: number; height: number } | null;
 }
@@ -904,6 +906,7 @@ class QoderBridgeRuntime {
     if (initial && process.env.QODER_E2E === '1' && process.env.SKEIN_E2E_PET !== '1') return;
     hooks.setPetSize(dp.sizePercent);
     hooks.setPetActivityWidth?.(dp.activityWidth);
+    hooks.setPetBubbleOpen?.(dp.showTasks);
     hooks.setPetEnabled(dp.enabled);
   }
 
@@ -922,6 +925,10 @@ class QoderBridgeRuntime {
       this.overlayManager.setAppUrlResolver(appUrlResolver);
       this.overlayManager.setOnPetHidden(() => {
         const next = this.uiStore.updateSettings({ desktopPet: { enabled: false } });
+        this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      });
+      this.overlayManager.setOnPetBubbleChanged((showTasks) => {
+        const next = this.uiStore.updateSettings({ desktopPet: { showTasks } });
         this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
       });
       win.webContents.once('did-finish-load', () => this.syncPetFromSettings(true));

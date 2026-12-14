@@ -5,13 +5,12 @@ import './styles/tokens.css';
 import './styles/global.css';
 import App from './App';
 import { PetSurface } from './pet/PetSurface';
-import { CompanionActivitySurface } from './pet/CompanionActivitySurface';
 import { ComputerUseBannerSurface } from './components/ComputerUseBannerSurface';
 import { SubagentWindowSurface } from './components/SubagentWindowSurface';
 
 const surface = new URLSearchParams(window.location.search).get('surface');
 
-if (surface === 'pet' || surface === 'companion' || surface === 'computer-use-banner') {
+if (surface === 'pet' || surface === 'computer-use-banner') {
   document.documentElement.setAttribute('data-surface', surface);
   document.documentElement.style.background = 'transparent';
   document.body.style.background = 'transparent';
@@ -27,8 +26,6 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     {surface === 'pet' ? (
       <PetSurface />
-    ) : surface === 'companion' ? (
-      <CompanionActivitySurface />
     ) : surface === 'computer-use-banner' ? (
       <ComputerUseBannerSurface />
     ) : surface === 'subagent' ? (

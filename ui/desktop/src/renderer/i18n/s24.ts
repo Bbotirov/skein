@@ -92,7 +92,12 @@ export const s24En = {
     noChanges: 'No changes since the last checkpoint',
     noGit: 'Checkpoints need Git; it was not found on this computer, so none are taken.',
   },
-  pet: { toggleActivity: 'Show or hide task activity', close: 'Close pet' },
+  pet: {
+    toggleActivity: 'Show or hide task activity',
+    hideTasks: 'Hide tasks',
+    showTasks: 'Show tasks',
+    close: 'Close pet',
+  },
   permissions: {
     defaultsTitle: 'Defaults',
     defaultPreset: 'Permission preset for new tasks',
@@ -276,7 +281,12 @@ export const s24Ru = {
     noChanges: 'С последнего чекпоинта ничего не изменилось',
     noGit: 'Для чекпоинтов нужен Git; на этом компьютере он не найден, поэтому чекпоинты не создаются.',
   },
-  pet: { toggleActivity: 'Показать или скрыть активность задачи', close: 'Закрыть питомца' },
+  pet: {
+    toggleActivity: 'Показать или скрыть активность задачи',
+    hideTasks: 'Скрыть задания',
+    showTasks: 'Показать задания',
+    close: 'Закрыть питомца',
+  },
   permissions: {
     defaultsTitle: 'По умолчанию',
     defaultPreset: 'Режим разрешений для новых задач',

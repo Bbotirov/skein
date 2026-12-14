@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DONE_CARD_MS, PetActivityModel, REVIEW_MS, tailThinking, THINKING_LINES } from '../petActivity';
 import { petToolLabel } from '../registerBridge';
+import { computePetWindowPlacement, petPointerSample } from '../../shared/pet';
 import { SettingsSchema } from '../../shared/settings';
 
 function clock(start = 1_000_000) {
@@ -107,5 +108,61 @@ describe('S25 pet activity model', () => {
     m.clearFinished();
     expect(m.tasks().map((t) => t.sessionId)).toEqual(['active']);
     expect(m.phase()).toBe('running');
+  });
+
+  it('showTasks defaults to true and persists false in desktopPet settings', () => {
+    expect(SettingsSchema.parse({}).desktopPet.showTasks).toBe(true);
+    expect(SettingsSchema.parse({ desktopPet: { showTasks: false } }).desktopPet.showTasks).toBe(false);
+  });
+
+  it('anchors Qoduck bubble to the left and flips right near the left edge', () => {
+    const workArea = { x: 0, y: 0, width: 1440, height: 900 };
+    const compact = computePetWindowPlacement({
+      anchorRightX: 1416,
+      anchorBottomY: 876,
+      spriteColWidth: 152,
+      windowWidth: 152,
+      windowHeight: 172,
+      workArea,
+    });
+    expect(compact).toEqual({ x: 1264, y: 704, width: 152, height: 172, bubbleSide: 'left' });
+
+    const expandedLeft = computePetWindowPlacement({
+      anchorRightX: 1416,
+      anchorBottomY: 876,
+      spriteColWidth: 152,
+      windowWidth: 540,
+      windowHeight: 320,
+      workArea,
+    });
+    expect(expandedLeft.bubbleSide).toBe('left');
+    expect(expandedLeft.x + expandedLeft.width).toBe(1416);
+    expect(expandedLeft.y + expandedLeft.height).toBe(876);
+
+    // Drag Qoduck near the left screen edge: bubble flips to the right while keeping Qoduck's sprite pinned.
+    const nearLeftEdge = computePetWindowPlacement({
+      anchorRightX: 200,
+      anchorBottomY: 600,
+      spriteColWidth: 152,
+      windowWidth: 540,
+      windowHeight: 260,
+      workArea,
+    });
+    expect(nearLeftEdge.bubbleSide).toBe('right');
+    expect(nearLeftEdge.x).toBe(200 - 152);
+    expect(nearLeftEdge.y + nearLeftEdge.height).toBe(600);
+  });
+
+  it('pointer reaction radius matches sprite diameter, triggers onPet hit, and ignores far cursor', () => {
+    // 100% size (128px): radius = 128px
+    expect(petPointerSample(129, 0, 128)).toMatchObject({ withinRadius: false, onPet: false, direction: null });
+    expect(petPointerSample(80, 0, 128)).toMatchObject({ withinRadius: true, onPet: false, direction: 4 });
+    expect(petPointerSample(-80, 0, 128)).toMatchObject({ withinRadius: true, onPet: false, direction: 12 });
+    expect(petPointerSample(0, -80, 128)).toMatchObject({ withinRadius: true, onPet: false, direction: 0 });
+    expect(petPointerSample(0, 80, 128)).toMatchObject({ withinRadius: true, onPet: false, direction: 8 });
+    // Directly on Qoduck triggers hover jump
+    expect(petPointerSample(10, -10, 128)).toMatchObject({ withinRadius: true, onPet: true, direction: null });
+    // Scales with sizePercent (150% -> 192px)
+    expect(petPointerSample(160, 0, 192)).toMatchObject({ withinRadius: true, onPet: false, direction: 4 });
   });
 });

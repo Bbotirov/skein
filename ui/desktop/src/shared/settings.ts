@@ -469,6 +469,7 @@ export const SettingsSchema = z
         sizePercent: z.number().int().min(50).max(150).catch(100).default(100),
         activityWidth: z.number().int().min(280).max(480).catch(380).default(380),
         dynamicIsland: z.boolean().default(false),
+        showTasks: z.boolean().default(true),
       })
       .passthrough()
       .default({
@@ -477,6 +478,7 @@ export const SettingsSchema = z
         sizePercent: 100,
         activityWidth: 380,
         dynamicIsland: false,
+        showTasks: true,
       }),
     voice: z
       .object({

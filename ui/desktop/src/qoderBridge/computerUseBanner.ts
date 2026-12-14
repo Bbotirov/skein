@@ -3,7 +3,7 @@ import path from 'node:path';
 import { BrowserWindow, Menu, globalShortcut, screen } from 'electron';
 import { IPC_CHANNELS } from '../shared/ipc';
 import { COMPUTER_CONTROL_HIDE_DELAY_MS, type ComputerUseBannerState } from '../shared/computerUse';
-import type { DesktopPetState, PetActionPayload, PetPhase, PetPointerSample } from '../shared/pet';
+import { computePetWindowPlacement, petPointerSample, type DesktopPetState, type PetActionPayload, type PetPhase } from '../shared/pet';
 import type { OverlayBridgeHooks } from './registerBridge';
 import { PetActivityModel } from './petActivity';
 import {
@@ -56,40 +56,28 @@ export function createScreenFramesManager(): ScreenFramesManager {
 }
 
 const POINTER_SAMPLE_MS = 120;
-const POINTER_RADIUS_PX = 420;
 /** Reasoning deltas reach the pet at most this often. */
 const PET_THINKING_THROTTLE_MS = 150;
 /** Largest pet window the renderer may ask for (bubble + sprite). */
 const PET_MAX_LAYOUT = { width: 720, height: 640 };
 
-/**
- * S25: where the pet should look: 16 sectors clockwise from up (0) through right (4), down (8)
- * and left (12); a cursor on the pet or far away gives no direction (idle sprite).
- */
-export function petPointerSample(dx: number, dy: number): PetPointerSample {
-  const dist = Math.hypot(dx, dy);
-  const withinRadius = dist <= POINTER_RADIUS_PX;
-  if (!withinRadius || dist < 24) return { direction: null, dx: Math.round(dx), dy: Math.round(dy), withinRadius };
-  const angle = Math.atan2(dx, -dy);
-  const direction = ((Math.round(angle / (Math.PI / 8)) % 16) + 16) % 16;
-  return { direction, dx: Math.round(dx), dy: Math.round(dy), withinRadius };
-}
+export { petPointerSample };
 
 const BANNER_WIDTH = 500;
 const BANNER_HEIGHT = 60;
-const COMPANION_WIDTH = 392;
-const COMPANION_HEIGHT = 82;
 
 export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   private bannerWin: BrowserWindow | null = null;
-  private companionWin: BrowserWindow | null = null;
   /** S24-M: the floating desktop pet (surface=pet). */
   private petWin: BrowserWindow | null = null;
-  private petDrag: { cursorX: number; cursorY: number; winX: number; winY: number; width: number; height: number } | null = null;
+  /** Qoduck's own bottom-right screen anchor (the sprite column stays pinned across bubble expand/collapse). */
+  private petAnchor: { rightX: number; bottomY: number } | null = null;
+  private petDrag: { cursorX: number; cursorY: number; anchorRightX: number; anchorBottomY: number } | null = null;
   /** S25: cursor sampling for the look poses; runs only while the pet window is open. */
   private pointerTimer: NodeJS.Timeout | null = null;
-  private lastPointerDirection: number | null | undefined;
+  private lastPointerKey: string | undefined;
   private onPetHidden: (() => void) | null = null;
+  private onPetBubbleChanged: ((open: boolean) => void) | null = null;
   /** S25: activity cards and the phase they give the pet. */
   private activity = new PetActivityModel();
   private activityTimer: NodeJS.Timeout | null = null;
@@ -127,6 +115,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     activeDetail: 'Ready',
     tasks: [],
     bubbleOpen: true,
+    bubbleSide: 'left',
   };
 
   constructor(opts: {
@@ -145,16 +134,16 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
 
   /** Hidden overlay windows are destroyed after this long, so an idle app keeps one renderer. */
   private static readonly RELEASE_AFTER_MS = 60_000;
-  private releaseTimers = new Map<'banner' | 'companion', ReturnType<typeof setTimeout>>();
+  private releaseTimers = new Map<'banner', ReturnType<typeof setTimeout>>();
 
-  private cancelRelease(which: 'banner' | 'companion'): void {
+  private cancelRelease(which: 'banner'): void {
     const t = this.releaseTimers.get(which);
     if (t) clearTimeout(t);
     this.releaseTimers.delete(which);
   }
 
-  private hideAndRelease(which: 'banner' | 'companion'): void {
-    const win = which === 'banner' ? this.bannerWin : this.companionWin;
+  private hideAndRelease(which: 'banner'): void {
+    const win = this.bannerWin;
     if (!win || win.isDestroyed()) return;
     if (win.isVisible()) win.hide();
     this.cancelRelease(which);
@@ -167,9 +156,9 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     );
   }
 
-  private showOverlay(which: 'banner' | 'companion'): void {
+  private showOverlay(which: 'banner'): void {
     this.cancelRelease(which);
-    const win = which === 'banner' ? this.ensureBannerWindow() : this.ensureCompanionWindow();
+    const win = this.ensureBannerWindow();
     if (!win || win.isDestroyed()) return;
     win.setAlwaysOnTop(true, 'screen-saver');
     if (!win.isVisible()) win.showInactive();
@@ -184,7 +173,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     await new Promise((r) => setTimeout(r, 300));
   }
 
-  private buildSurfaceUrl(surface: 'computer-use-banner' | 'companion' | 'pet'): string {
+  private buildSurfaceUrl(surface: 'computer-use-banner' | 'pet'): string {
     const base = this.appUrlResolver?.();
     if (!base) {
       throw new Error('App URL resolver not set for overlay surface');
@@ -195,7 +184,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   private createOverlayWindow(opts: {
-    surface: 'computer-use-banner' | 'companion' | 'pet';
+    surface: 'computer-use-banner' | 'pet';
     x: number;
     y: number;
     width: number;
@@ -253,28 +242,6 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     return this.bannerWin;
   }
 
-  private ensureCompanionWindow(): BrowserWindow | null {
-    if (this.companionWin && !this.companionWin.isDestroyed()) {
-      return this.companionWin;
-    }
-    if (!this.appUrlResolver) return null;
-    const area = screen.getPrimaryDisplay().workArea;
-    const x = area.x + area.width - COMPANION_WIDTH - 20;
-    const y = area.y + area.height - COMPANION_HEIGHT - 20;
-    this.companionWin = this.createOverlayWindow({
-      surface: 'companion',
-      x,
-      y,
-      width: COMPANION_WIDTH,
-      height: COMPANION_HEIGHT,
-      focusable: false,
-    });
-    this.companionWin.once('closed', () => {
-      this.companionWin = null;
-    });
-    return this.companionWin;
-  }
-
   private broadcastBannerState(): void {
     const targets = [this.bannerWin, this.getMainWin()];
     for (const win of targets) {
@@ -284,10 +251,15 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     }
   }
 
+  private petSpriteColWidth(): number {
+    const sprite = Math.max(2, Math.round((128 * this.petState.sizePercent) / 100 / 2) * 2);
+    return Math.max(sprite + 24, 120);
+  }
+
   /** Window size for the sprite plus the hover toolbar; follows Settings → Desktop pet → size. */
   private petBounds(): { width: number; height: number } {
     const sprite = Math.max(2, Math.round((128 * this.petState.sizePercent) / 100 / 2) * 2);
-    const base = { width: Math.max(sprite + 24, 120), height: sprite + 44 };
+    const base = { width: this.petSpriteColWidth(), height: sprite + 44 };
     if (!this.petLayout) return base;
     return {
       width: Math.min(PET_MAX_LAYOUT.width, Math.max(base.width, this.petLayout.width)),
@@ -299,13 +271,27 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     if (this.petWin && !this.petWin.isDestroyed()) return this.petWin;
     if (!this.appUrlResolver) return null;
     const area = screen.getPrimaryDisplay().workArea;
+    if (!this.petAnchor) {
+      this.petAnchor = { rightX: area.x + area.width - 24, bottomY: area.y + area.height - 24 };
+    }
     const { width, height } = this.petBounds();
+    const placed = computePetWindowPlacement({
+      anchorRightX: this.petAnchor.rightX,
+      anchorBottomY: this.petAnchor.bottomY,
+      spriteColWidth: this.petSpriteColWidth(),
+      windowWidth: width,
+      windowHeight: height,
+      workArea: area,
+    });
+    if (this.petState.bubbleSide !== placed.bubbleSide) {
+      this.petState = { ...this.petState, bubbleSide: placed.bubbleSide };
+    }
     this.petWin = this.createOverlayWindow({
       surface: 'pet',
-      x: area.x + area.width - width - 24,
-      y: area.y + area.height - height - COMPANION_HEIGHT - 32,
-      width,
-      height,
+      x: placed.x,
+      y: placed.y,
+      width: placed.width,
+      height: placed.height,
       focusable: false,
     });
     this.petWin.setTitle('Skein pet');
@@ -319,7 +305,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   private syncPointerSampling(): void {
     const want = Boolean(this.petWin && !this.petWin.isDestroyed() && this.petState.enabled);
     if (want && !this.pointerTimer) {
-      this.lastPointerDirection = undefined;
+      this.lastPointerKey = undefined;
       this.pointerTimer = setInterval(() => this.samplePointer(), POINTER_SAMPLE_MS);
       this.pointerTimer.unref?.();
     } else if (!want && this.pointerTimer) {
@@ -338,10 +324,13 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     const b = win.getBounds();
     const cur = screen.getCursorScreenPoint();
     const sprite = Math.max(2, Math.round((128 * this.petState.sizePercent) / 100 / 2) * 2);
-    const col = Math.max(sprite + 24, 120);
-    const sample = petPointerSample(cur.x - (b.x + b.width - col / 2), cur.y - (b.y + b.height - 6 - 38 - sprite / 2));
-    if (sample.direction === this.lastPointerDirection) return;
-    this.lastPointerDirection = sample.direction;
+    const col = this.petSpriteColWidth();
+    const centerX = this.petState.bubbleSide === 'right' ? b.x + col / 2 : b.x + b.width - col / 2;
+    const centerY = b.y + b.height - 6 - 28 - sprite / 2;
+    const sample = petPointerSample(cur.x - centerX, cur.y - centerY, sprite);
+    const key = `${sample.withinRadius}|${Boolean(sample.onPet)}|${sample.direction ?? 'none'}`;
+    if (key === this.lastPointerKey) return;
+    this.lastPointerKey = key;
     win.webContents.send(IPC_CHANNELS.PET_POINTER_SAMPLE, sample);
   }
 
@@ -356,9 +345,28 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     if (!win || win.isDestroyed()) return;
     const { width, height } = this.petBounds();
     const b = win.getBounds();
-    if (b.width !== width || b.height !== height) {
-      // Keep the bottom-right corner (the sprite) where it was, so the bubble and a resize grow to the left/up.
-      win.setBounds({ x: b.x + b.width - width, y: b.y + b.height - height, width, height });
+    if (!this.petAnchor) {
+      const col = this.petSpriteColWidth();
+      this.petAnchor = {
+        rightX: this.petState.bubbleSide === 'right' ? b.x + col : b.x + b.width,
+        bottomY: b.y + b.height,
+      };
+    }
+    const area = screen.getDisplayNearestPoint({ x: this.petAnchor.rightX, y: this.petAnchor.bottomY }).workArea;
+    const placed = computePetWindowPlacement({
+      anchorRightX: this.petAnchor.rightX,
+      anchorBottomY: this.petAnchor.bottomY,
+      spriteColWidth: this.petSpriteColWidth(),
+      windowWidth: width,
+      windowHeight: height,
+      workArea: area,
+    });
+    if (this.petState.bubbleSide !== placed.bubbleSide) {
+      this.petState = { ...this.petState, bubbleSide: placed.bubbleSide };
+      this.broadcastPetState();
+    }
+    if (b.x !== placed.x || b.y !== placed.y || b.width !== placed.width || b.height !== placed.height) {
+      win.setBounds({ x: placed.x, y: placed.y, width: placed.width, height: placed.height });
     }
     win.setAlwaysOnTop(true, 'screen-saver');
     if (!win.isVisible()) win.showInactive();
@@ -367,6 +375,19 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   /** Called when the pet hides itself (Close pet), so the setting follows. */
   public setOnPetHidden(cb: () => void): void {
     this.onPetHidden = cb;
+  }
+
+  /** Called when the user toggles task cards visibility on the pet, so desktopPet.showTasks persists. */
+  public setOnPetBubbleChanged(cb: (open: boolean) => void): void {
+    this.onPetBubbleChanged = cb;
+  }
+
+  public setPetBubbleOpen(open: boolean): DesktopPetState {
+    if (this.petState.bubbleOpen !== open) {
+      this.petState = { ...this.petState, bubbleOpen: open };
+      this.broadcastPetState();
+    }
+    return this.getPetState();
   }
 
   public isPetWindowOpen(): boolean {
@@ -385,25 +406,32 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         if (!win) return false;
         const c = screen.getCursorScreenPoint();
         const b = win.getBounds();
-        this.petDrag = { cursorX: c.x, cursorY: c.y, winX: b.x, winY: b.y, width: b.width, height: b.height };
+        const col = this.petSpriteColWidth();
+        const anchor = this.petAnchor ?? {
+          rightX: this.petState.bubbleSide === 'right' ? b.x + col : b.x + b.width,
+          bottomY: b.y + b.height,
+        };
+        this.petAnchor = anchor;
+        this.petDrag = { cursorX: c.x, cursorY: c.y, anchorRightX: anchor.rightX, anchorBottomY: anchor.bottomY };
         return true;
       }
       case 'dragMove': {
         if (!win || !this.petDrag) return false;
         const c = screen.getCursorScreenPoint();
-        win.setBounds({
-          x: this.petDrag.winX + (c.x - this.petDrag.cursorX),
-          y: this.petDrag.winY + (c.y - this.petDrag.cursorY),
-          width: this.petDrag.width,
-          height: this.petDrag.height,
-        });
+        this.petAnchor = {
+          rightX: this.petDrag.anchorRightX + (c.x - this.petDrag.cursorX),
+          bottomY: this.petDrag.anchorBottomY + (c.y - this.petDrag.cursorY),
+        };
+        this.syncPetWindow();
         return true;
       }
       case 'dragEnd':
         this.petDrag = null;
         return true;
       case 'toggleActivity': {
-        this.petState = { ...this.petState, bubbleOpen: !this.petState.bubbleOpen };
+        const nextOpen = !this.petState.bubbleOpen;
+        this.petState = { ...this.petState, bubbleOpen: nextOpen };
+        this.onPetBubbleChanged?.(nextOpen);
         this.broadcastPetState();
         return true;
       }
@@ -430,7 +458,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         if (!win) return false;
         Menu.buildFromTemplate([
           { label: 'Open Skein', click: () => this.focusMain() },
-          { label: this.petState.bubbleOpen ? 'Hide activity' : 'Show activity', click: () => this.handlePetAction({ action: 'toggleActivity' }) },
+          { label: this.petState.bubbleOpen ? 'Hide tasks' : 'Show tasks', click: () => this.handlePetAction({ action: 'toggleActivity' }) },
           { type: 'separator' },
           { label: 'Close pet', click: () => this.handlePetAction({ action: 'hidePet' }) },
         ]).popup({ window: win });
@@ -486,7 +514,7 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }
 
   private broadcastPetState(): void {
-    const targets = [this.companionWin, this.petWin, this.getMainWin()];
+    const targets = [this.petWin, this.getMainWin()];
     for (const win of targets) {
       if (win && !win.isDestroyed()) {
         win.webContents.send(IPC_CHANNELS.PET_STATE_CHANGED, this.petState);
@@ -559,7 +587,6 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       activeTaskTitle: title || 'Skein',
       activeDetail: 'Running · Thinking',
     };
-    this.showOverlay('companion');
     this.broadcastPetState();
   }
 
@@ -581,7 +608,6 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       activeTaskTitle: title || this.petState.activeTaskTitle,
       activeDetail: 'Running · Tool call',
     };
-    this.showOverlay('companion');
     this.broadcastPetState();
 
     if (isComputerControl) {
@@ -639,8 +665,6 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
         : { activeDetail: phase === 'failed' ? 'Failed' : 'Ready' }),
     };
     this.broadcastPetState();
-
-    if (!this.demoMode && !stillActive) this.hideAndRelease('companion');
   }
 
   private getScreenFrames(): ScreenFramesManager {
@@ -726,22 +750,34 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
   }): DesktopPetState {
     const open = demo.activityOpen ?? demo.phase !== 'idle';
     this.demoMode = open;
+    const demoTasks = open
+      ? [
+          {
+            sessionId: 'demo-activity',
+            title: demo.title || 'Skein',
+            status: demo.phase === 'waiting' ? ('waiting' as const) : demo.phase === 'failed' ? ('failed' as const) : ('running' as const),
+            detail: demo.detail || 'Running · Tool call',
+            label: demo.detail.replace(/^Running\s*·\s*/i, '') || 'Tool call',
+            thinking: '',
+            startedAt: Date.now(),
+          },
+        ]
+      : this.activity.tasks();
     this.petState = {
       ...this.petState,
       phase: demo.phase,
       activeTaskTitle: demo.title,
       activeDetail: demo.detail,
       activityOpen: open,
+      tasks: demoTasks,
     };
-    if (open) this.showOverlay('companion');
-    else this.hideAndRelease('companion');
     this.broadcastPetState();
     return this.getPetState();
   }
 
   public async captureShots(opts: { petOnly?: boolean } = {}): Promise<{ petShot: string; companionShot: string; petWindowShot?: string; petWindowError?: string }> {
     let bannerShot = '';
-    let companionShot = '';
+    const companionShot = '';
     let petWindowShot: string | undefined;
     let petWindowError: string | undefined;
     if (this.petWin && !this.petWin.isDestroyed()) {
@@ -762,20 +798,13 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       }
       if (petWindowShot) petWindowError = undefined;
     }
-    if (opts.petOnly) return { petShot: '', companionShot: '', petWindowShot, petWindowError };
+    if (opts.petOnly) return { petShot: '', companionShot, petWindowShot, petWindowError };
 
     if (this.bannerWin && !this.bannerWin.isDestroyed()) {
       await this.whenLoaded(this.bannerWin);
       const img = await this.bannerWin.webContents.capturePage();
       bannerShot = this.resolveShotPath('S16-05-computer-use-banner.png');
       fs.writeFileSync(bannerShot, img.toPNG());
-    }
-
-    if (this.companionWin && !this.companionWin.isDestroyed()) {
-      await this.whenLoaded(this.companionWin);
-      const img = await this.companionWin.webContents.capturePage();
-      companionShot = this.resolveShotPath('S16-06-companion-activity.png');
-      fs.writeFileSync(companionShot, img.toPNG());
     }
 
     return { petShot: bannerShot, companionShot, petWindowShot, petWindowError };
@@ -799,10 +828,6 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
       this.bannerWin.destroy();
     }
     this.bannerWin = null;
-    if (this.companionWin && !this.companionWin.isDestroyed()) {
-      this.companionWin.destroy();
-    }
-    this.companionWin = null;
     if (this.petWin && !this.petWin.isDestroyed()) this.petWin.destroy();
     this.petWin = null;
   }

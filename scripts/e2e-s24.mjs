@@ -1238,6 +1238,8 @@ async function scenarioPetActivity(ctx) {
   }, { timeoutMs: 10000, label: 'task A id' });
   const bubble = petPage.locator('[data-testid="pet-bubble"]');
   await poll(async () => (await bubble.getAttribute('data-count').catch(() => null)) === '2', { timeoutMs: 15000, label: 'two cards' });
+  assert.equal(electronApp.windows().filter((w) => w.url().includes('surface=companion')).length, 0, 'no companion bottom bar window exists');
+  assert.equal(await petPage.locator('[data-testid="pet-surface"]').getAttribute('data-bubble-side'), 'left', 'bubble opens to the left of Qoduck');
   assert.equal(await petPage.locator('[data-testid="pet-card"]').count(), 1, 'collapsed stack shows one full card');
   assert.equal(await petPage.locator('[data-testid="pet-card-sliver"]').count(), 1, 'the second card is a sliver behind it');
   await poll(async () => /thought \d+/.test((await petPage.locator('[data-testid="pet-card-thinking"]').first().innerText().catch(() => '')) ?? ''), { timeoutMs: 15000, label: 'live thinking in the card' });
@@ -1250,10 +1252,13 @@ async function scenarioPetActivity(ctx) {
   const wideBounds = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
   assert.ok(wideBounds.width >= 440, `the pet window grows to hold the bubble (${wideBounds.width})`);
 
-  // Hover expands the stack to full cards; leaving collapses it.
+  // Hover expands the stack to full cards while keeping Qoduck's bottom-right anchor pinned; leaving collapses it.
   await bubble.hover();
   await poll(async () => (await bubble.getAttribute('data-expanded')) === 'true' && (await petPage.locator('[data-testid="pet-card"]').count()) === 2, { timeoutMs: 5000, label: 'hover expands' });
   await poll(async () => (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds.height > wideBounds.height, { timeoutMs: 5000, label: 'window grows with the expanded stack' });
+  const expandedBounds = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
+  assert.ok(Math.abs((expandedBounds.x + expandedBounds.width) - (wideBounds.x + wideBounds.width)) <= 2, 'Qoduck X anchor stays pinned when stack expands');
+  assert.ok(Math.abs((expandedBounds.y + expandedBounds.height) - (wideBounds.y + wideBounds.height)) <= 2, 'Qoduck Y anchor stays pinned when stack expands');
   await sleep(300);
   try {
     await petPage.screenshot({ path: path.join(SHOTS_DIR, 'S25-04-pet-cards.png'), omitBackground: true });
@@ -1264,6 +1269,28 @@ async function scenarioPetActivity(ctx) {
   }
   await petPage.locator('[data-testid="pet-sprite"]').hover();
   await poll(async () => (await bubble.getAttribute('data-expanded')) === 'false', { timeoutMs: 5000, label: 'leaving collapses' });
+  setCursor(5, 5);
+  await poll(async () => (await petPage.locator('[data-testid="pet-sprite"]').getAttribute('data-visual-key')) === 'running', { timeoutMs: 5000, label: 'pet settles back to running' });
+
+  // S21.1 Item 3: cursor near Qoduck -> lookLeft over running, on Qoduck -> jumping, far away -> back to running.
+  const petBox = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
+  const spriteCx = petBox.x + petBox.width - 76;
+  const spriteCy = petBox.y + petBox.height - 6 - 28 - 64;
+  setCursor(spriteCx - 88, spriteCy);
+  await poll(
+    async () => /^lookLeft-/.test((await petPage.locator('[data-testid="pet-sprite"]').getAttribute('data-visual-key')) ?? ''),
+    { timeoutMs: 5000, label: 'Qoduck looks left at nearby cursor while running' },
+  );
+  setCursor(spriteCx, spriteCy);
+  await poll(
+    async () => (await petPage.locator('[data-testid="pet-sprite"]').getAttribute('data-visual-key')) === 'jumping',
+    { timeoutMs: 5000, label: 'Qoduck jumps on hover entry' },
+  );
+  setCursor(5, 5);
+  await poll(
+    async () => (await petPage.locator('[data-testid="pet-sprite"]').getAttribute('data-visual-key')) === 'running',
+    { timeoutMs: 5000, label: 'Qoduck returns to running animation outside radius' },
+  );
 
   // Stop on B's card stops exactly B; A keeps running.
   await bubble.hover();
@@ -1319,13 +1346,21 @@ async function scenarioPetActivity(ctx) {
   assert.ok(after.width >= 440, 'one window: the cards moved with the pet');
   assert.ok((await bubble.count()) === 1, 'the cards move with the pet');
 
-  // Activity hides the bubble and the window shrinks; again shows it.
+  // Activity hides the bubble and persists desktopPet.showTasks=false while keeping Qoduck anchored; clicking again restores it.
+  const preHideBounds = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
   await petPage.locator('[data-testid="pet-sprite"]').hover();
-  await petPage.locator('[data-testid="pet-toggle-activity"]').click();
+  const toggleBtn = petPage.locator('[data-testid="pet-toggle-activity"]');
+  await toggleBtn.focus();
+  await toggleBtn.click();
   await poll(async () => (await bubble.count()) === 0, { timeoutMs: 5000, label: 'bubble hidden' });
   await poll(async () => (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds.width < 200, { timeoutMs: 5000, label: 'window shrinks' });
-  await petPage.locator('[data-testid="pet-toggle-activity"]').click();
+  const hiddenBounds = (await page.evaluate(() => window.qoder.pet.windowInfo())).bounds;
+  assert.ok(Math.abs((hiddenBounds.x + hiddenBounds.width) - (preHideBounds.x + preHideBounds.width)) <= 2, 'Qoduck X anchor stays pinned when cards hide');
+  assert.ok(Math.abs((hiddenBounds.y + hiddenBounds.height) - (preHideBounds.y + preHideBounds.height)) <= 2, 'Qoduck Y anchor stays pinned when cards hide');
+  assert.equal((await page.evaluate(() => window.qoder.settings.get())).desktopPet.showTasks, false, 'desktopPet.showTasks persisted as false');
+  await toggleBtn.click();
   await poll(async () => (await bubble.count()) === 1, { timeoutMs: 5000, label: 'bubble back' });
+  assert.equal((await page.evaluate(() => window.qoder.settings.get())).desktopPet.showTasks, true, 'desktopPet.showTasks persisted as true');
 
   // Hide from the profile menu.
   item = await profileMenuPet();
