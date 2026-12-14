@@ -35,7 +35,6 @@ import { TerminalPanel } from './components/TerminalPanel';
 import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
 import { PreviewModal, PreviewPanel } from './components/dock/PreviewPanel';
-import { BrowserPanel } from './components/dock/BrowserPanel';
 import { DockSurfaceSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
 import { useBrowserStore } from './store/browserStore';
@@ -46,7 +45,6 @@ export const App: React.FC = () => {
   const activeView = useAppStore((s) => s.activeView);
   const previewOpen = usePreviewStore((s) => s.open);
   const browserOpen = useBrowserStore((s) => s.open);
-  const activeDockSurface = useAppStore((s) => s.activeDockSurface);
   const previewModal = useSettingsStore((s) => s.settings.taskRuntime.defaultArtifactLocation === 'modal');
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const history = useAppStore((s) => s.history);
@@ -1226,8 +1224,7 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <FileContextMenu />
       {previewOpen && previewModal && <PreviewModal />}
-      {previewOpen && !previewModal && activeView === 'settings' && activeDockSurface !== 'browser' && <PreviewPanel floating />}
-      {browserOpen && activeView === 'settings' && activeDockSurface === 'browser' && <BrowserPanel floating />}
+      {previewOpen && !previewModal && activeView === 'settings' && <PreviewPanel floating />}
       <TitleBar
         canGoBack={historyIndex > 0}
         canGoForward={historyIndex < history.length - 1}

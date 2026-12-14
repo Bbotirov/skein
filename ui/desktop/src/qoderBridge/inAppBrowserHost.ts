@@ -372,6 +372,16 @@ export class InAppBrowserHost {
       }
     });
 
+    wc.on('input-event', (_event, inputEvent) => {
+      if (this.inAgentAction) return;
+      if (inputEvent.type === 'mouseDown' || inputEvent.type === 'keyDown' || inputEvent.type === 'rawKeyDown') {
+        if (!this.takeoverActive) {
+          this.takeoverActive = true;
+          this.scheduleStateEmit();
+        }
+      }
+    });
+
     wc.setWindowOpenHandler(({ url }) => {
       const extScheme = isExternalAppScheme(url);
       if (extScheme) {
@@ -683,30 +693,35 @@ export class InAppBrowserHost {
       const sx = winSize.width / cw;
       const sy = winSize.height / ch;
 
-      let viewImg = await active.view.webContents.capturePage();
+      const viewImg = await active.view.webContents.capturePage();
       const destX = Math.max(0, Math.round(this.lastBounds.x * sx));
       const destY = Math.max(0, Math.round(this.lastBounds.y * sy));
-      const targetW = Math.min(Math.round(this.lastBounds.width * sx), winSize.width - destX);
-      const targetH = Math.min(Math.round(this.lastBounds.height * sy), winSize.height - destY);
-      if (targetW <= 0 || targetH <= 0) return winImg;
+      const maxW = winSize.width - destX;
+      const maxH = winSize.height - destY;
+      if (maxW <= 0 || maxH <= 0) return winImg;
 
-      let viewSize = viewImg.getSize();
+      const viewSize = viewImg.getSize();
       if (viewSize.width <= 0 || viewSize.height <= 0) return winImg;
-      if (viewSize.width !== targetW || viewSize.height !== targetH) {
-        viewImg = viewImg.resize({ width: targetW, height: targetH });
-        viewSize = viewImg.getSize();
-      }
 
       const winBuf = Buffer.from(winImg.toBitmap());
       const viewBuf = viewImg.toBitmap();
-      const copyW = Math.min(viewSize.width, winSize.width - destX);
-      const copyH = Math.min(viewSize.height, winSize.height - destY);
+      const totalPixels = Math.floor(viewBuf.length / 4);
+      const declaredPixels = viewSize.width * viewSize.height;
+      const bufScale = declaredPixels > 0 && totalPixels !== declaredPixels ? Math.sqrt(totalPixels / declaredPixels) : 1;
+      const viewPixelW = Math.round(viewSize.width * bufScale);
+      const viewPixelH = Math.round(viewSize.height * bufScale);
+      const targetW = Math.min(Math.round(this.lastBounds.width * sx) + 2, maxW);
+      const targetH = Math.min(Math.round(this.lastBounds.height * sy) + 2, maxH);
+      const copyW = Math.min(viewPixelW, targetW);
+      const copyH = Math.min(viewPixelH, targetH);
       const winStride = winSize.width * 4;
-      const viewStride = viewSize.width * 4;
+      const viewStride = viewPixelW * 4;
       for (let row = 0; row < copyH; row += 1) {
         const srcStart = row * viewStride;
         const dstStart = (destY + row) * winStride + destX * 4;
-        viewBuf.copy(winBuf, dstStart, srcStart, srcStart + copyW * 4);
+        if (srcStart + copyW * 4 <= viewBuf.length && dstStart + copyW * 4 <= winBuf.length) {
+          viewBuf.copy(winBuf, dstStart, srcStart, srcStart + copyW * 4);
+        }
       }
 
       return nativeImage.createFromBitmap(winBuf, {

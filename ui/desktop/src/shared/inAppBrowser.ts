@@ -131,6 +131,7 @@ const BARE_DOMAIN_RE = /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(:\d+)?([/?#].*)?$/;
 export function isExternalAppScheme(rawUrl: string): string | null {
   const trimmed = String(rawUrl ?? '').trim();
   if (!trimmed || WINDOWS_DRIVE_RE.test(trimmed)) return null;
+  if (LOCAL_HOST_RE.test(trimmed) || BARE_DOMAIN_RE.test(trimmed)) return null;
   const match = SCHEME_RE.exec(trimmed);
   if (!match) return null;
   const scheme = match[1].toLowerCase();
@@ -162,32 +163,45 @@ export function validateBrowserUrl(
     };
   }
 
-  const schemeMatch = SCHEME_RE.exec(trimmed);
   let candidate = trimmed;
-
-  if (schemeMatch) {
-    const scheme = schemeMatch[1].toLowerCase();
-    if (FORBIDDEN_SCHEMES.has(scheme)) {
+  if (LOCAL_HOST_RE.test(trimmed)) {
+    if (!opts.normalizeAddressBar) {
       return {
         ok: false,
-        code: 'scheme-forbidden',
-        scheme,
-        error: `URL scheme "${scheme}:" is not allowed in the built-in browser. Only http:// and https:// are permitted.`,
+        code: 'invalid',
+        error: `Invalid URL "${trimmed}". Include http:// or https://.`,
       };
     }
-    if (scheme !== 'http' && scheme !== 'https') {
+    candidate = `http://${trimmed}`;
+  } else if (BARE_DOMAIN_RE.test(trimmed)) {
+    if (!opts.normalizeAddressBar) {
       return {
         ok: false,
-        code: 'external-scheme',
-        scheme,
-        error: `External scheme "${scheme}:" requires confirmation to open outside the built-in browser.`,
+        code: 'invalid',
+        error: `Invalid URL "${trimmed}". Include http:// or https://.`,
       };
     }
-  } else if (opts.normalizeAddressBar) {
-    if (LOCAL_HOST_RE.test(trimmed)) {
-      candidate = `http://${trimmed}`;
-    } else if (BARE_DOMAIN_RE.test(trimmed)) {
-      candidate = `https://${trimmed}`;
+    candidate = `https://${trimmed}`;
+  } else {
+    const schemeMatch = SCHEME_RE.exec(trimmed);
+    if (schemeMatch) {
+      const scheme = schemeMatch[1].toLowerCase();
+      if (FORBIDDEN_SCHEMES.has(scheme)) {
+        return {
+          ok: false,
+          code: 'scheme-forbidden',
+          scheme,
+          error: `URL scheme "${scheme}:" is not allowed in the built-in browser. Only http:// and https:// are permitted.`,
+        };
+      }
+      if (scheme !== 'http' && scheme !== 'https') {
+        return {
+          ok: false,
+          code: 'external-scheme',
+          scheme,
+          error: `External scheme "${scheme}:" requires confirmation to open outside the built-in browser.`,
+        };
+      }
     } else {
       return {
         ok: false,
@@ -195,12 +209,6 @@ export function validateBrowserUrl(
         error: `Invalid URL "${trimmed}". Enter a valid http:// or https:// address.`,
       };
     }
-  } else {
-    return {
-      ok: false,
-      code: 'invalid',
-      error: `Invalid URL "${trimmed}". Only http:// and https:// URLs are allowed.`,
-    };
   }
 
   try {

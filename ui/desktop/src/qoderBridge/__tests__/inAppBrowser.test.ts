@@ -1,0 +1,225 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { InAppBrowserBridgeServer } from '../inAppBrowserServer';
+import type { InAppBrowserHost } from '../inAppBrowserHost';
+import { callBrowserBridge } from '../../../resources/mcp-servers/browser/browser-core.mjs';
+
+const tempDirs: string[] = [];
+const servers: InAppBrowserBridgeServer[] = [];
+
+function makeTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-browser-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function makeFakeHost(overrides: Partial<Record<string, unknown>> = {}): InAppBrowserHost {
+  const baseState = {
+    open: true,
+    tabs: [
+      {
+        id: 'tab-1',
+        url: 'http://127.0.0.1:4123/',
+        title: 'Fixture Home',
+        loading: false,
+        canGoBack: false,
+        canGoForward: false,
+        error: null,
+        createdAt: 1,
+        lastActiveAt: 1,
+      },
+    ],
+    activeTabId: 'tab-1',
+    agentBusy: false,
+    lastAction: null,
+    takeoverActive: false,
+    allowAgent: true,
+    useForLinks: true,
+    allowDownloads: false,
+  };
+  return {
+    navigate: vi.fn(async (url: string) => ({
+      ok: true,
+      snapshot: { ...baseState, tabs: [{ ...baseState.tabs[0], url }] },
+    })),
+    snapshot: vi.fn(async () => ({
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      generation: 1,
+      elements: [{ ref: 'e1', tag: 'button', role: 'button', name: 'Go', text: 'Go' }],
+      textPreview: 'Fixture body',
+    })),
+    read: vi.fn(async (format: 'text' | 'markdown') => ({
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      format,
+      content: 'Fixture content',
+    })),
+    click: vi.fn(async () => ({
+      ok: true,
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      message: 'Clicked Go',
+    })),
+    type: vi.fn(async () => ({
+      ok: true,
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      message: 'Typed into e2',
+    })),
+    press: vi.fn(async () => ({
+      ok: true,
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      message: 'Pressed Enter',
+    })),
+    scroll: vi.fn(async () => ({
+      ok: true,
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      message: 'Scrolled to (0, 500)',
+    })),
+    back: vi.fn(async () => baseState),
+    forward: vi.fn(async () => baseState),
+    reload: vi.fn(async () => baseState),
+    screenshot: vi.fn(async () => ({
+      ok: true,
+      tabId: 'tab-1',
+      url: 'http://127.0.0.1:4123/',
+      title: 'Fixture Home',
+      path: 'C:\\workspace\\shot.png',
+      name: 'shot.png',
+      width: 800,
+      height: 600,
+    })),
+    tabsAction: vi.fn(async () => ({
+      ok: true,
+      activeTabId: 'tab-1',
+      tabs: baseState.tabs,
+    })),
+    closeTab: vi.fn(() => baseState),
+    closePanel: vi.fn(() => ({ ...baseState, open: false })),
+    ...overrides,
+  } as unknown as InAppBrowserHost;
+}
+
+afterEach(async () => {
+  while (servers.length > 0) {
+    await servers.pop()!.close().catch(() => undefined);
+  }
+  while (tempDirs.length > 0) {
+    fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
+
+describe('InAppBrowserBridgeServer & MCP bridge', () => {
+  it('binds 127.0.0.1 random port, writes/cleans token file, and enforces Bearer auth', async () => {
+    const dir = makeTempDir();
+    const host = makeFakeHost();
+    const srv = new InAppBrowserBridgeServer({
+      host,
+      getTokenRootDir: () => dir,
+      isAgentAllowed: () => true,
+    });
+    servers.push(srv);
+
+    const port = await srv.ensureStarted();
+    expect(port).toBeGreaterThan(0);
+
+    const tokenFile = path.join(dir, 'browser-bridge.json');
+    expect(fs.existsSync(tokenFile)).toBe(true);
+    const meta = JSON.parse(fs.readFileSync(tokenFile, 'utf8'));
+    expect(meta.port).toBe(port);
+    expect(meta.token).toBe(srv.getToken());
+
+    const noAuth = await fetch(`http://127.0.0.1:${port}/tool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool: 'browser_snapshot', args: {} }),
+    });
+    expect(noAuth.status).toBe(401);
+
+    const badAuth = await fetch(`http://127.0.0.1:${port}/tool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer wrong-token' },
+      body: JSON.stringify({ tool: 'browser_snapshot', args: {} }),
+    });
+    expect(badAuth.status).toBe(401);
+
+    const result = await callBrowserBridge(
+      'browser_snapshot',
+      {},
+      { env: { SKEIN_BROWSER_TOKEN_FILE: tokenFile } },
+    );
+    expect(result).toContain('[e1] button "Go"');
+
+    await srv.close();
+    expect(fs.existsSync(tokenFile)).toBe(false);
+  });
+
+  it('rejects expired token with 401 and disabled setting with 403', async () => {
+    const dir = makeTempDir();
+    let nowMs = 1_000_000;
+    let allowed = false;
+    const srv = new InAppBrowserBridgeServer({
+      host: makeFakeHost(),
+      getTokenRootDir: () => dir,
+      isAgentAllowed: () => allowed,
+      ttlMs: 5_000,
+      now: () => nowMs,
+    });
+    servers.push(srv);
+    const port = await srv.ensureStarted();
+
+    const blocked = await fetch(`http://127.0.0.1:${port}/tool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${srv.getToken()}` },
+      body: JSON.stringify({ tool: 'browser_navigate', args: { url: 'http://127.0.0.1:4123/' } }),
+    });
+    expect(blocked.status).toBe(403);
+    const blockedJson = (await blocked.json()) as { ok: boolean; error: string };
+    expect(blockedJson.ok).toBe(false);
+    expect(blockedJson.error).toContain('Settings');
+
+    allowed = true;
+    nowMs = 1_010_000;
+    const expired = await fetch(`http://127.0.0.1:${port}/tool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${srv.getToken()}` },
+      body: JSON.stringify({ tool: 'browser_snapshot', args: {} }),
+    });
+    expect(expired.status).toBe(401);
+  });
+
+  it('handles closed page / missing tab errors cleanly without crashing', async () => {
+    const dir = makeTempDir();
+    const host = makeFakeHost({
+      snapshot: vi.fn(async () => {
+        throw new Error('Browser tab "tab-closed" is closed or does not exist.');
+      }),
+    });
+    const srv = new InAppBrowserBridgeServer({
+      host,
+      getTokenRootDir: () => dir,
+      isAgentAllowed: () => true,
+    });
+    servers.push(srv);
+    const port = await srv.ensureStarted();
+
+    await expect(
+      callBrowserBridge(
+        'browser_snapshot',
+        { tab: 'tab-closed' },
+        { env: { SKEIN_BROWSER_PORT: String(port), SKEIN_BROWSER_TOKEN: srv.getToken() } },
+      ),
+    ).rejects.toThrow(/closed or does not exist/i);
+  });
+});

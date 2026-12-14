@@ -93,9 +93,13 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
     }
   }, [activeTab?.id, tabUrlDisplay, urlFocused]);
 
+  const activeTabIdOnly = activeTab?.id ?? null;
+  const activeTabUrl = activeTab?.url ?? null;
+  const activeTabHasError = Boolean(activeTab?.error);
+
   const syncBounds = useCallback(() => {
     const vp = viewportRef.current;
-    if (!vp || !open || !activeTab || activeTab.url === BROWSER_BLANK_URL || Boolean(activeTab.error)) {
+    if (!vp || !open || !activeTabIdOnly || !activeTabUrl || activeTabUrl === BROWSER_BLANK_URL || activeTabHasError) {
       void window.qoder?.browser?.setBounds(null, false);
       return;
     }
@@ -113,7 +117,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
       true,
     );
-  }, [open, activeTab, moreOpen]);
+  }, [open, activeTabIdOnly, activeTabUrl, activeTabHasError, moreOpen]);
 
   useEffect(() => {
     syncBounds();
@@ -128,9 +132,12 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       ro?.disconnect();
       mo.disconnect();
       window.removeEventListener('resize', onWinResize);
-      void window.qoder?.browser?.setBounds(null, false);
     };
   }, [syncBounds, rightDockWidth, windowWidth, lastScreenshot]);
+
+  useEffect(() => () => {
+    void window.qoder?.browser?.setBounds(null, false);
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;

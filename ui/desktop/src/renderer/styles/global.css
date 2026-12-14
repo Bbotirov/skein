@@ -1777,7 +1777,9 @@ body:has(.terminal-panel) .help-fab {
   padding-right: 2px;
 }
 .br-tab {
-  min-width: 84px;
+  flex: 1 1 0;
+  min-width: 44px;
+  max-width: 172px;
 }
 .br-tab-icon {
   color: var(--text-muted);
@@ -1961,6 +1963,13 @@ body:has(.terminal-panel) .help-fab {
 }
 @media (prefers-reduced-motion: reduce) {
   .br-tab-spinner, .br-status-dot, .br-progress-bar { animation: none; }
+}
+.app-shell:has([data-testid='browser-panel']) .qv-toasts {
+  top: 54px;
+  bottom: auto;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
 }
 .file-row-wrap { position: relative; }
 .file-row-wrap > .file-more-btn {

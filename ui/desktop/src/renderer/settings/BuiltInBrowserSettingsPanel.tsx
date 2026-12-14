@@ -52,7 +52,7 @@ export const BuiltInBrowserSettingsPanel: React.FC<BuiltInBrowserSettingsPanelPr
             desc={t('browser.settings.allowAgentDesc')}
           >
             <Toggle
-              data-testid="settings-browser-allow-agent"
+              testId="settings-browser-allow-agent"
               checked={browser.allowAgent}
               onChange={(v) => void update({ inAppBrowser: { allowAgent: v } })}
             />
@@ -62,7 +62,7 @@ export const BuiltInBrowserSettingsPanel: React.FC<BuiltInBrowserSettingsPanelPr
             desc={t('browser.settings.useForLinksDesc')}
           >
             <Toggle
-              data-testid="settings-browser-links"
+              testId="settings-browser-links"
               checked={browser.useForTerminalLinks}
               onChange={(v) => void update({ inAppBrowser: { useForTerminalLinks: v } })}
             />
@@ -73,7 +73,7 @@ export const BuiltInBrowserSettingsPanel: React.FC<BuiltInBrowserSettingsPanelPr
             last
           >
             <Toggle
-              data-testid="settings-browser-allow-downloads"
+              testId="settings-browser-allow-downloads"
               checked={browser.allowDownloads}
               onChange={(v) => void update({ inAppBrowser: { allowDownloads: v } })}
             />
