@@ -78,7 +78,7 @@ export const UserMessage: React.FC<UserMessageProps> = ({ text, attachments, ses
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
       {attachments && attachments.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', alignItems: 'flex-start' }}>
           {attachments.map((att, idx) =>
             att.kind === 'image' && (att.previewUrl || att.path) ? (
               <UserImageAttachment

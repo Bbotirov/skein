@@ -49,7 +49,9 @@ function normalizeVideoKey(p: string): string {
 const MD_LINK_RE = /!?\[[^\]]*\]\(([^)\r\n]+)\)/g;
 const BACKTICK_RE = /`([^`\r\n]+)`/g;
 const FILE_URI_RE = /file:\/\/[^\s"'<>()[\]{}`]+/gi;
-const VIDEO_EXT_IN_TEXT_RE = /(?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.\- ]+\.(?:mp4|webm|mov|m4v|mkv|ogv)\b/gi;
+const URL_STRIP_RE = /(?:https?|file):\/\/[^\s"'<>()[\]{}`]+/gi;
+const WIN_ABS_STRIP_RE = /[A-Za-z]:[\\/][^\s"'`<>|*?\r\n]+/g;
+const VIDEO_REL_RE = /(?:^|[\s"'`(])((?:\.[\\/])?(?:[A-Za-z0-9_.-]+[\\/])*[A-Za-z0-9_.-]+\.(?:mp4|webm|mov|m4v|mkv|ogv))(?=$|[\s"'`),.!?:;])/gi;
 
 /** Extracts unique local video file paths mentioned in text (absolute, file://, markdown links, or relative with cwd). */
 export function extractVideoPathsFromText(text: string, cwd?: string): string[] {
@@ -64,7 +66,8 @@ export function extractVideoPathsFromText(text: string, cwd?: string): string[] 
     out.push(candidate);
   };
 
-  for (const abs of extractAbsolutePaths(text, true)) {
+  const withoutUrls = text.replace(URL_STRIP_RE, ' ');
+  for (const abs of extractAbsolutePaths(withoutUrls, !/^[A-Za-z]:/.test(cwd ?? ''))) {
     if (isVideoFile(abs)) add(abs);
   }
   for (const m of text.matchAll(FILE_URI_RE)) {
@@ -74,12 +77,13 @@ export function extractVideoPathsFromText(text: string, cwd?: string): string[] 
     const target = m[1].trim().split(/\s+/)[0] ?? '';
     add(resolveMaybeRelativeVideoPath(target, cwd));
   }
-  for (const m of text.matchAll(BACKTICK_RE)) {
+  for (const m of withoutUrls.matchAll(BACKTICK_RE)) {
     add(resolveMaybeRelativeVideoPath(m[1], cwd));
   }
   if (cwd) {
-    for (const m of text.matchAll(VIDEO_EXT_IN_TEXT_RE)) {
-      add(resolveMaybeRelativeVideoPath(m[0], cwd));
+    const withoutAbs = withoutUrls.replace(WIN_ABS_STRIP_RE, ' ');
+    for (const m of withoutAbs.matchAll(VIDEO_REL_RE)) {
+      add(resolveMaybeRelativeVideoPath(m[1], cwd));
     }
   }
   return out;

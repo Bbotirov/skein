@@ -48,11 +48,11 @@ export const SettingRow: React.FC<{
     <div data-setting-row="" style={last ? lastRowStyle : rowStyle}>
       <div style={{ minWidth: 0, flex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
         {icon && <span className="settings-icon-box">{icon}</span>}
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
           <div id={titleId} style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>
             {title}
           </div>
-          {desc && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{desc}</div>}
+          {desc && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, overflowWrap: 'anywhere' }}>{desc}</div>}
         </div>
       </div>
       <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8 }}>

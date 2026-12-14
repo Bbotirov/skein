@@ -315,6 +315,7 @@ export const SettingsLayout: React.FC = () => {
         className="main-surface"
         style={{
           overflowY: 'auto',
+          overflowX: 'hidden',
           padding: snapSettings ? '14px 12px 28px' : compactSettings ? '20px 20px 36px' : '32px 36px 48px',
           position: 'relative',
         }}

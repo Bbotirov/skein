@@ -4153,6 +4153,7 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 
 .user-att-img-btn {
   display: inline-flex;
+  align-self: flex-start;
   padding: 0;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-default);
@@ -4683,10 +4684,24 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.app-shell[data-viewport='compact'] .settings-save-status,
+.app-shell[data-viewport='snap'] .settings-save-status {
+  margin: -10px 0 0 0;
+}
 .app-shell[data-viewport='snap'] [data-setting-row] {
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px 14px;
+}
+.app-shell[data-viewport='snap'] [data-setting-row] > div {
+  max-width: 100%;
+  min-width: 0;
+}
+.app-shell[data-viewport='snap'] .settings-page-root,
+.app-shell[data-viewport='snap'] .settings-page-root > div {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .app-shell[data-viewport='snap'] .settings-page-root input,
 .app-shell[data-viewport='snap'] .settings-page-root select {
