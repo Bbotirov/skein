@@ -800,16 +800,21 @@ function sendPrompt(text) {
   $('composer').value = '';
   renderMessages();
   renderBusy();
-  transport.send({
-    type: 'panel/send',
-    requestId: S.requestId,
-    prompt,
-    modelId: S.modelId,
-    tab: S.tab,
-    selection: S.attachPage ? S.context?.selection || S.selection || '' : '',
-    pageText: S.attachPage ? S.context?.markdown || S.context?.text || '' : '',
-    tabs: S.attachPage ? [] : undefined,
-  });
+  void transport
+    .request('panel/tabs')
+    .catch(() => [])
+    .then((tabs) => {
+      transport.send({
+        type: 'panel/send',
+        requestId: S.requestId,
+        prompt,
+        modelId: S.modelId,
+        tab: S.tab,
+        selection: S.attachPage ? S.context?.selection || S.selection || '' : '',
+        pageText: S.attachPage ? S.context?.markdown || S.context?.text || '' : '',
+        tabs: Array.isArray(tabs) ? tabs : undefined,
+      });
+    });
   void refreshTab();
 }
 

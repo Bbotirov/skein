@@ -963,7 +963,8 @@ export class BrowserConnectorServer {
     const origin = browserOrigin(targetUrl) || String(args.origin ?? '');
     const acts = ['navigate', 'click', 'type', 'select', 'scroll', 'back', 'forward', 'reload'];
     const needsAct = acts.includes(tool);
-    if (origin) await this.requestPermission(conn, origin, needsAct ? 'act' : 'read');
+    const needsSite = tool !== 'web_search' && tool !== 'list_tabs';
+    if (needsSite && origin) await this.requestPermission(conn, origin, needsAct ? 'act' : 'read');
 
     switch (tool) {
       case 'list_tabs':
@@ -1074,7 +1075,7 @@ export class BrowserConnectorServer {
           label: typeof d.label === 'string' ? d.label : undefined,
           selector,
           elementText: typeof d.text === 'string' ? d.text : undefined,
-          formSubmit: Boolean(d.formSubmit),
+          formSubmit: Boolean(d.formSubmit || args.submit),
           passwordField: Boolean(d.passwordField),
         };
         const classification = classifyBrowserAction(action);
