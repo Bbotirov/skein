@@ -699,6 +699,20 @@ const qoderAPI: QoderApi = {
     onStateChanged: (cb) => subscribeQoder<BrowserStateSnapshot>(IPC_CHANNELS.BROWSER_STATE_CHANGED, cb),
     onEvent: (cb) => subscribeQoder<BrowserEvent>(IPC_CHANNELS.BROWSER_EVENT, cb),
   },
+  browserConnector: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_STATUS),
+    setEnabled: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_SET_ENABLED, enabled),
+    installHost: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_INSTALL_HOST),
+    removeHost: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_REMOVE_HOST),
+    generateCode: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_GENERATE_CODE),
+    revoke: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_REVOKE),
+    setActive: (instanceId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_SET_ACTIVE, instanceId),
+    setSite: (origin, decision, readOnly) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_SET_SITE, origin, decision, readOnly),
+    removeSite: (origin) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_REMOVE_SITE, origin),
+    clearLog: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_CLEAR_LOG),
+    openExtensionsPage: (browser) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CONNECTOR_OPEN_EXTENSIONS, browser),
+    onChanged: (cb) => subscribeQoder<import('./shared/browserConnector').BrowserConnectorStatus>(IPC_CHANNELS.BROWSER_CONNECTOR_CHANGED, cb),
+  },
   dnd: {
     getPathForFile: (file) => {
       try {

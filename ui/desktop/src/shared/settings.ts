@@ -449,6 +449,12 @@ export const SettingsSchema = z
       })
       .passthrough()
       .default({ allowAgent: true, useForTerminalLinks: true, allowDownloads: false }),
+    browserConnector: z
+      .object({
+        enabled: z.boolean().default(false),
+      })
+      .passthrough()
+      .default({ enabled: false }),
     network: z
       .object({
         proxy: z

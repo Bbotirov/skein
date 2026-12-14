@@ -6,6 +6,7 @@ import type { AppSettings } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, lastRowStyle, rowStyle } from './SettingsPrimitives';
+import { BrowserConnectorSettingsSection } from './BrowserConnectorSettingsSection';
 
 export interface ComputerUseSettingsPanelProps {
   settings: AppSettings;
@@ -186,6 +187,9 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
           </div>
         </div>
       </div>
+
+      <div style={{ height: 1, background: 'var(--border-subtle)', margin: '2px 0' }} />
+      <BrowserConnectorSettingsSection />
     </div>
   );
 };

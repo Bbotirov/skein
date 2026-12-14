@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extensionName__",
+  "short_name": "Skein",
+  "default_locale": "en",
+  "version": "1.0.0",
+  "description": "__MSG_extensionDescription__",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoLU2+prBtO8acsKafW0y0koU9LMFNSPFVK+hXutfMHTj+NEtzuEzAd/TafEaghh2Hkfyr7LKC8rPGPdS3aUVTPBovgusOm/n53my5kxlsRu+fhePzosBQSCxTaKB+v2MLw5+Kjm4WGxCXUXdoJb224oUDmBxecd5JTDB/60g+VAka8kUfHB1z83mrDA+QmUxC949txu8ZM5YrhW5XP0uZ06PDnY9Gcjo0MIaodPoIsIww2x9p043BaE+yB41zFN4ZG/9D+oqQDkzZA3tiDHsL37Yx6d6USnxL1L9PaJj8QNZpEeilJlprrH036oR4o5BIRSoKKKLoW6BVl0NX9hQ3wIDAQAB",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "scripting",
+    "webNavigation",
+    "storage",
+    "alarms",
+    "sidePanel",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Skein Browser Companion"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "minimum_chrome_version": "116"
+}

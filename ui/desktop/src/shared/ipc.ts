@@ -15,6 +15,7 @@ import type { ShareDoc, ShareFormat, SharePreview, ShareSaveRequest, ShareSaveRe
 import type { LocalSubagentProfile, LocalSubagentProfileInput, SubagentActivity } from './subagents';
 import type { FileActionKind, FileActionResult, PreviewGrant } from './filePreview';
 import type { TaskRecap } from './recap';
+import type { BrowserConnectorStatus } from './browserConnector';
 import type { GoalInput, TaskGoal } from './goal';
 import type { HookBlockRule, HookRunRecord, HooksSnapshot, HookTurn } from './hooks';
 import type {
@@ -302,6 +303,19 @@ export const IPC_CHANNELS = {
   BROWSER_CLEAR_DATA: 'browser:clear-data',
   BROWSER_STATE_CHANGED: 'browser:state-changed',
   BROWSER_EVENT: 'browser:event',
+
+  BROWSER_CONNECTOR_STATUS: 'browser-connector:status',
+  BROWSER_CONNECTOR_SET_ENABLED: 'browser-connector:set-enabled',
+  BROWSER_CONNECTOR_INSTALL_HOST: 'browser-connector:install-host',
+  BROWSER_CONNECTOR_REMOVE_HOST: 'browser-connector:remove-host',
+  BROWSER_CONNECTOR_GENERATE_CODE: 'browser-connector:generate-code',
+  BROWSER_CONNECTOR_REVOKE: 'browser-connector:revoke',
+  BROWSER_CONNECTOR_SET_ACTIVE: 'browser-connector:set-active',
+  BROWSER_CONNECTOR_SET_SITE: 'browser-connector:set-site',
+  BROWSER_CONNECTOR_REMOVE_SITE: 'browser-connector:remove-site',
+  BROWSER_CONNECTOR_CLEAR_LOG: 'browser-connector:clear-log',
+  BROWSER_CONNECTOR_OPEN_EXTENSIONS: 'browser-connector:open-extensions',
+  BROWSER_CONNECTOR_CHANGED: 'browser-connector:changed',
 
   APP_GET_INFO: 'app:get-info',
   APP_OPEN_DATA_DIR: 'app:open-data-dir',
@@ -778,6 +792,21 @@ export interface BrowserApi {
   onEvent: (cb: (event: BrowserEvent) => void) => () => void;
 }
 
+export interface BrowserConnectorApi {
+  getStatus: () => Promise<BrowserConnectorStatus>;
+  setEnabled: (enabled: boolean) => Promise<BrowserConnectorStatus>;
+  installHost: () => Promise<BrowserConnectorStatus>;
+  removeHost: () => Promise<BrowserConnectorStatus>;
+  generateCode: () => Promise<BrowserConnectorStatus>;
+  revoke: () => Promise<BrowserConnectorStatus>;
+  setActive: (instanceId: string) => Promise<BrowserConnectorStatus>;
+  setSite: (origin: string, decision: 'allow' | 'deny', readOnly?: boolean) => Promise<BrowserConnectorStatus>;
+  removeSite: (origin: string) => Promise<BrowserConnectorStatus>;
+  clearLog: () => Promise<BrowserConnectorStatus>;
+  openExtensionsPage: (browser?: 'chrome' | 'edge') => Promise<{ ok: boolean; error?: string }>;
+  onChanged: (cb: (status: BrowserConnectorStatus) => void) => () => void;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -812,4 +841,5 @@ export interface QoderApi {
   preview: PreviewApi;
   sites: SitesApi;
   browser: BrowserApi;
+  browserConnector: BrowserConnectorApi;
 }

@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Skein Browser Connector",
+    "description": "Extension name"
+  },
+  "extensionDescription": {
+    "message": "Skein Browser Companion: chat with your local Skein models, read the page, search the web and act with explicit permissions.",
+    "description": "Extension description"
+  },
+  "actionTitle": {
+    "message": "Skein Browser Companion",
+    "description": "Toolbar button title"
+  }
+}

@@ -21,6 +21,8 @@ let cfg = {
     'resources/mcp-servers',
     'resources/starter-skills',
     'resources/plugin-template',
+    'resources/browser-companion',
+    'resources/native-messaging-host',
   ],
   // The Vite plugin keeps only .vite; Skein also needs node-pty (copied in packageAfterCopy).
   ignore: (file) => !!file && !file.startsWith('/.vite'),

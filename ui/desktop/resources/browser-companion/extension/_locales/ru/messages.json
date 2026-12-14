@@ -1,0 +1,14 @@
+{
+  "extensionName": {
+    "message": "Skein Browser Connector",
+    "description": "Название расширения"
+  },
+  "extensionDescription": {
+    "message": "Skein Browser Companion: чат с локальными моделями Skein, чтение страницы, веб-поиск и действия с явными разрешениями.",
+    "description": "Описание расширения"
+  },
+  "actionTitle": {
+    "message": "Skein Browser Companion",
+    "description": "Подпись кнопки на панели"
+  }
+}
