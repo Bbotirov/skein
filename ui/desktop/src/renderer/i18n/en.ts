@@ -716,6 +716,7 @@ export const en = {
       computerUse: 'Computer use',
       permissions: 'Permissions',
       builtinBrowser: 'Built-in browser',
+      builtInBrowser: 'Built-in browser',
       network: 'Network',
       extensionManagement: 'Extension management',
       agent: 'Agent',

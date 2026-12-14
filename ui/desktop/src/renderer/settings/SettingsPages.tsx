@@ -28,6 +28,7 @@ import { Toggle } from '../components/Toggle';
 import { DesktopPetSettingsPanel } from './DesktopPetSettingsPanel';
 import { PermissionsSettingsPanel } from './PermissionsSettingsPanel';
 import { ComputerUseSettingsPanel } from './ComputerUseSettingsPanel';
+import { BuiltInBrowserSettingsPanel } from './BuiltInBrowserSettingsPanel';
 import { AgentsSettingsPanel, MemoryAndRulesPanel } from './KnowledgeSettingsPanels';
 import { cardStyle, SettingRow } from './SettingsPrimitives';
 import { TaskRuntimeSettingsPanel } from './TaskRuntimeSettingsPanel';
@@ -693,6 +694,10 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
 
   if (page === 'computerUse') {
     return <ComputerUseSettingsPanel settings={settings} update={update} />;
+  }
+
+  if (page === 'builtInBrowser') {
+    return <BuiltInBrowserSettingsPanel settings={settings} update={update} />;
   }
 
   if (page === 'archived') {

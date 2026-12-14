@@ -724,6 +724,7 @@ export const ru = {
       computerUse: 'Computer use',
       permissions: 'Разрешения',
       builtinBrowser: 'Встроенный браузер',
+      builtInBrowser: 'Встроенный браузер',
       network: 'Сеть',
       extensionManagement: 'Управление расширениями',
       agent: 'Агент',

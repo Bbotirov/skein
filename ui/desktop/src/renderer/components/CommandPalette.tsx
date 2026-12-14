@@ -34,6 +34,7 @@ const SETTINGS_PAGES: SettingsPageId[] = [
   'models',
   'memory',
   'computerUse',
+  'builtInBrowser',
   'permissions',
   'network',
   'usage',

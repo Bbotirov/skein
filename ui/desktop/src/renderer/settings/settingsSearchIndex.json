@@ -97,6 +97,34 @@
     ],
     "keys": []
   },
+  "builtInBrowser": {
+    "i18n": [
+      "browser.settings.allowAgent",
+      "browser.settings.allowAgentDesc",
+      "browser.settings.allowDownloads",
+      "browser.settings.allowDownloadsDesc",
+      "browser.settings.behaviorTitle",
+      "browser.settings.clearData",
+      "browser.settings.clearDataAction",
+      "browser.settings.clearDataConfirm",
+      "browser.settings.clearDataDesc",
+      "browser.settings.dataTitle",
+      "browser.settings.securityNote",
+      "browser.settings.securityTitle",
+      "browser.settings.subtitle",
+      "browser.settings.useForLinks",
+      "browser.settings.useForLinksDesc",
+      "browser.toast.dataCleared",
+      "settings.pages.builtInBrowser"
+    ],
+    "keys": [
+      "inAppBrowser.allowAgent",
+      "inAppBrowser.allowDownloads",
+      "inAppBrowser.settings",
+      "inAppBrowser.toast",
+      "inAppBrowser.useForTerminalLinks"
+    ]
+  },
   "codeSecurity": {
     "i18n": [
       "s24i.codingAndDevicesPanels.deepScan",

@@ -13,6 +13,7 @@ const OUT = path.join(SRC, 'settings', 'settingsSearchIndex.json');
 /** A page's own code: an inline `if (page === 'x')` block in SettingsPages.tsx, or the panel component it returns. */
 const PANEL_FILES = [
   'settings/ArchivedSettingsPanel.tsx',
+  'settings/BuiltInBrowserSettingsPanel.tsx',
   'settings/CodingAndDevicesPanels.tsx',
   'settings/ComputerUseSettingsPanel.tsx',
   'settings/DesktopPetSettingsPanel.tsx',
