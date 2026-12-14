@@ -9,7 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <style>
       :root {
-        --qoder-boot-bg: #10110e;
+        --qoder-boot-bg: #000000;
         --qoder-boot-logo-base: rgba(232, 234, 237, 0.78);
         --qoder-boot-logo-sweep: rgba(242, 241, 232, 0.65);
       }
@@ -35,6 +35,14 @@
         pointer-events: none;
         opacity: 0;
       }
+      .qoder-boot-stack {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        text-align: center;
+        padding: 16px;
+      }
       .qoder-boot-mark {
         position: relative;
         width: 68px;
@@ -43,6 +51,36 @@
         place-items: center;
         overflow: hidden;
         color: var(--qoder-boot-logo-base);
+      }
+      .qoder-boot-title {
+        color: rgba(242, 241, 232, 0.94);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      .qoder-boot-status-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: rgba(232, 234, 237, 0.72);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 12.5px;
+      }
+      .qoder-boot-spinner {
+        width: 13px;
+        height: 13px;
+        border-radius: 9999px;
+        border: 1.75px solid rgba(232, 234, 237, 0.24);
+        border-top-color: rgba(242, 241, 232, 0.92);
+        animation: qoder-boot-spin 0.85s linear infinite;
+        flex-shrink: 0;
+      }
+      .qoder-boot-slow {
+        color: rgba(232, 234, 237, 0.56);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        font-size: 12px;
+        max-width: 280px;
       }
       .qoder-boot-mark::after {
         content: '';
@@ -58,6 +96,14 @@
         animation: qoder-boot-sweep 1.9s ease-in-out infinite;
         mix-blend-mode: screen;
       }
+      @keyframes qoder-boot-spin {
+        from {
+          transform: rotate(0deg);
+        }
+        to {
+          transform: rotate(360deg);
+        }
+      }
       @keyframes qoder-boot-sweep {
         0% {
           transform: translateX(-100%);
@@ -67,20 +113,38 @@
           transform: translateX(100%);
         }
       }
+      @media (prefers-reduced-motion: reduce) {
+        .qoder-boot-spinner {
+          animation: none;
+          border-top-color: rgba(242, 241, 232, 0.78);
+        }
+        .qoder-boot-mark::after {
+          animation: none;
+          opacity: 0;
+        }
+      }
     </style>
   </head>
   <body>
-    <div id="qoder-boot-splash" role="status" aria-label="Loading Skein">
-      <div class="qoder-boot-mark" aria-hidden="true">
-        <svg viewBox="40 130 432 250" width="72" height="42" fill="currentColor">
-          <path d="M256 150 l46 34 -46 -12 -46 12z" />
-          <path d="M196 214 l40 30 -40 -11 -40 11z" opacity=".92" />
-          <path d="M142 276 l36 27 -36 -10 -36 10z" opacity=".82" />
-          <path d="M94 334 l32 24 -32 -9 -32 9z" opacity=".7" />
-          <path d="M316 214 l40 30 -40 -11 -40 11z" opacity=".92" />
-          <path d="M370 276 l36 27 -36 -10 -36 10z" opacity=".82" />
-          <path d="M418 334 l32 24 -32 -9 -32 9z" opacity=".7" />
-        </svg>
+    <div id="qoder-boot-splash" role="status" aria-live="polite" aria-busy="true">
+      <div class="qoder-boot-stack">
+        <div class="qoder-boot-mark" aria-hidden="true">
+          <svg viewBox="40 130 432 250" width="72" height="42" fill="currentColor">
+            <path d="M256 150 l46 34 -46 -12 -46 12z" />
+            <path d="M196 214 l40 30 -40 -11 -40 11z" opacity=".92" />
+            <path d="M142 276 l36 27 -36 -10 -36 10z" opacity=".82" />
+            <path d="M94 334 l32 24 -32 -9 -32 9z" opacity=".7" />
+            <path d="M316 214 l40 30 -40 -11 -40 11z" opacity=".92" />
+            <path d="M370 276 l36 27 -36 -10 -36 10z" opacity=".82" />
+            <path d="M418 334 l32 24 -32 -9 -32 9z" opacity=".7" />
+          </svg>
+        </div>
+        <div class="qoder-boot-title">Skein</div>
+        <div class="qoder-boot-status-row">
+          <span class="qoder-boot-spinner" aria-hidden="true"></span>
+          <span id="qoder-boot-status" class="qoder-boot-status">Loading…</span>
+        </div>
+        <div id="qoder-boot-slow" class="qoder-boot-slow" hidden></div>
       </div>
     </div>
     <div id="root"></div>

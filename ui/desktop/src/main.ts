@@ -1340,7 +1340,7 @@ const createChat = async (
       show: false,
       autoHideMenuBar: true,
       frame: false,
-      backgroundColor: '#10110e',
+      backgroundColor: '#000000',
       x: mainWindowState.x,
       y: mainWindowState.y,
       width: mainWindowState.width,
