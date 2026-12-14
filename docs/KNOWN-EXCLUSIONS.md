@@ -72,7 +72,7 @@
     - E2E-сценарий H требует закрытого Notepad перед запуском. Он копирует папку состояния Notepad (Win11 Notepad восстанавливает вкладки) и после теста возвращает её байт в байт.
 
 14. **Workspace tools и планы: что вошло / что осталось за S21** — S16-3.3 / S21
-    - Карточка `Open built-in browser` (`Ctrl+Shift+B`) добавлена в **S21**. В поповере `Tools` по-прежнему отсутствует карточка `Open Side task` (вынесено в S22).
+    - Карточка `Open built-in browser` (`Ctrl+Shift+B`) добавлена в **S21**. Карточки `Open Side task` в поповере `Tools` нет и в S22a: side task открывается из «+» композера (`Open Side task`) и `Ask in Side task` в сообщении.
     - Discover и маркетплейса плагинов нет. Плагины только локальные, в `<dataDir>/plugins`.
     - UI плагина — статичная страница в песочнице (`sandbox`, без Node, без сети вне папки плагина). Моста MCP Apps нет: страница не может вызвать MCP-инструменты плагина или отправить сообщение в чат. Инструменты вызывает агент в задаче.
     - Хуки плагина работают только с изолированным `GOOSE_PATH_ROOT`: копия кладётся в `<GOOSE_PATH_ROOT>/.agents/plugins/skein-plugin-<id>`. Без него вкладка показывает причину, в `~/.agents` ничего не пишется. Для команд хуков на Windows нужен `sh` в PATH, как в п. 12.
@@ -99,12 +99,10 @@
     - goose serve ведёт несколько сессий одновременно (проверено вживую на двух, `docs/S16-4-PARALLEL.md`). Очереди задач и верхнего лимита нет; три и больше одновременных задач E2E не проверялись.
     - Внутри одной задачи по-прежнему действует «Input while running» (queue / interrupt / block).
 
-18. **Скрыто (было «до S18», в S18 и S19 не делалось)**
-    - Страница `Settings → Worktrees` (менеджера worktree нет).
-    - AppShot: пункт в «+» композера и секция на странице Computer use (API был заглушкой).
-    - Side chats / Start Side task: видимых входов нет.
-    - Skill evolution suggestions, Home screen mini game — удалены из настроек.
-    - Worktrees, AppShot и Side chats — кандидаты в отдельную фича-смену, описаны в [S20-HANDOFF.md](./S20-HANDOFF.md). До неё остаются скрытыми.
+18. **Worktrees, AppShot, Side tasks — включены в S22a (2026-12-15)**
+    - `Settings → Worktrees`, режим Worktree в композере новой задачи, AppShot (`+ → Add AppShot`, `Settings → Computer use → AppShot`) и Side tasks (`+ → Open Side task`, `Ask in Side task`, вкладки, Task feed, `Recoverable side tasks`) реализованы и проверены в `e2e-s22` / unit; см. [S22A-REPORT.md](./S22A-REPORT.md).
+    - Ограничения S22a: side tasks не вкладываются друг в друга; временные side tasks удаляются при закрытии вкладки и при рестарте; Worktree-режим недоступен для не-git папок и репозиториев без коммитов; на Windows пустая папка удалённого worktree может остаться до выхода процесса, держащего её как cwd (восстановление переиспользует её).
+    - Skill evolution suggestions, Home screen mini game — удалены из настроек (остаются вне scope, если не будут сделаны отдельным блоком S22).
 
 19. **Уведомления и трей** — S16-4
     - Проверено на Windows 11. В E2E показ уведомления перехватывается (`Notification.prototype.show`), сами всплывающие окна ОС не снимались.

@@ -181,7 +181,7 @@
 | Строка плагина | Тумблер, Open UI, папка, удалить (с подтверждением), Register | Вкл/выкл навыков, MCP и хуков; окно UI в песочнице; открыть папку; в корзину и из реестра; добавить в реестр | E2E `plugin-host`, unit `pluginsHost` |
 | Composer → «+» → Plugin | Точки входа и команды плагинов, Manage plugins, Create plugin | Вставить промпт; открыть вкладку Plugins; новая задача Create plugin | unit `pluginsHost` (данные), вручную |
 
-Новых кнопок без действия нет. Карточек Open built-in browser и Open Side task нет: в Skein их нечем открыть. Open UI показывается, только если у плагина есть `ui/index.html`. У невалидного выключенного плагина тумблер неактивен, причина выводится под строкой.
+Новых кнопок без действия нет. Карточек Open built-in browser и Open Side task в поповере Tools нет: встроенный браузер открывается из шапки/`Ctrl+T`, а side task — из «+» композера (`Open Side task`) и `Ask in Side task` в сообщении (S22a). Open UI показывается, только если у плагина есть `ui/index.html`. У невалидного выключенного плагина тумблер неактивен, причина выводится под строкой.
 
 ## S16-4 — правда настроек (блок I) и мелкие исправления (блок J)
 
@@ -191,7 +191,7 @@
 | `Settings → Git` → Custom commit instructions | починено | Та же заметка: правила для commit-сообщений | E2E `settings-truth`, unit `settingsTruth` |
 | `Settings → Git` → Always force push | удалено | Skein сам не пушит; честно исполнить нечем | E2E `settings-truth` |
 | `Settings → Git` → Check active repo | оставлено | Реально читает ветку и число изменений через скан воркспейса | вручную |
-| `Settings → Worktrees` | скрыто (страница не в навигации) | Управление worktree инертно; менеджер — S18 | E2E `settings-truth` (`settings-nav-worktrees` отсутствует) |
+| `Settings → Worktrees` | **включено в S22a**: страница в навигации (`settings-nav-worktrees`), менеджер worktree (манифест, лимит 15, автоочистка, backup ref + patch, Restore, Reveal, Delete) | Реальные действия, см. раздел S22a | `e2e-s22` (`worktrees`, S22-02), unit `worktreesHost.test.ts`, `e2e-s16-4` |
 | `Task runtime` → Conversation display: Compact tool cards | починено | Вкл — группа инструментов свёрнута после хода; выкл — раскрыта; переключение сразу применяется к уже показанным группам | E2E `settings-truth` (`tool-group[data-expanded]`) |
 | `Task runtime` → Show timestamps | починено | Время HH:MM в строке действий под сообщением | E2E `settings-truth` (`message-time`) |
 | `Task runtime` → Show token usage | починено | «N in · M out» под ответом из usage провайдера; без usage ничего не выводится | E2E `settings-truth` (`message-tokens`) |
@@ -202,9 +202,9 @@
 | `Task runtime` → Feed sections: Side chats, Knowledge, Memory updates, Presentation | удалено (тумблеры) | Таких секций в правой панели нет; ключи остались в схеме ради старых файлов настроек | E2E `settings-truth` (10 тумблеров) |
 | `Task runtime` → Feed sections: Task goal | починено | Строка цели в правой панели теперь скрывается этим тумблером | вручную |
 | `Task runtime` → Input while running, Thinking status, Task monitor mode, остальные 9 feed-тумблеров | оставлено | Работали и раньше | E2E S16-3.x |
-| Composer → «+» → AppShot | скрыто | API возвращал ошибку «not enabled»; реализация — S18 | E2E `settings-truth` |
-| `Settings → Computer use` → секция AppShot (Capture now, клавиатура, шорткат, фоновый слушатель) | скрыто | Та же заглушка | вручную |
-| Side chats (входы) | скрыто | Видимый вход был только feed-тумблер; убран вместе с ним | E2E `settings-truth` |
+| Composer → «+» → Add AppShot | **включено в S22a**: захват foreground-окна в композер, чип `AppShot · title` | Рабочий захват (PowerShell foreground + `desktopCapturer`), PNG в `<dataDir>/appshots` | `e2e-s22` (`appshot`, S22-03), unit `appshot.test.ts`, `e2e-s16-4` |
+| `Settings → Computer use` → секция AppShot (шорткат Shift+Shift/Ctrl+Ctrl/Alt+Alt/Off, статус, Test AppShot) | **включено в S22a** | Глобальный helper WH_KEYBOARD_LL + loopback с токеном, Test кладёт снимок в новую задачу, Off выключает слушатель, настройка переживает рестарт | `e2e-s22` (`appshot`, S22-03b), unit `appshotServer.test.ts` |
+| Side chats (входы) | **включено в S22a как Side tasks**: `+ → Open Side task`, `Ask in Side task` в сообщении, вкладки Main task + до 5 side tasks, секция `Side tasks · N` в Task feed, `Recoverable side tasks` в Settings → Task runtime | Реальные side-сессии Goose в cwd/правах родителя, TTL 24 ч, close/cleanup, восстановление из Task monitor | `e2e-s22` (`sideTasks`, S22-04), unit `sideTasks.test.ts` |
 | Меню задачи → More (подменю) | починено | Клик закрепляет подменю (раньше клик закрывал открытое наведением); hover сохранён | E2E `context-session` |
 | Индикатор контекста | починено | Процент = `used / size` из ACP `usage_update`; падает после компакции; новая задача — 0%, не «1%» | E2E `context-session` (8% → 0%), unit `settingsTruth` |
 
@@ -259,7 +259,7 @@
 
 Ещё одна находка обхода — ребрендинг: заголовок документа и подпись экрана загрузки оставались «Qoder (vibe)», значок загрузки — старый; исправлено в блоке C.
 
-Скрыто и не проверялось (S18): Worktrees, AppShot, Side chats.
+Скрыто и не проверялось (S18): Worktrees, AppShot, Side chats — позднее включено и проверено в S22a (см. раздел S22a).
 
 ### Повторный прогон после блока H (модели)
 
@@ -393,4 +393,20 @@
 | Side panel | `permission-allow` / `permission-always` / `permission-readonly` / `permission-deny` | Разрешение сайта: раз / всегда / только чтение / запрет | `e2e-s23`, `browserConnectorServer.test.ts` |
 | Side panel | `open-log`, `open-settings`, `pair-submit`, `disconnect` | Action Log, настройки/сопряжение, отключение токена | `e2e-s23` |
 | Content script | `page/context`, `page/snapshot`, `page/inspect`, `page/click`, `page/type`, `page/select`, `page/scroll` | Чтение и действия на локальной тестовой странице; refs; пароли не возвращаются | `e2e-s23` (`runContentScript`) |
+
+## S22a — Worktrees + AppShot + Side tasks (2026-12-15)
+
+Новые и ранее скрытые контролы включены и проверены `scripts/e2e-s22.mjs` (`test:s22-e2e`: сценарии `worktrees`, `appshot`, `sideTasks`, 7 запусков Electron с рестартами) и unit-тестами `worktreesHost.test.ts`, `appshot.test.ts`, `appshotServer.test.ts`, `sideTasks.test.ts`. Выключенные элементы показывают причину в `title`; мёртвых обработчиков и тост-заглушек нет. См. [S22A-REPORT.md](./S22A-REPORT.md).
+
+| Где | Контрол | Действие | Проверка |
+|---|---|---|---|
+| Композер новой задачи | `Local` / `Worktree` (`composer-task-mode-*`), имя worktree (`composer-worktree-name`), note над композером | Worktree доступен только для локального git-репозитория с коммитом (иначе disabled + причина); при отправке создаётся управляемый worktree, задача идёт в его папке; ошибка git сохраняет draft; существующие задачи режим не меняют | `e2e-s22` (`worktrees`, S22-01), unit `worktreesHost.test.ts` |
+| Шапка и сайдбар задачи | Чип Worktree (`task-worktree-chip`), иконка и путь (`sidebar-task-worktree`, `sidebar-task-worktree-path`) | Показывают ветку `skein/<name>` и папку worktree | `e2e-s22` (S22-01) |
+| Settings → Worktrees | 3 настройки (fetch upstream, auto-delete, limit 1–50), Refresh, Reveal, Delete… (+ «Back up and delete» для грязного), Restore | Манифест `<dataDir>/worktrees.json`, бэкап `refs/skein/backup/<id>` + patch в `<dataDir>/worktrees/backups`, архивация связанной задачи, автоочистка по лимиту только для worktree без активной задачи, чужие пути не удаляются (`WORKTREE_NOT_MANAGED`), заблокированные — `WORKTREE_LOCKED` | `e2e-s22` (S22-02, S22-02b), unit |
+| Композер «+» | `Add AppShot` (`composer-plus-appshot`) | Захват foreground-окна (если впереди Skein — верхнее стороннее окно), PNG в `<dataDir>/appshots`, чип `AppShot · title` в композере | `e2e-s22` (`appshot`, S22-03), unit `appshot.test.ts` |
+| Settings → Computer use | Селектор шортката (`appshot-shortcut-select`: Shift+Shift / Ctrl+Ctrl / Alt+Alt / Off), статус (`appshot-status`), `Test AppShot` (`appshot-test-btn`) | Свой PowerShell helper WH_KEYBOARD_LL + loopback с токеном; Off выключает слушатель; Test кладёт снимок в новую задачу; настройка переживает рестарт; честный статус недоступного рантайма | `e2e-s22` (S22-03b), unit `appshotServer.test.ts` |
+| Вкладки задачи | `Main task`, вкладки side tasks, «+», «×» (`side-tab-*`) | Своя сессия Goose в cwd/workspace/правах родителя; до 5; закрытие с подтверждением (временная удаляется, recoverable остаётся в Task monitor); заблокированный селектор разрешений в side-вкладке | `e2e-s22` (`sideTasks`, S22-04), unit `sideTasks.test.ts` |
+| Композер «+» / сообщение | `Open Side task` (`composer-plus-open-side-task`), `Ask in Side task` (`message-context-side-task`, `message-side-task`) | Контекст = заголовок + recap родителя (+ выбранное сообщение), полная история не копируется; права не шире родителя (мост клампит preset и file access) | `e2e-s22` |
+| Task feed (RightDock) | `Side tasks · N`, строки side tasks, `Close all`, `Clean up expired` | Открытие/повторное открытие recoverable, статусы (Running/Idle/Expired/Closed, Temporary/Recoverable), очистка истёкших (TTL 24 ч) | `e2e-s22` |
+| Settings → Task runtime | `Recoverable side tasks` (`taskRuntime-recoverableSideTasks`) | Side tasks переживают закрытие вкладки и рестарт; временные удаляются при закрытии/рестарте | `e2e-s22` |
 

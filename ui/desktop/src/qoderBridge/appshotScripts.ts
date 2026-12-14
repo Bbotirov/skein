@@ -55,22 +55,25 @@ public static class SkeinAppShotHook {
   }
 
   private static void Reset() { state = 0; downAt = 0; armedUpAt = 0; }
+  // .NET Framework (Windows PowerShell 5.1) has no 64-bit tick counter; unsigned int subtraction stays wrap-safe.
+  private static long Now() { return (long)(uint)Environment.TickCount; }
+  private static long Elapsed(long from, long to) { return (long)((uint)to - (uint)from); }
 
   private static bool Handle(uint vk, bool down, long now) {
     if (!IsAnyModifier(vk)) return false;
     if (!IsTarget(vk)) { Reset(); return false; }
     if (down) {
-      if (state == 2 && now - armedUpAt <= GapMs) { state = 3; downAt = now; }
+      if (state == 2 && Elapsed(armedUpAt, now) <= GapMs) { state = 3; downAt = now; }
       else { state = 1; downAt = now; }
       return false;
     }
     if (state == 3) {
-      long held = now - downAt;
+      long held = Elapsed(downAt, now);
       Reset();
       return held >= 0 && held <= TapMaxHoldMs;
     }
     if (state == 1) {
-      long held = now - downAt;
+      long held = Elapsed(downAt, now);
       if (held >= 0 && held <= TapMaxHoldMs) { state = 2; armedUpAt = now; }
       else Reset();
       return false;
@@ -101,7 +104,7 @@ public static class SkeinAppShotHook {
         bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         bool up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
         if ((down || up) && (info.flags & 0x10) == 0) {
-          if (Handle(info.vkCode, down, Environment.TickCount64)) {
+          if (Handle(info.vkCode, down, Now())) {
             ThreadPool.QueueUserWorkItem(delegate { PostTrigger(); });
           }
         }

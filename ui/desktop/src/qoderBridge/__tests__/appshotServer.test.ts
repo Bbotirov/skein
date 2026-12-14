@@ -78,6 +78,10 @@ describe('S22a AppShot loopback trigger server', () => {
     expect(APPSHOT_HELPER_PS1).toContain('TapMaxHoldMs = 400');
     expect(APPSHOT_HELPER_PS1).toContain('GapMs = 250');
     expect(APPSHOT_HELPER_PS1).toContain('CallNextHookEx');
+    // Windows PowerShell 5.1 compiles with the .NET Framework compiler: no .NET Core-only APIs.
+    expect(APPSHOT_HELPER_PS1).not.toContain('TickCount64');
+    expect(APPSHOT_HELPER_PS1).toContain('Environment.TickCount');
+    expect(APPSHOT_FOREGROUND_PS1).not.toContain('TickCount64');
     expect(APPSHOT_FOREGROUND_PS1).toContain('GetForegroundWindow');
     expect(APPSHOT_FOREGROUND_PS1).toContain('SetProcessDpiAwarenessContext');
     expect(APPSHOT_FOREGROUND_PS1).toContain('EnumWindows');
