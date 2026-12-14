@@ -62,6 +62,7 @@ import type {
 } from './workspaceTools';
 import type { PluginsSnapshot } from './plugins';
 import type { WebSearchProvider, WebSearchStatus, WebSearchTestResult } from './webSearch';
+import type { BrowserBounds, BrowserEvent, BrowserStateSnapshot } from './inAppBrowser';
 
 export const IPC_CHANNELS = {
   WINDOW_MINIMIZE: 'window:minimize',
@@ -285,6 +286,22 @@ export const IPC_CHANNELS = {
 
   SITES_LIST: 'sites:list',
   SITES_CREATE: 'sites:create',
+
+  BROWSER_GET_STATE: 'browser:get-state',
+  BROWSER_OPEN: 'browser:open',
+  BROWSER_CLOSE: 'browser:close',
+  BROWSER_NAVIGATE: 'browser:navigate',
+  BROWSER_BACK: 'browser:back',
+  BROWSER_FORWARD: 'browser:forward',
+  BROWSER_RELOAD: 'browser:reload',
+  BROWSER_NEW_TAB: 'browser:new-tab',
+  BROWSER_SWITCH_TAB: 'browser:switch-tab',
+  BROWSER_CLOSE_TAB: 'browser:close-tab',
+  BROWSER_CLOSE_OTHER_TABS: 'browser:close-other-tabs',
+  BROWSER_SET_BOUNDS: 'browser:set-bounds',
+  BROWSER_CLEAR_DATA: 'browser:clear-data',
+  BROWSER_STATE_CHANGED: 'browser:state-changed',
+  BROWSER_EVENT: 'browser:event',
 
   APP_GET_INFO: 'app:get-info',
   APP_OPEN_DATA_DIR: 'app:open-data-dir',
@@ -694,7 +711,7 @@ export interface EngineApi {
 export interface AppApi {
   getInfo: () => Promise<AppInfo>;
   openDataDir: () => Promise<void>;
-  openExternal: (url: string) => Promise<void>;
+  openExternal: (url: string, opts?: { forceExternal?: boolean }) => Promise<void>;
   /** Reveals an existing local file in Explorer; false when the path is not an existing absolute file. */
   showInFolder: (filePath: string) => Promise<boolean>;
   getLaunchContext: () => Promise<LaunchContext>;
@@ -743,6 +760,24 @@ export interface SitesApi {
   create: (cwd: string | undefined, name: string, sessionId?: string) => Promise<import('./sites').LocalSiteDescriptor>;
 }
 
+export interface BrowserApi {
+  getState: () => Promise<BrowserStateSnapshot>;
+  open: (url?: string) => Promise<{ ok: boolean; error?: string; snapshot: BrowserStateSnapshot }>;
+  close: () => Promise<BrowserStateSnapshot>;
+  navigate: (url: string, tabId?: string) => Promise<{ ok: boolean; error?: string; snapshot: BrowserStateSnapshot }>;
+  back: (tabId?: string) => Promise<BrowserStateSnapshot>;
+  forward: (tabId?: string) => Promise<BrowserStateSnapshot>;
+  reload: (tabId?: string) => Promise<BrowserStateSnapshot>;
+  newTab: (url?: string) => Promise<{ ok: boolean; error?: string; tabId?: string; snapshot: BrowserStateSnapshot }>;
+  switchTab: (tabId: string) => Promise<BrowserStateSnapshot>;
+  closeTab: (tabId: string) => Promise<BrowserStateSnapshot>;
+  closeOtherTabs: (tabId: string) => Promise<BrowserStateSnapshot>;
+  setBounds: (bounds: BrowserBounds | null, visible: boolean) => Promise<void>;
+  clearData: () => Promise<BrowserStateSnapshot>;
+  onStateChanged: (cb: (snapshot: BrowserStateSnapshot) => void) => () => void;
+  onEvent: (cb: (event: BrowserEvent) => void) => () => void;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -776,4 +811,5 @@ export interface QoderApi {
   app: AppApi;
   preview: PreviewApi;
   sites: SitesApi;
+  browser: BrowserApi;
 }

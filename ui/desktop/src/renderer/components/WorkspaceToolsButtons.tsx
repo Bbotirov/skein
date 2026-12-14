@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, FolderOpen, LayoutGrid, Plus, Puzzle, SquareTerminal } from 'lucide-react';
+import { ChevronDown, FolderOpen, Globe, LayoutGrid, Plus, Puzzle, SquareTerminal } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
+import { useBrowserStore } from '../store/browserStore';
 import { activePlugins, startCreatePluginTask, startPluginPromptTask, usePluginsSnapshot } from '../hooks/usePlugins';
 import { useFilesPanelKey } from '../hooks/useWorkspaceContext';
 
@@ -35,6 +36,9 @@ export function WorkspaceToolsButtons() {
   const filesKey = useFilesPanelKey();
   const filesOpen = useAppStore((s) => Boolean(s.filesPanelByTask[filesKey]));
   const terminalPanel = useAppStore((s) => s.terminalPanel);
+  const browserOpen = useBrowserStore((s) => s.open);
+  const activeDockSurface = useAppStore((s) => s.activeDockSurface);
+  const browserActive = browserOpen && activeDockSurface === 'browser';
   const toggleFilesPanel = useAppStore((s) => s.toggleFilesPanel);
   const setFilesPanelOpen = useAppStore((s) => s.setFilesPanelOpen);
   const toggleTerminalPanel = useAppStore((s) => s.toggleTerminalPanel);
@@ -102,6 +106,18 @@ export function WorkspaceToolsButtons() {
       <button
         type="button"
         className="titlebar-icon-btn"
+        data-active={browserActive}
+        data-testid="titlebar-browser-btn"
+        title={`${t('tools.browser')} (Ctrl+Shift+B)`}
+        aria-label={t('tools.browser')}
+        aria-pressed={browserActive}
+        onClick={() => void useBrowserStore.getState().togglePanel()}
+      >
+        <Globe size={15} />
+      </button>
+      <button
+        type="button"
+        className="titlebar-icon-btn"
         data-active={open}
         data-testid="titlebar-more-tools-btn"
         title={t('tools.moreTools')}
@@ -128,6 +144,13 @@ export function WorkspaceToolsButtons() {
             title={t('tools.openTerminal')}
             hint="Ctrl Shift J"
             onClick={() => run(() => setTerminalPanel('open'))}
+          />
+          <ToolCard
+            testId="tools-card-browser"
+            icon={<Globe size={17} />}
+            title={t('tools.openBrowser')}
+            hint="Ctrl Shift B"
+            onClick={() => run(() => useBrowserStore.getState().openPanel())}
           />
           <ToolCard
             testId="tools-card-more"

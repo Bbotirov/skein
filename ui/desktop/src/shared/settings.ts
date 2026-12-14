@@ -443,10 +443,12 @@ export const SettingsSchema = z
       }),
     inAppBrowser: z
       .object({
+        allowAgent: z.boolean().default(true),
         useForTerminalLinks: z.boolean().default(true),
+        allowDownloads: z.boolean().default(false),
       })
       .passthrough()
-      .default({ useForTerminalLinks: true }),
+      .default({ allowAgent: true, useForTerminalLinks: true, allowDownloads: false }),
     network: z
       .object({
         proxy: z

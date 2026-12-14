@@ -8,11 +8,14 @@ import {
   CircleX,
   Eye,
   Feather,
+  Globe,
   X,
   PanelRight,
 } from 'lucide-react';
 import { usePreviewStore } from '../store/previewStore';
+import { useBrowserStore } from '../store/browserStore';
 import { PreviewPanel } from './dock/PreviewPanel';
+import { BrowserPanel } from './dock/BrowserPanel';
 import type { McpServerStatus } from '../../shared/mcp';
 import type { FeedSectionKey } from '../../shared/settings';
 import type { TranscriptMessage } from '../../shared/chat';
@@ -102,7 +105,10 @@ export function CollapsedPreview() {
         aria-expanded={floatingOpen}
         aria-label={t('preview.collapsed')}
         title={t('preview.collapsed')}
-        onClick={() => setFloatingOpen(!floatingOpen)}
+        onClick={() => {
+          useAppStore.getState().setActiveDockSurface('preview');
+          setFloatingOpen(!floatingOpen);
+        }}
       >
         <Eye size={15} />
       </button>
@@ -111,17 +117,70 @@ export function CollapsedPreview() {
   );
 }
 
-/** Preview outside the chat (New task, Automations…): a column, or the icon in a narrow window. */
-export function PreviewSlot() {
+/** S21-A: narrow window — the built-in browser collapses to an icon and floats over the chat when open. */
+export function CollapsedBrowser() {
+  const { t } = useTranslation();
+  const floatingOpen = useBrowserStore((s) => s.floatingOpen);
+  const setFloatingOpen = useBrowserStore((s) => s.setFloatingOpen);
+  const agentBusy = useBrowserStore((s) => s.agentBusy);
+  return (
+    <>
+      <button
+        type="button"
+        className="titlebar-icon-btn"
+        data-testid="browser-collapsed-btn"
+        data-active={floatingOpen}
+        aria-expanded={floatingOpen}
+        aria-label={t('browser.collapsed')}
+        title={t('browser.collapsed')}
+        onClick={() => setFloatingOpen(!floatingOpen)}
+      >
+        <Globe size={15} />
+        {agentBusy && <span className="br-collapsed-dot" aria-hidden />}
+      </button>
+      {floatingOpen && <BrowserPanel floating />}
+    </>
+  );
+}
+
+/** S21-A: unified dock surface slot for Preview and Built-in Browser outside the chat. */
+export function DockSurfaceSlot() {
   const windowWidth = useAppStore((s) => s.windowWidth);
+  const activeSurface = useAppStore((s) => s.activeDockSurface);
+  const previewOpen = usePreviewStore((s) => s.open);
+  const previewModal = useSettingsStore((s) => s.settings.taskRuntime.defaultArtifactLocation === 'modal');
+  const previewInDock = previewOpen && !previewModal;
+  const browserOpen = useBrowserStore((s) => s.open);
+
+  const surface =
+    activeSurface === 'browser'
+      ? browserOpen
+        ? 'browser'
+        : previewInDock
+          ? 'preview'
+          : null
+      : previewInDock
+        ? 'preview'
+        : browserOpen
+          ? 'browser'
+          : null;
+
+  if (!surface) return null;
   if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
     return (
       <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-        <CollapsedPreview />
+        {surface === 'browser' ? <CollapsedBrowser /> : <CollapsedPreview />}
+        {surface === 'browser' && previewInDock ? <CollapsedPreview /> : null}
+        {surface === 'preview' && browserOpen ? <CollapsedBrowser /> : null}
       </div>
     );
   }
-  return <PreviewPanel />;
+  return surface === 'browser' ? <BrowserPanel /> : <PreviewPanel />;
+}
+
+/** Preview outside the chat (New task, Automations…): kept for backward-compatibility, delegates to DockSurfaceSlot. */
+export function PreviewSlot() {
+  return <DockSurfaceSlot />;
 }
 
 export const RightDock: React.FC = () => {
@@ -173,6 +232,20 @@ export const RightDock: React.FC = () => {
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([]);
   const taskRuntime = useSettingsStore((s) => s.settings.taskRuntime);
   const previewInDock = usePreviewStore((s) => s.open) && taskRuntime.defaultArtifactLocation !== 'modal';
+  const browserOpen = useBrowserStore((s) => s.open);
+  const activeDockSurface = useAppStore((s) => s.activeDockSurface);
+  const activeSurface =
+    activeDockSurface === 'browser'
+      ? browserOpen
+        ? 'browser'
+        : previewInDock
+          ? 'preview'
+          : null
+      : previewInDock
+        ? 'preview'
+        : browserOpen
+          ? 'browser'
+          : null;
 
   useEffect(() => {
     if (window.qoder?.knowledge) {
@@ -203,17 +276,19 @@ export const RightDock: React.FC = () => {
     taskRuntime.feed?.[key]?.visibility !== 'hidden';
   const recapShown = isSectionVisible('recap') && recap && taskMessages.length > 0;
 
-  // S20-C: an open preview takes the dock (the user asked for it, so it shows even with the monitor off).
-  if (previewInDock) {
+  // S20-C & S21-A: an open surface (Browser or Preview) takes the dock even when the monitor is off.
+  if (activeSurface) {
     if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
       return (
         <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <CollapsedPreview />
+          {activeSurface === 'browser' ? <CollapsedBrowser /> : <CollapsedPreview />}
+          {activeSurface === 'browser' && previewInDock ? <CollapsedPreview /> : null}
+          {activeSurface === 'preview' && browserOpen ? <CollapsedBrowser /> : null}
           {recapShown && recap ? <CollapsedRecap recap={recap} goal={goal ?? null} /> : null}
         </div>
       );
     }
-    return <PreviewPanel />;
+    return activeSurface === 'browser' ? <BrowserPanel /> : <PreviewPanel />;
   }
   if (!rightDockOpen || taskRuntime.taskMonitor.mode === 'off') {
     return null;

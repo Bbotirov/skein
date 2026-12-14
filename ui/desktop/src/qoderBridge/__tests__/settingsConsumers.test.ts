@@ -16,7 +16,6 @@ const SCHEMA_ONLY = [
   'general.vimMode',
   'model.effortValues',
   'model.contextWindowMarks',
-  'inAppBrowser.useForTerminalLinks',
   'voice.inputEnabled',
   'voice.inputDevice',
   'voice.recognitionPolish',

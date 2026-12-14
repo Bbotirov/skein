@@ -23,6 +23,7 @@ export type SettingsPageId =
   | 'models'
   | 'memory'
   | 'computerUse'
+  | 'builtInBrowser'
   | 'permissions'
   | 'network'
   | 'usage'
@@ -106,6 +107,8 @@ interface AppState {
   leftSidebarWidth: number;
   rightDockOpen: boolean;
   rightDockExpandedProcessId: string | null;
+  activeDockSurface: 'preview' | 'browser';
+  setActiveDockSurface: (surface: 'preview' | 'browser') => void;
   /** Under RIGHT_DOCK_MIN_WIDTH the dock opens as a drawer over the chat. */
   rightDockDrawerOpen: boolean;
   setRightDockDrawerOpen: (open: boolean) => void;
@@ -193,6 +196,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightDockWidth: loadRightDockWidth(),
   rightDockOpen: true,
   rightDockExpandedProcessId: null,
+  activeDockSurface: 'preview',
+  setActiveDockSurface: (surface) => set({ activeDockSurface: surface }),
   rightDockDrawerOpen: false,
   layoutWideSplit: false,
   openModal: 'none',

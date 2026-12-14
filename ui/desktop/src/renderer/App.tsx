@@ -35,14 +35,18 @@ import { TerminalPanel } from './components/TerminalPanel';
 import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
 import { PreviewModal, PreviewPanel } from './components/dock/PreviewPanel';
-import { PreviewSlot } from './components/RightDock';
+import { BrowserPanel } from './components/dock/BrowserPanel';
+import { DockSurfaceSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
+import { useBrowserStore } from './store/browserStore';
 import { useFilesPanelKey, useWorkspaceCwd } from './hooks/useWorkspaceContext';
 
 export const App: React.FC = () => {
   const initSettings = useSettingsStore((s) => s.init);
   const activeView = useAppStore((s) => s.activeView);
   const previewOpen = usePreviewStore((s) => s.open);
+  const browserOpen = useBrowserStore((s) => s.open);
+  const activeDockSurface = useAppStore((s) => s.activeDockSurface);
   const previewModal = useSettingsStore((s) => s.settings.taskRuntime.defaultArtifactLocation === 'modal');
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const history = useAppStore((s) => s.history);
@@ -200,6 +204,34 @@ export const App: React.FC = () => {
           useAppStore.getState().navigate('chat', { taskId: parentSessionId });
         })
       : undefined;
+    void useBrowserStore.getState().init();
+    const unsubBrowserState = window.qoder.browser?.onStateChanged
+      ? window.qoder.browser.onStateChanged((snap) => useBrowserStore.getState().applySnapshot(snap))
+      : undefined;
+    const unsubBrowserEvent = window.qoder.browser?.onEvent
+      ? window.qoder.browser.onEvent((ev) => {
+          if (ev.kind === 'download-blocked') {
+            pushToast(i18n.t('browser.toast.downloadBlocked', { name: ev.filename }), 'info', {
+              action: {
+                label: i18n.t('browser.toast.openSettings'),
+                run: () => useAppStore.getState().navigate('settings', { settingsTab: 'builtInBrowser' }),
+              },
+            });
+          } else if (ev.kind === 'download-saved') {
+            pushToast(i18n.t('browser.toast.downloadSaved', { name: ev.filename }), 'success');
+          } else if (ev.kind === 'navigation-blocked') {
+            pushToast(ev.reason, 'error');
+          } else if (ev.kind === 'screenshot-saved') {
+            useBrowserStore.getState().setLastScreenshot({ path: ev.path, name: ev.name, url: ev.url });
+            pushToast(i18n.t('browser.toast.screenshotSaved', { name: ev.name }), 'success', {
+              action: {
+                label: i18n.t('browser.openInPreview'),
+                run: () => void usePreviewStore.getState().openPreview(ev.path),
+              },
+            });
+          }
+        })
+      : undefined;
     return () => {
       frameCoalescer.flushAll();
       unsubStream();
@@ -211,6 +243,8 @@ export const App: React.FC = () => {
       unsubDeepLink?.();
       unsubFocusComposer?.();
       unsubJumpParent?.();
+      unsubBrowserState?.();
+      unsubBrowserEvent?.();
       unsubSessions?.();
       unsubEngine?.();
     };
@@ -1192,7 +1226,8 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <FileContextMenu />
       {previewOpen && previewModal && <PreviewModal />}
-      {previewOpen && !previewModal && activeView === 'settings' && <PreviewPanel floating />}
+      {previewOpen && !previewModal && activeView === 'settings' && activeDockSurface !== 'browser' && <PreviewPanel floating />}
+      {browserOpen && activeView === 'settings' && activeDockSurface === 'browser' && <BrowserPanel floating />}
       <TitleBar
         canGoBack={historyIndex > 0}
         canGoForward={historyIndex < history.length - 1}
@@ -1230,8 +1265,8 @@ export const App: React.FC = () => {
                 <WorkspaceFilesPanel cwd={workspaceCwd} onClose={() => setFilesPanelOpen(filesKey, false)} />
               )}
               <div className="workspace-main">{renderMainContent()}</div>
-              {/* Chat shows Preview inside the right dock; other views get it as a column, never over the composer. */}
-              {previewOpen && !previewModal && activeView !== 'chat' && <PreviewSlot />}
+              {/* Chat shows Preview/Browser inside the right dock; other views get it as a column, never over the composer. */}
+              {((previewOpen && !previewModal) || browserOpen) && activeView !== 'chat' && <DockSurfaceSlot />}
             </div>
             <TerminalPanel cwd={workspaceCwd} />
           </main>

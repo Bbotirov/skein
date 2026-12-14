@@ -110,6 +110,7 @@ export const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'tools.files', category: 'Navigation', label: 'Toggle workspace files', defaultCombo: 'Ctrl+Alt+E', editable: true },
   { id: 'tools.terminal', category: 'Navigation', label: 'Toggle terminal', defaultCombo: 'Ctrl+Shift+J', editable: true },
   { id: 'tools.preview', category: 'Navigation', label: 'Toggle Preview panel', defaultCombo: 'Ctrl+Shift+V', editable: true },
+  { id: 'tools.browser', category: 'Navigation', label: 'Toggle Built-in browser', defaultCombo: 'Ctrl+Shift+B', editable: true },
   { id: 'task.new', category: 'Task', label: 'New task', defaultCombo: 'Ctrl+N', editable: true },
   { id: 'task.switchModel', category: 'Task', label: 'Switch model / Effort', defaultCombo: 'Ctrl+/', editable: true },
   { id: 'task.search', category: 'Task', label: 'Global search', defaultCombo: 'Ctrl+Shift+F', editable: true },

@@ -94,6 +94,37 @@ function XtermView({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    const linkProvider = term.registerLinkProvider({
+      provideLinks: (bufferLineNumber, callback) => {
+        const line = term.buffer.active.getLine(bufferLineNumber - 1);
+        if (!line) {
+          callback(undefined);
+          return;
+        }
+        const text = line.translateToString();
+        const urlRe = /https?:\/\/[^\s"'<>()]+/gi;
+        const links: Array<{
+          range: { start: { x: number; y: number }; end: { x: number; y: number } };
+          text: string;
+          activate: () => void;
+        }> = [];
+        let m: RegExpExecArray | null;
+        while ((m = urlRe.exec(text)) !== null) {
+          const url = m[0].replace(/[.,;:!?]+$/, '');
+          links.push({
+            range: {
+              start: { x: m.index + 1, y: bufferLineNumber },
+              end: { x: m.index + url.length, y: bufferLineNumber },
+            },
+            text: url,
+            activate: () => {
+              void window.qoder.app.openExternal(url);
+            },
+          });
+        }
+        callback(links.length > 0 ? links : undefined);
+      },
+    });
     host.dataset.terminalTheme = term.options.theme === XTERM_LIGHT ? 'light' : 'dark';
     termRef.current = term;
     fitRef.current = fit;
@@ -150,6 +181,7 @@ function XtermView({
 
     return () => {
       ro.disconnect();
+      linkProvider.dispose();
       unsubTheme();
       unsub();
       input.dispose();

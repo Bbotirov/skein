@@ -13,6 +13,7 @@ import { defaultSettings } from './utils/settings';
 import type { OpenExternalUrlResult } from './utils/urlSecurity';
 import { IPC_CHANNELS, type DeepLinkPayload, type EngineStatusDto, type QoderApi } from './shared/ipc';
 import type { AutomationsSnapshot } from './shared/automations';
+import type { BrowserEvent, BrowserStateSnapshot } from './shared/inAppBrowser';
 import type { TaskGoal } from './shared/goal';
 import type { TaskRecap } from './shared/recap';
 import type { StreamEvent } from './shared/chat';
@@ -681,6 +682,23 @@ const qoderAPI: QoderApi = {
     list: (cwd, sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SITES_LIST, cwd, sessionId),
     create: (cwd, name, sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SITES_CREATE, cwd, name, sessionId),
   },
+  browser: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GET_STATE),
+    open: (url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_OPEN, url),
+    close: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLOSE),
+    navigate: (url, tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_NAVIGATE, url, tabId),
+    back: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_BACK, tabId),
+    forward: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_FORWARD, tabId),
+    reload: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_RELOAD, tabId),
+    newTab: (url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_NEW_TAB, url),
+    switchTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SWITCH_TAB, tabId),
+    closeTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLOSE_TAB, tabId),
+    closeOtherTabs: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLOSE_OTHER_TABS, tabId),
+    setBounds: (bounds, visible) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_BOUNDS, bounds, visible),
+    clearData: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLEAR_DATA),
+    onStateChanged: (cb) => subscribeQoder<BrowserStateSnapshot>(IPC_CHANNELS.BROWSER_STATE_CHANGED, cb),
+    onEvent: (cb) => subscribeQoder<BrowserEvent>(IPC_CHANNELS.BROWSER_EVENT, cb),
+  },
   dnd: {
     getPathForFile: (file) => {
       try {
@@ -702,7 +720,7 @@ const qoderAPI: QoderApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
     openDataDir: () => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_DATA_DIR),
-    openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url),
+    openExternal: (url, opts) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_EXTERNAL, url, opts),
     showInFolder: (filePath: string) => ipcRenderer.invoke(IPC_CHANNELS.APP_SHOW_IN_FOLDER, filePath),
     getLaunchContext: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_LAUNCH_CONTEXT),
     capturePage: (filename) => ipcRenderer.invoke(IPC_CHANNELS.APP_CAPTURE_PAGE, filename),

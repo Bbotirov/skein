@@ -4,6 +4,7 @@ import { FILES_PANEL_NO_TASK, useAppStore } from '../store/appStore';
 import { isTaskBusy, useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { usePreviewStore } from '../store/previewStore';
+import { useBrowserStore } from '../store/browserStore';
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -163,6 +164,12 @@ export function useGlobalShortcuts(): void {
         const preview = usePreviewStore.getState();
         if (preview.open) preview.closePanel();
         else void preview.pickAndPreview();
+        return;
+      }
+      if (matches('tools.browser', 'Ctrl+Shift+B')) {
+        e.preventDefault();
+        if (store.activeView === 'settings') return;
+        void useBrowserStore.getState().togglePanel();
         return;
       }
       if (matches('task.stop', 'Ctrl+Shift+X')) {

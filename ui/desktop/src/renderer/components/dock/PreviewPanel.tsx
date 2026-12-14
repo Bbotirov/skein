@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   FolderOpen,
+  Globe,
   Link2,
   ListOrdered,
   ListTree,
@@ -31,6 +32,8 @@ import { PREVIEW_TEXT_LIMIT_BYTES, type FileActionKind, type PreviewGrant } from
 import { hasTextContent } from '../../../shared/fileMenu';
 import { formatFileSize } from '../../../shared/dnd';
 import { addFileToChat, composerAvailable, runFileAction, usePreviewStore, type PreviewTab } from '../../store/previewStore';
+import { useAppStore } from '../../store/appStore';
+import { useBrowserStore } from '../../store/browserStore';
 import { CodeBlock, MarkdownContent } from '../transcript/MarkdownContent';
 import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
 import { Select } from '../ui/Select';
@@ -40,7 +43,7 @@ const ZOOM_STEP = 1.25;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /** Toolbar icon button: tooltip with its shortcut, pressed state for toggles. */
-function ToolButton({
+export function ToolButton({
   icon: Icon,
   label,
   shortcut,
@@ -398,7 +401,7 @@ function PdfTools({ s, set }: { s: PdfState; set: (fn: (s: PdfState) => PdfState
 // ---------------------------------------------------------------------------
 // Overflow "…" menu of the Preview toolbar
 // ---------------------------------------------------------------------------
-interface OverflowItem {
+export interface OverflowItem {
   id: string;
   icon: LucideIcon;
   label: string;
@@ -407,7 +410,19 @@ interface OverflowItem {
   separatorBefore?: boolean;
 }
 
-function OverflowMenu({ items, onClose: onCloseProp, anchor }: { items: OverflowItem[]; onClose: (refocus: boolean) => void; anchor: HTMLElement | null }) {
+export function OverflowMenu({
+  items,
+  onClose: onCloseProp,
+  anchor,
+  testId = 'preview-overflow-menu',
+  itemTestIdPrefix = 'preview-more',
+}: {
+  items: OverflowItem[];
+  onClose: (refocus: boolean) => void;
+  anchor: HTMLElement | null;
+  testId?: string;
+  itemTestIdPrefix?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const closeRef = useRef(onCloseProp);
@@ -446,7 +461,7 @@ function OverflowMenu({ items, onClose: onCloseProp, anchor }: { items: Overflow
       ref={ref}
       role="menu"
       className="menu-popup file-menu"
-      data-testid="preview-overflow-menu"
+      data-testid={testId}
       style={{ position: 'fixed', left: pos?.left ?? 0, top: pos?.top ?? 0, zIndex: 400, visibility: pos ? 'visible' : 'hidden' }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowDown') move(1);
@@ -465,7 +480,7 @@ function OverflowMenu({ items, onClose: onCloseProp, anchor }: { items: Overflow
             role="menuitem"
             tabIndex={-1}
             className="menu-item file-menu-item"
-            data-testid={`preview-more-${it.id}`}
+            data-testid={`${itemTestIdPrefix}-${it.id}`}
             aria-disabled={it.disabledReason ? true : undefined}
             title={it.disabledReason}
             onClick={() => {
@@ -509,6 +524,8 @@ function TooLarge({ grant, sessionId }: { grant: PreviewGrant; sessionId: string
 export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const { t } = useTranslation();
   const tabs = usePreviewStore((s) => s.tabs);
+  const browserOpen = useBrowserStore((s) => s.open);
+  const setActiveDockSurface = useAppStore((s) => s.setActiveDockSurface);
   const activeId = usePreviewStore((s) => s.activeGrantId);
   const activate = usePreviewStore((s) => s.activate);
   const closeTab = usePreviewStore((s) => s.closeTab);
@@ -796,6 +813,9 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
           <ToolButton icon={FolderOpen} label={t('preview.showInFolder')} testId="preview-reveal" onClick={act('reveal')} />
           <ToolButton icon={Copy} label={t('preview.copyPath')} testId="preview-copy-path" onClick={act('copyPath')} />
           <ToolButton icon={Plus} label={t('fileMenu.addToChat')} testId="preview-add-to-chat" disabled={!canAdd} onClick={() => addFileToChat(g.path, g.name)} />
+          {browserOpen && (
+            <ToolButton icon={Globe} label={t('preview.switchToBrowser')} testId="preview-switch-browser" onClick={() => setActiveDockSurface('browser')} />
+          )}
           <button
             ref={moreRef}
             type="button"

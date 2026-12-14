@@ -120,7 +120,9 @@ import {
   saveLocalSubagentProfile,
   SubagentsHost,
 } from './subagentsHost';
-import { COMPOSER_SCOPE, PreviewHost, type FileActionKind } from './previewHost';
+import { PreviewHost, COMPOSER_SCOPE, type FileActionKind } from './previewHost';
+import { InAppBrowserHost } from './inAppBrowserHost';
+import type { BrowserBounds } from '../shared/inAppBrowser';
 import { PREVIEW_SCHEME } from '../shared/filePreview';
 import { createDeltaCoalescer, MAIN_DELTA_WINDOW_MS, type CoalescerStats, type DeltaCoalescer } from '../shared/deltaCoalescer';
 
@@ -332,6 +334,7 @@ class QoderBridgeRuntime {
   /** Proxy variables the running engine was started with (JSON), to tell when a restart is due. */
   private proxyEnvAtSpawn: string | null = null;
   private askUserServer: AskUserBridgeServer;
+  private inAppBrowser!: InAppBrowserHost;
   private sessionsWithRules = new Set<string>();
   private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
   private automations: AutomationsHost;
@@ -503,6 +506,28 @@ class QoderBridgeRuntime {
       onRequest: (req) => {
         this.emitToRenderer(IPC_CHANNELS.ASK_USER_REQUEST, req);
         this.notifyAttention('ask_user', req.sessionId ?? '', 'Question waiting', req.question);
+      },
+    });
+    this.inAppBrowser = new InAppBrowserHost({
+      getMainWindow: () => this.getMainWindow(),
+      getDataDir: () => this.getDataDir(),
+      getSettings: () => this.uiStore.getSettings(),
+      getActiveSessionContext: () => {
+        const sid = this.lastActiveSessionId;
+        const meta = sid ? this.uiStore.getSessionMeta(sid) : undefined;
+        return {
+          sessionId: sid,
+          cwd: meta?.cwd ? this.resolveEffectiveCwd(meta.cwd) : this.resolveEffectiveCwd(undefined),
+        };
+      },
+      registerVisibleFile: (sessionId, filePath) => {
+        this.preview.registerVisible(sessionId, [filePath], 'agent');
+      },
+      onStateChanged: (snapshot) => {
+        this.emitToRenderer(IPC_CHANNELS.BROWSER_STATE_CHANGED, snapshot);
+      },
+      onEvent: (event) => {
+        this.emitToRenderer(IPC_CHANNELS.BROWSER_EVENT, event);
       },
     });
     this.overlayManager = new ComputerUseOverlayManager({
@@ -1474,6 +1499,7 @@ class QoderBridgeRuntime {
     this.activeRuns.clear();
     this.elicitationAdapters.clear();
     await this.askUserServer.close().catch(() => undefined);
+    this.inAppBrowser.dispose();
     await this.hooks.close().catch(() => undefined);
     this.overlayHooks?.closeAll();
     if (this.acpHost) {
@@ -4495,8 +4521,13 @@ class QoderBridgeRuntime {
       shell.showItemInFolder(guarded);
       return true;
     });
-    ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string) => {
+    ipcMain.handle(IPC_CHANNELS.APP_OPEN_EXTERNAL, async (_ev, url: string, opts?: { forceExternal?: boolean }) => {
       if (/^https?:\/\//i.test(url)) {
+        const useInApp = this.uiStore.getSettings().inAppBrowser?.useForTerminalLinks !== false;
+        if (useInApp && !opts?.forceExternal) {
+          await this.inAppBrowser.openPanel(url);
+          return;
+        }
         await shell.openExternal(url);
       }
     });
@@ -4510,7 +4541,8 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.APP_CAPTURE_PAGE, async (_ev, filename: string) => {
       const win = this.getMainWindow();
       if (!win) throw new Error('Main window unavailable for capturePage');
-      const img = await win.webContents.capturePage();
+      const rawImg = await win.webContents.capturePage();
+      const img = await this.inAppBrowser.compositeIntoWindowImage(rawImg);
       const target = this.resolveShotPath(filename);
       fs.writeFileSync(target, img.toPNG());
       return target;
@@ -4546,6 +4578,26 @@ class QoderBridgeRuntime {
         return created;
       },
     );
+
+    ipcMain.handle(IPC_CHANNELS.BROWSER_GET_STATE, () => this.inAppBrowser.getSnapshot());
+    ipcMain.handle(IPC_CHANNELS.BROWSER_OPEN, (_ev, url?: string) => this.inAppBrowser.openPanel(url));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_CLOSE, () => this.inAppBrowser.closePanel());
+    ipcMain.handle(IPC_CHANNELS.BROWSER_NAVIGATE, (_ev, url: string, tabId?: string) =>
+      this.inAppBrowser.navigate(url, tabId, { normalizeAddressBar: true }),
+    );
+    ipcMain.handle(IPC_CHANNELS.BROWSER_BACK, (_ev, tabId?: string) => this.inAppBrowser.back(tabId));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_FORWARD, (_ev, tabId?: string) => this.inAppBrowser.forward(tabId));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_RELOAD, (_ev, tabId?: string) => this.inAppBrowser.reload(tabId));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_NEW_TAB, (_ev, url?: string) => this.inAppBrowser.newTab(url));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_SWITCH_TAB, (_ev, tabId: string) => this.inAppBrowser.switchTab(tabId));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_CLOSE_TAB, (_ev, tabId: string) => this.inAppBrowser.closeTab(tabId));
+    ipcMain.handle(IPC_CHANNELS.BROWSER_CLOSE_OTHER_TABS, (_ev, tabId: string) =>
+      this.inAppBrowser.closeOtherTabs(tabId),
+    );
+    ipcMain.handle(IPC_CHANNELS.BROWSER_SET_BOUNDS, (_ev, bounds: BrowserBounds | null, visible: boolean) =>
+      this.inAppBrowser.setBounds(bounds, visible),
+    );
+    ipcMain.handle(IPC_CHANNELS.BROWSER_CLEAR_DATA, () => this.inAppBrowser.clearBrowsingData());
 
     // Safe S16-2+ placeholders (no custom agent logic)
     ipcMain.handle(IPC_CHANNELS.PROCESSES_LIST, () => {

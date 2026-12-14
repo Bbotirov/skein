@@ -151,6 +151,8 @@ export function classifyComputerTool(
   if (!toolName && !extensionName) return null;
   const { ext: prefixExt, name } = splitToolName(toolName ?? '');
   const ext = extensionName?.trim() || prefixExt;
+  if (ext && /^browser$/i.test(ext)) return null;
+  if (/^browser_/i.test(name.trim())) return null;
   if (!ext || !COMPUTER_EXTENSION.test(ext)) return null;
   const bare = name.toLowerCase().replace(/[\s-]+/g, '_');
   if (COMPUTER_CONTROL_TOOLS.has(bare)) return 'control';

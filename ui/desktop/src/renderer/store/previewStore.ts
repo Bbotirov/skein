@@ -110,6 +110,7 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
         return { tabs, activeGrantId: grant.grantId, open: true, floatingOpen: true, error: null, returnTo };
       });
       if (existing && existing.grant.grantId !== grant.grantId) void window.qoder.preview.revoke(existing.grant.grantId);
+      useAppStore.getState().setActiveDockSurface('preview');
       if (!previewIsModal()) useAppStore.getState().setRightDockOpen(true);
       return true;
     } catch (err) {
