@@ -159,7 +159,7 @@ export const ChatView: React.FC = () => {
             )}
           </div>
 
-          <div style={{ padding: '0 24px 14px' }}>
+          <div style={{ padding: '0 var(--chat-pad-x, 24px) 14px' }}>
             <TodoPlanPanel taskId={task.id} />
             <ChangesPanel taskId={task.id} busy={task.status === 'running' || task.status === 'waiting'} />
             <PlanCard taskId={task.id} />

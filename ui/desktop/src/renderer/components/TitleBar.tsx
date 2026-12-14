@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, Minus, PanelLeft, Square, Copy, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Menu, Minus, PanelLeft, Square, Copy, X } from 'lucide-react';
+import { useAppStore } from '../store/appStore';
 import { TitleBarStatusPill } from './TitleBarStatusPill';
 import { NotificationCenter } from './NotificationCenter';
 
@@ -37,7 +38,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   hideMenuBar = false,
 }) => {
   const { t } = useTranslation();
-  const [openMenu, setOpenMenu] = useState<MenuKey>(null);
+  const windowWidth = useAppStore((s) => s.windowWidth);
+  const compactMenu = windowWidth < 760;
+  const [openMenu, setOpenMenu] = useState<MenuKey | 'compact'>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 80, top: 36 });
   const [isMaximized, setIsMaximized] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -68,13 +71,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     };
   }, [openMenu]);
 
-  const toggleMenu = (key: Exclude<MenuKey, null>, el: HTMLButtonElement) => {
+  const toggleMenu = (key: Exclude<MenuKey, null> | 'compact', el: HTMLButtonElement) => {
     if (openMenu === key) {
       setOpenMenu(null);
       return;
     }
     const rect = el.getBoundingClientRect();
-    setMenuPos({ left: rect.left, top: rect.bottom + 4 });
+    setMenuPos({ left: Math.max(8, Math.min(rect.left, window.innerWidth - 230)), top: rect.bottom + 4 });
     setOpenMenu(key);
   };
 
@@ -126,7 +129,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <ArrowRight size={15} />
         </button>
 
-        {!hideMenuBar && (
+        {!hideMenuBar && !compactMenu && (
           <nav className="menubar" aria-label="Application menu">
             {(['file', 'edit', 'view', 'help'] as const).map((key) => (
               <button
@@ -142,12 +145,44 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </nav>
         )}
 
+        {!hideMenuBar && compactMenu && (
+          <button
+            type="button"
+            className="titlebar-icon-btn"
+            data-testid="titlebar-compact-menu"
+            data-open={openMenu === 'compact'}
+            title={t('s21_2.snap.appMenu')}
+            aria-label={t('s21_2.snap.appMenu')}
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'compact'}
+            onClick={(e) => toggleMenu('compact', e.currentTarget)}
+          >
+            <Menu size={15} />
+          </button>
+        )}
+
         {!hideMenuBar && openMenu && (
           <div
             className="menu-popup"
-            style={{ left: menuPos.left, top: menuPos.top }}
+            style={{ left: menuPos.left, top: menuPos.top, maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}
             role="menu"
           >
+            {openMenu === 'compact' && (
+              <>
+                {(['file', 'edit', 'view', 'help'] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="menu-item"
+                    data-testid={`titlebar-compact-${key}`}
+                    onClick={() => setOpenMenu(key)}
+                  >
+                    <span>{t(`menu.${key}`)}</span>
+                    <span className="menu-shortcut">›</span>
+                  </button>
+                ))}
+              </>
+            )}
             {openMenu === 'file' && (
               <>
                 <button

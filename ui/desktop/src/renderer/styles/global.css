@@ -905,7 +905,9 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .workspace-row {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
+  position: relative;
 }
 
 .workspace-main {
@@ -4527,5 +4529,209 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   .lb-nav-btn,
   .lb-thumb {
     transition: none;
+  }
+}
+
+/* S21.2 P4: Snap-mode & narrow multitasking responsiveness (960px & 640px) */
+.app-shell {
+  --chat-pad-x: 24px;
+}
+.app-shell[data-viewport='compact'] {
+  --chat-pad-x: 16px;
+}
+.app-shell[data-viewport='snap'] {
+  --chat-pad-x: 12px;
+}
+
+.sidebar-drawer-backdrop {
+  position: fixed;
+  inset: 36px 0 0 0;
+  z-index: 220;
+  background: var(--scrim);
+  display: flex;
+  align-items: stretch;
+  padding: 6px 0 8px 46px;
+}
+.sidebar-drawer {
+  background: var(--bg-container);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.files-panel--overlay {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 80;
+  max-width: calc(100% - 16px);
+  background: var(--bg-container);
+  box-shadow: var(--shadow-modal);
+}
+.files-panel--overlay .files-tree {
+  width: min(272px, 100%);
+}
+
+.settings-snap-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 4px;
+  flex-shrink: 0;
+}
+.settings-snap-back {
+  width: auto !important;
+  flex-shrink: 0;
+}
+.settings-mobile-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  min-width: 0;
+  max-width: 60%;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.settings-mobile-nav-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-mobile-nav-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+.settings-mobile-nav-btn:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+.settings-nav-backdrop {
+  position: fixed;
+  inset: 36px 0 0 0;
+  z-index: 230;
+  background: var(--scrim);
+  display: flex;
+  justify-content: flex-start;
+  padding: 8px;
+}
+.settings-nav-drawer {
+  width: min(260px, calc(100vw - 24px));
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: var(--bg-container);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+}
+
+.terminal-panel {
+  max-height: 44vh;
+}
+.terminal-bar {
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+}
+.terminal-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.file-card--card {
+  width: min(340px, 100%);
+}
+.tools-popover {
+  width: min(340px, calc(100vw - 24px));
+}
+.status-pill-pop,
+.composer-queue-list,
+.home-agent-menu {
+  max-width: calc(100vw - 24px);
+}
+
+.app-shell[data-viewport='compact'] .settings-page-root,
+.app-shell[data-viewport='snap'] .settings-page-root {
+  max-width: 100%;
+  min-width: 0;
+}
+.app-shell[data-viewport='snap'] .window-ctrl-btn {
+  width: 34px;
+}
+.app-shell[data-viewport='snap'] .tools-buttons {
+  margin-right: 2px;
+  gap: 1px;
+}
+.app-shell[data-viewport='snap'] .status-pill {
+  max-width: 108px;
+  padding: 0 7px;
+}
+.app-shell[data-viewport='snap'] .status-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-shell[data-viewport='snap'] [data-setting-row] {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.app-shell[data-viewport='snap'] .settings-page-root input,
+.app-shell[data-viewport='snap'] .settings-page-root select {
+  max-width: 100%;
+}
+.app-shell[data-viewport='snap'] .pv-panel--floating {
+  right: 48px;
+  width: min(520px, calc(100vw - 60px));
+  min-width: 280px;
+}
+.app-shell[data-viewport='snap'] .pv-toolbar {
+  flex-wrap: wrap;
+}
+.app-shell[data-viewport='snap'] .br-panel--floating {
+  min-width: 280px;
+  width: min(520px, calc(100vw - 60px));
+}
+.app-shell[data-viewport='snap'] .br-nav-bar,
+.app-shell[data-viewport='snap'] .br-tabs-row {
+  gap: 4px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.app-shell[data-viewport='snap'] .br-url-form {
+  min-width: 0;
+}
+.app-shell[data-viewport='snap'] .qv-att-tile--image,
+.app-shell[data-viewport='snap'] .qv-att-tile--video {
+  width: 96px;
+  height: 78px;
+}
+.app-shell[data-viewport='snap'] .qv-att-tile--file {
+  min-width: 128px;
+  max-width: 180px;
+}
+.app-shell[data-viewport='snap'] .lb-stage {
+  padding: 16px 44px;
+}
+.app-shell[data-viewport='snap'] .lb-topbar {
+  padding: 8px 10px;
+  gap: 8px;
+}
+
+@container (max-width: 520px) {
+  .newtask-tools-col {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

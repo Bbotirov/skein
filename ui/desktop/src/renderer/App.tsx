@@ -56,6 +56,7 @@ export const App: React.FC = () => {
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const setWindowWidth = useAppStore((s) => s.setWindowWidth);
+  const windowWidth = useAppStore((s) => s.windowWidth);
   const pushToast = useAppStore((s) => s.pushToast);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
@@ -843,7 +844,7 @@ export const App: React.FC = () => {
         });
         appState.navigate('chat', { taskId: s10Task.id });
         useAppStore.getState().setRightDockOpen(true);
-        useAppStore.getState().setWindowWidth(Math.max(window.innerWidth, 1440));
+        useAppStore.getState().setWindowWidth(window.innerWidth);
         await waitMs(250);
         await waitPaint();
 
@@ -1232,8 +1233,11 @@ export const App: React.FC = () => {
     }
   };
 
+  const viewportTier =
+    windowWidth >= 1400 ? 'wide' : windowWidth >= 1100 ? 'medium' : windowWidth >= 780 ? 'compact' : 'snap';
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-viewport={viewportTier}>
       <FileContextMenu />
       {previewOpen && previewModal && <PreviewModal />}
       {previewOpen && !previewModal && activeView === 'settings' && <PreviewPanel floating />}

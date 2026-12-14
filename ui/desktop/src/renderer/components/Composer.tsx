@@ -187,6 +187,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const dragDepthRef = useRef(0);
 
   const navigate = useAppStore((s) => s.navigate);
+  const windowWidth = useAppStore((s) => s.windowWidth);
+  const narrowComposer = windowWidth < 780;
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const pushToast = useAppStore((s) => s.pushToast);
   const addComposerAttachments = useSessionStore((s) => s.addComposerAttachments);
@@ -860,9 +862,9 @@ export const Composer: React.FC<ComposerProps> = ({
           }}
         />
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
           {/* Left controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
             <button
               type="button"
               aria-label="Composer options"
@@ -915,23 +917,25 @@ export const Composer: React.FC<ComposerProps> = ({
                 gap: 5,
                 fontSize: 12.5,
                 color: permColor,
+                maxWidth: narrowComposer ? 148 : 240,
+                minWidth: 0,
               }}
             >
               {permissionMode === 'fullAccess' ? (
-                <AlertTriangle size={13} />
+                <AlertTriangle size={13} style={{ flexShrink: 0 }} />
               ) : permissionMode === 'autoApprove' ? (
-                <ShieldAlert size={13} />
+                <ShieldAlert size={13} style={{ flexShrink: 0 }} />
               ) : (
-                <ShieldCheck size={13} />
+                <ShieldCheck size={13} style={{ flexShrink: 0 }} />
               )}
-              <span>{t(`composer.${permissionMode}`)}</span>
-              <ChevronDown size={12} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`composer.${permissionMode}`)}</span>
+              <ChevronDown size={12} style={{ flexShrink: 0 }} />
             </button>
           </div>
 
           {/* Right controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, marginLeft: 'auto' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
               {activeModel ? (
               <button
                 type="button"
@@ -946,6 +950,8 @@ export const Composer: React.FC<ComposerProps> = ({
                   gap: 6,
                   fontSize: 12.5,
                   color: 'var(--text-secondary)',
+                  maxWidth: narrowComposer ? 150 : 240,
+                  minWidth: 0,
                 }}
               >
                 <ModelBrandIcon
@@ -954,7 +960,7 @@ export const Composer: React.FC<ComposerProps> = ({
                   color={activeModel.providerColor}
                   size={14}
                 />
-                <span>{activeModel.name}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeModel.name}</span>
               </button>
               ) : (
                 <button
@@ -1077,6 +1083,8 @@ export const Composer: React.FC<ComposerProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          rowGap: 4,
           gap: 8,
           minWidth: 0,
           fontSize: 12,
@@ -1187,7 +1195,7 @@ export const Composer: React.FC<ComposerProps> = ({
       {openMenu === 'plus' && (
         <div
           className="menu-popup"
-          style={{ position: 'absolute', left: 10, bottom: 72, minWidth: 200 }}
+          style={{ position: 'absolute', left: 10, bottom: 72, minWidth: 200, maxWidth: 'calc(100vw - 24px)' }}
         >
           <button type="button" className="menu-item" data-testid="composer-plus-add-file" title={t('attachPlus.addFileAltHint')} onClick={(e) => void attachFromDialog('file', e.altKey)}>
             <span className="menu-item-left">
@@ -1367,7 +1375,14 @@ export const Composer: React.FC<ComposerProps> = ({
           </button>
 
           {plusSubmenu === 'history' && (
-            <div className="menu-popup" style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 280 }}>
+            <div
+              className="menu-popup"
+              style={
+                narrowComposer
+                  ? { position: 'absolute', left: 0, bottom: 'calc(100% + 6px)', width: 'min(280px, calc(100vw - 28px))' }
+                  : { position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 280 }
+              }
+            >
               <input
                 className="qv-input"
                 style={{ width: '100%', marginBottom: 6 }}
@@ -1401,7 +1416,11 @@ export const Composer: React.FC<ComposerProps> = ({
             <div
               className="menu-popup"
               data-testid="composer-plugin-submenu"
-              style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 260 }}
+              style={
+                narrowComposer
+                  ? { position: 'absolute', left: 0, bottom: 'calc(100% + 6px)', width: 'min(260px, calc(100vw - 28px))' }
+                  : { position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 260 }
+              }
             >
               {pluginChatItems.map((item) => (
                 <button
@@ -1469,7 +1488,11 @@ export const Composer: React.FC<ComposerProps> = ({
               <div
                 className="menu-popup"
                 data-testid="composer-skill-submenu"
-                style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 268 }}
+                style={
+                  narrowComposer
+                    ? { position: 'absolute', left: 0, bottom: 'calc(100% + 6px)', width: 'min(268px, calc(100vw - 28px))' }
+                    : { position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 268 }
+                }
               >
                 <input
                   autoFocus
@@ -1579,7 +1602,11 @@ export const Composer: React.FC<ComposerProps> = ({
               <div
                 className="menu-popup"
                 data-testid="composer-snippets-submenu"
-                style={{ position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 292 }}
+                style={
+                  narrowComposer
+                    ? { position: 'absolute', left: 0, bottom: 'calc(100% + 6px)', width: 'min(292px, calc(100vw - 28px))' }
+                    : { position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 292 }
+                }
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                   <input
@@ -1732,7 +1759,7 @@ export const Composer: React.FC<ComposerProps> = ({
       {openMenu === 'permissions' && (
         <div
           className="menu-popup"
-          style={{ position: 'absolute', left: 76, bottom: 72, width: 320, padding: 6 }}
+          style={{ position: 'absolute', left: narrowComposer ? 10 : 76, bottom: 72, width: 'min(320px, calc(100vw - 24px))', padding: 6 }}
         >
           {(['askEveryTime', 'autoApprove', 'fullAccess'] as PermissionMode[]).map((pm) => {
             const active = permissionMode === pm;
@@ -1775,7 +1802,7 @@ export const Composer: React.FC<ComposerProps> = ({
       {openMenu === 'model' && (
         <div
           className="menu-popup"
-          style={{ position: 'absolute', right: 86, bottom: 72, width: 300, padding: 0, overflow: 'hidden' }}
+          style={{ position: 'absolute', right: narrowComposer ? 8 : 86, bottom: 72, width: 'min(300px, calc(100vw - 24px))', padding: 0, overflow: 'hidden' }}
         >
           <div style={{ padding: 5, maxHeight: 300, overflowY: 'auto' }}>
             {availableModels.map((model) => {
@@ -1903,7 +1930,7 @@ export const Composer: React.FC<ComposerProps> = ({
         <div
           data-testid="composer-effort-menu"
           className="menu-popup"
-          style={{ position: 'absolute', right: 70, bottom: 72, width: 165 }}
+          style={{ position: 'absolute', right: narrowComposer ? 8 : 70, bottom: 72, width: 'min(165px, calc(100vw - 24px))' }}
         >
           {allowedEfforts.map((eff) => (
             <button

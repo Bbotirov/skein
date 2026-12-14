@@ -29,6 +29,8 @@ export const Sidebar: React.FC = () => {
   const leftSidebarCollapsed = useAppStore((s) => s.leftSidebarCollapsed);
   const leftSidebarWidth = useAppStore((s) => s.leftSidebarWidth);
   const windowWidth = useAppStore((s) => s.windowWidth);
+  const narrowSidebarDrawerOpen = useAppStore((s) => s.narrowSidebarDrawerOpen);
+  const setNarrowSidebarDrawerOpen = useAppStore((s) => s.setNarrowSidebarDrawerOpen);
   const navigate = useAppStore((s) => s.navigate);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const setLeftSidebarWidth = useAppStore((s) => s.setLeftSidebarWidth);
@@ -89,6 +91,18 @@ export const Sidebar: React.FC = () => {
     !leftSidebarCollapsed &&
     windowWidth >= 1100 &&
     (activeView === 'new-task' || activeView === 'chat' || activeView === 'automations');
+  const showDrawerSidebar = !showFullSidebar && narrowSidebarDrawerOpen && windowWidth < 1100;
+
+  useEffect(() => {
+    if (!showDrawerSidebar) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        setNarrowSidebarDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showDrawerSidebar, setNarrowSidebarDrawerOpen]);
 
   const commitWsRename = async (id: string) => {
     const name = wsRenameText.trim();
@@ -105,6 +119,7 @@ export const Sidebar: React.FC = () => {
   const openTask = (taskId: string) => {
     setActiveTaskId(taskId);
     toggleUnreadTask(taskId, false);
+    if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
     navigate('chat', { taskId });
   };
 
@@ -123,7 +138,7 @@ export const Sidebar: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
-  if (!showFullSidebar) {
+  if (!showFullSidebar && !showDrawerSidebar) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 2 }}>
         <LeftRail />
@@ -131,25 +146,31 @@ export const Sidebar: React.FC = () => {
     );
   }
 
-  return (
+  const sidebarAside = (
     <aside
+      data-testid={showDrawerSidebar ? 'sidebar-drawer' : undefined}
+      role={showDrawerSidebar ? 'dialog' : undefined}
+      aria-modal={showDrawerSidebar ? true : undefined}
+      aria-label={showDrawerSidebar ? t('s21_2.snap.sidebarDrawer') : undefined}
+      className={showDrawerSidebar ? 'sidebar-drawer' : undefined}
       style={{
-        width: leftSidebarWidth + 48,
+        width: showDrawerSidebar ? Math.min(leftSidebarWidth + 16, Math.max(220, windowWidth - 64)) : leftSidebarWidth + 48,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
-        padding: '2px 0 0 2px',
+        padding: showDrawerSidebar ? '10px 8px 8px' : '2px 0 0 2px',
         position: 'relative',
         flexShrink: 0,
       }}
     >
       {/* Top sidebar navigation strip */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 48, paddingRight: 4 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: showDrawerSidebar ? 4 : 48, paddingRight: 4 }}>
         <button
           type="button"
           className="sidebar-nav-row"
           onClick={() => {
             setActiveTaskId(null);
+            if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
             navigate('new-task');
           }}
         >
@@ -161,7 +182,10 @@ export const Sidebar: React.FC = () => {
           type="button"
           className="sidebar-nav-row"
           data-active={activeView === 'automations'}
-          onClick={() => navigate('automations')}
+          onClick={() => {
+            if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
+            navigate('automations');
+          }}
         >
           <CalendarClock size={16} />
           <span>{t('nav.automations')}</span>
@@ -171,7 +195,10 @@ export const Sidebar: React.FC = () => {
           type="button"
           className="sidebar-nav-row"
           data-testid="sidebar-search"
-          onClick={() => setOpenModal('globalSearch')}
+          onClick={() => {
+            if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
+            setOpenModal('globalSearch');
+          }}
         >
           <Search size={16} />
           <span>{t('nav.search')}</span>
@@ -180,7 +207,7 @@ export const Sidebar: React.FC = () => {
 
       {/* Lower section: Floating LeftRail + Workspaces & Recent Tasks */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 10 }}>
-        <LeftRail />
+        {!showDrawerSidebar && <LeftRail />}
 
         <div
           style={{
@@ -679,18 +706,20 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {/* Resize drag handle */}
-      <div
-        onMouseDown={handleDragStart}
-        title="Resize sidebar"
-        style={{
-          position: 'absolute',
-          top: 0,
-          right: -4,
-          bottom: 0,
-          width: 6,
-          cursor: 'col-resize',
-        }}
-      />
+      {!showDrawerSidebar && (
+        <div
+          onMouseDown={handleDragStart}
+          title="Resize sidebar"
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: -4,
+            bottom: 0,
+            width: 6,
+            cursor: 'col-resize',
+          }}
+        />
+      )}
 
       {wsMenu && (() => {
         const ws = workspaces.find((w) => w.id === wsMenu.id);
@@ -733,4 +762,24 @@ export const Sidebar: React.FC = () => {
       )}
     </aside>
   );
+
+  if (showDrawerSidebar) {
+    return (
+      <>
+        <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 2 }}>
+          <LeftRail />
+        </div>
+        <div
+          className="sidebar-drawer-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setNarrowSidebarDrawerOpen(false);
+          }}
+        >
+          {sidebarAside}
+        </div>
+      </>
+    );
+  }
+
+  return sidebarAside;
 };

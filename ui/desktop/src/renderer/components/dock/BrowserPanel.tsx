@@ -179,6 +179,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
   const rightDockWidth = useAppStore((s) => s.rightDockWidth);
   const setRightDockWidth = useAppStore((s) => s.setRightDockWidth);
   const windowWidth = useAppStore((s) => s.windowWidth);
+  const narrowSidebarDrawerOpen = useAppStore((s) => s.narrowSidebarDrawerOpen);
 
   const activeTab = activeBrowserTab({ tabs, activeTabId });
   const [urlInput, setUrlInput] = useState('');
@@ -220,7 +221,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       void window.qoder?.browser?.setBounds(null, false);
       return;
     }
-    const blocked = moreOpen || downloadsOpen || lightboxOpen || hasBlockingOverlay(panelRef.current);
+    const blocked = moreOpen || downloadsOpen || lightboxOpen || narrowSidebarDrawerOpen || hasBlockingOverlay(panelRef.current);
     if (blocked) {
       void window.qoder?.browser?.setBounds(null, false);
       return;
@@ -234,7 +235,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
       true,
     );
-  }, [open, activeTabIdOnly, activeTabUrl, activeTabHasError, moreOpen, downloadsOpen, lightboxOpen]);
+  }, [open, activeTabIdOnly, activeTabUrl, activeTabHasError, moreOpen, downloadsOpen, lightboxOpen, narrowSidebarDrawerOpen]);
 
   useEffect(() => {
     syncBounds();

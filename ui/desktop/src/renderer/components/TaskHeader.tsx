@@ -104,8 +104,11 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   const planMode = useSessionStore((s) => s.planMode);
   const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
   const isRunning = task.status === 'running';
+  const windowWidth = useAppStore((s) => s.windowWidth);
   // S25-J: under 1500 px the secondary actions fold into a "⋯" menu.
-  const compact = useAppStore((s) => s.windowWidth) < TASK_HEADER_COMPACT_WIDTH;
+  const compact = windowWidth < TASK_HEADER_COMPACT_WIDTH;
+  const tight = windowWidth < 860;
+  const ultraTight = windowWidth < 720;
   const [overflowPos, setOverflowPos] = useState<{ left: number; top: number } | null>(null);
   const forkHere = async () => {
     try {
@@ -121,16 +124,19 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
 
   return (
     <div
+      className="task-header"
       style={{
         height: 44,
-        padding: '0 16px',
+        padding: tight ? '0 10px' : '0 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        gap: 6,
+        minWidth: 0,
         flexShrink: 0,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
         {renaming ? (
           <input
             autoFocus
@@ -180,15 +186,15 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
         </button>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        {task.agentLabel && (
+      <div style={{ display: 'flex', alignItems: 'center', gap: tight ? 4 : 6, flexShrink: 0 }}>
+        {!ultraTight && task.agentLabel && (
           <span className="home-agent-chip" data-testid="task-agent-chip" title={task.agentLabel}>
             {task.agentLabel.startsWith('Team:') ? <Users size={11} /> : <Bot size={11} />}
             {task.agentLabel}
           </span>
         )}
-        <GoalChip taskId={task.id} />
-        <SessionBudgetChip task={task} />
+        {!ultraTight && <GoalChip taskId={task.id} />}
+        {!ultraTight && <SessionBudgetChip task={task} />}
         <FileAccessChip task={task} />
         <button
           type="button"
@@ -197,18 +203,19 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           data-kind="plan"
           data-active={planMode ? 'true' : 'false'}
           aria-pressed={planMode}
+          aria-label={t('planCard.chip')}
           title={planMode ? t('planCard.chipOn') : t('planCard.chipOff')}
           onClick={togglePlanMode}
         >
           <ListTodo size={12} />
-          {t('planCard.chip')}
+          {!ultraTight && t('planCard.chip')}
         </button>
         <span
           title={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
           aria-label={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
           style={{
             height: 24,
-            padding: '0 8px',
+            padding: tight ? '0 7px' : '0 8px',
             borderRadius: 9999,
             border: '1px solid var(--border-subtle)',
             background: 'var(--bg-raised)',
@@ -227,7 +234,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
               background: isRunning ? 'var(--accent)' : 'var(--ok)',
             }}
           />
-          <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>
+          {!tight && <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>}
         </span>
 
         <WorkspaceActions task={task} />
@@ -299,7 +306,11 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
             aria-expanded={Boolean(overflowPos)}
             onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
-              setOverflowPos(overflowPos ? null : { left: rect.right - 220, top: rect.bottom + 4 });
+              setOverflowPos(
+                overflowPos
+                  ? null
+                  : { left: Math.max(8, Math.min(rect.right - 220, window.innerWidth - 228)), top: rect.bottom + 4 },
+              );
             }}
           >
             <MoreHorizontal size={15} />

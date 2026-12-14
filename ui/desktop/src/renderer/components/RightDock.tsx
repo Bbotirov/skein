@@ -340,7 +340,17 @@ export const RightDock: React.FC = () => {
       }
     : {};
   const drawerStyle: React.CSSProperties = drawer
-    ? { position: 'fixed', top: 44, right: 0, bottom: 0, zIndex: 60, background: 'var(--bg-container)', borderLeft: '1px solid var(--border-subtle)', boxShadow: '-12px 0 32px rgba(0, 0, 0, 0.35)' }
+    ? {
+        position: 'fixed',
+        top: 44,
+        right: 0,
+        bottom: 0,
+        width: 'min(340px, calc(100vw - 56px))',
+        zIndex: 60,
+        background: 'var(--bg-container)',
+        borderLeft: '1px solid var(--border-subtle)',
+        boxShadow: '-12px 0 32px rgba(0, 0, 0, 0.35)',
+      }
     : {};
   const drawerClose = drawer ? (
     <button

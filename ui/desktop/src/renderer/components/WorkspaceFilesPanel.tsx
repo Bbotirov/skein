@@ -85,6 +85,9 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
   const absOf = (rel: string) => `${(rootAbs ?? cwd).replace(/[\\/]+$/, '')}/${rel}`;
   const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
+  const windowWidth = useAppStore((s) => s.windowWidth);
+  const setNarrowSidebarDrawerOpen = useAppStore((s) => s.setNarrowSidebarDrawerOpen);
+  const compactFiles = windowWidth < 960;
   const [root, setRoot] = useState('');
   const [children, setChildren] = useState<Record<string, WorkspaceFileEntry[]>>({});
   const [ignoredCount, setIgnoredCount] = useState(0);
@@ -223,7 +226,12 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
   const top = children[''] ?? [];
 
   return (
-    <aside className="files-panel" data-testid="workspace-files-panel" aria-label={t('tools.files')}>
+    <aside
+      className={`files-panel${compactFiles ? ' files-panel--overlay' : ''}`}
+      data-testid="workspace-files-panel"
+      aria-label={t('tools.files')}
+      onMouseDown={() => setNarrowSidebarDrawerOpen(false)}
+    >
       <div className="files-tree">
         <div className="files-header">
           <span className="files-title" title={root}>
