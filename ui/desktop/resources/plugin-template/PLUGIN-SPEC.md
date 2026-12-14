@@ -24,6 +24,7 @@ A plugin is a folder `<dataDir>/plugins/<id>/`. `<id>` is lowercase letters, dig
 | `hooks` | string | no | Only `hooks/hooks.json`. Present file is picked up even without the field. |
 | `mcp` | object | no | `{ "command": "node", "args": ["mcp/server.mjs"], "env"?: {} }`. `node` runs on Skein's bundled runtime. Relative args resolve inside the plugin. `${PLUGIN_ROOT}` is replaced with the plugin folder. The server joins new tasks as `plugin-<id>`, tools are `plugin-<id>__<tool>`. |
 | `ui` | string | no | Relative `.html` path inside the plugin. |
+| `mcpApp` | object | no | `{ "allowedTools": ["tool"], "uiResources": [{ "id": "main", "path": "ui/index.html", "title": "..." }] }`. Allows the sandboxed iframe UI (`window.skeinApp.callTool`) to invoke only allowlisted tools of this plugin's own MCP server via `postMessage`. |
 
 Secrets never go into `plugin.json`: `mcp.env` keys that look like keys, tokens or passwords fail validation. Read them from the environment.
 

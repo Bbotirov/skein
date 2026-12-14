@@ -681,6 +681,16 @@ const qoderAPI: QoderApi = {
     createContext: () => ipcRenderer.invoke(IPC_CHANNELS.PLUGINS_CREATE_CONTEXT),
     onChanged: (cb) => subscribeQoder<unknown>(IPC_CHANNELS.PLUGINS_CHANGED, () => cb()),
   },
+  mcpApp: {
+    readPluginUi: (pluginId, resourceId) => ipcRenderer.invoke(IPC_CHANNELS.MCP_APP_READ_PLUGIN_UI, pluginId, resourceId),
+    callPluginTool: (pluginId, toolName, args, timeoutMs) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MCP_APP_CALL_PLUGIN_TOOL, pluginId, toolName, args, timeoutMs),
+    readArtifact: (sessionId, htmlPath) => ipcRenderer.invoke(IPC_CHANNELS.MCP_APP_READ_ARTIFACT, sessionId, htmlPath),
+    saveArtifactState: (sessionId, htmlPath, state) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MCP_APP_SAVE_ARTIFACT_STATE, sessionId, htmlPath, state),
+    callArtifactTool: (sessionId, htmlPath, toolName, args) =>
+      ipcRenderer.invoke(IPC_CHANNELS.MCP_APP_CALL_ARTIFACT_TOOL, sessionId, htmlPath, toolName, args),
+  },
   sites: {
     list: (cwd, sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SITES_LIST, cwd, sessionId),
     create: (cwd, name, sessionId) => ipcRenderer.invoke(IPC_CHANNELS.SITES_CREATE, cwd, name, sessionId),

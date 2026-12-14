@@ -287,6 +287,12 @@ export const IPC_CHANNELS = {
   PLUGINS_CREATE_CONTEXT: 'plugins:create-context',
   PLUGINS_CHANGED: 'plugins:changed',
 
+  MCP_APP_READ_PLUGIN_UI: 'mcp-app:read-plugin-ui',
+  MCP_APP_CALL_PLUGIN_TOOL: 'mcp-app:call-plugin-tool',
+  MCP_APP_READ_ARTIFACT: 'mcp-app:read-artifact',
+  MCP_APP_SAVE_ARTIFACT_STATE: 'mcp-app:save-artifact-state',
+  MCP_APP_CALL_ARTIFACT_TOOL: 'mcp-app:call-artifact-tool',
+
   SITES_LIST: 'sites:list',
   SITES_CREATE: 'sites:create',
 
@@ -815,6 +821,49 @@ export interface BrowserConnectorApi {
   onChanged: (cb: (status: BrowserConnectorStatus) => void) => () => void;
 }
 
+export interface McpAppApi {
+  readPluginUi: (
+    pluginId: string,
+    resourceId?: string,
+  ) => Promise<{
+    ok: boolean;
+    html?: string;
+    title?: string;
+    allowedTools?: string[];
+    resources?: Array<{ id: string; title?: string }>;
+    error?: string;
+  }>;
+  callPluginTool: (
+    pluginId: string,
+    toolName: string,
+    args?: Record<string, unknown>,
+    timeoutMs?: number,
+  ) => Promise<{ ok: boolean; result?: unknown; code?: string; error?: string }>;
+  readArtifact: (
+    sessionId: string,
+    htmlPath: string,
+  ) => Promise<{
+    ok: boolean;
+    id?: string;
+    title?: string;
+    html?: string;
+    state?: unknown;
+    allowedTools?: string[];
+    error?: string;
+  }>;
+  saveArtifactState: (
+    sessionId: string,
+    htmlPath: string,
+    state: unknown,
+  ) => Promise<{ ok: boolean; state?: unknown; code?: string; error?: string }>;
+  callArtifactTool: (
+    sessionId: string,
+    htmlPath: string,
+    toolName: string,
+    args?: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; result?: unknown; code?: string; error?: string }>;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -844,6 +893,7 @@ export interface QoderApi {
   actions: ActionsApi;
   attach: AttachApi;
   plugins: PluginsApi;
+  mcpApp: McpAppApi;
   dnd: DndApi;
   app: AppApi;
   preview: PreviewApi;

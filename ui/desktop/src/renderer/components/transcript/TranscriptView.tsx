@@ -6,6 +6,7 @@ import { useAppStore } from '../../store/appStore';
 import { UserMessage } from './UserMessage';
 import { AssistantVideoArtifacts } from './AssistantVideoArtifacts';
 import { AnnotatedImageArtifact } from './AnnotatedImageArtifact';
+import { InteractiveUiArtifactCard } from './InteractiveUiArtifacts';
 import { ToolGroup } from './ToolGroup';
 import { ThinkingIndicator } from './ThinkingIndicator';
 import { MarkdownContent } from './MarkdownContent';
@@ -284,6 +285,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                               status={block.status}
                               startedAt={block.startedAt}
                               tools={block.tools}
+                              sessionId={sessionId}
                               turnModel={msg.metrics?.modelId || modelId}
                               onRetryTool={sessionId ? retryTool : undefined}
                               onExplainDiff={sessionId ? explainDiff : undefined}
@@ -298,6 +300,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                 status={otherTools.some((x) => x.status === 'running') ? 'running' : 'done'}
                                 startedAt={block.startedAt}
                                 tools={otherTools}
+                                sessionId={sessionId}
                                 turnModel={msg.metrics?.modelId || modelId}
                                 onRetryTool={sessionId ? retryTool : undefined}
                                 onExplainDiff={sessionId ? explainDiff : undefined}
@@ -348,6 +351,19 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                               name={block.name}
                               size={block.size}
                               annotationCount={block.annotationCount}
+                              sessionId={sessionId}
+                            />
+                          );
+                        }
+                        if (block.artifactKind === 'interactive-ui') {
+                          return (
+                            <InteractiveUiArtifactCard
+                              key={block.id}
+                              artifact={{
+                                id: block.id,
+                                title: block.title ?? block.name,
+                                path: block.path,
+                              }}
                               sessionId={sessionId}
                             />
                           );

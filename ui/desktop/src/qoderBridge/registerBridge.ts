@@ -184,7 +184,13 @@ import { listWorkspaceDir, previewWorkspaceFile, resolveInside, searchWorkspaceF
 import { TerminalHost } from './terminalHost';
 import { PluginsHost } from './pluginsHost';
 import { setExtraSkillSources } from './skillsHost';
-import { buildCreatePluginPrompt } from '../shared/plugins';
+import { buildCreatePluginPrompt, pluginMcpName } from '../shared/plugins';
+import {
+  callAllowlistedPluginTool,
+  callInteractiveArtifactTool,
+  readInteractiveArtifact,
+  saveInteractiveArtifactState,
+} from './mcpAppHost';
 import type { TerminalCreateRequest } from '../shared/workspaceTools';
 import type { PluginCreateContext } from '../shared/ipc';
 import type { HookBlockRule } from '../shared/hooks';
@@ -3317,6 +3323,68 @@ class QoderBridgeRuntime {
         ].join('\n'),
       };
     });
+
+    const invokePluginMcpTool = async (
+      pluginId: string,
+      toolName: string,
+      args: Record<string, unknown>,
+      timeoutMs?: number,
+    ) => {
+      const plugin = this.plugins.list().find((p) => p.id === pluginId);
+      const mcpName = pluginMcpName(pluginId);
+      const serverSpec = this.plugins.activeMcpServers().find((s) => s.name === mcpName);
+      return callAllowlistedPluginTool({
+        plugin,
+        serverSpec,
+        toolName,
+        args,
+        timeoutMs,
+      });
+    };
+
+    ipcMain.handle(IPC_CHANNELS.MCP_APP_READ_PLUGIN_UI, (_ev, pluginId: string, resourceId?: string) =>
+      this.plugins.readSandboxedPluginHtml(String(pluginId ?? ''), resourceId ? String(resourceId) : undefined),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.MCP_APP_CALL_PLUGIN_TOOL,
+      (_ev, pluginId: string, toolName: string, args?: Record<string, unknown>, timeoutMs?: number) =>
+        invokePluginMcpTool(String(pluginId ?? ''), String(toolName ?? ''), args ?? {}, timeoutMs),
+    );
+    ipcMain.handle(IPC_CHANNELS.MCP_APP_READ_ARTIFACT, (_ev, sessionId: string, htmlPath: string) => {
+      try {
+        const resolved = this.preview.resolveAllowed(String(sessionId ?? ''), String(htmlPath ?? ''));
+        return readInteractiveArtifact(resolved);
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    });
+    ipcMain.handle(
+      IPC_CHANNELS.MCP_APP_SAVE_ARTIFACT_STATE,
+      (_ev, sessionId: string, htmlPath: string, state: unknown) => {
+        try {
+          const resolved = this.preview.resolveAllowed(String(sessionId ?? ''), String(htmlPath ?? ''));
+          return saveInteractiveArtifactState(resolved, state);
+        } catch (err) {
+          return { ok: false, code: 'EXECUTION_ERROR', error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.MCP_APP_CALL_ARTIFACT_TOOL,
+      async (_ev, sessionId: string, htmlPath: string, toolName: string, args?: Record<string, unknown>) => {
+        try {
+          const resolved = this.preview.resolveAllowed(String(sessionId ?? ''), String(htmlPath ?? ''));
+          return await callInteractiveArtifactTool({
+            htmlPath: resolved,
+            toolName: String(toolName ?? ''),
+            args: args ?? {},
+            invokePluginTool: (pid, tname, targs) => invokePluginMcpTool(pid, tname, targs),
+          });
+        } catch (err) {
+          return { ok: false, code: 'EXECUTION_ERROR', error: err instanceof Error ? err.message : String(err) };
+        }
+      },
+    );
   }
 
   public registerIpc(): void {
@@ -5249,7 +5317,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser';
+type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser' | 'ui';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -5314,6 +5382,12 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     script: 'browser/browser-mcp.mjs',
     description: 'Built-in Chromium browser in Skein right dock (navigate, snapshot, read, click, type, press, scroll, back/forward/reload, screenshot, tabs, close)',
     readOnlyTools: ['browser_snapshot', 'browser_read', 'browser_screenshot', 'browser_tabs'],
+  },
+  {
+    name: 'ui',
+    script: 'ui/ui-mcp.mjs',
+    description: 'Create and update interactive sandboxed HTML artifacts (<workspace>/.skein-ui/) rendered live in chat',
+    readOnlyTools: ['ui_get_state'],
   },
   ...(process.platform === 'win32'
     ? [

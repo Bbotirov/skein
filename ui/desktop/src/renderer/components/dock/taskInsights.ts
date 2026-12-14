@@ -280,6 +280,17 @@ export function collectArtifacts(messages: TranscriptMessage[], cwd?: string): T
     } else if (tool.output) {
       const m = /Saved browser screenshot: (.+?\.png)\s*$/im.exec(tool.output);
       if (m) raw = m[1].trim();
+      else {
+        const uiMatch = /^SKEIN_UI_ARTIFACT:(\{[^\r\n]+\})/m.exec(tool.output);
+        if (uiMatch) {
+          try {
+            const meta = JSON.parse(uiMatch[1]) as { path?: unknown };
+            if (typeof meta.path === 'string' && meta.path.trim()) raw = meta.path.trim();
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
     if (!raw) continue;
     const full = resolveTaskPath(raw, cwd);

@@ -8,6 +8,7 @@ import { stripImagesMarker } from '../../../shared/imageTools';
 import { ToolMedia } from './ToolMedia';
 import { PptArtifacts } from './PptArtifact';
 import { BrowserScreenshotArtifacts } from './BrowserScreenshotArtifact';
+import { InteractiveUiArtifacts } from './InteractiveUiArtifacts';
 import { filePathsOfToolInput } from '../../../shared/filePreview';
 import { FileCard } from '../files/FileCard';
 import { JsonViewer } from './JsonViewer';
@@ -35,13 +36,14 @@ export interface ToolGroupProps {
   status: 'running' | 'done';
   startedAt: number;
   tools: ToolCallItem[];
+  sessionId?: string;
   turnModel?: string;
   onRetryTool?: (tool: ToolCallItem) => void;
   onExplainDiff?: (diff: NonNullable<ToolCallItem['diff']>) => void;
   busy?: boolean;
 }
 
-export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, turnModel, onRetryTool, onExplainDiff, busy }) => {
+export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, sessionId, turnModel, onRetryTool, onExplainDiff, busy }) => {
   const { t } = useTranslation();
   const hasImages = tools.some((x) => Boolean(x.images?.length));
   const compactTools = useSettingsStore((s) => s.settings.taskRuntime.conversationDisplay.compactTools);
@@ -495,6 +497,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
       <ToolMedia tools={tools} />
       <PptArtifacts tools={tools} />
       <BrowserScreenshotArtifacts tools={tools} />
+      <InteractiveUiArtifacts tools={tools} sessionId={sessionId} />
     </div>
   );
 };

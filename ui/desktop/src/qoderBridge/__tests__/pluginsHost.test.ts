@@ -201,4 +201,45 @@ describe('create plugin prompt and skill rename', () => {
     expect(withSkillName('---\ndescription: d\n---\nx', 'p-a')).toBe('---\nname: p-a\ndescription: d\n---\nx');
     expect(withSkillName('no front matter', 'p-a')).toMatch(/^---\nname: p-a\n/);
   });
+
+  it('S22b-E: validates mcpApp allowedTools/uiResources and packages sandboxed plugin HTML', () => {
+    const { host } = setup();
+    const dir = copyTemplate(host.pluginsDir, 'app-demo');
+    fs.writeFileSync(path.join(dir, 'ui', 'style.css'), 'body { color: #eee; }');
+    fs.writeFileSync(
+      path.join(dir, 'ui', 'index.html'),
+      '<!doctype html><html><head><link rel="stylesheet" href="./style.css"><script src="https://evil.example/a.js"></script></head><body><h1>Demo</h1></body></html>',
+    );
+    host.register('app-demo');
+    host.setEnabled('app-demo', true);
+
+    const res = host.readSandboxedPluginHtml('app-demo');
+    expect(res.ok).toBe(true);
+    expect(res.allowedTools).toEqual(['echo']);
+    expect(res.html).toContain('<style>body { color: #eee; }</style>');
+    expect(res.html).not.toContain('https://evil.example/a.js');
+    expect(res.html).toContain("connect-src 'none'");
+    expect(res.html).toContain('window.skeinApp');
+
+    // Rejects __ in allowedTools and escaping uiResources
+    const badDir = path.join(host.pluginsDir, 'bad-app');
+    fs.mkdirSync(badDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(badDir, 'plugin.json'),
+      JSON.stringify({
+        name: 'bad-app',
+        version: '1.0.0',
+        description: 'bad',
+        mcpApp: {
+          allowedTools: ['other__tool'],
+          uiResources: [{ id: 'main', path: '../escape.html' }],
+        },
+      }),
+    );
+    const v = validatePluginDir(badDir, 'bad-app');
+    expect(v.manifest).toBeNull();
+    expect(v.issues.map((i) => i.field)).toEqual(
+      expect.arrayContaining(['mcpApp.allowedTools', 'mcpApp.uiResources[0].path']),
+    );
+  });
 });
