@@ -22,13 +22,11 @@ import {
   Settings,
   X,
   File as FileIcon,
-  GripVertical,
   Upload,
   Minimize2,
   Bot,
   Users,
   FolderPlus,
-  FolderLock,
   Presentation,
   Bookmark,
   Trash2,
@@ -46,7 +44,6 @@ import type { SkillDescriptor } from '../../shared/knowledge';
 import type { LocalSubagentProfile } from '../../shared/subagents';
 import {
   DND_MIME_ATTACHMENT_ID,
-  formatFileSize,
   hasExternalFileTransfer,
 } from '../../shared/dnd';
 import { EFFORT_LABELS, type ModelDescriptor } from '../../shared/models';
@@ -60,7 +57,7 @@ import {
 } from '../../shared/modelFallback';
 import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settings';
 import { useAppStore } from '../store/appStore';
-import { fileSurfaceProps } from '../store/previewStore';
+import { useLightboxStore } from '../store/lightboxStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useSessionStore, type PermissionMode } from '../store/sessionStore';
 import { useGoalStore, useTaskGoal } from '../store/goalStore';
@@ -71,6 +68,7 @@ import { ContextMeter } from './ContextMeter';
 import { SlashMenu, isSlashItemDisabled } from './composer/SlashMenu';
 import { ContextPopover } from './composer/ContextPopover';
 import { ComposerTokenMetrics } from './composer/ComposerTokenMetrics';
+import { ComposerAttachmentTile } from './composer/ComposerAttachmentTile';
 import { Select } from './ui/Select';
 import {
   SLASH_ACTIONS,
@@ -715,30 +713,15 @@ export const Composer: React.FC<ComposerProps> = ({
                 <button type="button" aria-label={t('planCard.chipOff')} onClick={togglePlanMode}><X size={11} /></button>
               </span>
             )}
-            {allAttachments.map((att) => (
-              <span
+            {allAttachments.map((att, idx) => (
+              <ComposerAttachmentTile
                 key={att.id}
-                data-testid="composer-attachment-chip"
-                data-attachment-id={att.id}
-                data-attachment-name={att.name}
-                data-attachment-kind={att.kind}
-                data-dragging={draggingAttId === att.id ? 'true' : 'false'}
-                data-reorder-target={dragOverAttId === att.id ? 'true' : 'false'}
-                className="qv-attachment-chip"
-                draggable
-                onDragStart={(e) => {
-                  setDraggingAttId(att.id);
-                  if (e.dataTransfer) {
-                    e.dataTransfer.effectAllowed = 'move';
-                    try {
-                      e.dataTransfer.setData(DND_MIME_ATTACHMENT_ID, att.id);
-                      e.dataTransfer.setData('text/plain', att.id);
-                    } catch {
-                      // Ignore synthetic read-only dataTransfer errors
-                    }
-                  }
-                }}
-                onDragOver={(e) => {
+                attachment={att}
+                sessionId={activeTaskId ?? undefined}
+                dragging={draggingAttId === att.id}
+                reorderTarget={dragOverAttId === att.id}
+                onDragStart={(id) => setDraggingAttId(id)}
+                onDragOver={(id, e) => {
                   const hasInternalType = e.dataTransfer?.types
                     ? Array.from(e.dataTransfer.types).includes(DND_MIME_ATTACHMENT_ID)
                     : false;
@@ -746,21 +729,21 @@ export const Composer: React.FC<ComposerProps> = ({
                   e.preventDefault();
                   e.stopPropagation();
                   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-                  if (dragOverAttId !== att.id) {
-                    setDragOverAttId(att.id);
+                  if (dragOverAttId !== id) {
+                    setDragOverAttId(id);
                   }
                 }}
-                onDragLeave={() => {
-                  if (dragOverAttId === att.id) {
+                onDragLeave={(id) => {
+                  if (dragOverAttId === id) {
                     setDragOverAttId(null);
                   }
                 }}
-                onDrop={(e) => {
+                onDrop={(targetId, e) => {
                   const sourceId = e.dataTransfer?.getData(DND_MIME_ATTACHMENT_ID) || draggingAttId;
                   if (!sourceId) return;
                   e.preventDefault();
                   e.stopPropagation();
-                  reorderComposerAttachments(sourceId, att.id);
+                  reorderComposerAttachments(sourceId, targetId);
                   setDraggingAttId(null);
                   setDragOverAttId(null);
                 }}
@@ -768,81 +751,11 @@ export const Composer: React.FC<ComposerProps> = ({
                   setDraggingAttId(null);
                   setDragOverAttId(null);
                 }}
-                style={{
-                  fontSize: 11.5,
-                  padding: '2px 8px',
-                  borderRadius: 6,
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-default)',
-                  color: 'var(--text-secondary)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                <GripVertical size={11} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
-                {att.kind === 'image' && att.previewUrl ? (
-                  <img
-                    src={att.previewUrl}
-                    alt={att.name}
-                    draggable={false}
-                    style={{ width: 20, height: 15, objectFit: 'cover', borderRadius: 3 }}
-                  />
-                ) : att.kind === 'folder' ? (
-                  <FolderLock size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                ) : (
-                  <FileIcon size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                )}
-                <span
-                  title={att.kind === 'folder' ? t('attachPlus.folderChipHint', { path: att.path ?? att.name }) : att.path}
-                  data-testid="composer-attachment-name"
-                  {...(att.kind !== 'folder' ? fileSurfaceProps(att.path, att.name) : {})}
-                  style={att.path && att.kind !== 'folder' ? { cursor: 'pointer' } : undefined}
-                >
-                  {att.name}
-                </span>
-                {att.kind === 'folder' && (
-                  <span data-testid="composer-attachment-folder-count" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
-                    {t('attachPlus.files', { count: att.fileCount ?? 0 })}
-                    {att.truncated ? '+' : ''} · {t('attachPlus.readOnly')}
-                  </span>
-                )}
-                {att.size !== undefined && att.kind !== 'folder' && (
-                  <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
-                    {formatFileSize(att.size)}
-                  </span>
-                )}
-                {att.byPath && (
-                  <span
-                    data-testid="composer-attachment-by-path"
-                    title={t('attachPlus.byPathHint', { path: att.path ?? att.name })}
-                    style={{ fontSize: 9.5, padding: '0 4px', borderRadius: 4, background: 'var(--bg-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}
-                  >
-                    {t('attachPlus.byPath')}
-                  </span>
-                )}
-                {att.contextText && att.kind !== 'folder' && (
-                  <span
-                    style={{
-                      fontSize: 9.5,
-                      padding: '0 4px',
-                      borderRadius: 4,
-                      background: 'var(--accent-dim)',
-                      color: 'var(--accent)',
-                    }}
-                  >
-                    UIA
-                  </span>
-                )}
-                <button
-                  type="button"
-                  data-testid="composer-attachment-remove"
-                  aria-label={`Remove ${att.name}`}
-                  onClick={() => removePendingAttachment(att.id)}
-                >
-                  <X size={11} />
-                </button>
-              </span>
+                onOpenLightbox={() =>
+                  useLightboxStore.getState().openLightbox(allAttachments, idx, activeTaskId ?? undefined)
+                }
+                onRemove={removePendingAttachment}
+              />
             ))}
           </div>
         )}

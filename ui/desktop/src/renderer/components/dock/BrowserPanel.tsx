@@ -28,6 +28,7 @@ import { BROWSER_BLANK_URL, validateBrowserUrl } from '../../../shared/inAppBrow
 import { RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../../store/appStore';
 import { activeBrowserTab, useBrowserStore } from '../../store/browserStore';
 import { usePreviewStore } from '../../store/previewStore';
+import { useLightboxStore } from '../../store/lightboxStore';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { OverflowMenu, ToolButton, type OverflowItem } from './PreviewPanel';
@@ -169,6 +170,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
   const setLastScreenshot = useBrowserStore((s) => s.setLastScreenshot);
 
   const previewOpen = usePreviewStore((s) => s.open);
+  const lightboxOpen = useLightboxStore((s) => s.open);
   const terminalPanel = useAppStore((s) => s.terminalPanel);
   const toggleTerminalPanel = useAppStore((s) => s.toggleTerminalPanel);
   const setActiveDockSurface = useAppStore((s) => s.setActiveDockSurface);
@@ -218,7 +220,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       void window.qoder?.browser?.setBounds(null, false);
       return;
     }
-    const blocked = moreOpen || downloadsOpen || hasBlockingOverlay(panelRef.current);
+    const blocked = moreOpen || downloadsOpen || lightboxOpen || hasBlockingOverlay(panelRef.current);
     if (blocked) {
       void window.qoder?.browser?.setBounds(null, false);
       return;
@@ -232,7 +234,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) },
       true,
     );
-  }, [open, activeTabIdOnly, activeTabUrl, activeTabHasError, moreOpen, downloadsOpen]);
+  }, [open, activeTabIdOnly, activeTabUrl, activeTabHasError, moreOpen, downloadsOpen, lightboxOpen]);
 
   useEffect(() => {
     syncBounds();

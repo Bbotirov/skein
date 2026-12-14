@@ -35,6 +35,7 @@ import { TerminalPanel } from './components/TerminalPanel';
 import { createDeltaCoalescer } from '../shared/deltaCoalescer';
 import { FileContextMenu } from './components/FileContextMenu';
 import { PreviewModal, PreviewPanel } from './components/dock/PreviewPanel';
+import { AttachmentLightbox } from './components/media/AttachmentLightbox';
 import { DockSurfaceSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
 import { useBrowserStore } from './store/browserStore';
@@ -1289,6 +1290,7 @@ export const App: React.FC = () => {
       <GlobalSearch />
       <CheckpointsModal />
       <AskUserModal />
+      <AttachmentLightbox />
       <HelpButton />
 
       <Toasts />
