@@ -645,6 +645,96 @@ async function scenarioKSkillEvolution(ctx) {
   log('Scenario K PASS');
 }
 
+// ---------------------------------------------------------------------------
+// Block M: Artifact "+" (manual file added to task artifacts, no agent)
+// ---------------------------------------------------------------------------
+async function ensureArtifactsSection(page) {
+  const section = page.locator('[data-testid="right-dock-artifacts"]');
+  if (await section.isVisible().catch(() => false)) return;
+  const drawerBtn = page.locator('[data-testid="right-dock-drawer-btn"]');
+  if ((await drawerBtn.count()) > 0 && (await drawerBtn.first().isVisible())) {
+    await drawerBtn.first().click();
+    await sleep(200);
+    if (await section.isVisible().catch(() => false)) return;
+  }
+  const toggle = page.locator('button[title="Toggle right panel"]').first();
+  if (await toggle.isVisible().catch(() => false)) {
+    await toggle.click();
+    await sleep(250);
+  }
+  await section.waitFor({ state: 'visible', timeout: 6000 });
+}
+
+async function scenarioMArtifactPlus(ctx) {
+  const { mainPage: page, electronApp, manualArtifactPath } = ctx;
+  log('Scenario M: manual Artifact "+" (file dialog, artifact chip in RightDock, preview Open + Show in folder, duplicate guard)');
+
+  await electronApp.evaluate(({ dialog, shell }) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [globalThis.__s22dDialog || ''] });
+    globalThis.__s22dRevealed = [];
+    shell.showItemInFolder = (p) => {
+      globalThis.__s22dRevealed.push(p);
+    };
+  });
+  await electronApp.evaluate((_e, target) => {
+    globalThis.__s22dDialog = target;
+  }, manualArtifactPath);
+
+  // Open the prepared task chat.
+  await page.locator('.left-rail [data-testid="left-rail-new-task"]').click();
+  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid^="sidebar-task-"]').first().click();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 8000 });
+  await ensureArtifactsSection(page);
+  const addBtn = page.locator('[data-testid="artifact-add-btn"]');
+  await addBtn.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal((await page.locator('[data-testid="right-dock-artifact-item"]').count()), 0, 'no artifacts before adding');
+
+  await addBtn.click();
+  const item = page.locator('[data-testid="right-dock-artifact-item"]', { hasText: 'manual-artifact.md' });
+  await item.waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await item.getAttribute('data-artifact-path'), manualArtifactPath);
+  // No agent turn was triggered.
+  assert.ok(!(await page.locator('main').innerText()).includes('S22D_MOCK_OK'), 'adding an artifact must not call the model');
+
+  // Duplicate add is ignored (no second chip, info toast).
+  await addBtn.click();
+  await sleep(400);
+  assert.equal((await page.locator('[data-testid="right-dock-artifact-item"]', { hasText: 'manual-artifact.md' }).count()), 1, 'same file is not added twice');
+
+  // Open via chip click → Preview panel.
+  await item.click();
+  await page.locator('[data-testid="preview-panel"]').waitFor({ state: 'visible', timeout: 6000 });
+  await poll(async () => (await page.locator('[data-testid="preview-panel"]').innerText().catch(() => '')).includes('Added by the user'), {
+    timeoutMs: 6000,
+    label: 'manual artifact opens in Preview',
+  });
+  await page.locator('[data-testid="preview-close"]').click();
+  await poll(async () => (await page.locator('[data-testid="preview-panel"]').count()) === 0, { timeoutMs: 4000, label: 'preview closed' });
+  await ensureArtifactsSection(page);
+
+  // Show in folder via the row "…" menu (shell.showItemInFolder stubbed in main).
+  const rowWrap = page.locator('[data-testid="right-dock-artifacts"] .file-row-wrap', { hasText: 'manual-artifact.md' });
+  await rowWrap.locator('[data-testid="file-more"]').click();
+  await page.locator('[data-testid="file-menu-reveal"]').waitFor({ state: 'visible', timeout: 4000 });
+  ctx.shots.push(await shot(page, 'S22-13-artifact-plus.png'));
+  await page.locator('[data-testid="file-menu-reveal"]').click();
+  await poll(async () => {
+    const revealed = await electronApp.evaluate(() => globalThis.__s22dRevealed || []);
+    return revealed.some((p) => String(p).toLowerCase() === manualArtifactPath.toLowerCase());
+  }, { timeoutMs: 5000, label: 'Show in folder reveals the added artifact' });
+
+  // Direct IPC validation: a missing path and a directory are rejected with a clear error.
+  const missing = await page.evaluate((p) => window.qoder.artifacts.add('', p), path.join(TMP_ROOT, 'does-not-exist.txt'));
+  assert.equal(missing.ok, false);
+  assert.match(String(missing.error), /does not exist/i);
+  const dir = await page.evaluate((p) => window.qoder.artifacts.add('', p), TMP_ROOT);
+  assert.equal(dir.ok, false);
+  assert.match(String(dir.error), /Only existing files/i);
+
+  log('Scenario M PASS');
+}
+
 async function main() {
   const shortcutHygiene = startShortcutHygiene('S22D-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
@@ -664,9 +754,11 @@ async function main() {
   const fixturesRoot = path.join(TMP_ROOT, 'fixtures');
   fs.mkdirSync(fixturesRoot, { recursive: true });
   const petFixtures = await createPetdexFixtures(fixturesRoot);
+  const manualArtifactPath = path.join(fixturesRoot, 'manual-artifact.md');
+  fs.writeFileSync(manualArtifactPath, '# Manual artifact\n\nAdded by the user with the Artifacts "+" button.\n');
   const mockState = {};
   const mock = await startMockOpenAiServer(buildMockHandlers(mockState));
-  const ctx = { mock, mockState, defaultCwd, petFixtures, shots: [] };
+  const ctx = { mock, mockState, defaultCwd, petFixtures, manualArtifactPath, shots: [] };
   const allErrors = [];
 
   try {
@@ -685,6 +777,7 @@ async function main() {
 
       if (want('j')) await scenarioJPetdex(ctx);
       if (want('k')) await scenarioKSkillEvolution(ctx);
+      if (want('m')) await scenarioMArtifactPlus(ctx);
 
       allErrors.push(...inst.errors);
     } catch (err) {

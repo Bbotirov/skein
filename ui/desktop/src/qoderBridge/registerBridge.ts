@@ -1554,6 +1554,25 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.FILE_ACTION, (_ev, sessionId: string, filePath: string, action: FileActionKind) =>
       this.preview.fileAction(String(sessionId ?? ''), String(filePath ?? ''), action),
     );
+    ipcMain.handle(IPC_CHANNELS.ARTIFACTS_ADD, async (_ev, sessionId: string, filePath?: string) => {
+      let target = typeof filePath === 'string' ? filePath.trim() : '';
+      if (!target) {
+        const win = this.getMainWindow();
+        const opts: Electron.OpenDialogOptions = { properties: ['openFile'] };
+        const picked = await (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts));
+        if (picked.canceled || picked.filePaths.length === 0) return { ok: false, canceled: true };
+        target = picked.filePaths[0];
+      }
+      const abs = path.resolve(target);
+      try {
+        const st = fs.statSync(abs);
+        if (!st.isFile()) return { ok: false, error: 'Only existing files can be added as artifacts.' };
+        this.preview.registerVisible(sessionId || COMPOSER_SCOPE, [abs], 'user');
+        return { ok: true, path: abs, name: path.basename(abs), size: st.size };
+      } catch {
+        return { ok: false, error: `File does not exist: ${abs}` };
+      }
+    });
     ipcMain.handle(
       IPC_CHANNELS.PREVIEW_SAVE_ANNOTATED,
       (_ev, sessionId: string, sourcePath: string, pngBase64: string) =>

@@ -607,6 +607,9 @@ const qoderAPI: QoderApi = {
     onBannerStateChanged: (cb) =>
       subscribeQoder<ComputerUseBannerState>(IPC_CHANNELS.COMPUTER_USE_BANNER_CHANGED, cb),
   },
+  artifacts: {
+    add: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.ARTIFACTS_ADD, sessionId, filePath),
+  },
   recordReplay: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.RECORD_REPLAY_STATE),
     stopAndKeep: () => ipcRenderer.invoke(IPC_CHANNELS.RECORD_REPLAY_STOP_KEEP),

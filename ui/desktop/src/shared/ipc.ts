@@ -147,6 +147,7 @@ export const IPC_CHANNELS = {
   PREVIEW_CHECK_FRESH: 'preview:check-fresh',
   PREVIEW_PARSE_OFFICE: 'preview:parse-office',
   FILE_ACTION: 'files:action',
+  ARTIFACTS_ADD: 'artifacts:add',
 
   MODELS_LIST: 'models:list',
   MODELS_CONNECT: 'models:connect',
@@ -662,6 +663,20 @@ export interface ComputerUseApi {
   onBannerStateChanged: (cb: (state: ComputerUseBannerState) => void) => () => void;
 }
 
+export interface ArtifactAddResult {
+  ok: boolean;
+  canceled?: boolean;
+  path?: string;
+  name?: string;
+  size?: number;
+  error?: string;
+}
+
+export interface ArtifactsApi {
+  /** S22c-M: pick an existing file (open dialog) and add it to the task artifacts without calling the agent. */
+  add: (sessionId: string, filePath?: string) => Promise<ArtifactAddResult>;
+}
+
 export interface RecordReplayApi {
   getState: () => Promise<RecordingUiState>;
   stopAndKeep: () => Promise<RecordingUiState>;
@@ -964,6 +979,7 @@ export interface QoderApi {
   mcp: McpApi;
   pet: PetApi;
   computerUse: ComputerUseApi;
+  artifacts: ArtifactsApi;
   recordReplay: RecordReplayApi;
   automations: AutomationsApi;
   checkpoints: CheckpointsApi;

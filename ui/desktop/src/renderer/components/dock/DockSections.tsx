@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, Feather, Globe, Sparkles, Wrench } from 'lucide-react';
+import { ChevronDown, ChevronRight, Feather, Globe, Plus, Sparkles, Wrench } from 'lucide-react';
 import type { TranscriptMessage } from '../../../shared/chat';
 import type { McpServerStatus } from '../../../shared/mcp';
 import { recapSummaryLines, type TaskRecap } from '../../../shared/recap';
@@ -9,6 +9,8 @@ import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
 import { isPreviewable } from '../../../shared/filePreview';
 import { FileMoreButton, FileTypeTile } from '../files/FileCard';
 import { fileSurfaceProps, usePreviewStore } from '../../store/previewStore';
+import { useAppStore } from '../../store/appStore';
+import { useSessionStore } from '../../store/sessionStore';
 import {
   collectArtifacts,
   collectFileSources,
@@ -398,13 +400,87 @@ export function SourcesSection({ messages, cwd, collapsed, onToggle }: SectionPr
   );
 }
 
-export function ArtifactsSection({ messages, cwd, collapsed, onToggle }: SectionProps & { messages: TranscriptMessage[]; cwd?: string }) {
+export function ArtifactsSection({
+  messages,
+  cwd,
+  taskId,
+  collapsed,
+  onToggle,
+}: SectionProps & { messages: TranscriptMessage[]; cwd?: string; taskId?: string | null }) {
   const { t } = useTranslation();
+  const pushToast = useAppStore((s) => s.pushToast);
+  const appendLocalArtifactCard = useSessionStore((s) => s.appendLocalArtifactCard);
+  const [adding, setAdding] = useState(false);
   const files = useMemo(() => collectArtifacts(messages, cwd), [messages, cwd]);
+
+  const handleAdd = async () => {
+    if (!taskId || adding) return;
+    setAdding(true);
+    try {
+      const res = await window.qoder.artifacts.add(taskId);
+      if (!res.ok) {
+        if (!res.canceled) pushToast(res.error || t('s22d.artifactPlus.notFile'), 'error');
+        return;
+      }
+      if (!res.path || !res.name) return;
+      const normalized = res.path.replace(/\\/g, '/').toLowerCase();
+      if (files.some((f) => f.path.replace(/\\/g, '/').toLowerCase() === normalized)) {
+        pushToast(t('s22d.artifactPlus.exists', { name: res.name }), 'info');
+        return;
+      }
+      appendLocalArtifactCard(taskId, {
+        type: 'artifact',
+        artifactKind: 'manual-file',
+        id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        path: res.path,
+        name: res.name,
+        size: res.size,
+        createdAt: new Date().toISOString(),
+      });
+      pushToast(t('s22d.artifactPlus.added', { name: res.name }), 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setAdding(false);
+    }
+  };
+
   return (
     <section data-testid="right-dock-artifacts">
-      <DockSectionHeader title={t('dock.artifact')} count={files.length || undefined} collapsed={collapsed} onToggle={onToggle} />
-      {!collapsed && files.length === 0 && <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }}>{t('dock.noArtifacts')}</div>}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <DockSectionHeader title={t('dock.artifact')} count={files.length || undefined} collapsed={collapsed} onToggle={onToggle} />
+        </div>
+        {taskId && (
+          <button
+            type="button"
+            className="right-dock-icon-btn"
+            data-testid="artifact-add-btn"
+            title={t('s22d.artifactPlus.buttonTitle')}
+            aria-label={t('s22d.artifactPlus.buttonTitle')}
+            disabled={adding}
+            onClick={() => void handleAdd()}
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 6,
+              display: 'grid',
+              placeItems: 'center',
+              color: 'var(--text-muted)',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-raised)',
+              flex: 'none',
+            }}
+          >
+            <Plus size={13} />
+          </button>
+        )}
+      </div>
+      {!collapsed && files.length === 0 && (
+        <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }} data-testid="artifacts-empty">
+          {t('dock.noArtifacts')}
+        </div>
+      )}
       {!collapsed && files.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {files.map((f) => (

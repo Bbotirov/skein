@@ -82,7 +82,7 @@ export type ContentBlock =
     }
   | {
       type: 'artifact';
-      artifactKind: 'annotated-image' | 'interactive-ui';
+      artifactKind: 'annotated-image' | 'interactive-ui' | 'manual-file';
       id: string;
       path: string;
       name: string;

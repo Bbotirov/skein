@@ -951,7 +951,7 @@ export const RightDock: React.FC = () => {
 
       {/* Artifact */}
       {isSectionVisible('artifacts') && (
-        <ArtifactsSection messages={taskMessages} cwd={activeTaskCwd} collapsed={Boolean(collapsed.artifact)} onToggle={() => toggleSection('artifact')} />
+        <ArtifactsSection messages={taskMessages} cwd={activeTaskCwd} taskId={activeTaskId} collapsed={Boolean(collapsed.artifact)} onToggle={() => toggleSection('artifact')} />
       )}
 
       {/* Web reading */}
