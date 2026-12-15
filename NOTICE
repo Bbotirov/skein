@@ -14,6 +14,11 @@ Skein's own code (ui/desktop/src/renderer, ui/desktop/src/shared,
 ui/desktop/src/qoderBridge, ui/desktop/resources/mcp-servers, scripts/e2e-*)
 is licensed under the MIT License, see LICENSE-MIT.
 
+Design references for S23.1 Browser Companion v2 (ideas reimplemented in Skein's own code and text):
+- Nanobrowser (https://github.com/nanobrowser/nanobrowser), Apache License 2.0 — TabScope tab-group model and TabBar/Composer layout ideas.
+- browser-harness (https://github.com/browser-use/browser-harness), MIT License — SKILL.md page-workflow and interaction-skill topics.
+No source files from these projects are vendored; attribution is recorded for the adapted ideas.
+
 Third-party Office preview libraries bundled in ui/desktop:
 - mammoth 1.13.1 (https://github.com/mwilliamson/mammoth.js) — BSD-2-Clause License
 - xlsx (SheetJS Community Edition) 0.18.5 (https://sheetjs.com) — Apache License, Version 2.0
