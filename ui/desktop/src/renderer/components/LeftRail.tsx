@@ -8,6 +8,7 @@ import {
   Clock,
   Settings,
   Bird,
+  BookOpen,
 } from 'lucide-react';
 import { useAppStore, type MainView } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -90,6 +91,18 @@ export const LeftRail: React.FC = () => {
         onClick={() => navigate('automations')}
       >
         <Clock size={16} />
+      </button>
+
+      <button
+        type="button"
+        className="left-rail-btn"
+        data-active={activeView === 'repo-wiki'}
+        data-testid="left-rail-repo-wiki"
+        title={t('s22d.wiki.navTitle')}
+        aria-label={t('s22d.wiki.navTitle')}
+        onClick={() => navigate('repo-wiki')}
+      >
+        <BookOpen size={16} />
       </button>
 
       <div ref={profileRef} style={{ position: 'relative', marginTop: 2 }}>

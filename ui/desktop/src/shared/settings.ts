@@ -462,6 +462,13 @@ export const SettingsSchema = z
       })
       .passthrough()
       .default({ oauthBrowser: 'inApp' }),
+    repoWiki: z
+      .object({
+        /** S22c-M2: mix relevant Repo Wiki knowledge cards into new tasks as cited sources. */
+        useCardsAsSources: z.boolean().default(true),
+      })
+      .passthrough()
+      .default({ useCardsAsSources: true }),
     network: z
       .object({
         proxy: z

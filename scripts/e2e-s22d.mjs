@@ -168,8 +168,13 @@ function startMockOpenAiServer(handlers) {
         body = {};
       }
       if (body.stream === false) {
+        const msgs = Array.isArray(body.messages) ? body.messages : [];
+        const allText = msgs.map((m) => contentToText(m.content)).join('\n');
+        const content = allText.includes('SKEIN_WIKI_SUMMARY')
+          ? 'Repo Wiki BYOK summary: a small local mock repository with a reusable src module and docs.'
+          : 'S22d Task';
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ id: 'chatcmpl-nonstream', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: 'S22d Task' }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } }));
+        res.end(JSON.stringify({ id: 'chatcmpl-nonstream', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } }));
         return;
       }
       const messages = Array.isArray(body.messages) ? body.messages : [];
@@ -234,6 +239,7 @@ async function launchQoderApp(extraEnv = {}) {
     GOOSE_BINARY,
     QODER_E2E: '1',
     QODER_SHOTS_DIR: SHOTS_DIR,
+    SKEIN_WIKI_STEP_DELAY_MS: '240',
     ...extraEnv,
   });
   const electronApp = await electron.launch({ executablePath: electronExecutable, args: [DESKTOP_DIR, `--user-data-dir=${USER_DATA_DIR}`], env, timeout: 45000 });
@@ -331,6 +337,16 @@ async function shot(page, name) {
   const file = await page.evaluate((n) => window.qoder.app.capturePage(n), name);
   assert.ok(fs.existsSync(file), `${name} screenshot should exist`);
   return file;
+}
+
+async function setZoom(page, electronApp, zoom) {
+  await electronApp.evaluate(({ BrowserWindow }, z) => {
+    const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && !x.webContents.getURL().includes('surface='));
+    if (win) win.webContents.setZoomFactor(z);
+  }, zoom);
+  await sleep(250);
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  await sleep(150);
 }
 
 async function openSettingsNav(page, id) {
@@ -441,12 +457,64 @@ function buildMockHandlers(state) {
     }
     reply.text(done);
   };
+  const wikiUse = (prefix) => ({ messages, reply }) => {
+    const all = messages.map((m) => contentToText(m.content)).join('\n');
+    const idx = all.indexOf('SKEIN_WIKI_SOURCE: ');
+    let source = 'none';
+    if (idx >= 0) {
+      const rest = all.slice(idx + 'SKEIN_WIKI_SOURCE: '.length);
+      source = rest.split(']')[0].split('\n')[0].trim();
+    }
+    reply.text(`${prefix} ${source}`);
+  };
   return {
     S22D_START: ({ reply }) => reply.text('S22D_STARTED'),
     S22D_SKILL_PREP_A: prep('S22D_SKILL_PREP_A_DONE workflow recorded'),
     S22D_SKILL_PREP_B: prep('S22D_SKILL_PREP_B_DONE workflow recorded'),
     S22D_SKILL_PREP_C: prep('S22D_SKILL_PREP_C_DONE workflow recorded'),
+    S22D_WIKI_ON_TEST: wikiUse('S22D_WIKI_ON_RESULT'),
+    S22D_WIKI_OFF_TEST: wikiUse('S22D_WIKI_OFF_RESULT'),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Mock repositories for Repo Wiki + Knowledge Cards
+// ---------------------------------------------------------------------------
+function createWikiMockRepo(root) {
+  const repoDir = path.join(root, 'mock-repo');
+  fs.mkdirSync(path.join(repoDir, 'src', 'core'), { recursive: true });
+  fs.mkdirSync(path.join(repoDir, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(repoDir, '.gitignore'), 'ignored.txt\n*.log\n');
+  fs.writeFileSync(
+    path.join(repoDir, 'README.md'),
+    '# Mock Repo\n\nA small local repository used to verify the Repo Wiki generator and Knowledge Cards.\n',
+  );
+  fs.writeFileSync(
+    path.join(repoDir, 'package.json'),
+    JSON.stringify({ name: 'mock-repo', version: '0.9.0', dependencies: { react: '^19.0.0' }, scripts: { build: 'node build.mjs', test: 'vitest run' } }, null, 2),
+  );
+  fs.writeFileSync(
+    path.join(repoDir, 'src', 'index.ts'),
+    'export function startApp() { return true; }\nexport class AppShell { render() { return null; } }\n',
+  );
+  fs.writeFileSync(
+    path.join(repoDir, 'src', 'core', 'billing.ts'),
+    'export function calculateInvoiceTotal(items: number[]) { return items.reduce((a, b) => a + b, 0); }\nexport interface Invoice { id: string; total: number }\n',
+  );
+  fs.writeFileSync(path.join(repoDir, 'docs', 'guide.md'), '# Guide\n\nBilling and invoices are handled by the core module.\n');
+  // Fake secrets that must never be indexed: .env is secret, ignored.txt is gitignored.
+  fs.writeFileSync(path.join(repoDir, '.env'), 'API_KEY=s22d_fake_secret_value_123456\n');
+  fs.writeFileSync(path.join(repoDir, 'ignored.txt'), 'S22D_IGNORED_TOKEN_SHOULD_NOT_BE_INDEXED\n');
+  const git = (...args) => execFileSync('git', ['-C', repoDir, ...args], { stdio: 'ignore', windowsHide: true });
+  git('init');
+  git('config', 'user.email', 's22d@example.test');
+  git('config', 'user.name', 'S22D E2E');
+  git('add', '.gitignore', 'README.md', 'package.json', 'src', 'docs');
+  git('commit', '-m', 'init mock repo');
+  const emptyDir = path.join(root, 'not-generated-repo');
+  fs.mkdirSync(emptyDir, { recursive: true });
+  fs.writeFileSync(path.join(emptyDir, 'README.md'), '# Not generated yet\n');
+  return { repoDir, emptyDir };
 }
 
 // ---------------------------------------------------------------------------
@@ -570,6 +638,11 @@ async function scenarioKSkillEvolution(ctx) {
   const { mainPage: page } = ctx;
   log('Scenario K: skill evolution suggestions (heuristic card on a completed task, editable SKILL.md, Create via skills host, Dismiss, Never)');
 
+  // Leave the Settings surface if a previous scenario ended there so the Sidebar "New Task" button is available.
+  if ((await page.locator('[data-testid="new-task-drop-zone"]').count()) === 0) {
+    await page.locator('.left-rail [data-testid="left-rail-new-task"]').click();
+    await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 6000 });
+  }
   await startNewMockTaskSteady(page, { log });
   await sendAndWait(page, 'S22D_SKILL_PREP_A prepare weekly invoice report', 'S22D_SKILL_PREP_A_DONE', 60000);
 
@@ -735,6 +808,361 @@ async function scenarioMArtifactPlus(ctx) {
   log('Scenario M PASS');
 }
 
+// ---------------------------------------------------------------------------
+// Block M2: Repo Wiki + Knowledge Cards (local)
+// ---------------------------------------------------------------------------
+async function scenarioM2RepoWiki(ctx) {
+  const { mainPage: page, electronApp, wikiFixtures } = ctx;
+  log('Scenario M2: Repo Wiki + Knowledge Cards (overview/statuses, generate/pause/resume/cancel, store, wiki viewer tree/TOC/reader, cards/tag/detail, search, pin, auto-update, agent sources)');
+
+  // Add both mock workspaces (one to generate, one that stays not generated).
+  await page.evaluate(
+    async ({ repoDir, emptyDir }) => {
+      await window.__skeinTest.addWorkspace({ name: 'mock-repo', path: repoDir, icon: 'FolderKanban', color: '#73CD94', indexed: true });
+      await window.__skeinTest.addWorkspace({ name: 'not-generated-repo', path: emptyDir, icon: 'FolderKanban', color: '#E6CE6A', indexed: true });
+    },
+    { repoDir: wikiFixtures.repoDir, emptyDir: wikiFixtures.emptyDir },
+  );
+
+  await page.locator('[data-testid="left-rail-repo-wiki"]').click();
+  await page.locator('[data-testid="repo-wiki-view"]').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('[data-testid="wiki-overview"]').waitFor({ state: 'visible', timeout: 8000 });
+
+  const mockCard = page.locator('[data-testid^="wiki-repo-card-"]', { hasText: 'mock-repo' }).first();
+  await mockCard.waitFor({ state: 'visible', timeout: 8000 });
+  const slug = String(await mockCard.getAttribute('data-testid')).replace('wiki-repo-card-', '');
+  assert.match(slug, /^mock-repo-[0-9a-f]{6}$/);
+  assert.equal(await mockCard.getAttribute('data-status'), 'not_generated');
+  assert.match(await page.locator(`[data-testid="wiki-repo-status-${slug}"]`).innerText(), /Not generated/i);
+  const emptyCard = page.locator('[data-testid^="wiki-repo-card-"]', { hasText: 'not-generated-repo' }).first();
+  await emptyCard.waitFor({ state: 'visible', timeout: 5000 });
+
+  // Filters + project search + pin repo.
+  await page.locator('[data-testid="wiki-filter-generated"]').click();
+  await poll(async () => (await mockCard.count()) === 0, { timeoutMs: 3000, label: 'Generated filter hides not-generated repo' });
+  await page.locator('[data-testid="wiki-filter-not_generated"]').click();
+  await mockCard.waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="wiki-filter-all"]').click();
+  await page.locator('[data-testid="wiki-project-search"]').fill('zzz-no-such-project');
+  await poll(async () => (await page.locator('[data-testid^="wiki-repo-card-"]').count()) === 0, { timeoutMs: 3000, label: 'project search filters cards' });
+  await page.locator('[data-testid="wiki-project-search"]').fill('mock-repo');
+  await mockCard.waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="wiki-project-search"]').fill('');
+  await page.locator(`[data-testid="wiki-pin-repo-${slug}"]`).click();
+  await page.locator(`[data-testid="wiki-pinned-repo-${slug}"]`).waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator(`[data-testid="wiki-pin-repo-${slug}"]`).click();
+  await poll(async () => (await page.locator(`[data-testid="wiki-pinned-repo-${slug}"]`).count()) === 0, { timeoutMs: 4000, label: 'unpin repo removes sidebar pin' });
+
+  // Open repository → overview tab, not generated state + generation panel.
+  await page.locator(`[data-testid="wiki-go-generate-${slug}"]`).click();
+  await page.locator('[data-testid="wiki-tab-panel-overview"]').waitFor({ state: 'visible', timeout: 6000 });
+  await page.locator('[data-testid="wiki-not-generated"]').waitFor({ state: 'visible', timeout: 4000 });
+  assert.equal(await page.locator('[data-testid="wiki-repo-view"], [data-testid="repo-wiki-view"]').first().getAttribute('data-screen'), 'repo');
+  await page.locator('[data-testid="wiki-generation-panel"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="wiki-language-select"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="wiki-model-select"]').waitFor({ state: 'visible', timeout: 3000 });
+  const repoFilesBefore = fs
+    .readdirSync(wikiFixtures.repoDir, { recursive: true })
+    .map(String)
+    .filter((p) => !p.startsWith('.git') && p !== '.git')
+    .sort();
+
+  // Generate → wait until the cards phase → Pause → screenshot cards + generation → Resume → done.
+  await page.locator('[data-testid="wiki-generate-btn"]').click();
+  await poll(async () => (await page.evaluate(() => window.qoder.repoWiki.state())).generation?.state === 'generating', {
+    timeoutMs: 5000,
+    intervalMs: 30,
+    label: 'generation started',
+  });
+  await poll(
+    async () => {
+      const st = await page.evaluate(() => window.qoder.repoWiki.state());
+      const g = st.generation;
+      return g && (g.phase === 'cards' || g.state === 'done') ? g.phase : null;
+    },
+    { timeoutMs: 12000, intervalMs: 25, label: 'generation reaches cards phase' },
+  );
+  // Pause (if the fast mock finished before pause, start a regenerate and catch the next run).
+  let paused = false;
+  for (let attempt = 0; attempt < 2 && !paused; attempt += 1) {
+    const cur = (await page.evaluate(() => window.qoder.repoWiki.state())).generation;
+    if (!cur || cur.state === 'done' || cur.state === 'cancelled' || cur.state === 'error') {
+      if (await page.locator('[data-testid="wiki-tab-overview"]').getAttribute('aria-selected') !== 'true') {
+        await page.locator('[data-testid="wiki-tab-overview"]').click();
+      }
+      await page.locator('[data-testid="wiki-generate-btn"]').click();
+      await poll(async () => {
+        const g = (await page.evaluate(() => window.qoder.repoWiki.state())).generation;
+        return g && g.state === 'generating' && (g.phase === 'pages' || g.phase === 'cards' || g.phase === 'summary' || g.phase === 'analyzing');
+      }, { timeoutMs: 5000, intervalMs: 20, label: 'regeneration started' });
+      await poll(async () => {
+        const g = (await page.evaluate(() => window.qoder.repoWiki.state())).generation;
+        return g && g.phase === 'cards' && g.state === 'generating' ? true : null;
+      }, { timeoutMs: 12000, intervalMs: 20, label: 'cards phase for pause' });
+    }
+    if (await page.locator('[data-testid="wiki-pause"]').count() === 0) {
+      await page.locator('[data-testid="wiki-tab-overview"]').click();
+    }
+    await page.locator('[data-testid="wiki-pause"]').click({ timeout: 2000 }).catch(() => undefined);
+    try {
+      await poll(async () => (await page.evaluate(() => window.qoder.repoWiki.state())).generation?.state === 'paused', {
+        timeoutMs: 2500,
+        intervalMs: 25,
+        label: 'generation paused',
+      });
+      paused = true;
+    } catch {
+      paused = false;
+    }
+  }
+  assert.ok(paused, 'generation can be paused in the cards phase');
+  const pausedState = (await page.evaluate(() => window.qoder.repoWiki.state())).generation;
+  assert.equal(pausedState?.state, 'paused');
+  await page.locator('[data-testid="wiki-tab-cards"]').click();
+  await page.locator('[data-testid="wiki-generation-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="wiki-generation-panel"]').getAttribute('data-state'), 'paused');
+  await page.locator('[data-testid="wiki-cards-empty"]').waitFor({ state: 'visible', timeout: 4000 });
+  ctx.shots.push(await shot(page, 'S22-17-cards-generation.png'));
+  await page.locator('[data-testid="wiki-resume"]').click();
+  await poll(async () => (await page.evaluate(() => window.qoder.repoWiki.state())).generation?.state === 'done', {
+    timeoutMs: 15000,
+    intervalMs: 40,
+    label: 'generation done after resume',
+  });
+  const genDone = (await page.evaluate(() => window.qoder.repoWiki.state())).generation;
+  assert.equal(genDone?.modelUsed, true, 'BYOK model summary was used');
+  assert.equal(genDone?.state, 'done');
+
+  // Local store outside the repo: meta/pages/cards/history; no secrets; repo untouched.
+  const wikiDir = path.join(GOOSE_ROOT, 'data', 'repoWiki', slug);
+  await poll(() => fs.existsSync(path.join(wikiDir, 'meta.json')) && fs.existsSync(path.join(wikiDir, 'cards.json')), {
+    timeoutMs: 5000,
+    label: 'repoWiki store files written',
+  });
+  const meta = JSON.parse(fs.readFileSync(path.join(wikiDir, 'meta.json'), 'utf8'));
+  assert.equal(meta.name, 'mock-repo');
+  assert.match(meta.lastCommit, /^[0-9a-f]{40}$/);
+  assert.ok(meta.pagesCount >= 5 && meta.cardsCount >= 4, `expected pages/cards counts, got ${meta.pagesCount}/${meta.cardsCount}`);
+  assert.equal(meta.versions.length, 1);
+  assert.equal(meta.language, 'auto');
+  assert.equal(meta.resolvedLanguage, 'en');
+  const storeText = walkFiles(wikiDir)
+    .filter((f) => f.endsWith('.json') || f.endsWith('.md'))
+    .map((f) => fs.readFileSync(f, 'utf8'))
+    .join('\n');
+  assert.ok(storeText.includes('Repo Wiki BYOK summary: a small local mock repository'), 'overview uses the BYOK model summary');
+  assert.ok(!storeText.includes('s22d_fake_secret_value'), 'secret .env content must not be indexed');
+  assert.ok(!storeText.includes('S22D_IGNORED_TOKEN_SHOULD_NOT_BE_INDEXED'), 'gitignored file must not be indexed');
+  assert.ok(!storeText.includes('ignored.txt\n') || !storeText.includes('S22D_IGNORED'), 'ignored file absent');
+  assert.ok(fs.existsSync(path.join(wikiDir, 'pages', 'overview.md')));
+  assert.ok(fs.existsSync(path.join(wikiDir, 'pages', 'module-src.md')));
+  assert.ok(fs.existsSync(path.join(wikiDir, 'pages.json')));
+  assert.ok(fs.existsSync(path.join(wikiDir, 'history.json')));
+  const repoFilesAfter = fs
+    .readdirSync(wikiFixtures.repoDir, { recursive: true })
+    .map(String)
+    .filter((p) => !p.startsWith('.git') && p !== '.git')
+    .sort();
+  assert.deepEqual(repoFilesAfter, repoFilesBefore, 'generation must not write into the repository');
+
+  // Knowledge Cards tab: list, search, tag filter, detail, pin, regenerate, delete.
+  await page.locator('[data-testid="wiki-tab-overview"]').click().catch(() => undefined);
+  await page.locator('[data-testid="wiki-tab-cards"]').click();
+  await poll(async () => (await page.locator('[data-testid^="wiki-card-item-"]').count()) >= 4, {
+    timeoutMs: 8000,
+    label: 'cards list populated after generation',
+  });
+  await page.locator('[data-testid="wiki-card-item-card-src"]').click();
+  await page.locator('[data-testid="wiki-card-detail"][data-card-id="card-src"]').waitFor({ state: 'visible', timeout: 5000 });
+  const detailText = await page.locator('[data-testid="wiki-card-detail"]').innerText();
+  assert.match(detailText, /Module: src/);
+  assert.match(detailText, /calculateInvoiceTotal/);
+  assert.match(detailText, /src\/core\/billing\.ts/);
+  await page.locator('[data-testid="wiki-card-search"]').fill('billing');
+  await poll(async () => (await page.locator('[data-testid="wiki-card-item-card-src"]').count()) === 1, { timeoutMs: 3000, label: 'card search matches billing' });
+  assert.equal(await page.locator('[data-testid="wiki-card-item-card-dependencies"]').count(), 0, 'card search filters others out');
+  await page.locator('[data-testid="wiki-card-search"]').fill('');
+  await page.locator('[data-testid="wiki-tag-src"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-card-item-card-dependencies"]').count()) === 0, { timeoutMs: 3000, label: 'tag filter narrows cards' });
+  assert.equal(await page.locator('[data-testid="wiki-card-item-card-src"]').count(), 1);
+  await page.locator('[data-testid="wiki-tag-src"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-card-item-card-dependencies"]').count()) === 1, { timeoutMs: 3000, label: 'tag filter cleared' });
+  await page.locator('[data-testid="wiki-card-item-card-src"]').click();
+  await page.locator('[data-testid="wiki-card-detail"][data-card-id="card-src"]').waitFor({ state: 'visible', timeout: 4000 });
+  ctx.shots.push(await shot(page, 'S22-19-knowledge-cards.png'));
+
+  await page.locator('[data-testid="wiki-card-pin-card-src"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-card-item-card-src"]').getAttribute('data-pinned')) === 'true', {
+    timeoutMs: 4000,
+    label: 'card pinned',
+  });
+  await page.locator('[data-testid="wiki-pinned-card-card-src"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="wiki-card-regenerate"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-card-version"]').innerText().catch(() => '')) === 'v2', {
+    timeoutMs: 6000,
+    label: 'regenerated card bumps version to v2',
+  });
+  assert.equal(await page.locator('[data-testid="wiki-card-item-card-src"]').getAttribute('data-pinned'), 'true', 'pin survives regenerate');
+  await page.locator('[data-testid="wiki-card-item-card-dependencies"]').click();
+  await page.locator('[data-testid="wiki-card-detail"][data-card-id="card-dependencies"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="wiki-card-delete"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-card-item-card-dependencies"]').count()) === 0, {
+    timeoutMs: 5000,
+    label: 'deleted card disappears',
+  });
+
+  // Wiki viewer: tree, three columns at 1440, reader/code, copy/export, TOC, pin page, diff versions.
+  // The VM display is 150% scaled (CSS viewport ~1152 px), so zoom out to exercise the >=1400 px three-column layout.
+  await setZoom(page, electronApp, 0.75);
+  const wideWidth = await page.evaluate(() => window.innerWidth);
+  assert.ok(wideWidth >= 1400, `wide viewport should be >= 1400 CSS px, got ${wideWidth}`);
+  await page.locator('[data-testid="wiki-tab-wiki"]').click();
+  await page.locator('[data-testid="wiki-tree"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="wiki-toc"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="wiki-page-title"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await page.locator('[data-testid="wiki-page-title"]').innerText(), /Repo Wiki Overview/);
+  assert.ok((await page.locator('[data-testid^="wiki-page-item-"]').count()) >= 5, 'wiki tree lists pages');
+  ctx.shots.push(await shot(page, 'S22-16-wiki.png'));
+
+  await page.locator('[data-testid="wiki-page-search"]').fill('Module');
+  await poll(async () => (await page.locator('[data-testid^="wiki-page-item-"]').count()) < 5, { timeoutMs: 3000, label: 'page tree search filters' });
+  await page.locator('[data-testid="wiki-page-search"]').fill('');
+  await page.locator('[data-testid="wiki-tree-toggle-architecture"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-page-item-module-src"]').count()) === 0, {
+    timeoutMs: 3000,
+    label: 'collapse hides child pages',
+  });
+  await page.locator('[data-testid="wiki-tree-toggle-architecture"]').click();
+  await page.locator('[data-testid="wiki-page-item-module-src"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-page-title"]').innerText()).includes('Module: src'), {
+    timeoutMs: 5000,
+    label: 'module-src page opens',
+  });
+  await page.locator('[data-testid="wiki-mode-code"]').click();
+  await page.locator('[data-testid="wiki-code-view"]').waitFor({ state: 'visible', timeout: 3000 });
+  assert.match(await page.locator('[data-testid="wiki-code-view"]').innerText(), /calculateInvoiceTotal/);
+  await page.locator('[data-testid="wiki-mode-reader"]').click();
+  await page.locator('[data-testid="wiki-doc-body"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="wiki-copy"]').click();
+  await page.locator('[data-testid="wiki-export"]').click();
+  const exportedFile = path.join(GOOSE_ROOT, 'data', 'repoWiki', 'exports', `${slug}-module-src.md`);
+  await poll(() => fs.existsSync(exportedFile), { timeoutMs: 5000, label: 'exported markdown saved' });
+  assert.match(fs.readFileSync(exportedFile, 'utf8'), /calculateInvoiceTotal/);
+
+  const tocItems = page.locator('[data-testid^="wiki-toc-item-"]');
+  const tocCount = await tocItems.count();
+  assert.ok(tocCount >= 2, `expected TOC entries, got ${tocCount}`);
+  const lastToc = tocItems.nth(tocCount - 1);
+  const lastTocText = (await lastToc.innerText()).trim();
+  await lastToc.click();
+  await poll(async () => (await lastToc.getAttribute('data-active')) === 'true', { timeoutMs: 3000, label: 'TOC item becomes active' });
+  assert.ok(lastTocText.length > 0);
+  ctx.shots.push(await shot(page, 'S22-18-wiki-page-viewer.png'));
+  await page.locator('[data-testid="wiki-pin-page"]').click();
+  await page.locator('[data-testid="wiki-pinned-page-module-src"]').waitFor({ state: 'visible', timeout: 4000 });
+
+  // Narrow layout (<1400 px): tree and TOC collapse into drawers without overlap.
+  await setZoom(page, electronApp, 1);
+  await setWindowSize(electronApp, 1180, 780);
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  await page.locator('[data-testid="wiki-tree-toggle"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="wiki-tree-toggle"]').click();
+  await page.locator('[data-testid="wiki-tree-drawer"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="wiki-drawer-close"]').first().click();
+  await page.locator('[data-testid="wiki-tree-drawer"]').waitFor({ state: 'hidden', timeout: 3000 });
+  await page.locator('[data-testid="wiki-toc-toggle"]').click();
+  await page.locator('[data-testid="wiki-toc-drawer"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="wiki-toc-drawer"] .rw-drawer-close').click();
+  await page.locator('[data-testid="wiki-toc-drawer"]').waitFor({ state: 'hidden', timeout: 3000 });
+  await setWindowSize(electronApp, 1440, 860);
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  await sleep(250);
+
+  // Overview: auto-update opt-in + commit → incremental update, version history + diff.
+  await page.locator('[data-testid="wiki-tab-overview"]').click();
+  await page.locator('[data-testid="wiki-overview-settings"]').waitFor({ state: 'visible', timeout: 4000 });
+  await page.locator('[data-testid="wiki-auto-update-toggle"]').click();
+  await poll(async () => {
+    const st = await page.evaluate(() => window.qoder.repoWiki.state());
+    return st.repos.find((r) => r.slug === slug)?.autoUpdate === true;
+  }, { timeoutMs: 5000, label: 'auto-update enabled for repo' });
+  assert.equal(await page.locator('[data-testid="wiki-sources-toggle"]').getAttribute('data-checked'), 'true', 'cards-as-sources toggle is on');
+  await page.locator('[data-testid="wiki-history-v1"]').waitFor({ state: 'visible', timeout: 4000 });
+
+  fs.writeFileSync(
+    path.join(wikiFixtures.repoDir, 'src', 'core', 'billing.ts'),
+    'export function calculateInvoiceTotal(items: number[]) { return items.reduce((a, b) => a + b, 0) * 1.2; }\nexport const VAT_RATE = 0.2;\nexport interface Invoice { id: string; total: number }\n',
+  );
+  execFileSync('git', ['-C', wikiFixtures.repoDir, 'add', 'src/core/billing.ts'], { stdio: 'ignore', windowsHide: true });
+  execFileSync('git', ['-C', wikiFixtures.repoDir, 'commit', '-m', 'feat: add vat rate'], { stdio: 'ignore', windowsHide: true });
+  const autoResults = await page.evaluate(() => window.qoder.repoWiki.checkAutoUpdates());
+  assert.deepEqual(autoResults, [{ slug, updated: true }]);
+  await poll(async () => (await page.evaluate(() => window.qoder.repoWiki.state())).generation?.state === 'done', {
+    timeoutMs: 12000,
+    intervalMs: 40,
+    label: 'incremental auto-update done',
+  });
+  await poll(async () => (await page.locator('[data-testid="wiki-history-v2"]').count()) > 0, {
+    timeoutMs: 6000,
+    label: 'version history shows v2',
+  });
+  const meta2 = JSON.parse(fs.readFileSync(path.join(wikiDir, 'meta.json'), 'utf8'));
+  assert.equal(meta2.versions.length, 2);
+  assert.equal(meta2.versions[1].mode, 'incremental');
+  assert.ok(meta2.versions[1].changedFiles.includes('src/core/billing.ts'));
+  await page.locator('[data-testid="wiki-tab-wiki"]').click();
+  await page.locator('[data-testid="wiki-page-item-module-src"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="wiki-page-item-module-src"]').click();
+  await poll(async () => (await page.locator('[data-testid="wiki-page-version"]').innerText().catch(() => '')) === 'v2', {
+    timeoutMs: 6000,
+    label: 'module-src page version v2 after incremental update',
+  });
+  await page.locator('[data-testid="wiki-diff"]').waitFor({ state: 'visible', timeout: 4000 });
+  assert.match(await page.locator('[data-testid="wiki-diff"]').innerText(), /VAT_RATE/);
+
+  // Overview home: generated + not-generated cards, capture S22-15.
+  await page.locator('[data-testid="wiki-home"]').click();
+  await page.locator('[data-testid="wiki-overview"]').waitFor({ state: 'visible', timeout: 5000 });
+  const doneCard = page.locator(`[data-testid="wiki-repo-card-${slug}"]`);
+  await doneCard.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await doneCard.getAttribute('data-status'), 'generated');
+  assert.match(await page.locator(`[data-testid="wiki-repo-status-${slug}"]`).innerText(), /Generated/i);
+  assert.equal(await emptyCard.getAttribute('data-status'), 'not_generated');
+  ctx.shots.push(await shot(page, 'S22-15-overview.png'));
+
+  // Agent integration: cards mixed in as cited sources; wiki_search MCP and skein-wiki skill exist; toggle off stops it.
+  const skills = await page.evaluate(() => window.qoder.knowledge.listSkills());
+  assert.ok(skills.some((s) => s.slug === 'skein-wiki'), 'starter skill skein-wiki is seeded');
+  assert.ok(ctx.mock.stats.toolNamesSeen.includes('wiki__wiki_search'), `wiki MCP tool is registered for sessions: ${ctx.mock.stats.toolNamesSeen.filter((n) => n.startsWith('wiki')).join(',')}`);
+  await page.locator('.left-rail [data-testid="left-rail-new-task"]').click();
+  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid^="sidebar-task-"]').first().click();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 8000 });
+  await sendAndWait(page, 'S22D_WIKI_ON_TEST how does billing work in src?', 'S22D_WIKI_ON_RESULT mock-repo / Module: src', 60000);
+
+  // Turn the sources toggle off through the Repo Wiki UI, then a new prompt gets no injected card.
+  await page.locator('[data-testid="left-rail-repo-wiki"]').click();
+  await page.locator(`[data-testid="wiki-repo-card-${slug}"]`).click();
+  await page.locator('[data-testid="wiki-tab-overview"]').click();
+  const sourcesToggle = page.locator('[data-testid="wiki-sources-toggle"]');
+  await sourcesToggle.waitFor({ state: 'visible', timeout: 5000 });
+  await sourcesToggle.scrollIntoViewIfNeeded();
+  await sourcesToggle.click();
+  await poll(async () => (await page.evaluate(() => window.qoder.repoWiki.state())).settings.useCardsAsSources === false, {
+    timeoutMs: 5000,
+    label: 'sources toggle persisted off',
+  });
+  await page.locator('.left-rail [data-testid="left-rail-new-task"]').click();
+  await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid^="sidebar-task-"]').first().click();
+  await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 8000 });
+  await sendAndWait(page, 'S22D_WIKI_OFF_TEST how does billing work in src?', 'S22D_WIKI_OFF_RESULT none', 60000);
+  // Turn it back on for later scenarios.
+  await page.evaluate(() => window.qoder.repoWiki.setSettings({ useCardsAsSources: true }));
+
+  log('Scenario M2 PASS');
+}
+
 async function main() {
   const shortcutHygiene = startShortcutHygiene('S22D-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
@@ -756,9 +1184,10 @@ async function main() {
   const petFixtures = await createPetdexFixtures(fixturesRoot);
   const manualArtifactPath = path.join(fixturesRoot, 'manual-artifact.md');
   fs.writeFileSync(manualArtifactPath, '# Manual artifact\n\nAdded by the user with the Artifacts "+" button.\n');
+  const wikiFixtures = createWikiMockRepo(fixturesRoot);
   const mockState = {};
   const mock = await startMockOpenAiServer(buildMockHandlers(mockState));
-  const ctx = { mock, mockState, defaultCwd, petFixtures, manualArtifactPath, shots: [] };
+  const ctx = { mock, mockState, defaultCwd, petFixtures, manualArtifactPath, wikiFixtures, shots: [] };
   const allErrors = [];
 
   try {
@@ -769,6 +1198,7 @@ async function main() {
       ctx.mainPage = inst.mainPage;
       ctx.electronApp = inst.electronApp;
       await setWindowSize(inst.electronApp, 1440, 860);
+      await inst.mainPage.evaluate(() => window.dispatchEvent(new Event('resize')));
       await inst.mainPage.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }));
       await sleep(200);
       log('Starting mock task...');
@@ -778,6 +1208,7 @@ async function main() {
       if (want('j')) await scenarioJPetdex(ctx);
       if (want('k')) await scenarioKSkillEvolution(ctx);
       if (want('m')) await scenarioMArtifactPlus(ctx);
+      if (want('m2')) await scenarioM2RepoWiki(ctx);
 
       allErrors.push(...inst.errors);
     } catch (err) {

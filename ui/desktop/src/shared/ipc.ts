@@ -47,6 +47,18 @@ import type { AddMcpServerInput, McpServerStatus } from './mcp';
 import type { DesktopPetState, PetActionPayload, PetCatalogEntry, PetPhase, PetPointerSample, PetSheetPayload, PetdexImportResult } from './pet';
 import type { RecordingContinuePayload, RecordingUiState } from './recordReplay';
 import type {
+  RepoWikiSnapshot,
+  WikiCardRecord,
+  WikiGenerationOptions,
+  WikiGenerationState,
+  WikiPageDetails,
+  WikiPageMetaRecord,
+  WikiRepoDetails,
+  WikiRepoSummary,
+  WikiSearchHitView,
+  WikiSettingsPatch,
+} from './repoWiki';
+import type {
   AppShotPayload,
   ComputerAppInfo,
   ComputerUseBannerState,
@@ -256,6 +268,27 @@ export const IPC_CHANNELS = {
   RECORD_REPLAY_DISCARD: 'record-replay:discard',
   RECORD_REPLAY_CHANGED: 'record-replay:changed',
   RECORD_REPLAY_CONTINUE: 'record-replay:continue',
+
+  REPO_WIKI_STATE: 'repo-wiki:state',
+  REPO_WIKI_CHANGED: 'repo-wiki:changed',
+  REPO_WIKI_REPO: 'repo-wiki:repo',
+  REPO_WIKI_PAGE: 'repo-wiki:page',
+  REPO_WIKI_GENERATE: 'repo-wiki:generate',
+  REPO_WIKI_PAUSE: 'repo-wiki:pause',
+  REPO_WIKI_RESUME: 'repo-wiki:resume',
+  REPO_WIKI_CANCEL: 'repo-wiki:cancel',
+  REPO_WIKI_PIN_REPO: 'repo-wiki:pin-repo',
+  REPO_WIKI_PIN_PAGE: 'repo-wiki:pin-page',
+  REPO_WIKI_PIN_CARD: 'repo-wiki:pin-card',
+  REPO_WIKI_DELETE_CARD: 'repo-wiki:delete-card',
+  REPO_WIKI_REGEN_CARD: 'repo-wiki:regenerate-card',
+  REPO_WIKI_DELETE_PAGE: 'repo-wiki:delete-page',
+  REPO_WIKI_SET_AUTO_UPDATE: 'repo-wiki:set-auto-update',
+  REPO_WIKI_SET_REPO_OPTIONS: 'repo-wiki:set-repo-options',
+  REPO_WIKI_SET_SETTINGS: 'repo-wiki:set-settings',
+  REPO_WIKI_SEARCH: 'repo-wiki:search',
+  REPO_WIKI_EXPORT_PAGE: 'repo-wiki:export-page',
+  REPO_WIKI_CHECK_AUTO_UPDATE: 'repo-wiki:check-auto-update',
 
   WORKTREES_SNAPSHOT: 'worktrees:snapshot',
   WORKTREES_CHECK: 'worktrees:check',
@@ -677,6 +710,29 @@ export interface ArtifactsApi {
   add: (sessionId: string, filePath?: string) => Promise<ArtifactAddResult>;
 }
 
+export interface RepoWikiApi {
+  state: () => Promise<RepoWikiSnapshot>;
+  onChanged: (cb: (snapshot: RepoWikiSnapshot) => void) => () => void;
+  repo: (slug: string) => Promise<WikiRepoDetails>;
+  page: (slug: string, pageId: string) => Promise<WikiPageDetails | null>;
+  generate: (slug: string, opts?: WikiGenerationOptions) => Promise<WikiGenerationState | null>;
+  pause: (slug: string) => Promise<WikiGenerationState | null>;
+  resume: (slug: string) => Promise<WikiGenerationState | null>;
+  cancel: (slug: string) => Promise<WikiGenerationState | null>;
+  pinRepo: (slug: string) => Promise<WikiRepoSummary>;
+  pinPage: (slug: string, pageId: string) => Promise<WikiPageMetaRecord[]>;
+  pinCard: (slug: string, cardId: string) => Promise<WikiCardRecord[]>;
+  deleteCard: (slug: string, cardId: string) => Promise<WikiCardRecord[]>;
+  regenerateCard: (slug: string, cardId: string) => Promise<WikiCardRecord[]>;
+  deletePage: (slug: string, pageId: string) => Promise<WikiPageMetaRecord[]>;
+  setAutoUpdate: (slug: string, enabled: boolean) => Promise<WikiRepoSummary>;
+  setRepoOptions: (slug: string, patch: { language?: 'auto' | 'en' | 'ru'; modelId?: string }) => Promise<WikiRepoSummary>;
+  setSettings: (patch: WikiSettingsPatch) => Promise<RepoWikiSnapshot>;
+  search: (query: string, slug?: string, limit?: number) => Promise<WikiSearchHitView[]>;
+  exportPage: (slug: string, pageId: string) => Promise<string>;
+  checkAutoUpdates: () => Promise<Array<{ slug: string; updated: boolean; reason?: string }>>;
+}
+
 export interface RecordReplayApi {
   getState: () => Promise<RecordingUiState>;
   stopAndKeep: () => Promise<RecordingUiState>;
@@ -980,6 +1036,7 @@ export interface QoderApi {
   pet: PetApi;
   computerUse: ComputerUseApi;
   artifacts: ArtifactsApi;
+  repoWiki: RepoWikiApi;
   recordReplay: RecordReplayApi;
   automations: AutomationsApi;
   checkpoints: CheckpointsApi;

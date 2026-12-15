@@ -28,7 +28,6 @@ const SCHEMA_ONLY = [
   'git.alwaysForcePush',
   'taskRuntime.promptSuggestions',
   'taskRuntime.homeScreenGame',
-  'taskRuntime.skillEvolutionSuggestions',
   'remoteDevices.allowConnections',
   'mobile.remoteControl',
   'experiments.multiLevelDelegation',
@@ -50,7 +49,7 @@ const PENDING_UI_WITHOUT_CONSUMER = [
   'security.scan.deepScanEnabled',
 ];
 
-/** S25 parity: no Skein feature behind these taskRuntime keys (prompt suggestions, home-screen game, skill evolution); kept in the schema for stored settings, never shown. */
+/** S25 parity: no Skein feature behind these taskRuntime keys (prompt suggestions, home-screen game); kept in the schema for stored settings, never shown. */
 const PENDING_TASK_RUNTIME: string[] = [];
 
 function leaves(o: unknown, p: string[] = []): string[][] {

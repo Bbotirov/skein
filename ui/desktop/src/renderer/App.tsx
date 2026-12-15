@@ -24,6 +24,7 @@ import { AskUserModal } from './components/modals/AskUserModal';
 import { NewTaskView } from './views/NewTaskView';
 import { ChatView } from './views/ChatView';
 import { AutomationsView } from './views/AutomationsView';
+import { RepoWikiView } from './views/RepoWikiView';
 import {
   ExtensionsView,
   MyAttentionView,
@@ -1551,6 +1552,8 @@ export const App: React.FC = () => {
         return <MyAttentionView />;
       case 'extensions':
         return <ExtensionsView />;
+      case 'repo-wiki':
+        return <RepoWikiView />;
       default:
         return <NewTaskView />;
     }

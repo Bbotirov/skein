@@ -10,6 +10,7 @@ export type MainView =
   | 'automations'
   | 'my-attention'
   | 'extensions'
+  | 'repo-wiki'
   | 'settings';
 
 export type SettingsPageId =

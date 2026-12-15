@@ -20,6 +20,7 @@ import type { StreamEvent } from './shared/chat';
 import type { TerminalDataEvent, TerminalExitEvent } from './shared/workspaceTools';
 import type { ComputerUseBannerState } from './shared/computerUse';
 import type { RecordingContinuePayload, RecordingUiState } from './shared/recordReplay';
+import type { RepoWikiSnapshot } from './shared/repoWiki';
 import type { McpServerStatus } from './shared/mcp';
 import type { DesktopPetState, PetPointerSample } from './shared/pet';
 import type { AppSettings, ModelOverride } from './shared/settings';
@@ -609,6 +610,28 @@ const qoderAPI: QoderApi = {
   },
   artifacts: {
     add: (sessionId, filePath) => ipcRenderer.invoke(IPC_CHANNELS.ARTIFACTS_ADD, sessionId, filePath),
+  },
+  repoWiki: {
+    state: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_STATE),
+    onChanged: (cb) => subscribeQoder<RepoWikiSnapshot>(IPC_CHANNELS.REPO_WIKI_CHANGED, cb),
+    repo: (slug) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_REPO, slug),
+    page: (slug, pageId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_PAGE, slug, pageId),
+    generate: (slug, opts) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_GENERATE, slug, opts),
+    pause: (slug) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_PAUSE, slug),
+    resume: (slug) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_RESUME, slug),
+    cancel: (slug) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_CANCEL, slug),
+    pinRepo: (slug) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_PIN_REPO, slug),
+    pinPage: (slug, pageId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_PIN_PAGE, slug, pageId),
+    pinCard: (slug, cardId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_PIN_CARD, slug, cardId),
+    deleteCard: (slug, cardId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_DELETE_CARD, slug, cardId),
+    regenerateCard: (slug, cardId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_REGEN_CARD, slug, cardId),
+    deletePage: (slug, pageId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_DELETE_PAGE, slug, pageId),
+    setAutoUpdate: (slug, enabled) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_SET_AUTO_UPDATE, slug, enabled),
+    setRepoOptions: (slug, patch) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_SET_REPO_OPTIONS, slug, patch),
+    setSettings: (patch) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_SET_SETTINGS, patch),
+    search: (query, slug, limit) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_SEARCH, query, slug, limit),
+    exportPage: (slug, pageId) => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_EXPORT_PAGE, slug, pageId),
+    checkAutoUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_WIKI_CHECK_AUTO_UPDATE),
   },
   recordReplay: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.RECORD_REPLAY_STATE),

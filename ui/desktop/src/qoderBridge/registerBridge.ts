@@ -80,6 +80,7 @@ import { AppShotHost } from './appshotHost';
 import { McpOAuthHost } from './mcpOAuthHost';
 import { PetdexHost } from './petdexHost';
 import { RecordReplayHost } from './recordReplayHost';
+import { RepoWikiHost } from './repoWikiHost';
 import { effectiveAppshotShortcut } from '../shared/appshot';
 import {
   buildSideTaskContext,
@@ -382,6 +383,8 @@ class QoderBridgeRuntime {
   private recordReplay: RecordReplayHost;
   private mcpOAuth: McpOAuthHost;
   private petdex: PetdexHost;
+  private repoWiki: RepoWikiHost;
+  private wikiNoteSessions = new Set<string>();
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -606,6 +609,15 @@ class QoderBridgeRuntime {
     });
     this.usage = new UsageStore(this.getDataDir());
     this.petdex = new PetdexHost({ dataDir: this.getDataDir() });
+    this.repoWiki = new RepoWikiHost({
+      dataDir: this.getDataDir(),
+      getWorkspaces: () => this.uiStore.listWorkspaces(),
+      getDefaultModelId: () => this.uiStore.getSettings().model.defaultModelId,
+      getUseCardsAsSources: () => this.uiStore.getSettings().repoWiki?.useCardsAsSources !== false,
+      summarize: (input) => this.summarizeRepoWithModel(input),
+      onChanged: (snapshot) => this.emitToRenderer(IPC_CHANNELS.REPO_WIKI_CHANGED, snapshot),
+    });
+    this.repoWiki.startAutoUpdateWatcher(process.env.QODER_E2E === '1' ? 60000 : 30000);
     this.appshot = new AppShotHost({
       dataDir: this.getDataDir(),
       getSettings: () => this.uiStore.getSettings().computerUse.appshot,
@@ -2011,6 +2023,7 @@ class QoderBridgeRuntime {
     await this.inAppBrowserServer.close().catch(() => undefined);
     await this.browserConnector?.close().catch(() => undefined);
     await this.recordReplay.dispose().catch(() => undefined);
+    this.repoWiki?.dispose();
     this.mcpOAuth?.dispose();
     await this.appshot.dispose().catch(() => undefined);
     this.inAppBrowser.dispose();
@@ -2571,6 +2584,102 @@ class QoderBridgeRuntime {
     await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_git').catch(() => undefined);
     if (text) this.gitNoteSessions.add(sessionId);
     else this.gitNoteSessions.delete(sessionId);
+  }
+
+  /** S22c-M2: relevant Repo Wiki cards become a cited system note when the sources toggle is on. */
+  private async applyWikiSourcesNote(
+    host: AcpHostClient,
+    sessionId: string,
+    prompt: string,
+    cwd?: string | null,
+  ): Promise<void> {
+    let text = '';
+    try {
+      if (this.uiStore.getSettings().repoWiki?.useCardsAsSources !== false && prompt.trim()) {
+        const sources = this.repoWiki.findSourceCards(prompt, cwd, 3);
+        if (sources.length > 0) {
+          text = [
+            '## Repo Wiki sources (read-only knowledge cards; cite them with their citation URL)',
+            ...sources.map(
+              (s) =>
+                `- [SKEIN_WIKI_SOURCE: ${s.repoName} / ${s.card.title}] ${s.card.summary} (citation: ${s.citation}; tags: ${s.card.tags.join(', ')}; files: ${s.card.relatedFiles.slice(0, 4).join(', ')})`,
+            ),
+          ].join('\n');
+        }
+      }
+    } catch {
+      text = '';
+    }
+    if (!text && !this.wikiNoteSessions.has(sessionId)) return;
+    await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_wiki').catch(() => undefined);
+    if (text) this.wikiNoteSessions.add(sessionId);
+    else this.wikiNoteSessions.delete(sessionId);
+  }
+
+  /** Optional BYOK enrichment for Repo Wiki overview summaries; any failure falls back to the local analyzer. */
+  private async summarizeRepoWithModel(input: {
+    repoName: string;
+    language: 'en' | 'ru';
+    modelId: string;
+    system: string;
+    user: string;
+  }): Promise<string | null> {
+    const settings = this.uiStore.getSettings();
+    const modelId = input.modelId || settings.model.defaultModelId;
+    if (!modelId) return null;
+    const target = resolveProviderAndModel(modelId, settings);
+    if (!target) return null;
+    const modelTarget = resolveRecapTarget(this.gooseRoot, toGooseCustomProviderName(target.providerId), target.modelName);
+    if (!modelTarget) return null;
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      let body: Record<string, unknown>;
+      if (modelTarget.engine === 'anthropic') {
+        if (modelTarget.apiKey) headers['x-api-key'] = modelTarget.apiKey;
+        headers['anthropic-version'] = '2023-06-01';
+        body = { model: modelTarget.model, max_tokens: 300, system: input.system, messages: [{ role: 'user', content: input.user }] };
+      } else {
+        if (modelTarget.apiKey) headers.Authorization = `Bearer ${modelTarget.apiKey}`;
+        body = {
+          model: modelTarget.model,
+          stream: false,
+          max_tokens: 300,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: input.system },
+            { role: 'user', content: input.user },
+          ],
+        };
+      }
+      const resp = await fetch(modelTarget.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as Record<string, unknown>;
+      let text = '';
+      if (modelTarget.engine === 'anthropic') {
+        const content = Array.isArray(json.content) ? json.content : [];
+        text = content
+          .map((c) => (c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string' ? (c as { text: string }).text : ''))
+          .join('\n');
+      } else {
+        const choice = Array.isArray(json.choices) ? (json.choices[0] as Record<string, unknown> | undefined) : undefined;
+        const msg = choice?.message as Record<string, unknown> | undefined;
+        if (typeof msg?.content === 'string') text = msg.content;
+        else if (Array.isArray(msg?.content)) {
+          text = msg!.content
+            .map((c) => (c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string' ? (c as { text: string }).text : ''))
+            .join('');
+        }
+      }
+      const trimmed = text.replace(/\s+/g, ' ').trim();
+      return trimmed.length >= 12 ? trimmed.slice(0, 1200) : null;
+    } catch {
+      return null;
+    }
   }
 
   private async applyGoalNote(host: AcpHostClient, sessionId: string): Promise<void> {
@@ -3249,6 +3358,7 @@ class QoderBridgeRuntime {
         }
         await this.applyGoalNote(host, req.sessionId);
         await this.applyGitNote(host, req.sessionId);
+        await this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd));
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
@@ -5299,6 +5409,59 @@ class QoderBridgeRuntime {
       return this.recordReplay.uiState();
     });
 
+    // Repo Wiki + Knowledge Cards (S22c-M2): local generation, versions, pins, search, auto-update
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_STATE, () => this.repoWiki.snapshot());
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_REPO, (_ev, slug: string) => this.repoWiki.getRepo(String(slug ?? '')));
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_PAGE, (_ev, slug: string, pageId: string) =>
+      this.repoWiki.getPage(String(slug ?? ''), String(pageId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_GENERATE, (_ev, slug: string, opts?: import('../shared/repoWiki').WikiGenerationOptions) =>
+      this.repoWiki.startGeneration(String(slug ?? ''), opts ?? {}),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_PAUSE, (_ev, slug: string) => this.repoWiki.pause(String(slug ?? '')));
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_RESUME, (_ev, slug: string) => this.repoWiki.resume(String(slug ?? '')));
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_CANCEL, (_ev, slug: string) => this.repoWiki.cancel(String(slug ?? '')));
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_PIN_REPO, (_ev, slug: string) => this.repoWiki.togglePinRepo(String(slug ?? '')));
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_PIN_PAGE, (_ev, slug: string, pageId: string) =>
+      this.repoWiki.togglePinPage(String(slug ?? ''), String(pageId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_PIN_CARD, (_ev, slug: string, cardId: string) =>
+      this.repoWiki.togglePinCard(String(slug ?? ''), String(cardId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_DELETE_CARD, (_ev, slug: string, cardId: string) =>
+      this.repoWiki.deleteCard(String(slug ?? ''), String(cardId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_REGEN_CARD, (_ev, slug: string, cardId: string) =>
+      this.repoWiki.regenerateCard(String(slug ?? ''), String(cardId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_DELETE_PAGE, (_ev, slug: string, pageId: string) =>
+      this.repoWiki.deletePage(String(slug ?? ''), String(pageId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_SET_AUTO_UPDATE, (_ev, slug: string, enabled: boolean) =>
+      this.repoWiki.setAutoUpdate(String(slug ?? ''), Boolean(enabled)),
+    );
+    ipcMain.handle(
+      IPC_CHANNELS.REPO_WIKI_SET_REPO_OPTIONS,
+      (_ev, slug: string, patch: { language?: import('../shared/repoWiki').WikiLanguage; modelId?: string }) =>
+        this.repoWiki.setRepoOptions(String(slug ?? ''), patch ?? {}),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_SET_SETTINGS, (_ev, patch: import('../shared/repoWiki').WikiSettingsPatch) => {
+      const next = this.uiStore.updateSettings({
+        repoWiki: { ...(typeof patch?.useCardsAsSources === 'boolean' ? { useCardsAsSources: patch.useCardsAsSources } : {}) },
+      });
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      const snapshot = this.repoWiki.snapshot();
+      this.emitToRenderer(IPC_CHANNELS.REPO_WIKI_CHANGED, snapshot);
+      return snapshot;
+    });
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_SEARCH, (_ev, query: string, slug?: string, limit?: number) =>
+      this.repoWiki.search(String(query ?? ''), slug ? String(slug) : undefined, Number(limit) || 8),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_EXPORT_PAGE, (_ev, slug: string, pageId: string) =>
+      this.repoWiki.exportPage(String(slug ?? ''), String(pageId ?? '')),
+    );
+    ipcMain.handle(IPC_CHANNELS.REPO_WIKI_CHECK_AUTO_UPDATE, () => this.repoWiki.checkAutoUpdates());
+
     // Computer Use & Pet / Companion (§4a)
     // S25 M-P1: the desktop driver is the computer-use stdio MCP (PowerShell + UI Automation); status and the
     // helper check describe that server, not a placeholder.
@@ -6078,7 +6241,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser' | 'ui' | 'record';
+type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser' | 'ui' | 'record' | 'wiki';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -6149,6 +6312,12 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
     script: 'ui/ui-mcp.mjs',
     description: 'Create and update interactive sandboxed HTML artifacts (<workspace>/.skein-ui/) rendered live in chat',
     readOnlyTools: ['ui_get_state'],
+  },
+  {
+    name: 'wiki',
+    script: 'wiki-mcp.mjs',
+    description: 'Read-only search over the locally generated Repo Wiki pages and Knowledge Cards (wiki_search); stored in <dataDir>/repoWiki, no network',
+    readOnlyTools: ['wiki_search'],
   },
   ...(process.platform === 'win32'
     ? [
