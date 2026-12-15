@@ -311,13 +311,18 @@ async function waitTurnIdle(page, timeoutMs = 45000) {
 async function sendAndWait(page, text, expected, timeoutMs = 60000) {
   const before = await page.locator('main').innerText().then((s) => (s.includes(expected) ? 1 : 0));
   await sendPromptFromComposer(page, text);
-  await poll(
-    async () => {
-      const txt = await page.locator('main').innerText().catch(() => '');
-      return txt.split(expected).length - 1 > before;
-    },
-    { timeoutMs, intervalMs: 150, label: `reply containing "${expected}"` },
-  );
+  try {
+    await poll(
+      async () => {
+        const txt = await page.locator('main').innerText().catch(() => '');
+        return txt.split(expected).length - 1 > before;
+      },
+      { timeoutMs, intervalMs: 150, label: `reply containing "${expected}"` },
+    );
+  } catch (err) {
+    const tail = (await page.locator('main').innerText().catch(() => '')).slice(-600).replace(/\s+/g, ' ');
+    throw new Error(`${err instanceof Error ? err.message : String(err)} | main tail: ${tail}`);
+  }
   await waitTurnIdle(page, timeoutMs);
 }
 
@@ -428,8 +433,19 @@ async function createPetdexFixtures(root) {
 }
 
 function buildMockHandlers(state) {
+  const prep = (done) => ({ body, toolTurns, reply }) => {
+    const n = toolTurns.length;
+    if (n < 2) {
+      reply.tool(toolOrFail(body, ['event_stream_status', 'record__event_stream_status']), {});
+      return;
+    }
+    reply.text(done);
+  };
   return {
     S22D_START: ({ reply }) => reply.text('S22D_STARTED'),
+    S22D_SKILL_PREP_A: prep('S22D_SKILL_PREP_A_DONE workflow recorded'),
+    S22D_SKILL_PREP_B: prep('S22D_SKILL_PREP_B_DONE workflow recorded'),
+    S22D_SKILL_PREP_C: prep('S22D_SKILL_PREP_C_DONE workflow recorded'),
   };
 }
 
@@ -547,6 +563,88 @@ async function scenarioJPetdex(ctx) {
   log('Scenario J PASS');
 }
 
+// ---------------------------------------------------------------------------
+// Block K: Skill evolution suggestions
+// ---------------------------------------------------------------------------
+async function scenarioKSkillEvolution(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario K: skill evolution suggestions (heuristic card on a completed task, editable SKILL.md, Create via skills host, Dismiss, Never)');
+
+  await startNewMockTaskSteady(page, { log });
+  await sendAndWait(page, 'S22D_SKILL_PREP_A prepare weekly invoice report', 'S22D_SKILL_PREP_A_DONE', 60000);
+
+  const card = page.locator('[data-testid="skill-suggestion-card"]');
+  await card.waitFor({ state: 'visible', timeout: 12000 });
+  const nameInput = page.locator('[data-testid="skill-suggestion-name"]');
+  const descInput = page.locator('[data-testid="skill-suggestion-description"]');
+  const bodyInput = page.locator('[data-testid="skill-suggestion-body"]');
+  assert.equal(await nameInput.inputValue(), 's22d-skill-prep-a-prepare-weekly-invoice-rep');
+  assert.match(await descInput.inputValue(), /Reusable workflow/);
+  assert.match(await bodyInput.inputValue(), /Check the recording status \(×2\)/);
+  assert.match(await bodyInput.inputValue(), /## Steps/);
+
+  await nameInput.fill('invoice-report-workflow');
+  await descInput.fill('Repeat the weekly invoice report workflow with the same tools.');
+  await bodyInput.fill('# Weekly invoice report\n\n## Steps\n1. Check the recording status (×2)\n2. Verify the report totals\n');
+  const fingerprint = await card.getAttribute('data-fingerprint');
+  assert.match(String(fingerprint), /^se-[0-9a-f]{8}-4$/);
+  ctx.shots.push(await shot(page, 'S22-11-skill-suggestion.png'));
+
+  await page.locator('[data-testid="skill-suggestion-create"]').click();
+  await poll(async () => (await page.locator('[data-testid="skill-suggestion-card"]').count()) === 0, {
+    timeoutMs: 8000,
+    label: 'suggestion card hidden after Create',
+  });
+  const skillMd = path.join(GOOSE_ROOT, 'data', 'skills', 'custom', 'invoice-report-workflow', 'SKILL.md');
+  assert.ok(fs.existsSync(skillMd), `skill created via skills host: ${skillMd}`);
+  const skillText = fs.readFileSync(skillMd, 'utf8');
+  assert.match(skillText, /name: "?invoice-report-workflow"?/);
+  assert.match(skillText, /Repeat the weekly invoice report workflow/);
+  assert.match(skillText, /Check the recording status \(×2\)/);
+  assert.ok(fs.existsSync(path.join(GOOSE_ROOT, 'config', 'skills', 'invoice-report-workflow', 'SKILL.md')), 'created skill synced to Goose skills root');
+  const skills = await page.evaluate(() => window.qoder.knowledge.listSkills());
+  assert.ok(skills.some((s) => s.slug === 'invoice-report-workflow'), 'listSkills returns the new skill');
+
+  // Dismiss hides the card for that task.
+  await startNewMockTaskSteady(page, { log });
+  await sendAndWait(page, 'S22D_SKILL_PREP_B second workflow to dismiss', 'S22D_SKILL_PREP_B_DONE', 60000);
+  await page.locator('[data-testid="skill-suggestion-card"]').waitFor({ state: 'visible', timeout: 12000 });
+  await page.locator('[data-testid="skill-suggestion-dismiss"]').click();
+  await poll(async () => (await page.locator('[data-testid="skill-suggestion-card"]').count()) === 0, {
+    timeoutMs: 5000,
+    label: 'card hidden after Dismiss',
+  });
+  const dismissed = await page.evaluate(() => JSON.parse(localStorage.getItem('skein.skillEvolution.dismissed') || '[]'));
+  assert.ok(Array.isArray(dismissed) && dismissed.length >= 2, 'dismissed fingerprints persisted in localStorage');
+
+  // Never turns the setting off and hides the card.
+  await startNewMockTaskSteady(page, { log });
+  await sendAndWait(page, 'S22D_SKILL_PREP_C third workflow for never', 'S22D_SKILL_PREP_C_DONE', 60000);
+  await page.locator('[data-testid="skill-suggestion-card"]').waitFor({ state: 'visible', timeout: 12000 });
+  await page.locator('[data-testid="skill-suggestion-never"]').click();
+  await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).taskRuntime.skillEvolutionSuggestions === false, {
+    timeoutMs: 6000,
+    label: 'Never turns taskRuntime.skillEvolutionSuggestions off',
+  });
+  await poll(async () => (await page.locator('[data-testid="skill-suggestion-card"]').count()) === 0, {
+    timeoutMs: 4000,
+    label: 'card hidden after Never',
+  });
+  // Settings → Task runtime shows the toggle off; turn it back on through the real toggle.
+  await openSettingsNav(page, 'taskRuntime');
+  const toggle = page.locator('[data-testid="taskRuntime-skillEvolutionSuggestions"]');
+  await toggle.waitFor({ state: 'visible', timeout: 6000 });
+  assert.equal(await toggle.getAttribute('data-checked'), 'false');
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.click();
+  await poll(async () => (await page.evaluate(() => window.qoder.settings.get())).taskRuntime.skillEvolutionSuggestions === true, {
+    timeoutMs: 6000,
+    label: 'toggle turns suggestions back on',
+  });
+
+  log('Scenario K PASS');
+}
+
 async function main() {
   const shortcutHygiene = startShortcutHygiene('S22D-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
@@ -586,6 +684,7 @@ async function main() {
       await sendAndWait(inst.mainPage, 'S22D_START task', 'S22D_STARTED', 60000);
 
       if (want('j')) await scenarioJPetdex(ctx);
+      if (want('k')) await scenarioKSkillEvolution(ctx);
 
       allErrors.push(...inst.errors);
     } catch (err) {

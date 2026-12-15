@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppWindow, MessagesSquare, Send, SquareSlash, Timer } from 'lucide-react';
+import { AppWindow, MessagesSquare, Send, Sparkles, SquareSlash, Timer } from 'lucide-react';
 import { DOCK_FEED_SECTIONS, type FeedSectionKey } from '../../shared/settings';
 import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
@@ -267,6 +267,26 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           </SettingRow>
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>{t('s22a.sideTasks.ttlHint')}</div>
+      </div>
+
+      {/* 5. Skill evolution suggestions (S22c-K) */}
+      <div data-testid="taskRuntime-skill-evolution-section">
+        <div style={sectionTitleStyle}>{t('s22d.skillEvolution.settingLabel')}</div>
+        <div style={cardStyle}>
+          <SettingRow
+            icon={<Sparkles size={14} />}
+            title={t('s22d.skillEvolution.settingLabel')}
+            desc={t('s22d.skillEvolution.settingDesc')}
+            last
+          >
+            <Toggle
+              checked={tr.skillEvolutionSuggestions}
+              testId="taskRuntime-skillEvolutionSuggestions"
+              ariaLabel={t('s22d.skillEvolution.settingLabel')}
+              onChange={(v) => void update({ taskRuntime: { skillEvolutionSuggestions: v } })}
+            />
+          </SettingRow>
+        </div>
       </div>
     </div>
   );

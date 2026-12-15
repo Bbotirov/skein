@@ -13,6 +13,7 @@ import { RightDock } from '../components/RightDock';
 import { Composer } from '../components/Composer';
 import { SideTaskTabs } from '../components/SideTaskTabs';
 import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
+import { SkillSuggestionCard } from '../components/SkillSuggestionCard';
 import { StatusBar } from '../components/StatusBar';
 import { useTaskContextActions } from '../components/useTaskContextActions';
 import { ApprovalBanner } from '../components/ApprovalBanner';
@@ -239,6 +240,7 @@ export const ChatView: React.FC = () => {
             <PlanCard taskId={viewedTask.id} />
             <ApprovalBanner taskId={viewedTask.id} />
             <BackgroundTasksPill />
+            <SkillSuggestionCard task={viewedTask} />
             <Composer
               mode="chat"
               draftKey={viewedTask.id}
