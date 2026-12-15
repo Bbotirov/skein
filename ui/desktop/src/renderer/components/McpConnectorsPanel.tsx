@@ -2,10 +2,11 @@ import { confirmDialog } from './ui/ConfirmDialog';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu, Pencil, Stethoscope } from 'lucide-react';
-import type { McpServerStatus } from '../../shared/mcp';
+import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu, Pencil, Stethoscope, Link2, LogOut } from 'lucide-react';
+import type { McpAuthMode, McpServerStatus } from '../../shared/mcp';
 import { Toggle } from './Toggle';
 import { useAppStore } from '../store/appStore';
+import { useSettingsStore } from '../store/settingsStore';
 import { Select } from './ui/Select';
 
 export interface McpConnectorsPanelProps {
@@ -37,11 +38,21 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   const [srvUrl, setSrvUrl] = useState('');
   const [srvEnv, setSrvEnv] = useState('');
   const [srvOAuthToken, setSrvOAuthToken] = useState('');
+  const [srvAuthMode, setSrvAuthMode] = useState<McpAuthMode>('none');
+  const [srvOAuthAuthUrl, setSrvOAuthAuthUrl] = useState('');
+  const [srvOAuthTokenUrl, setSrvOAuthTokenUrl] = useState('');
+  const [srvOAuthRegisterUrl, setSrvOAuthRegisterUrl] = useState('');
+  const [srvOAuthClientId, setSrvOAuthClientId] = useState('');
+  const [srvOAuthClientSecret, setSrvOAuthClientSecret] = useState('');
+  const [srvOAuthScopes, setSrvOAuthScopes] = useState('');
   const [srvTrusted, setSrvTrusted] = useState(false);
   const [busy, setBusy] = useState(false);
   /** Name of the server the form edits; null while adding. */
   const [editingName, setEditingName] = useState<string | null>(null);
   const [checking, setChecking] = useState<Record<string, boolean>>({});
+  const [oauthBusy, setOauthBusy] = useState<string | null>(null);
+  const oauthBrowser = useSettingsStore((s) => s.settings.mcp?.oauthBrowser ?? 'inApp');
+  const updateSettings = useSettingsStore((s) => s.update);
 
   const resetForm = () => {
     setSrvName('');
@@ -50,6 +61,13 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
     setSrvUrl('');
     setSrvEnv('');
     setSrvOAuthToken('');
+    setSrvAuthMode('none');
+    setSrvOAuthAuthUrl('');
+    setSrvOAuthTokenUrl('');
+    setSrvOAuthRegisterUrl('');
+    setSrvOAuthClientId('');
+    setSrvOAuthClientSecret('');
+    setSrvOAuthScopes('');
     setSrvTrusted(false);
     setEditingName(null);
   };
@@ -65,6 +83,13 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
     setSrvUrl(cfg.url ?? '');
     setSrvEnv((cfg.env ?? []).map((e) => `${e.name}=${e.secret ? '' : e.value ?? ''}`).join('\n'));
     setSrvOAuthToken('');
+    setSrvAuthMode(cfg.authMode ?? srv.authMode ?? (srv.hasOAuthToken ? 'apiKey' : 'none'));
+    setSrvOAuthAuthUrl(cfg.oauth?.authUrl ?? '');
+    setSrvOAuthTokenUrl(cfg.oauth?.tokenUrl ?? '');
+    setSrvOAuthRegisterUrl(cfg.oauth?.registerUrl ?? '');
+    setSrvOAuthClientId(cfg.oauth?.clientId ?? '');
+    setSrvOAuthClientSecret('');
+    setSrvOAuthScopes((cfg.oauth?.scopes ?? []).join(' '));
     setSrvTrusted(srv.trusted);
     setAddOpen(true);
   };
@@ -108,6 +133,8 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
 
     setBusy(true);
     try {
+      const authMode: McpAuthMode = srvType === 'stdio' ? 'none' : srvAuthMode;
+      const scopes = srvOAuthScopes.trim().split(/[\s,]+/).filter(Boolean);
       const payload = {
         name: srvName.trim(),
         type: srvType,
@@ -118,19 +145,62 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
             : undefined,
         url: srvType !== 'stdio' ? srvUrl.trim() : undefined,
         env: srvType === 'stdio' ? parseEnvLines(srvEnv) : undefined,
-        oauthToken: srvOAuthToken.trim() || undefined,
+        oauthToken: srvType !== 'stdio' && authMode === 'apiKey' ? srvOAuthToken.trim() || undefined : undefined,
+        authMode,
+        oauth:
+          srvType !== 'stdio' && authMode === 'oauth'
+            ? {
+                enabled: true,
+                authUrl: srvOAuthAuthUrl.trim(),
+                tokenUrl: srvOAuthTokenUrl.trim(),
+                registerUrl: srvOAuthRegisterUrl.trim(),
+                clientId: srvOAuthClientId.trim(),
+                ...(srvOAuthClientSecret.trim() ? { clientSecret: srvOAuthClientSecret.trim() } : {}),
+                scopes,
+              }
+            : undefined,
         trusted: srvTrusted,
       };
       const wasEditing = editingName;
       const next = wasEditing ? await window.qoder.mcp.updateServer(wasEditing, payload) : await window.qoder.mcp.addServer(payload);
       setServers(next);
+      const saved = next.find((x) => x.name === payload.name);
       resetForm();
       setAddOpen(false);
-      pushToast(wasEditing ? t('s25.mcp.updated', { name: payload.name }) : t('mcpUi.addedToast', { name: payload.name }), 'success');
+      if (srvType !== 'stdio' && authMode === 'oauth' && !saved?.oauth?.authorized) {
+        pushToast(t('s22c.oauth.savedOAuth'), 'success');
+      } else {
+        pushToast(wasEditing ? t('s25.mcp.updated', { name: payload.name }) : t('mcpUi.addedToast', { name: payload.name }), 'success');
+      }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const authorizeOAuth = async (srvName: string) => {
+    setOauthBusy(srvName);
+    try {
+      await window.qoder.mcp.authorizeOAuth(srvName);
+      pushToast(t('s22c.oauth.authorizationBrowserOpened'), 'info');
+    } catch (err) {
+      pushToast(t('s22c.oauth.authorizationFailed', { error: err instanceof Error ? err.message : String(err) }), 'error');
+    } finally {
+      setOauthBusy(null);
+    }
+  };
+
+  const clearOAuth = async (srvName: string) => {
+    setOauthBusy(srvName);
+    try {
+      const next = await window.qoder.mcp.clearOAuth(srvName);
+      setServers(next);
+      pushToast(t('s22c.oauth.cleared'), 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setOauthBusy(null);
     }
   };
 
@@ -232,23 +302,111 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               />
             </>
           ) : (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="qv-input"
-                style={{ flex: 2 }}
-                placeholder={t('mcpUi.urlPlaceholder')}
-                value={srvUrl}
-                onChange={(e) => setSrvUrl(e.target.value)}
-              />
-              <input
-                type="password"
-                className="qv-input"
-                style={{ flex: 1 }}
-                placeholder={t('mcpUi.oauthPlaceholder')}
-                value={srvOAuthToken}
-                onChange={(e) => setSrvOAuthToken(e.target.value)}
-              />
-            </div>
+            <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="qv-input"
+                  style={{ flex: 2 }}
+                  placeholder={t('mcpUi.urlPlaceholder')}
+                  data-testid="mcp-add-url"
+                  value={srvUrl}
+                  onChange={(e) => setSrvUrl(e.target.value)}
+                />
+                <Select
+                  className="qv-select"
+                  style={{ width: 150 }}
+                  data-testid="mcp-add-auth-mode"
+                  aria-label={t('s22c.oauth.authSection')}
+                  value={srvAuthMode}
+                  onChange={(e) => setSrvAuthMode(e.target.value as McpAuthMode)}
+                >
+                  <option value="none">{t('s22c.oauth.authNone')}</option>
+                  <option value="apiKey">{t('s22c.oauth.authApiKey')}</option>
+                  <option value="oauth">{t('s22c.oauth.authOAuth')}</option>
+                </Select>
+              </div>
+              {srvAuthMode === 'apiKey' && (
+                <input
+                  type="password"
+                  className="qv-input"
+                  placeholder={t('mcpUi.oauthPlaceholder')}
+                  data-testid="mcp-add-oauth-token"
+                  value={srvOAuthToken}
+                  onChange={(e) => setSrvOAuthToken(e.target.value)}
+                />
+              )}
+              {srvAuthMode === 'oauth' && (
+                <div
+                  data-testid="mcp-oauth-fields"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: 8,
+                    padding: 10,
+                    borderRadius: 10,
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-app)',
+                  }}
+                >
+                  <input
+                    className="qv-input"
+                    placeholder={t('s22c.oauth.authUrl')}
+                    data-testid="mcp-add-oauth-auth-url"
+                    value={srvOAuthAuthUrl}
+                    onChange={(e) => setSrvOAuthAuthUrl(e.target.value)}
+                  />
+                  <input
+                    className="qv-input"
+                    placeholder={t('s22c.oauth.tokenUrl')}
+                    data-testid="mcp-add-oauth-token-url"
+                    value={srvOAuthTokenUrl}
+                    onChange={(e) => setSrvOAuthTokenUrl(e.target.value)}
+                  />
+                  <input
+                    className="qv-input"
+                    placeholder={t('s22c.oauth.registerUrl')}
+                    data-testid="mcp-add-oauth-register-url"
+                    value={srvOAuthRegisterUrl}
+                    onChange={(e) => setSrvOAuthRegisterUrl(e.target.value)}
+                  />
+                  <input
+                    className="qv-input"
+                    placeholder={t('s22c.oauth.clientId')}
+                    data-testid="mcp-add-oauth-client-id"
+                    value={srvOAuthClientId}
+                    onChange={(e) => setSrvOAuthClientId(e.target.value)}
+                  />
+                  <input
+                    type="password"
+                    className="qv-input"
+                    placeholder={t('s22c.oauth.clientSecret')}
+                    data-testid="mcp-add-oauth-client-secret"
+                    value={srvOAuthClientSecret}
+                    onChange={(e) => setSrvOAuthClientSecret(e.target.value)}
+                  />
+                  <input
+                    className="qv-input"
+                    placeholder={t('s22c.oauth.scopes')}
+                    data-testid="mcp-add-oauth-scopes"
+                    value={srvOAuthScopes}
+                    onChange={(e) => setSrvOAuthScopes(e.target.value)}
+                  />
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-muted)', gridColumn: '1 / -1' }}>
+                    <span>{t('s22c.oauth.openIn')}</span>
+                    <Select
+                      className="qv-select"
+                      style={{ width: 190 }}
+                      data-testid="mcp-oauth-browser"
+                      value={oauthBrowser}
+                      onChange={(e) => void updateSettings({ mcp: { oauthBrowser: e.target.value } })}
+                    >
+                      <option value="inApp">{t('s22c.oauth.openInApp')}</option>
+                      <option value="system">{t('s22c.oauth.openInSystem')}</option>
+                    </Select>
+                  </label>
+                </div>
+              )}
+            </>
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -352,7 +510,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                     <span>{srv.trusted ? t('mcpUi.trusted') : t('mcpUi.untrusted')}</span>
                   </button>
 
-                  {(srv.type === 'http' || srv.type === 'sse') && (
+                  {(srv.type === 'http' || srv.type === 'sse') && srv.authMode !== 'oauth' && (
                     <button
                       type="button"
                       className="qv-btn"
@@ -433,6 +591,80 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                   )}
                 </div>
               </div>
+
+              {(srv.type === 'http' || srv.type === 'sse') && srv.authMode === 'oauth' && srv.oauth?.configured && (
+                <div
+                  data-testid={`mcp-oauth-panel-${srv.name}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                    padding: '8px 10px',
+                    borderRadius: 9,
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-app)',
+                  }}
+                >
+                  <span
+                    data-testid={`mcp-oauth-status-${srv.name}`}
+                    data-authorized={srv.oauth.authorized && !srv.oauth.expired ? 'true' : 'false'}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: srv.oauth.authorized && !srv.oauth.expired ? 'var(--ok)' : srv.oauth.expired ? 'var(--danger-soft)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {srv.oauth.authorizing
+                      ? t('s22c.oauth.callbackWaiting')
+                      : srv.oauth.authorized && srv.oauth.expired
+                        ? t('s22c.oauth.expired')
+                        : srv.oauth.authorized
+                          ? t('s22c.oauth.authorized')
+                          : t('s22c.oauth.notAuthorized')}
+                  </span>
+                  {srv.oauth.authorized && (
+                    <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{t('s22c.oauth.tokenStored')}</span>
+                  )}
+                  <div style={{ flex: 1 }} />
+                  <button
+                    type="button"
+                    className="qv-btn qv-btn-primary"
+                    style={{ height: 28 }}
+                    data-testid={`mcp-oauth-authorize-${srv.name}`}
+                    disabled={oauthBusy === srv.name || srv.oauth.authorizing}
+                    onClick={() => void authorizeOAuth(srv.name)}
+                  >
+                    <Link2 size={13} />
+                    <span>
+                      {srv.oauth.authorized ? t('s22c.oauth.reauthorize') : t('s22c.oauth.authorize')}
+                    </span>
+                  </button>
+                  {(srv.oauth.authorized || srv.hasOAuthToken || srv.oauth.hasRefreshToken) && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 28, color: 'var(--danger-soft)' }}
+                      data-testid={`mcp-oauth-clear-${srv.name}`}
+                      disabled={oauthBusy === srv.name}
+                      onClick={() => void clearOAuth(srv.name)}
+                    >
+                      <LogOut size={13} />
+                      <span>{t('s22c.oauth.clear')}</span>
+                    </button>
+                  )}
+                  {!srv.oauth.authorized && !srv.oauth.authorizing && (
+                    <div data-testid={`mcp-oauth-note-${srv.name}`} style={{ flexBasis: '100%', fontSize: 12, color: 'var(--text-muted)' }}>
+                      {t('s22c.oauth.savedOAuthDescription')}
+                    </div>
+                  )}
+                  {srv.oauth.lastError && !srv.oauth.authorizing && (
+                    <div data-testid={`mcp-oauth-error-${srv.name}`} style={{ flexBasis: '100%', fontSize: 12, color: 'var(--danger-soft)' }}>
+                      {t('s22c.oauth.authorizationFailed', { error: srv.oauth.lastError })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {tokenEditingFor === srv.name && (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

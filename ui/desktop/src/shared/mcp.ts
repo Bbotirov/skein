@@ -1,11 +1,38 @@
 export type McpTransportType = 'stdio' | 'http' | 'sse' | 'in-process';
 
+export type McpAuthMode = 'none' | 'apiKey' | 'oauth';
+
 export interface McpOAuthConfig {
   enabled: boolean;
   authUrl?: string;
   tokenUrl?: string;
+  registerUrl?: string;
   clientId?: string;
   scopes?: string[];
+}
+
+/** Renderer input for OAuth; the client secret travels once to the vault and is never returned. */
+export interface McpOAuthInput {
+  enabled?: boolean;
+  authUrl?: string;
+  tokenUrl?: string;
+  registerUrl?: string;
+  clientId?: string;
+  clientSecret?: string;
+  scopes?: string[];
+}
+
+export interface McpOAuthStatus {
+  configured: boolean;
+  authorized: boolean;
+  hasRefreshToken: boolean;
+  expiresAt?: string | null;
+  expired?: boolean;
+  authorizing?: boolean;
+  authMode: McpAuthMode;
+  clientId?: string;
+  scopes?: string[];
+  lastError?: string;
 }
 
 export interface McpServerConfig {
@@ -33,6 +60,8 @@ export interface AddMcpServerInput {
   headers?: Record<string, string>;
   trusted?: boolean;
   oauthToken?: string;
+  authMode?: McpAuthMode;
+  oauth?: McpOAuthInput;
 }
 
 export interface McpToolInfo {
@@ -72,6 +101,8 @@ export interface McpEditableConfig {
   env?: Array<{ name: string; value?: string; secret: boolean }>;
   url?: string;
   headers?: Array<{ name: string; value: string }>;
+  authMode?: McpAuthMode;
+  oauth?: McpOAuthConfig;
 }
 
 export interface McpServerStatus {
@@ -86,6 +117,8 @@ export interface McpServerStatus {
   resources: McpResourceInfo[];
   prompts: McpPromptInfo[];
   hasOAuthToken: boolean;
+  authMode?: McpAuthMode;
+  oauth?: McpOAuthStatus;
   logs: string[];
   health?: McpHealth;
   config?: McpEditableConfig;

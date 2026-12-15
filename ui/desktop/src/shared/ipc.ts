@@ -216,6 +216,9 @@ export const IPC_CHANNELS = {
   MCP_CALL_TOOL: 'mcp:call-tool',
   MCP_SET_OAUTH_TOKEN: 'mcp:set-oauth-token',
   MCP_CLEAR_OAUTH_TOKEN: 'mcp:clear-oauth-token',
+  MCP_OAUTH_AUTHORIZE: 'mcp:oauth-authorize',
+  MCP_OAUTH_CLEAR: 'mcp:oauth-clear',
+  MCP_OAUTH_REFRESH: 'mcp:oauth-refresh',
   MCP_STATUS_CHANGED: 'mcp:status-changed',
   MCP_CHECK: 'mcp:check',
   MCP_UPDATE_SERVER: 'mcp:update-server',
@@ -610,6 +613,10 @@ export interface McpApi {
   callTool: (fullToolName: string, args?: Record<string, unknown>) => Promise<{ ok: boolean; output: string; error?: string }>;
   setOAuthToken: (name: string, token: string) => Promise<McpServerStatus[]>;
   clearOAuthToken: (name: string) => Promise<McpServerStatus[]>;
+  /** S22c-I: DCR + PKCE flow; the token lands in the vault when the loopback callback completes. */
+  authorizeOAuth: (name: string) => Promise<{ ok: boolean; pending?: boolean }>;
+  clearOAuth: (name: string) => Promise<McpServerStatus[]>;
+  refreshOAuth: (name: string) => Promise<McpServerStatus[]>;
   onStatusChanged: (cb: (servers: McpServerStatus[]) => void) => () => void;
   /** Runs a real MCP handshake against the server and stores the result as its health. */
   check: (name: string) => Promise<McpServerStatus[]>;

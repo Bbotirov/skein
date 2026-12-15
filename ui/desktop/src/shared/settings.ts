@@ -455,6 +455,13 @@ export const SettingsSchema = z
       })
       .passthrough()
       .default({ enabled: false }),
+    mcp: z
+      .object({
+        /** S22c-I: where the MCP OAuth authorization page opens. */
+        oauthBrowser: z.enum(['inApp', 'system']).default('inApp'),
+      })
+      .passthrough()
+      .default({ oauthBrowser: 'inApp' }),
     network: z
       .object({
         proxy: z

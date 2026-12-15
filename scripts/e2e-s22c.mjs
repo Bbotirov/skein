@@ -1,6 +1,7 @@
 // S22c E2E: stage 3 parity — G deep Computer Use, H Record & Replay, I MCP OAuth.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -448,6 +449,7 @@ async function shot(page, name) {
 const CU_TARGET_PS1 = String.raw`param([Parameter(Mandatory = $true)][string]$ReadyFile, [Parameter(Mandatory = $true)][string]$StateFile)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$win32 = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow); [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();' -Name SkeinCuWin32 -Namespace Native -PassThru
 $state = @{ click = 0; dbl = 0; drag = 0; wheel = 0; dragging = $false; moved = $false; sx = 0; sy = 0; mx = 160; my = 160; lastTicks = [long]0; lastX = 0; lastY = 0 }
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Skein CU Target [click=0 dbl=0 drag=0 wheel=0]'
@@ -511,11 +513,22 @@ $form.Add_MouseWheel({
   $state.wheel = $state.wheel + $e.Delta
   Update-Title
 })
+$keep = New-Object System.Windows.Forms.Timer
+$keep.Interval = 350
+$keep.Add_Tick({
+  $form.TopMost = $true
+  $form.BringToFront()
+})
 $form.Add_Shown({
+  try {
+    $ch = [Native.SkeinCuWin32]::GetConsoleWindow()
+    if ($ch -ne [IntPtr]::Zero) { [Native.SkeinCuWin32]::ShowWindow($ch, 0) | Out-Null }
+  } catch { }
   $form.TopMost = $false
   $form.TopMost = $true
   $form.BringToFront()
   $form.Activate()
+  $keep.Start()
   Set-Content -Path $ReadyFile -Value 'ready' -Encoding ASCII
   Update-Title
 })
@@ -682,9 +695,32 @@ function buildMockHandlers(state) {
   };
 }
 
+function desktopIsLocked() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; try { $bmp=New-Object System.Drawing.Bitmap 4,4; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,(New-Object System.Drawing.Size 4,4)); $g.Dispose(); $bmp.Dispose(); Write-Output 'unlocked' } catch { Write-Output 'locked' }",
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    ).trim();
+    return out !== 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
 async function scenarioGDeepComputerUse(ctx) {
   const { mainPage: page, electronApp } = ctx;
   log('Scenario G: deep Computer Use (monitors, screenshots as resource links, click/double-click/drag/scroll on controlled test window)');
+  if (desktopIsLocked()) {
+    log('Scenario G SKIPPED: the Windows desktop is locked; real screen capture and mouse input need an unlocked desktop.');
+    log('Run this scenario again on an unlocked desktop to verify all deep Computer Use assertions (S22-07 was captured on an unlocked run).');
+    return;
+  }
 
   const target = startCuTargetWindow();
   ctx.cuTarget = target;
@@ -889,6 +925,293 @@ async function scenarioHRecordReplay(ctx) {
   log('Scenario H PASS');
 }
 
+// ---------------------------------------------------------------------------
+// Block I: MCP OAuth (local mock OAuth + MCP server)
+// ---------------------------------------------------------------------------
+function startMockOAuthServer() {
+  const state = {
+    registrations: [],
+    authorizeRequests: [],
+    exchanges: 0,
+    refreshCount: 0,
+    accessSeq: 0,
+    challenge: '',
+    lastMcpAuth: '',
+    mcpCalls: 0,
+    clientSecret: 's22c-client-secret',
+  };
+  const baseOf = () => `http://127.0.0.1:${server.address().port}`;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const json = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method === 'GET' && url.pathname === '/.well-known/oauth-authorization-server') {
+      json(200, {
+        issuer: baseOf(),
+        authorization_endpoint: `${baseOf()}/authorize`,
+        token_endpoint: `${baseOf()}/token`,
+        registration_endpoint: `${baseOf()}/register`,
+        scopes_supported: ['mcp.read'],
+      });
+      return;
+    }
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      if (req.method === 'POST' && url.pathname === '/register') {
+        let body = {};
+        try {
+          body = JSON.parse(raw || '{}');
+        } catch {
+          body = {};
+        }
+        if (!Array.isArray(body.redirect_uris) || !/^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(String(body.redirect_uris[0]))) {
+          json(400, { error: 'invalid_redirect_uri' });
+          return;
+        }
+        state.registrations.push({ redirectUri: body.redirect_uris[0], authMethod: body.token_endpoint_auth_method });
+        json(201, { client_id: 's22c-client', client_secret: state.clientSecret, redirect_uris: body.redirect_uris });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/authorize') {
+        const q = url.searchParams;
+        const reqInfo = {
+          responseType: q.get('response_type'),
+          clientId: q.get('client_id'),
+          redirectUri: q.get('redirect_uri'),
+          state: q.get('state'),
+          challenge: q.get('code_challenge'),
+          method: q.get('code_challenge_method'),
+          scope: q.get('scope'),
+        };
+        state.authorizeRequests.push(reqInfo);
+        if (
+          reqInfo.responseType !== 'code' ||
+          reqInfo.clientId !== 's22c-client' ||
+          reqInfo.method !== 'S256' ||
+          !reqInfo.challenge ||
+          !reqInfo.redirectUri ||
+          reqInfo.scope !== 'mcp.read'
+        ) {
+          res.writeHead(400, { 'Content-Type': 'text/plain' });
+          res.end('invalid authorization request');
+          return;
+        }
+        state.challenge = reqInfo.challenge;
+        const redirect = new URL(reqInfo.redirectUri);
+        redirect.searchParams.set('code', 's22c-code');
+        redirect.searchParams.set('state', reqInfo.state || '');
+        res.writeHead(302, { Location: redirect.toString() });
+        res.end();
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/token') {
+        const params = new URLSearchParams(raw);
+        const grant = params.get('grant_type');
+        if (params.get('client_id') !== 's22c-client' || params.get('client_secret') !== state.clientSecret) {
+          json(401, { error: 'invalid_client' });
+          return;
+        }
+        if (grant === 'authorization_code') {
+          const verifier = params.get('code_verifier') || '';
+          const computed = crypto.createHash('sha256').update(verifier, 'ascii').digest('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+          if (params.get('code') !== 's22c-code' || computed !== state.challenge || !/^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(params.get('redirect_uri') || '')) {
+            json(400, { error: 'invalid_grant' });
+            return;
+          }
+          state.exchanges += 1;
+          state.accessSeq += 1;
+          const token = `access-s22c-${state.accessSeq}`;
+          json(200, { access_token: token, token_type: 'Bearer', expires_in: 3600, refresh_token: 'refresh-s22c-1', scope: 'mcp.read' });
+          return;
+        }
+        if (grant === 'refresh_token') {
+          if (params.get('refresh_token') !== 'refresh-s22c-1') {
+            json(400, { error: 'invalid_grant' });
+            return;
+          }
+          state.refreshCount += 1;
+          state.accessSeq += 1;
+          json(200, { access_token: `access-s22c-${state.accessSeq}`, token_type: 'Bearer', expires_in: 3600 });
+          return;
+        }
+        json(400, { error: 'unsupported_grant_type' });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/mcp') {
+        state.mcpCalls += 1;
+        const auth = String(req.headers.authorization || '');
+        state.lastMcpAuth = auth;
+        if (auth !== `Bearer access-s22c-${state.accessSeq}` || !auth.startsWith('Bearer access-s22c-')) {
+          json(401, { error: 'unauthorized' });
+          return;
+        }
+        let body = {};
+        try {
+          body = JSON.parse(raw || '{}');
+        } catch {
+          body = {};
+        }
+        if (body.id === undefined || body.id === null) {
+          res.writeHead(202);
+          res.end();
+          return;
+        }
+        if (body.method === 'initialize') {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'mcp-session-id': 's22c-session' });
+          res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: body.id,
+              result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 's22c-oauth-mock', version: '1.0.0' } },
+            }),
+          );
+          return;
+        }
+        if (body.method === 'tools/list') {
+          json(200, {
+            jsonrpc: '2.0',
+            id: body.id,
+            result: { tools: [{ name: 'mock_oauth_tool', description: 'Mock OAuth protected tool', inputSchema: { type: 'object', properties: {} } }] },
+          });
+          return;
+        }
+        json(200, { jsonrpc: '2.0', id: body.id, result: {} });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ server, state, port: server.address().port, url: `http://127.0.0.1:${server.address().port}` });
+    });
+  });
+}
+
+async function scenarioIMcpOAuth(ctx) {
+  const { mainPage: page, electronApp } = ctx;
+  const oauth = ctx.oauth;
+  log('Scenario I: MCP OAuth (save without auth, dynamic client registration + PKCE, loopback callback, vault token, refresh, installed-list status)');
+
+  await electronApp.evaluate(() => {
+    globalThis.__skeinOAuthAuthUrl = null;
+  });
+
+  await page.locator('.left-rail button[title="Extensions"]').click();
+  await page.locator('[data-testid="extensions-tab-connectors"]').click();
+  await page.locator('[data-testid="connectors-add-btn"]').click();
+  const form = page.locator('[data-testid="mcp-server-form"]');
+  await form.waitFor({ state: 'visible', timeout: 5000 });
+  await form.locator('[data-testid="mcp-add-name"]').fill('s22c-oauth');
+  await form.locator('select').first().selectOption('http');
+  await form.locator('[data-testid="mcp-add-url"]').fill(`${oauth.url}/mcp`);
+  await form.locator('[data-testid="mcp-add-auth-mode"]').selectOption('oauth');
+  await form.locator('[data-testid="mcp-oauth-fields"]').waitFor({ state: 'visible', timeout: 3000 });
+  await form.locator('[data-testid="mcp-add-oauth-scopes"]').fill('mcp.read');
+  await form.locator('[data-testid="mcp-oauth-browser"]').selectOption('system');
+  await form.locator('[data-testid="mcp-add-submit"]').click();
+  await form.waitFor({ state: 'hidden', timeout: 8000 });
+
+  const panel = page.locator('[data-testid="mcp-oauth-panel-s22c-oauth"]');
+  await panel.waitFor({ state: 'visible', timeout: 8000 });
+  const statusEl = page.locator('[data-testid="mcp-oauth-status-s22c-oauth"]');
+  assert.equal(await statusEl.getAttribute('data-authorized'), 'false');
+  assert.match(await statusEl.innerText(), /Not authorized/i);
+  assert.match(await page.locator('[data-testid="mcp-oauth-note-s22c-oauth"]').innerText(), /no token is stored yet/i);
+  assert.equal(oauth.state.exchanges, 0, 'saving without authorization must not exchange a token');
+  assert.equal(await page.locator('[data-testid="mcp-oauth-authorize-s22c-oauth"]').innerText(), 'Authorize');
+
+  // Authorize: DCR + PKCE; the stubbed system browser URL is driven here (mock authorize 302 -> loopback callback).
+  await page.locator('[data-testid="mcp-oauth-authorize-s22c-oauth"]').click();
+  const openedUrl = await poll(async () => electronApp.evaluate(() => globalThis.__skeinOAuthAuthUrl || null), {
+    timeoutMs: 15000,
+    label: 'authorization URL opened in system browser',
+  });
+  assert.match(openedUrl, new RegExp(`^http://127\\.0\\.0\\.1:${oauth.port}/authorize\\?`));
+  assert.match(openedUrl, /code_challenge_method=S256/);
+  assert.match(openedUrl, /client_id=s22c-client/);
+  assert.ok(!openedUrl.includes('s22c-client-secret'), 'client secret must never appear in the authorization URL');
+  const browserResp = await fetch(openedUrl, { redirect: 'follow' });
+  const browserHtml = await browserResp.text();
+  assert.match(browserHtml, /Authorization complete/i, 'loopback callback page confirms completion');
+
+  await poll(async () => (await statusEl.getAttribute('data-authorized')) === 'true', {
+    timeoutMs: 10000,
+    label: 'installed list shows Authorized',
+  });
+  assert.match(await statusEl.innerText(), /Authorized/i);
+  const listedAfterAuth = await page.evaluate(() => window.qoder.mcp.list());
+  assert.notEqual(listedAfterAuth.find((s) => s.name === 's22c-oauth')?.state, 'error', 'server state is not error after authorization');
+  assert.equal(oauth.state.registrations.length, 1, 'dynamic client registration happened once');
+  assert.equal(oauth.state.exchanges, 1, 'token exchanged once');
+  assert.equal(oauth.state.authorizeRequests[0].method, 'S256');
+  assert.equal(await page.locator('[data-testid="mcp-oauth-authorize-s22c-oauth"]').innerText(), 'Re-authorize');
+  await panel.scrollIntoViewIfNeeded();
+  ctx.shots.push(await shot(page, 'S22-09-oauth-status.png'));
+
+  // No secret leaks to renderer-visible status or the on-disk state file.
+  const listed = await page.evaluate(() => window.qoder.mcp.list());
+  const serverStatus = listed.find((s) => s.name === 's22c-oauth');
+  assert.ok(serverStatus?.oauth?.authorized, 'list() reports oauth.authorized');
+  assert.equal(serverStatus.authMode, 'oauth');
+  const listedText = JSON.stringify(listed);
+  assert.ok(!listedText.includes('access-s22c-') && !listedText.includes('refresh-s22c') && !listedText.includes('s22c-client-secret'), 'tokens/secrets never reach the renderer');
+  const oauthStateFile = path.join(GOOSE_ROOT, 'qoder-ui', 'mcp-oauth.json');
+  assert.ok(fs.existsSync(oauthStateFile), 'mcp-oauth.json written');
+  const stateText = fs.readFileSync(oauthStateFile, 'utf8');
+  assert.ok(!stateText.includes('access-s22c-') && !stateText.includes('refresh-s22c') && !stateText.includes('s22c-client-secret'), 'state file has no secrets');
+
+  // Refresh uses the stored refresh token (grant_type=refresh_token).
+  const refreshed = await page.evaluate(() => window.qoder.mcp.refreshOAuth('s22c-oauth'));
+  assert.equal(oauth.state.refreshCount, 1, 'refresh token grant was exercised');
+  assert.equal(refreshed.find((s) => s.name === 's22c-oauth')?.oauth?.authorized, true);
+
+  // Health check reaches the protected MCP endpoint with the refreshed bearer token.
+  const checked = await page.evaluate(() => window.qoder.mcp.check('s22c-oauth'));
+  const checkedSrv = checked.find((s) => s.name === 's22c-oauth');
+  assert.equal(checkedSrv?.health?.ok, true, `MCP probe with OAuth token succeeded: ${checkedSrv?.health?.error ?? ''}`);
+  assert.equal(checkedSrv?.health?.toolCount, 1);
+  assert.equal(oauth.state.lastMcpAuth, `Bearer access-s22c-${oauth.state.accessSeq}`);
+
+  // Clear removes the token from the vault: list shows Not authorized and the probe now gets 401.
+  await page.locator('[data-testid="mcp-oauth-clear-s22c-oauth"]').click();
+  await poll(async () => (await statusEl.getAttribute('data-authorized')) === 'false', {
+    timeoutMs: 8000,
+    label: 'installed list shows Not authorized after Clear',
+  });
+  assert.equal(await page.locator('[data-testid="mcp-oauth-authorize-s22c-oauth"]').innerText(), 'Authorize');
+  const afterClear = await page.evaluate(() => window.qoder.mcp.list());
+  assert.equal(afterClear.find((s) => s.name === 's22c-oauth')?.oauth?.authorized, false);
+  assert.equal(afterClear.find((s) => s.name === 's22c-oauth')?.hasOAuthToken, false);
+  const probeAfterClear = await page.evaluate(() => window.qoder.mcp.check('s22c-oauth'));
+  assert.equal(probeAfterClear.find((s) => s.name === 's22c-oauth')?.health?.ok, false);
+  assert.match(String(probeAfterClear.find((s) => s.name === 's22c-oauth')?.health?.error ?? ''), /Authorization required/i);
+
+  // Re-authorize reuses the registered client (no second registration) and completes again.
+  await electronApp.evaluate(() => {
+    globalThis.__skeinOAuthAuthUrl = null;
+  });
+  await page.locator('[data-testid="mcp-oauth-authorize-s22c-oauth"]').click();
+  const secondUrl = await poll(async () => electronApp.evaluate(() => globalThis.__skeinOAuthAuthUrl || null), {
+    timeoutMs: 15000,
+    label: 'second authorization URL',
+  });
+  await (await fetch(secondUrl, { redirect: 'follow' })).text();
+  await poll(async () => (await statusEl.getAttribute('data-authorized')) === 'true', {
+    timeoutMs: 10000,
+    label: 're-authorization completed',
+  });
+  assert.equal(oauth.state.registrations.length, 1, 're-authorize reuses the dynamic client');
+  assert.equal(oauth.state.exchanges, 2);
+
+  log('Scenario I PASS');
+}
+
 async function main() {
   const shortcutHygiene = startShortcutHygiene('S22C-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
@@ -909,7 +1232,8 @@ async function main() {
 
   const mockState = { cu: {} };
   const mock = await startMockOpenAiServer(buildMockHandlers(mockState));
-  const ctx = { mock, mockState, defaultCwd, shots: [] };
+  const oauth = want('i') ? await startMockOAuthServer() : null;
+  const ctx = { mock, mockState, oauth, defaultCwd, shots: [] };
   const allErrors = [];
 
   try {
@@ -932,6 +1256,7 @@ async function main() {
 
       if (want('g')) await scenarioGDeepComputerUse(ctx);
       if (want('h')) await scenarioHRecordReplay(ctx);
+      if (want('i')) await scenarioIMcpOAuth(ctx);
 
       allErrors.push(...inst.errors);
     } catch (err) {
@@ -947,6 +1272,10 @@ async function main() {
   } finally {
     mock.server.closeAllConnections?.();
     await new Promise((r) => mock.server.close(() => r()));
+    if (oauth) {
+      oauth.server.closeAllConnections?.();
+      await new Promise((r) => oauth.server.close(() => r()));
+    }
   }
 
   assert.equal(allErrors.length, 0, `Unexpected console/page errors:\n${allErrors.join('\n')}`);

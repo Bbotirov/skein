@@ -77,6 +77,7 @@ import { CheckpointsHost } from './checkpointsHost';
 import { WorktreesHost } from './worktreesHost';
 import type { WorktreeDeleteInput, WorktreeCreateInput, WorktreeRecord } from '../shared/worktrees';
 import { AppShotHost } from './appshotHost';
+import { McpOAuthHost } from './mcpOAuthHost';
 import { RecordReplayHost } from './recordReplayHost';
 import { effectiveAppshotShortcut } from '../shared/appshot';
 import {
@@ -378,6 +379,7 @@ class QoderBridgeRuntime {
   private worktrees: WorktreesHost;
   private appshot: AppShotHost;
   private recordReplay: RecordReplayHost;
+  private mcpOAuth: McpOAuthHost;
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -632,6 +634,27 @@ class QoderBridgeRuntime {
       },
     });
     void this.recordReplay.ensureStarted().catch((err) => console.warn('[record] endpoint start failed:', err));
+    this.mcpOAuth = new McpOAuthHost({
+      stateFile: path.join(this.uiStore.getUiDir(), 'mcp-oauth.json'),
+      vault: {
+        get: (id) => this.keyVault.get(id),
+        set: (id, value) => this.keyVault.set(id, value),
+        delete: (id) => this.keyVault.delete(id),
+      },
+      openAuthUrl: async (url) => {
+        // E2E drives the authorization page itself (mock OAuth server); no OS browser is launched unless asked.
+        if (process.env.QODER_E2E === '1') {
+          (globalThis as Record<string, unknown>).__skeinOAuthAuthUrl = url;
+          if (process.env.SKEIN_E2E_OPEN_REAL_BROWSER !== '1') return;
+        }
+        if (this.uiStore.getSettings().mcp.oauthBrowser === 'system') await shell.openExternal(url);
+        else await this.inAppBrowser.openPanel(url);
+      },
+      onAccessToken: (name, token) => this.applyOAuthAccessToken(name, token),
+      onStatusChanged: () => {
+        void this.emitMcpStatusSoon();
+      },
+    });
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
       runner: async (auto, trigger, onSession, signal) => {
@@ -1946,6 +1969,7 @@ class QoderBridgeRuntime {
     await this.inAppBrowserServer.close().catch(() => undefined);
     await this.browserConnector?.close().catch(() => undefined);
     await this.recordReplay.dispose().catch(() => undefined);
+    this.mcpOAuth?.dispose();
     await this.appshot.dispose().catch(() => undefined);
     this.inAppBrowser.dispose();
     await this.hooks.close().catch(() => undefined);
@@ -2653,6 +2677,78 @@ class QoderBridgeRuntime {
     };
   }
 
+  /** S22c-I: mirrors the OAuth access token into the MCP bearer secret and the live session extension. */
+  private async applyOAuthAccessToken(name: string, token: string | null): Promise<void> {
+    const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`;
+    try {
+      this.setVaultEnv(secretKey, token);
+    } catch {
+      // vault unavailable: the token stays in memory only for the live session
+    }
+    if (token) this.uiStore.setInMemorySecret(secretKey, token);
+    else this.uiStore.clearInMemorySecret(secretKey);
+    const host = this.acpHost;
+    if (!host || !host.isConnected()) return;
+    const sid = this.getTargetSessionId(host);
+    if (!sid) return;
+    try {
+      const res = await host.listConfigExtensions();
+      const target = res.extensions.find(
+        (e) => (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name || e.configKey === name,
+      );
+      if (!target || target.extension.type !== 'mcp' || !target.enabled) return;
+      const server = target.extension.server as {
+        command?: string;
+        headers?: Array<{ name: string; value: string }>;
+      };
+      if (server.command !== undefined) return;
+      const configKey = target.configKey ?? name;
+      await host.removeSessionExtension(sid, configKey).catch(() => undefined);
+      if (!token) {
+        this.mcpErrors.delete(name);
+        this.mcpErrors.delete(configKey);
+        this.appendMcpLog(name, 'OAuth token cleared from the active session');
+        return;
+      }
+      const baseHeaders = (server.headers ?? []).filter((h) => h.name.toLowerCase() !== 'authorization');
+      const nextExtension = {
+        ...target.extension,
+        server: {
+          ...(target.extension.server as Record<string, unknown>),
+          headers: [...baseHeaders, { name: 'Authorization', value: `Bearer ${token}` }],
+        },
+        envKeys: [],
+      } as unknown as GooseExtension;
+      await host.addSessionExtension(sid, nextExtension);
+      this.mcpErrors.delete(name);
+      this.mcpErrors.delete(configKey);
+      this.appendMcpLog(name, 'OAuth access token applied to the active session');
+    } catch (err) {
+      this.appendMcpLog(name, `OAuth session sync: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private async emitMcpStatusSoon(): Promise<void> {
+    const host = this.acpHost;
+    if (!host || !host.isConnected()) return;
+    try {
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+    } catch {
+      // status refresh is best effort
+    }
+  }
+
+  private async findConfiguredMcpUrl(host: AcpHostClient, name: string): Promise<string | undefined> {
+    const res = await host.listConfigExtensions();
+    const entry = res.extensions.find(
+      (e) => (e.extension.type === 'mcp' ? e.extension.server.name : e.extension.name) === name || e.configKey === name,
+    );
+    if (!entry || entry.extension.type !== 'mcp') return undefined;
+    const server = entry.extension.server as { command?: string; url?: string };
+    return server.command === undefined ? server.url : undefined;
+  }
+
   private appendMcpLog(name: string, message: string): void {
     const prev = this.mcpLogs.get(name) ?? [];
     const next = [...prev, `[${new Date().toISOString().slice(11, 19)}] ${message}`].slice(-20);
@@ -2741,7 +2837,24 @@ class QoderBridgeRuntime {
       }
 
       const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(base.name)}`;
-      base.hasOAuthToken = Boolean(this.uiStore.getInMemorySecret(secretKey));
+      base.hasOAuthToken = Boolean(
+        this.uiStore.getInMemorySecret(secretKey) || this.keyVault.has(VAULT_ENV_PREFIX + secretKey),
+      );
+      const oauthView = this.mcpOAuth.getServerView(base.name);
+      if (oauthView) {
+        base.authMode = oauthView.authMode;
+        base.oauth = this.mcpOAuth.getStatus(base.name);
+        if (base.config) {
+          base.config = {
+            ...base.config,
+            authMode: oauthView.authMode,
+            ...(oauthView.oauth ? { oauth: oauthView.oauth } : {}),
+          };
+        }
+      } else {
+        base.authMode = base.hasOAuthToken ? 'apiKey' : 'none';
+        if (base.config) base.config = { ...base.config, authMode: base.authMode };
+      }
       base.trusted = this.trustedExtensions.has(base.name) || this.trustedExtensions.has(configKey);
 
       const err = this.mcpErrors.get(base.name) || this.mcpErrors.get(configKey);
@@ -2819,7 +2932,11 @@ class QoderBridgeRuntime {
       return { type: 'stdio', command: server.command, args: server.args ?? [], env };
     }
     const headers: Record<string, string> = Object.fromEntries((server.headers ?? []).map((h) => [h.name, h.value]));
-    const token = this.vaultOrEnv(`QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`) ?? this.uiStore.getInMemorySecret(`QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`);
+    const oauthToken = await this.mcpOAuth.getValidAccessToken(name, server.url ?? undefined).catch(() => undefined);
+    const token =
+      oauthToken ??
+      this.vaultOrEnv(`QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`) ??
+      this.uiStore.getInMemorySecret(`QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`);
     if (token && !Object.keys(headers).some((h) => h.toLowerCase() === 'authorization')) headers.Authorization = `Bearer ${token}`;
     return { type: server.type === 'sse' ? 'sse' : 'http', url: server.url ?? '', headers };
   }
@@ -4731,6 +4848,7 @@ class QoderBridgeRuntime {
         const serverName = input.name.trim();
         const secretKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(serverName)}`;
         const token = input.oauthToken?.trim() ?? '';
+        const authMode = input.authMode ?? (input.oauth?.enabled ? 'oauth' : token ? 'apiKey' : 'none');
         // S25: secrets go to the vault; config.yaml keeps only their names (env_keys). The live session gets the
         // values in memory, new engine starts get them through goose serve's environment.
         const envEntries = Object.entries(input.env ?? {}).filter(([k]) => k.trim());
@@ -4766,13 +4884,16 @@ class QoderBridgeRuntime {
                     value: v,
                   })),
                 },
-                envKeys: token ? [secretKey] : [],
+                envKeys: token || authMode === 'oauth' ? [secretKey] : [],
               };
         // goose refuses env values on a session add ("must be passed via envKeys") and resolves envKeys from its own
         // environment, so a secret saved now reaches a running engine only after it restarts.
         const missingAtSpawn = [...secretEnv.map(([k]) => k), ...(token ? [secretKey] : [])].filter((k) => !this.envHasAtSpawn(k));
-        const sessionExtension: import('@aaif/goose-acp-client').GooseExtension | null =
-          input.type !== 'stdio' && token && missingAtSpawn.length
+        // OAuth saved without a token is valid: it stays configured and joins the live session once authorized.
+        const deferOAuthSession = input.type !== 'stdio' && authMode === 'oauth' && !token;
+        const sessionExtension: import('@aaif/goose-acp-client').GooseExtension | null = deferOAuthSession
+          ? null
+          : input.type !== 'stdio' && token && missingAtSpawn.length
             ? ({
                 ...extension,
                 server: {
@@ -4789,12 +4910,19 @@ class QoderBridgeRuntime {
               : extension;
 
         await host.addConfigExtension(extension, true);
+        this.mcpOAuth.setServerConfig(serverName, { authMode, oauth: input.oauth });
+        if (authMode === 'oauth' && !token && !this.mcpOAuth.getAccessToken(serverName)) {
+          this.appendMcpLog(serverName, 'Saved OAuth settings without a token (authorize from the installed list)');
+        }
         if (input.trusted) {
           this.trustedExtensions.add(serverName);
         }
 
         const sid = this.getTargetSessionId(host);
-        if (sid && !sessionExtension) {
+        if (deferOAuthSession) {
+          this.mcpErrors.delete(serverName);
+          this.appendMcpLog(serverName, 'Saved OAuth settings without a token — authorize to attach it to the active session');
+        } else if (sid && !sessionExtension) {
           const msg = `Secrets saved in the vault (${missingAtSpawn.join(', ')}). Restart the engine to start this server with them.`;
           this.mcpErrors.set(serverName, msg);
           this.appendMcpLog(serverName, msg);
@@ -4859,10 +4987,12 @@ class QoderBridgeRuntime {
         }
       }
       const oldToken = this.vaultOrEnv(`QODER_MCP_TOKEN_${toSafeProviderSlug(originalName)}`);
+      const nextAuthMode = input.authMode ?? (input.oauth?.enabled ? 'oauth' : oldToken ? 'apiKey' : 'none');
       const next: AddMcpServerInput = {
         ...input,
+        authMode: nextAuthMode,
         env: Object.keys(env).length ? env : undefined,
-        oauthToken: input.oauthToken?.trim() || oldToken || undefined,
+        oauthToken: input.oauthToken?.trim() || (nextAuthMode === 'oauth' ? undefined : oldToken) || undefined,
         trusted: input.trusted ?? (this.trustedExtensions.has(originalName) || undefined),
       };
       const configKey = target.configKey ?? originalName;
@@ -4874,6 +5004,7 @@ class QoderBridgeRuntime {
       const stillUsed = this.gooseConfigPath ? new Set(Object.values(readExtensionEnvKeys(this.gooseConfigPath)).flat()) : null;
       if (stillUsed) for (const k of oldKeys) if (!stillUsed.has(k) && isSecretEnvName(k)) this.keyVault.delete(VAULT_ENV_PREFIX + k);
       if (next.name.trim() !== originalName) {
+        this.mcpOAuth.renameServer(originalName, next.name.trim());
         this.trustedExtensions.delete(originalName);
         this.mcpErrors.delete(originalName);
         this.mcpHealth.delete(originalName);
@@ -4906,6 +5037,11 @@ class QoderBridgeRuntime {
       this.mcpErrors.delete(name);
       this.mcpErrors.delete(configKey);
       this.mcpLogs.delete(name);
+      this.mcpOAuth.removeServer(name);
+      if (configKey !== name) this.mcpOAuth.removeServer(configKey);
+      const tokenKey = `QODER_MCP_TOKEN_${toSafeProviderSlug(name)}`;
+      this.uiStore.clearInMemorySecret(tokenKey);
+      this.keyVault.delete(VAULT_ENV_PREFIX + tokenKey);
 
       const mapped = await this.buildMcpStatusList(host);
       this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
@@ -5054,6 +5190,30 @@ class QoderBridgeRuntime {
       this.keyVault.delete(VAULT_ENV_PREFIX + secretKey);
       await host.removeConfig(secretKey, true).catch(() => undefined);
       this.appendMcpLog(name, 'OAuth token cleared');
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
+    });
+    // S22c-I: MCP OAuth (DCR + PKCE, loopback callback, vault, refresh)
+    ipcMain.handle(IPC_CHANNELS.MCP_OAUTH_AUTHORIZE, async (_ev, name: string) => {
+      const host = await this.ensureAcp();
+      const url = await this.findConfiguredMcpUrl(host, name);
+      const res = await this.mcpOAuth.authorize(name, url);
+      this.appendMcpLog(name, 'OAuth authorization started');
+      return res;
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_OAUTH_CLEAR, async (_ev, name: string) => {
+      this.mcpOAuth.clear(name);
+      this.appendMcpLog(name, 'OAuth authorization cleared');
+      const host = await this.ensureAcp();
+      const mapped = await this.buildMcpStatusList(host);
+      this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
+      return mapped;
+    });
+    ipcMain.handle(IPC_CHANNELS.MCP_OAUTH_REFRESH, async (_ev, name: string) => {
+      const host = await this.ensureAcp();
+      const url = await this.findConfiguredMcpUrl(host, name);
+      await this.mcpOAuth.refresh(name, url);
       const mapped = await this.buildMcpStatusList(host);
       this.emitToRenderer(IPC_CHANNELS.MCP_STATUS_CHANGED, mapped);
       return mapped;
