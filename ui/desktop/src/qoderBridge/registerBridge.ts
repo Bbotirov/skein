@@ -5841,8 +5841,8 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
           name: 'computer-use' as const,
           script: 'computer-use-mcp.mjs',
           description:
-            'Windows desktop control via UI Automation (launch, read, type, close); Goose computercontroller has no desktop tools. HUD banner + Esc cancel on every call',
-          readOnlyTools: ['list_windows', 'wait_for_window'],
+            'Windows desktop control via UI Automation (launch, read, type, close) and deep input/monitor tools (list_monitors, screen_screenshot, window_screenshot, click_at, double_click_at, drag, scroll_at); HUD banner + Esc cancel on every control call',
+          readOnlyTools: ['list_windows', 'wait_for_window', 'list_monitors', 'screen_screenshot', 'window_screenshot'],
         },
       ]
     : []),

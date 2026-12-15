@@ -43,7 +43,14 @@ export function runStdioMcpServer({ name, version = '1.0.0', tools, handlers }) 
         inflight.set(key, controller);
         Promise.resolve()
           .then(() => handler(req.params?.arguments ?? {}, { signal: controller.signal }))
-          .then((text) => ok({ content: [{ type: 'text', text: String(text) }] }))
+          .then((result) => {
+            // Structured results (resource links, images) pass through; plain values wrap as text.
+            if (result && typeof result === 'object' && Array.isArray(result.content)) {
+              ok({ content: result.content, ...(result.isError ? { isError: true } : {}) });
+            } else {
+              ok({ content: [{ type: 'text', text: String(result) }] });
+            }
+          })
           .catch((err) =>
             ok({ content: [{ type: 'text', text: `Ошибка: ${err instanceof Error ? err.message : String(err)}` }], isError: true }),
           )

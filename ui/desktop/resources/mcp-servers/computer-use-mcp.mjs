@@ -3,7 +3,16 @@
 // docx/pdf/xlsx), so this server is the primary desktop driver. S20-G: only the control tools
 // (launch, type, keys, close) show the HUD banner and take the global Esc; list/read/wait do not.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { runStdioMcpServer } from './mcp-stdio.mjs';
+import {
+  assertScreenshotFile,
+  normalizeToolArgs,
+  screenshotDirectory,
+  screenshotFileName,
+  screenshotResource,
+} from './computer-use-core.mjs';
 
 const PS_PRELUDE = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -11,8 +20,9 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 if (-not ('SkeinWin' -as [type])) {
 Add-Type @"
-using System; using System.Runtime.InteropServices;
+using System; using System.Runtime.InteropServices; using System.Threading;
 public static class SkeinWin {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
@@ -21,13 +31,65 @@ public static class SkeinWin {
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, int data, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT val, int size);
+  public static void EnableDpi() { try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { } }
   public static void Chord(byte mod, byte key) {
     keybd_event(mod, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 0, UIntPtr.Zero);
     keybd_event(key, 0, 2, UIntPtr.Zero); keybd_event(mod, 0, 2, UIntPtr.Zero);
   }
+  public static long[] WindowBounds(long h) {
+    RECT r = new RECT();
+    bool ok = false;
+    try { ok = DwmGetWindowAttribute(new IntPtr(h), 9, out r, Marshal.SizeOf(typeof(RECT))) == 0; } catch { ok = false; }
+    if (!ok) { try { ok = GetWindowRect(new IntPtr(h), out r); } catch { ok = false; } }
+    long[] b = new long[4];
+    if (!ok) { return b; }
+    b[0] = r.Left; b[1] = r.Top; b[2] = r.Right - r.Left; b[3] = r.Bottom - r.Top;
+    return b;
+  }
+  private static void Flags(string button, out uint down, out uint up) {
+    down = 0x0002u; up = 0x0004u;
+    if (button == "right") { down = 0x0008u; up = 0x0010u; }
+    else if (button == "middle") { down = 0x0020u; up = 0x0040u; }
+  }
+  public static void ClickAt(int x, int y, string button, int count) {
+    uint down; uint up; Flags(button, out down, out up);
+    SetCursorPos(x, y); Thread.Sleep(50);
+    for (int i = 0; i < count; i++) {
+      mouse_event(down, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40);
+      mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+      if (i + 1 < count) Thread.Sleep(90);
+    }
+  }
+  public static void DragTo(int x1, int y1, int x2, int y2, int steps, string button) {
+    uint down; uint up; Flags(button, out down, out up);
+    SetCursorPos(x1, y1); Thread.Sleep(80);
+    mouse_event(down, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80);
+    for (int i = 1; i <= steps; i++) {
+      int nx = x1 + (x2 - x1) * i / steps;
+      int ny = y1 + (y2 - y1) * i / steps;
+      SetCursorPos(nx, ny); Thread.Sleep(16);
+    }
+    Thread.Sleep(80);
+    mouse_event(up, 0, 0, 0, UIntPtr.Zero);
+  }
+  public static void ScrollAt(int x, int y, int delta) {
+    SetCursorPos(x, y); Thread.Sleep(60);
+    int remaining = delta;
+    while (remaining != 0) {
+      int chunk = Math.Abs(remaining) > 120 ? Math.Sign(remaining) * 120 : remaining;
+      mouse_event(0x0800u, 0, 0, chunk, UIntPtr.Zero);
+      remaining -= chunk; Thread.Sleep(30);
+    }
+  }
 }
 "@
 }
+try { [SkeinWin]::EnableDpi() } catch { }
 $A = [System.Windows.Automation.AutomationElement]
 $T = [System.Windows.Automation.TreeScope]
 $CT = [System.Windows.Automation.ControlType]
@@ -38,11 +100,14 @@ function Get-Win([int64]$h) {
   $A::FromHandle([IntPtr]$h)
 }
 function Describe-Win($e) {
+  $h = [int64]$e.Current.NativeWindowHandle
+  $b = [SkeinWin]::WindowBounds($h)
   [pscustomobject]@{
-    hwnd = [int64]$e.Current.NativeWindowHandle
+    hwnd = $h
     title = $e.Current.Name
     pid = $e.Current.ProcessId
     className = $e.Current.ClassName
+    bounds = [pscustomobject]@{ x = [int]$b[0]; y = [int]$b[1]; width = [int]$b[2]; height = [int]$b[3] }
   }
 }
 function Get-TopWindows {
@@ -220,7 +285,106 @@ while ((Get-Date) -lt $deadline) {
 }
 throw "No window with title containing '$title' within $($P.timeout_s)s"
 `,
+  list_monitors: String.raw`
+$idx = 0
+$list = New-Object System.Collections.ArrayList
+foreach ($s in [System.Windows.Forms.Screen]::AllScreens) {
+  [void]$list.Add([pscustomobject]@{
+    index = $idx
+    deviceName = [string]$s.DeviceName
+    primary = [bool]$s.Primary
+    bounds = [pscustomobject]@{ x = [int]$s.Bounds.X; y = [int]$s.Bounds.Y; width = [int]$s.Bounds.Width; height = [int]$s.Bounds.Height }
+    workArea = [pscustomobject]@{ x = [int]$s.WorkingArea.X; y = [int]$s.WorkingArea.Y; width = [int]$s.WorkingArea.Width; height = [int]$s.WorkingArea.Height }
+  })
+  $idx++
+}
+Out-Json ([pscustomobject]@{ monitors = @($list); count = $list.Count })
+`,
+  screen_screenshot: String.raw`
+Add-Type -AssemblyName System.Drawing
+$screens = @([System.Windows.Forms.Screen]::AllScreens)
+if ($screens.Count -eq 0) { throw 'No monitors reported' }
+if ([bool]$P.all) {
+  $left = ($screens | ForEach-Object { $_.Bounds.Left } | Measure-Object -Minimum).Minimum
+  $top = ($screens | ForEach-Object { $_.Bounds.Top } | Measure-Object -Minimum).Minimum
+  $right = ($screens | ForEach-Object { $_.Bounds.Right } | Measure-Object -Maximum).Maximum
+  $bottom = ($screens | ForEach-Object { $_.Bounds.Bottom } | Measure-Object -Maximum).Maximum
+  $rx = [int]$left; $ry = [int]$top; $rw = [int]($right - $left); $rh = [int]($bottom - $top)
+  $label = 'all'
+} elseif ($null -ne $P.monitor) {
+  $mon = [int]$P.monitor
+  if ($mon -lt 0 -or $mon -ge $screens.Count) { throw "Monitor index $mon is out of range (0..$($screens.Count - 1))" }
+  $s = $screens[$mon]
+  $rx = [int]$s.Bounds.X; $ry = [int]$s.Bounds.Y; $rw = [int]$s.Bounds.Width; $rh = [int]$s.Bounds.Height
+  $label = "monitor $mon"
+} else {
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen
+  $rx = [int]$s.Bounds.X; $ry = [int]$s.Bounds.Y; $rw = [int]$s.Bounds.Width; $rh = [int]$s.Bounds.Height
+  $label = 'primary'
+}
+if ($rw -lt 1 -or $rh -lt 1) { throw 'Screen area is empty' }
+$outFile = [string]$P._out_file
+$bmp = New-Object System.Drawing.Bitmap $rw, $rh
+try {
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try { $g.CopyFromScreen($rx, $ry, 0, 0, (New-Object System.Drawing.Size $rw, $rh)) } finally { $g.Dispose() }
+  $bmp.Save($outFile, [System.Drawing.Imaging.ImageFormat]::Png)
+} catch {
+  $bmp.Dispose()
+  throw ("Screen capture failed (is the desktop locked?): " + $_.Exception.Message)
+}
+$bmp.Dispose()
+Out-Json ([pscustomobject]@{ kind = 'screen_screenshot'; label = $label; width = $rw; height = $rh; bounds = [pscustomobject]@{ x = $rx; y = $ry; width = $rw; height = $rh }; monitors = $screens.Count; path = $outFile })
+`,
+  window_screenshot: String.raw`
+Add-Type -AssemblyName System.Drawing
+if ($null -ne $P.hwnd) {
+  $win = Get-Win ([int64]$P.hwnd)
+} else {
+  $filter = [string]$P.title_contains
+  $win = Get-TopWindows | Where-Object { $_.Current.Name -like "*$filter*" } | Select-Object -First 1
+  if (-not $win) { throw "No visible window with title containing '$filter'" }
+}
+$h = [int64]$win.Current.NativeWindowHandle
+$b = [SkeinWin]::WindowBounds($h)
+$rx = [int]$b[0]; $ry = [int]$b[1]; $rw = [int]$b[2]; $rh = [int]$b[3]
+if ($rw -lt 2 -or $rh -lt 2) { throw "Window $h has no visible area (minimized or hidden)" }
+$outFile = [string]$P._out_file
+$bmp = New-Object System.Drawing.Bitmap $rw, $rh
+try {
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try { $g.CopyFromScreen($rx, $ry, 0, 0, (New-Object System.Drawing.Size $rw, $rh)) } finally { $g.Dispose() }
+  $bmp.Save($outFile, [System.Drawing.Imaging.ImageFormat]::Png)
+} catch {
+  $bmp.Dispose()
+  throw ("Window capture failed (is the desktop locked or the window covered?): " + $_.Exception.Message)
+}
+$bmp.Dispose()
+Out-Json ([pscustomobject]@{ kind = 'window_screenshot'; hwnd = $h; title = [string]$win.Current.Name; pid = [int]$win.Current.ProcessId; width = $rw; height = $rh; bounds = [pscustomobject]@{ x = $rx; y = $ry; width = $rw; height = $rh }; path = $outFile })
+`,
+  click_at: String.raw`
+[SkeinWin]::ClickAt([int]$P.x, [int]$P.y, [string]$P.button, 1)
+Start-Sleep -Milliseconds 80
+Out-Json ([pscustomobject]@{ action = 'click_at'; x = [int]$P.x; y = [int]$P.y; button = [string]$P.button })
+`,
+  double_click_at: String.raw`
+[SkeinWin]::ClickAt([int]$P.x, [int]$P.y, [string]$P.button, 2)
+Start-Sleep -Milliseconds 80
+Out-Json ([pscustomobject]@{ action = 'double_click_at'; x = [int]$P.x; y = [int]$P.y; button = [string]$P.button; clicks = 2 })
+`,
+  drag: String.raw`
+[SkeinWin]::DragTo([int]$P.x1, [int]$P.y1, [int]$P.x2, [int]$P.y2, [int]$P.steps, [string]$P.button)
+Start-Sleep -Milliseconds 80
+Out-Json ([pscustomobject]@{ action = 'drag'; from = @([int]$P.x1, [int]$P.y1); to = @([int]$P.x2, [int]$P.y2); button = [string]$P.button; steps = [int]$P.steps })
+`,
+  scroll_at: String.raw`
+[SkeinWin]::ScrollAt([int]$P.x, [int]$P.y, [int]$P.delta)
+Start-Sleep -Milliseconds 80
+Out-Json ([pscustomobject]@{ action = 'scroll_at'; x = [int]$P.x; y = [int]$P.y; delta = [int]$P.delta })
+`,
 };
+
+const SCREENSHOT_TOOLS = new Set(['screen_screenshot', 'window_screenshot']);
 
 // One-shot mode (SKEIN_UIA_WORKER=0): a fresh PowerShell per call, as before S20. Kept for
 // comparison runs and as a fallback when the worker cannot start.
@@ -522,12 +686,112 @@ const TOOLS = [
       required: ['title_contains', 'timeout_s'],
     },
   },
+  {
+    name: 'list_monitors',
+    description: 'List connected monitors with index, device name, primary flag, bounds and work area in physical pixels.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'screen_screenshot',
+    description:
+      'Capture the primary monitor, one monitor by index, or the whole virtual desktop (all: true). Returns the PNG as a resource link plus its saved path.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        monitor: { type: 'number', description: 'Monitor index from list_monitors (default: primary monitor).' },
+        all: { type: 'boolean', description: 'Capture the whole virtual desktop across all monitors.' },
+      },
+    },
+  },
+  {
+    name: 'window_screenshot',
+    description: 'Capture one top-level window by hwnd or by a title fragment. Returns the PNG as a resource link plus its saved path.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        hwnd,
+        title_contains: { type: 'string', description: 'Case-insensitive title fragment (first matching window).' },
+      },
+    },
+  },
+  {
+    name: 'click_at',
+    description: 'Move the cursor to screen coordinates (x, y) and click with the left (default), right or middle button.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number', description: 'Screen X in physical pixels.' },
+        y: { type: 'number', description: 'Screen Y in physical pixels.' },
+        button: { type: 'string', enum: ['left', 'right', 'middle'] },
+      },
+      required: ['x', 'y'],
+    },
+  },
+  {
+    name: 'double_click_at',
+    description: 'Move the cursor to screen coordinates (x, y) and double-click.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number', description: 'Screen X in physical pixels.' },
+        y: { type: 'number', description: 'Screen Y in physical pixels.' },
+        button: { type: 'string', enum: ['left', 'right', 'middle'] },
+      },
+      required: ['x', 'y'],
+    },
+  },
+  {
+    name: 'drag',
+    description: 'Press the mouse button at (x1, y1), drag to (x2, y2) and release.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x1: { type: 'number' },
+        y1: { type: 'number' },
+        x2: { type: 'number' },
+        y2: { type: 'number' },
+        button: { type: 'string', enum: ['left', 'right', 'middle'] },
+        steps: { type: 'number', description: 'Intermediate move steps (2–60, default 12).' },
+      },
+      required: ['x1', 'y1', 'x2', 'y2'],
+    },
+  },
+  {
+    name: 'scroll_at',
+    description: 'Move the cursor to (x, y) and turn the mouse wheel by delta (120 = one notch up, -120 = down).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        x: { type: 'number' },
+        y: { type: 'number' },
+        delta: { type: 'number', description: 'Wheel delta; multiples of 120 are one notch each.' },
+      },
+      required: ['x', 'y', 'delta'],
+    },
+  },
 ];
+
+async function callTool(tool, args, signal) {
+  const normalized = normalizeToolArgs(tool, args);
+  if (!SCREENSHOT_TOOLS.has(tool)) return runPowerShell(tool, normalized, signal);
+  const dir = screenshotDirectory();
+  fs.mkdirSync(dir, { recursive: true });
+  const outFile = path.join(dir, screenshotFileName(tool));
+  const raw = await runPowerShell(tool, { ...normalized, _out_file: outFile }, signal);
+  let meta = {};
+  try {
+    meta = JSON.parse(raw);
+  } catch {
+    meta = { kind: tool };
+  }
+  assertScreenshotFile(outFile);
+  return screenshotResource({ ...meta, path: outFile }, outFile);
+}
 
 runStdioMcpServer({
   name: 'computer-use',
   tools: TOOLS,
   handlers: Object.fromEntries(
-    TOOLS.map((t) => [t.name, (args, { signal }) => runPowerShell(t.name, args, signal)]),
+    TOOLS.map((t) => [t.name, (args, { signal }) => callTool(t.name, args, signal)]),
   ),
 });

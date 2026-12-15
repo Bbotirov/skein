@@ -62,6 +62,7 @@
     "test:s21-e2e": "node ../../scripts/e2e-s21.mjs",
     "test:s22-e2e": "node ../../scripts/e2e-s22.mjs",
     "test:s22b-e2e": "node ../../scripts/e2e-s22b.mjs",
+    "test:s22c-e2e": "node ../../scripts/e2e-s22c.mjs",
     "test:s23-e2e": "node ../../scripts/e2e-s23.mjs",
     "build:browser-companion": "node ../../scripts/build-browser-companion.mjs",
     "test:s24-e2e": "node ../../scripts/e2e-s24.mjs",

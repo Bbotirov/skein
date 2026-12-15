@@ -13,6 +13,10 @@ const TABLE: Array<[tool: string, ext: string | undefined, expected: 'control' |
   ['computer-use__list_windows', 'computer-use', 'observe'],
   ['computer-use__read_text', 'computer-use', 'observe'],
   ['computer-use__wait_for_window', 'computer-use', 'observe'],
+  // S22c-G deep computer use: observation stays quiet, input shows the HUD
+  ['computer-use__list_monitors', 'computer-use', 'observe'],
+  ['computer-use__screen_screenshot', 'computer-use', 'observe'],
+  ['computer-use__window_screenshot', 'computer-use', 'observe'],
   // Qoder-style desktop tools (and the ones S22 adds)
   ['click', 'computer-use', 'control'],
   ['click_at', 'computer-use', 'control'],
