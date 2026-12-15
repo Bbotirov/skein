@@ -61,7 +61,7 @@ export function fileMenuModel(ctx: FileMenuContext): FileMenuItem[][] {
 /** Text the Preview "Copy content" may put on the clipboard. */
 export function hasTextContent(name: string): boolean {
   const k = classifyFile(name).kind;
-  return k === 'markdown' || k === 'code' || k === 'text' || k === 'html';
+  return k === 'markdown' || k === 'code' || k === 'text' || k === 'html' || k === 'csv';
 }
 
 /** Menu entries in visual order, submenus flattened after their parent: keyboard navigation walks this. */

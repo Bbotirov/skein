@@ -10,9 +10,12 @@ import {
   type PluginEntrypoint,
   type PluginInfo,
   type PluginManifest,
+  type PluginMcpAppConfig,
   type PluginsSnapshot,
+  type PluginUiResource,
   type PluginValidationIssue,
 } from '../shared/plugins';
+import { buildBridgeBootstrapScript } from '../shared/mcpAppBridge';
 import { writeUtf8NoBom } from './providerConfig';
 
 export const REGISTRY_FILE = 'installed_plugins.json';
@@ -114,7 +117,12 @@ export interface ValidationResult {
   entrypoints: PluginEntrypoint[];
   hooksFile?: string;
   uiPath?: string;
+  allowedTools: string[];
+  uiResources: Array<PluginUiResource & { absPath: string }>;
 }
+
+const TOOL_NAME_RE = /^[a-zA-Z0-9_.-]{1,64}$/;
+const RESOURCE_ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 export function validatePluginDir(dir: string, expectedId: string): ValidationResult {
   const issues: PluginValidationIssue[] = [];
@@ -124,7 +132,15 @@ export function validatePluginDir(dir: string, expectedId: string): ValidationRe
   const warn = (field: string, message: string): void => {
     issues.push({ level: 'warning', field, message });
   };
-  const empty: ValidationResult = { manifest: null, issues, skills: [], commands: [], entrypoints: [] };
+  const empty: ValidationResult = {
+    manifest: null,
+    issues,
+    skills: [],
+    commands: [],
+    entrypoints: [],
+    allowedTools: [],
+    uiResources: [],
+  };
 
   if (!PLUGIN_ID_RE.test(expectedId)) {
     err('id', `Folder name "${expectedId}" is not a valid plugin id (lowercase letters, digits and "-", 2–48 chars).`);
@@ -271,6 +287,94 @@ export function validatePluginDir(dir: string, expectedId: string): ValidationRe
     }
   }
 
+  const allowedTools: string[] = [];
+  const uiResources: Array<PluginUiResource & { absPath: string }> = [];
+  const rawMcpApp = raw.mcpApp !== undefined
+    ? raw.mcpApp
+    : raw.allowedTools !== undefined || raw.uiResources !== undefined
+      ? { allowedTools: raw.allowedTools, uiResources: raw.uiResources }
+      : undefined;
+
+  if (rawMcpApp !== undefined) {
+    if (!isPlainObject(rawMcpApp)) {
+      err('mcpApp', '"mcpApp" must be an object {allowedTools?, uiResources?}.');
+    } else {
+      if (rawMcpApp.allowedTools !== undefined) {
+        if (!Array.isArray(rawMcpApp.allowedTools) || rawMcpApp.allowedTools.some((t) => typeof t !== 'string')) {
+          err('mcpApp.allowedTools', '"allowedTools" must be an array of tool names.');
+        } else {
+          const seen = new Set<string>();
+          for (const t of rawMcpApp.allowedTools as string[]) {
+            const clean = t.trim();
+            if (!TOOL_NAME_RE.test(clean) || clean.includes('__')) {
+              err('mcpApp.allowedTools', `Invalid tool name "${t}": only local plugin tool names without "__" are allowed.`);
+            } else if (!seen.has(clean)) {
+              seen.add(clean);
+              allowedTools.push(clean);
+            }
+          }
+        }
+      }
+
+      if (rawMcpApp.uiResources !== undefined) {
+        if (!Array.isArray(rawMcpApp.uiResources)) {
+          err('mcpApp.uiResources', '"uiResources" must be an array of {id, path, title?}.');
+        } else {
+          const seenIds = new Set<string>();
+          rawMcpApp.uiResources.forEach((res, i) => {
+            const f = `mcpApp.uiResources[${i}]`;
+            if (!isPlainObject(res)) return err(f, 'must be an object.');
+            if (typeof res.id !== 'string' || !RESOURCE_ID_RE.test(res.id)) {
+              return err(`${f}.id`, 'must be lowercase letters, digits and "-".');
+            }
+            if (seenIds.has(res.id)) return err(`${f}.id`, `duplicate resource id "${res.id}".`);
+            seenIds.add(res.id);
+            if (typeof res.path !== 'string' || !res.path.trim()) {
+              return err(`${f}.path`, 'is required.');
+            }
+            const abs = insideDir(dir, res.path);
+            if (!abs) return err(`${f}.path`, 'must stay inside the plugin folder.');
+            if (!fs.existsSync(abs)) return err(`${f}.path`, `UI resource file not found: ${res.path}`);
+            if (!/\.html?$/i.test(abs)) return err(`${f}.path`, 'must point to an .html file.');
+            uiResources.push({
+              id: res.id,
+              path: res.path,
+              ...(typeof res.title === 'string' && res.title.trim() ? { title: res.title.trim() } : {}),
+              absPath: abs,
+            });
+          });
+        }
+      }
+    }
+  }
+
+  if (uiPath && uiResources.length === 0) {
+    uiResources.push({
+      id: 'default',
+      path: raw.ui as string,
+      title: name as string,
+      absPath: uiPath,
+    });
+  } else if (!uiPath && uiResources.length > 0) {
+    uiPath = uiResources[0].absPath;
+  }
+
+  const mcpAppConfig: PluginMcpAppConfig | undefined =
+    rawMcpApp !== undefined && isPlainObject(rawMcpApp)
+      ? {
+          ...(allowedTools.length > 0 || Array.isArray(rawMcpApp.allowedTools) ? { allowedTools } : {}),
+          ...(uiResources.length > 0
+            ? {
+                uiResources: uiResources.map(({ id, path: p, title }) => ({
+                  id,
+                  path: p,
+                  ...(title ? { title } : {}),
+                })),
+              }
+            : {}),
+        }
+      : undefined;
+
   const hasErrors = issues.some((i) => i.level === 'error');
   const manifest: PluginManifest | null = hasErrors
     ? null
@@ -283,9 +387,10 @@ export function validatePluginDir(dir: string, expectedId: string): ValidationRe
         ...(commands.length ? { commands } : {}),
         ...(hooksFile ? { hooks: 'hooks/hooks.json' } : {}),
         ...(isPlainObject(raw.mcp) ? { mcp: raw.mcp as unknown as PluginManifest['mcp'] } : {}),
-        ...(uiPath ? { ui: raw.ui as string } : {}),
+        ...(uiPath ? { ui: (raw.ui as string | undefined) ?? uiResources[0]?.path } : {}),
+        ...(mcpAppConfig ? { mcpApp: mcpAppConfig } : {}),
       };
-  return { manifest, issues, skills, commands, entrypoints, hooksFile, uiPath };
+  return { manifest, issues, skills, commands, entrypoints, hooksFile, uiPath, allowedTools, uiResources };
 }
 
 function copyDir(src: string, dest: string): void {
@@ -405,6 +510,8 @@ export class PluginsHost {
             skills: [],
             commands: [],
             entrypoints: [],
+            allowedTools: [],
+            uiResources: [],
           };
       const valid = v.manifest !== null;
       const isOn = registered && enabled.has(id);
@@ -428,8 +535,10 @@ export class PluginsHost {
         approved,
         needsApproval: Boolean(isOn && valid && !approved),
         contentHash,
-        hasUi: Boolean(v.uiPath),
+        hasUi: Boolean(v.uiPath || v.uiResources.length > 0),
         ...(v.uiPath ? { uiPath: v.uiPath } : {}),
+        allowedTools: v.allowedTools,
+        uiResources: v.uiResources,
       };
     });
   }
@@ -552,5 +661,102 @@ export class PluginsHost {
 
   public uiPathFor(id: string): string | null {
     return this.list().find((x) => x.id === id && x.valid)?.uiPath ?? null;
+  }
+
+  public resolveUiResource(
+    id: string,
+    resourceId?: string,
+  ): { plugin: PluginInfo; absPath: string; title: string; allowedTools: string[] } | null {
+    const plugin = this.active().find((x) => x.id === id);
+    if (!plugin) return null;
+    const res = resourceId
+      ? plugin.uiResources.find((r) => r.id === resourceId)
+      : plugin.uiResources[0];
+    const absPath = res?.absPath ?? plugin.uiPath;
+    if (!absPath) return null;
+    const verified = insideDir(plugin.dir, path.relative(plugin.dir, absPath));
+    if (!verified || !fs.existsSync(verified)) return null;
+    return {
+      plugin,
+      absPath: verified,
+      title: res?.title ?? plugin.id,
+      allowedTools: plugin.allowedTools,
+    };
+  }
+
+  /**
+   * Reads a plugin UI HTML resource and packages it for a sandboxed iframe (`sandbox="allow-scripts"`).
+   * Inlines only relative local CSS/JS files strictly inside `plugin.dir`; blocks external URLs and Node.
+   */
+  public readSandboxedPluginHtml(
+    id: string,
+    resourceId?: string,
+  ): {
+    ok: boolean;
+    html?: string;
+    title?: string;
+    allowedTools?: string[];
+    resources?: Array<{ id: string; title?: string }>;
+    error?: string;
+  } {
+    const resolved = this.resolveUiResource(id, resourceId);
+    if (!resolved) {
+      const exists = this.list().find((x) => x.id === id);
+      if (exists && !exists.enabled) return { ok: false, error: `Plugin "${id}" is disabled.` };
+      if (exists && !exists.approved) return { ok: false, error: `Plugin "${id}" requires approval first.` };
+      return { ok: false, error: `Plugin "${id}" has no accessible UI resource.` };
+    }
+
+    const { plugin, absPath, title, allowedTools } = resolved;
+    const maxHtmlBytes = 2 * 1024 * 1024;
+    const st = fs.statSync(absPath);
+    if (st.size > maxHtmlBytes) {
+      return { ok: false, error: `Plugin UI HTML exceeds ${maxHtmlBytes} bytes.` };
+    }
+
+    const baseDir = path.dirname(absPath);
+    let html = fs.readFileSync(absPath, 'utf8');
+
+    // Strip any existing CSP meta so our strict sandbox CSP always wins.
+    html = html.replace(/<meta[^>]*http-equiv\s*=\s*["']?Content-Security-Policy["']?[^>]*>/gi, '');
+
+    // Inline local <link rel="stylesheet" href="..."> strictly inside plugin.dir; drop external links.
+    html = html.replace(/<link\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>/gi, (full, href: string) => {
+      if (!/rel\s*=\s*["']?stylesheet["']?/i.test(full)) return '';
+      if (/^(?:https?:|file:|data:|\/\/)/i.test(href.trim())) return '';
+      const target = insideDir(plugin.dir, path.relative(plugin.dir, path.resolve(baseDir, href.trim())));
+      if (!target || !fs.existsSync(target) || fs.statSync(target).size > 512 * 1024) return '';
+      const css = fs.readFileSync(target, 'utf8').replace(/<\/style/gi, '<\\/style');
+      return `<style>${css}</style>`;
+    });
+
+    // Inline local <script src="..."> strictly inside plugin.dir; drop external scripts.
+    html = html.replace(/<script\b([^>]*)src\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (_full, _a, src: string) => {
+      if (/^(?:https?:|file:|data:|\/\/)/i.test(src.trim())) return '';
+      const target = insideDir(plugin.dir, path.relative(plugin.dir, path.resolve(baseDir, src.trim())));
+      if (!target || !fs.existsSync(target) || fs.statSync(target).size > 512 * 1024) return '';
+      const js = fs.readFileSync(target, 'utf8').replace(/<\/script/gi, '<\\/script');
+      return `<script>${js}</script>`;
+    });
+
+    const cspMeta =
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; connect-src \'none\'; form-action \'none\';" />';
+    const bootstrap = buildBridgeBootstrapScript();
+
+    if (/<head[^>]*>/i.test(html)) {
+      html = html.replace(/<head([^>]*)>/i, `<head$1>\n  ${cspMeta}\n  ${bootstrap}`);
+    } else if (/<html[^>]*>/i.test(html)) {
+      html = html.replace(/<html([^>]*)>/i, `<html$1><head>${cspMeta}\n${bootstrap}</head>`);
+    } else {
+      html = `<!doctype html><html><head>${cspMeta}\n${bootstrap}</head><body>${html}</body></html>`;
+    }
+
+    return {
+      ok: true,
+      html,
+      title,
+      allowedTools,
+      resources: plugin.uiResources.map((r) => ({ id: r.id, ...(r.title ? { title: r.title } : {}) })),
+    };
   }
 }

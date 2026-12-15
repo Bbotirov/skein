@@ -6,6 +6,7 @@ import { ru } from '../i18n/ru';
 import { s24En, s24Ru } from '../i18n/s24';
 import { s24iEn, s24iRu } from '../i18n/s24i';
 import { s25En, s25Ru } from '../i18n/s25';
+import { s22bEn, s22bRu } from '../i18n/s22b';
 
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 
@@ -21,6 +22,7 @@ describe('S24 i18n parity', () => {
     ['s24', s24En, s24Ru],
     ['s24i', s24iEn, s24iRu],
     ['s25', s25En, s25Ru],
+    ['s22b', s22bEn, s22bRu],
   ] as const) {
     it(`${name}: every EN key has a RU key and back (plural forms folded)`, () => {
       const ea = base(keys(a));

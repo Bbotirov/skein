@@ -22,8 +22,20 @@
     <output id="out" data-testid="plugin-ui-output"></output>
   </main>
   <script>
-    document.getElementById('go').addEventListener('click', () => {
-      document.getElementById('out').textContent = 'PLUGIN_UI_ECHO:' + document.getElementById('text').value;
+    document.getElementById('go').addEventListener('click', async () => {
+      var val = document.getElementById('text').value;
+      var out = document.getElementById('out');
+      if (window.skeinApp && typeof window.skeinApp.callTool === 'function') {
+        try {
+          var res = await window.skeinApp.callTool('echo', { text: val });
+          out.textContent = (res && res.text) ? res.text : ('PLUGIN_UI_ECHO:' + val);
+          return;
+        } catch (err) {
+          out.textContent = 'ERR:' + (err && err.message ? err.message : String(err));
+          return;
+        }
+      }
+      out.textContent = 'PLUGIN_UI_ECHO:' + val;
     });
   </script>
 </body>

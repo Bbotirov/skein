@@ -1,8 +1,15 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
 Последнее обновление: 2026-12-15  
-Текущий этап: **S22a закрыта в `main` (этап 1 паритета Qoder): Worktrees (менеджер, режим задачи, backup/restore, Settings → Worktrees), AppShot (глобальный шорткат, захват foreground-окна, «+ → Add AppShot», Settings → Computer use) и Side tasks (вкладки Main + до 5, контекст родителя, Task feed, TTL 24 ч, Recoverable side tasks).** Ранее закрыты S23 (Chrome Browser Connector + Browser Companion) и S21.2. Подробности — [docs/S22A-REPORT.md](./docs/S22A-REPORT.md), [docs/S23-REPORT.md](./docs/S23-REPORT.md), [docs/S21.2-REPORT.md](./docs/S21.2-REPORT.md). Дальше: **S22b** (Canvas-аннотации/MCP Apps/офис-превью — Neon, ветка `s22b`) и остальные блоки S22 (D–N).
+Текущий этап: **S22a и S22b закрыты и слиты в `main` (этапы 1–2 паритета Qoder): S22a — Worktrees, AppShot, Side tasks; S22b — Canvas-аннотации, MCP Apps + `ui` MCP, офис-превью DOCX/XLSX/CSV/PPTX outline. Ранее закрыты S23 (Chrome Browser Connector + Browser Companion) и S21.2.** Подробности — [docs/S22A-REPORT.md](./docs/S22A-REPORT.md), [docs/S22B-REPORT.md](./docs/S22B-REPORT.md), [docs/S23-REPORT.md](./docs/S23-REPORT.md), [docs/S21.2-REPORT.md](./docs/S21.2-REPORT.md). Дальше: **S22c–e** (блоки G–N: глубокий Computer Use, Record & Replay, MCP OAuth, Petdex, Skill evolution, мелочи, Repo Wiki + Knowledge Cards, финал S22) — DeepSeek, `main`.
 Автор: `Bbotirov`
+
+## S22b — Canvas-аннотации, MCP Apps и офис-превью (2026-12-15, ветка `s22b`)
+
+- **D. Canvas-аннотации изображений** (`0cd4de8`): режим `Annotate` в `PreviewPanel` (`Select`, `Rect`, `Arrow`, `Freehand`, `Text`, цвета, толщины, перетаскивание, ресайз, редактирование текста, удаление, `Undo`/`Redo`), экспорт копией `<name>-annotated.png` без изменения оригинала, карточка-артефакт в чате и предупреждение при изменении файла на диске.
+- **E. MCP Apps и локальный MCP `ui`** (`5b17ebc`): изолированный `postMessage`-мост для `iframe sandbox="allow-scripts"` с CSP и allowlist инструментов из манифеста плагина (`mcpApp.allowedTools` / `uiResources`), окно `PluginAppModal`, а также stdio MCP-сервер `ui` (`ui_create_artifact`, `ui_update_artifact`, `ui_get_state`, `ui_save_state`) для живых HTML-артефактов с персистентным состоянием в `<workspace>/.skein-ui/`.
+- **F. Офис-превью в `PreviewPanel`** (`eda9526`): DOCX → санитизированный HTML (`mammoth`, BSD-2-Clause), XLSX → таблицы по листам с фильтром (`xlsx`, Apache-2.0), CSV → RFC 4180 таблица/raw, PPTX → контурный предпросмотр слайдов и заметок докладчика (`Outline preview`) через завендоренный `jszip` (MIT) + «Open externally»; лицензии добавлены в `NOTICE` и `THIRD_PARTY_NOTICES.md`.
+- **Проверки и артефакты**: `typecheck` (0), `eslint --max-warnings 0` (0), `vitest run` (`130 passed | 2 skipped (132)` файлов, `837 passed | 19 skipped (856)` тестов), `pnpm run build` (0), `pnpm run test:s22b-e2e` (32s, D/E/F PASS), регрессии `test:s16-e2e` (50s), `test:s21-e2e` (1m30s), `test:s23-e2e` (18s) — все зелёные; скриншоты `docs/shots/S22-05*.png`, `docs/shots/S22-06*.png`, отчёт `docs/S22B-REPORT.md`.
 
 ## S23 — Chrome Browser Connector + Browser Companion (2026-12-14)
 

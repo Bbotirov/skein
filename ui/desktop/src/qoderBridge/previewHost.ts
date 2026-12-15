@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { hasTextContent } from '../shared/fileMenu';
+import { buildAnnotatedFileName } from '../shared/canvasAnnotations';
 import {
   PREVIEW_GRANT_TTL_MS,
   PREVIEW_SCHEME,
@@ -15,8 +16,10 @@ import {
   relativeInside,
   type FileActionKind,
   type FileActionResult,
+  type PreviewFreshnessResult,
   type PreviewGrant,
   type PreviewKind,
+  type SaveAnnotatedResult,
 } from '../shared/filePreview';
 
 export type { FileActionKind, FileActionResult, PreviewGrant };
@@ -210,6 +213,87 @@ export class PreviewHost {
       return { ok: false, status: 409, reason: 'File changed since it was opened' };
     }
     return { ok: true, record };
+  }
+
+  /** S22b-D: check whether the underlying file still matches the opened grant. */
+  checkFresh(grantId: string): PreviewFreshnessResult {
+    const check = this.checkGrant(grantId);
+    if (check.ok) {
+      return {
+        fresh: true,
+        status: 200,
+        mtimeMs: check.record.mtimeMs,
+        size: check.record.size,
+      };
+    }
+    const record = this.grants.get(grantId);
+    if (record && check.status === 409) {
+      try {
+        const st = fs.statSync(record.path);
+        return { fresh: false, status: 409, mtimeMs: st.mtimeMs, size: st.size, reason: check.reason };
+      } catch {
+        // fall through
+      }
+    }
+    return { fresh: false, status: check.status, reason: check.reason };
+  }
+
+  /** S22b-D: save an annotated PNG copy in the task folder without modifying the original. */
+  async saveAnnotatedImage(sessionId: string, sourcePath: string, pngBase64: string): Promise<SaveAnnotatedResult> {
+    let sourceReal: string;
+    try {
+      sourceReal = this.resolveAllowed(sessionId, sourcePath);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+    const raw = String(pngBase64 ?? '').trim().replace(/^data:image\/png;base64,/i, '');
+    if (!raw) return { ok: false, error: 'Empty image payload' };
+    const buf = Buffer.from(raw, 'base64');
+    const maxBytes = 30 * 1024 * 1024;
+    if (buf.length < 8 || buf.length > maxBytes) {
+      return { ok: false, error: `Invalid PNG size (${buf.length} bytes)` };
+    }
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    if (!buf.subarray(0, 8).equals(pngMagic)) {
+      return { ok: false, error: 'Image data must be a valid PNG' };
+    }
+
+    const { cwd } = this.deps.sessionRoots(sessionId);
+    const targetDir = cwd && fs.existsSync(cwd) ? path.resolve(cwd) : path.dirname(sourceReal);
+    await fs.promises.mkdir(targetDir, { recursive: true });
+
+    const baseName = path.basename(sourceReal);
+    let outPath = '';
+    for (let idx = 1; idx <= 9999; idx++) {
+      const candidate = path.join(targetDir, buildAnnotatedFileName(baseName, idx === 1 ? undefined : idx));
+      if (normKey(candidate) === normKey(sourceReal)) continue;
+      if (!fs.existsSync(candidate)) {
+        outPath = candidate;
+        break;
+      }
+    }
+    if (!outPath) {
+      return { ok: false, error: 'Could not allocate an annotated filename' };
+    }
+
+    const tmpPath = `${outPath}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+    try {
+      await fs.promises.writeFile(tmpPath, buf);
+      await fs.promises.rename(tmpPath, outPath);
+    } catch (err) {
+      await fs.promises.unlink(tmpPath).catch(() => undefined);
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    this.registerVisible(sessionId, [outPath], 'user');
+    const grant = this.grant(sessionId, outPath);
+    return {
+      ok: true,
+      path: grant.path,
+      name: grant.name,
+      size: grant.size,
+      grant,
+    };
   }
 
   /** `skein-preview://file/<grant>/<name>` with Range support (video/audio seek). */

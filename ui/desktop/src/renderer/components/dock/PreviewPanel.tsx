@@ -15,6 +15,7 @@ import {
   Maximize2,
   Minimize2,
   MoreHorizontal,
+  PenLine,
   Plus,
   RotateCw,
   Save,
@@ -38,6 +39,8 @@ import { CodeBlock, MarkdownContent } from '../transcript/MarkdownContent';
 import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
 import { Select } from '../ui/Select';
 import { ModalShell } from '../ui/Modal';
+import { ImageAnnotator } from './ImageAnnotator';
+import { isOfficePreviewKind, OfficeTools, OfficeView, useOfficePreview, type OfficeViewControls } from './OfficePreview';
 
 const ZOOM_STEP = 1.25;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -194,20 +197,36 @@ function ImageView({ grant, c }: { grant: PreviewGrant; c: ImageState }) {
   );
 }
 
-function ImageTools({ c }: { c: ImageState }) {
+function ImageTools({
+  c,
+  annotating,
+  onToggleAnnotate,
+}: {
+  c: ImageState;
+  annotating: boolean;
+  onToggleAnnotate: () => void;
+}) {
   const { t } = useTranslation();
   const img = c.imgRef.current;
   const percent = img && img.naturalWidth > 0 && img.offsetWidth > 0 ? Math.round((c.scale * img.offsetWidth * 100) / img.naturalWidth) : Math.round(c.scale * 100);
   return (
     <>
-      <ToolButton icon={ZoomOut} label={t('preview.tools.zoomOut')} shortcut="-" testId="preview-zoom-out" onClick={() => c.setScale((s) => s / ZOOM_STEP)} />
+      <ToolButton
+        icon={PenLine}
+        label={annotating ? t('s22b.canvas.stopAnnotating') : t('s22b.canvas.annotate')}
+        testId="preview-annotate-toggle"
+        pressed={annotating}
+        onClick={onToggleAnnotate}
+      />
+      <span className="pv-divider" />
+      <ToolButton icon={ZoomOut} label={t('preview.tools.zoomOut')} shortcut="-" testId="preview-zoom-out" disabled={annotating} onClick={() => c.setScale((s) => s / ZOOM_STEP)} />
       <span className="pv-readout" data-testid="preview-zoom-level">{percent}%</span>
-      <ToolButton icon={ZoomIn} label={t('preview.tools.zoomIn')} shortcut="+" testId="preview-zoom-in" onClick={() => c.setScale((s) => s * ZOOM_STEP)} />
-      <ToolButton icon={Scan} label={t('preview.tools.fit')} shortcut="0" testId="preview-zoom-fit" onClick={c.fit} />
-      <button type="button" className="pv-btn pv-btn--text" data-testid="preview-zoom-actual" title={`${t('preview.tools.actual')} (1)`} aria-keyshortcuts="1" onClick={c.actual}>
+      <ToolButton icon={ZoomIn} label={t('preview.tools.zoomIn')} shortcut="+" testId="preview-zoom-in" disabled={annotating} onClick={() => c.setScale((s) => s * ZOOM_STEP)} />
+      <ToolButton icon={Scan} label={t('preview.tools.fit')} shortcut="0" testId="preview-zoom-fit" disabled={annotating} onClick={c.fit} />
+      <button type="button" className="pv-btn pv-btn--text" data-testid="preview-zoom-actual" title={`${t('preview.tools.actual')} (1)`} aria-keyshortcuts="1" disabled={annotating} onClick={c.actual}>
         1:1
       </button>
-      <ToolButton icon={RotateCw} label={t('preview.tools.rotate')} shortcut="R" testId="preview-rotate" onClick={c.rotate} />
+      <ToolButton icon={RotateCw} label={t('preview.tools.rotate')} shortcut="R" testId="preview-rotate" disabled={annotating} onClick={c.rotate} />
       <span className="pv-spacer" />
       {c.natural && (
         <span className="pv-readout pv-readout--muted" data-testid="preview-dimensions">
@@ -539,12 +558,18 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [annotating, setAnnotating] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const [officeFilter, setOfficeFilter] = useState('');
+  const [csvMode, setCsvMode] = useState<'table' | 'raw'>('table');
   const [textOpts, setTextOpts] = useState<TextOptions>({ wrap: false, lineNumbers: true, toc: true, source: false });
   const [pdf, setPdf] = useState<PdfState>({ page: 1, pages: null, zoom: 'fit' });
   const image = useImageControls();
   const isText = Boolean(g && g.fitsInline && (g.kind === 'markdown' || g.kind === 'code' || g.kind === 'text'));
+  const isOffice = Boolean(g && g.fitsInline && isOfficePreviewKind(g.kind));
   const text = useFileText(g ?? ({ url: '', size: 0 } as PreviewGrant), isText);
+  const office = useOfficePreview(g, active?.sessionId ?? '__composer__', isOffice);
   const pdfPages = usePdfPages(g ?? ({ url: '' } as PreviewGrant), Boolean(g && g.kind === 'pdf' && g.fitsInline));
 
   // Per-file view state starts fresh on every tab switch.
@@ -556,6 +581,10 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     setPdf({ page: 1, pages: null, zoom: 'fit' });
     setSpeed(1);
     setMoreOpen(false);
+    setAnnotating(false);
+    setSheetIndex(0);
+    setOfficeFilter('');
+    setCsvMode('table');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grantId]);
   useEffect(() => setPdf((p) => ({ ...p, pages: pdfPages })), [pdfPages]);
@@ -575,13 +604,13 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
 
   const onKey = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || annotating) return;
       if (document.fullscreenElement) return;
       if (document.querySelector('.modal-backdrop, [data-testid="file-context-menu"], [data-testid="preview-overflow-menu"]')) return;
       e.preventDefault();
       closePanel();
     },
-    [closePanel],
+    [closePanel, annotating],
   );
   useEffect(() => {
     window.addEventListener('keydown', onKey);
@@ -590,6 +619,14 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
 
   if (!active || !g) return null;
   const sid = active.sessionId;
+  const officeControls: OfficeViewControls = {
+    sheetIndex,
+    setSheetIndex,
+    filter: officeFilter,
+    setFilter: setOfficeFilter,
+    csvMode,
+    setCsvMode,
+  };
   const act = (action: FileActionKind) => () => void runFileAction(g.path, action, sid);
   const { label: typeLabel } = fileTypeVisual(g.name);
   const canAdd = composerAvailable();
@@ -600,7 +637,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
     const k = e.key;
     let handled = true;
-    if (g.kind === 'image' && g.fitsInline) {
+    if (g.kind === 'image' && g.fitsInline && !annotating) {
       if (k === '+' || k === '=') image.setScale((s) => s * ZOOM_STEP);
       else if (k === '-') image.setScale((s) => s / ZOOM_STEP);
       else if (k === '0') image.fit();
@@ -649,7 +686,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     if (!g.fitsInline) return null;
     switch (g.kind) {
       case 'image':
-        return <ImageTools c={image} />;
+        return <ImageTools c={image} annotating={annotating} onToggleAnnotate={() => setAnnotating((a) => !a)} />;
       case 'pdf':
         return <PdfTools s={pdf} set={setPdf} />;
       case 'markdown':
@@ -687,6 +724,11 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
             </Select>
           </>
         );
+      case 'docx':
+      case 'xlsx':
+      case 'csv':
+      case 'pptx':
+        return <OfficeTools grant={g} sessionId={sid} state={office} controls={officeControls} />;
       default:
         return null;
     }
@@ -696,7 +738,11 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
     if (!g.fitsInline) return <TooLarge grant={g} sessionId={sid} />;
     switch (g.kind) {
       case 'image':
-        return <ImageView key={g.grantId} grant={g} c={image} />;
+        return annotating ? (
+          <ImageAnnotator key={g.grantId} grant={g} sessionId={sid} onExit={() => setAnnotating(false)} />
+        ) : (
+          <ImageView key={g.grantId} grant={g} c={image} />
+        );
       case 'video':
         return (
           <video
@@ -734,6 +780,11 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
       case 'code':
       case 'text':
         return <TextView key={`${g.grantId}:${active?.line ?? ''}`} grant={g} state={text} opts={line ? { ...textOpts, source: true } : textOpts} line={line} />;
+      case 'docx':
+      case 'xlsx':
+      case 'csv':
+      case 'pptx':
+        return <OfficeView key={g.grantId} grant={g} sessionId={sid} state={office} controls={officeControls} />;
       default:
         return <TooLarge grant={g} sessionId={sid} />;
     }

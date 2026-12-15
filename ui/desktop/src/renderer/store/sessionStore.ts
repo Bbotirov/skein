@@ -207,6 +207,11 @@ interface SessionState {
   clearQueue: (taskId: string) => void;
   removeQueued: (taskId: string, index: number) => void;
   seedMessagesForTest: (taskId: string, messages: TranscriptMessage[]) => void;
+  localArtifactsBySession: Record<string, TranscriptMessage[]>;
+  appendLocalArtifactCard: (
+    sessionId: string | null | undefined,
+    artifact: Extract<import('../../shared/chat').ContentBlock, { type: 'artifact' }>,
+  ) => void;
   renameTask: (taskId: string, title: string) => void;
   /** S18-E: switch the task between "Workspace only" and "All files". */
   setTaskFileAccess: (taskId: string, mode: 'workspace' | 'all', acknowledge?: boolean) => Promise<void>;
@@ -630,6 +635,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   pendingApprovals: {},
   pendingAskUser: null,
   todosByTask: {},
+  localArtifactsBySession: {},
   quickNotesText: loadInitialQuickNotes(),
   automations: [],
   pendingComposerAttachments: [],
@@ -877,6 +883,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
               messages: [
                 ...(detail.messages.length > 0 || !t.loaded ? detail.messages : messagesAtLoad),
                 ...messagesAddedSince(messagesAtLoad, t.messages),
+                ...(s.localArtifactsBySession[taskId] ?? []).filter(
+                  (lm) =>
+                    !(detail.messages.some((dm) => dm.id === lm.id) || t.messages.some((tm) => tm.id === lm.id)),
+                ),
               ],
               loaded: true,
               status: t.status === 'running' ? 'running' : 'idle',
@@ -1417,6 +1427,32 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((s) => ({
       tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, messages } : t)),
     })),
+
+  appendLocalArtifactCard: (sessionId, artifact) =>
+    set((s) => {
+      const targetId =
+        sessionId && sessionId !== '__composer__'
+          ? sessionId
+          : s.activeTaskId;
+      if (!targetId) return s;
+      const msg: TranscriptMessage = {
+        id: `artifact-${artifact.id}`,
+        role: 'assistant',
+        blocks: [artifact],
+        timestamp: artifact.createdAt,
+        status: 'done',
+      };
+      const prevLocal = s.localArtifactsBySession[targetId] ?? [];
+      return {
+        localArtifactsBySession: {
+          ...s.localArtifactsBySession,
+          [targetId]: [...prevLocal, msg],
+        },
+        tasks: s.tasks.map((t) =>
+          t.id === targetId ? { ...t, messages: [...t.messages, msg] } : t,
+        ),
+      };
+    }),
 
   setTaskFileAccess: async (taskId, mode, acknowledge) => {
     const applied = await window.qoder.sessions.setFileAccess(taskId, mode, acknowledge);

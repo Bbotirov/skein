@@ -256,9 +256,22 @@ function baseName(p: string): string {
   return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
-/** Files the task created or changed (Write/Edit or browser_screenshot that did not fail), newest first. */
+/** Files the task created or changed (Write/Edit, browser_screenshot, or local artifact blocks), newest first. */
 export function collectArtifacts(messages: TranscriptMessage[], cwd?: string): TaskFile[] {
   const byPath = new Map<string, TaskFile>();
+  for (const msg of messages) {
+    if (msg.role !== 'assistant') continue;
+    const msgAt = Date.parse(msg.timestamp) || 0;
+    for (const block of msg.blocks) {
+      if (block.type !== 'artifact' || !block.path) continue;
+      const full = resolveTaskPath(block.path, cwd);
+      const at = Date.parse(block.createdAt) || msgAt;
+      const prev = byPath.get(fileKey(full));
+      if (!prev || prev.at <= at) {
+        byPath.set(fileKey(full), { path: full, name: block.name || baseName(full), at, origin: 'written' });
+      }
+    }
+  }
   for (const { tool, at } of collectTaskTools(messages)) {
     if (tool.status === 'failed' || tool.status === 'aborted') continue;
     let raw: string | null = null;
@@ -267,6 +280,17 @@ export function collectArtifacts(messages: TranscriptMessage[], cwd?: string): T
     } else if (tool.output) {
       const m = /Saved browser screenshot: (.+?\.png)\s*$/im.exec(tool.output);
       if (m) raw = m[1].trim();
+      else {
+        const uiMatch = /^SKEIN_UI_ARTIFACT:(\{[^\r\n]+\})/m.exec(tool.output);
+        if (uiMatch) {
+          try {
+            const meta = JSON.parse(uiMatch[1]) as { path?: unknown };
+            if (typeof meta.path === 'string' && meta.path.trim()) raw = meta.path.trim();
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
     if (!raw) continue;
     const full = resolveTaskPath(raw, cwd);

@@ -11,5 +11,11 @@
     { "name": "echo-check", "description": "Check that the echo tool answers", "prompt": "Call the echo tool of plugin-template with the text ECHO_CHECK and report its answer." }
   ],
   "mcp": { "command": "node", "args": ["mcp/server.mjs"] },
-  "ui": "ui/index.html"
+  "ui": "ui/index.html",
+  "mcpApp": {
+    "allowedTools": ["echo"],
+    "uiResources": [
+      { "id": "main", "path": "ui/index.html", "title": "Echo panel" }
+    ]
+  }
 }

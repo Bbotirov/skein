@@ -25,6 +25,11 @@ describe('shared/filePreview classification', () => {
     ['page.html', 'html'],
     ['main.ts', 'code'],
     ['notes.txt', 'text'],
+    ['report.docx', 'docx'],
+    ['sheet.xlsx', 'xlsx'],
+    ['data.csv', 'csv'],
+    ['deck.pptx', 'pptx'],
+    ['macro.docm', 'other'],
     ['setup.exe', 'other'],
     ['archive.zip', 'other'],
     ['Makefile', 'other'],
@@ -38,12 +43,16 @@ describe('shared/filePreview classification', () => {
   });
 
   it('asks before opening executables, scripts and unknown types', () => {
-    for (const n of ['setup.exe', 'run.bat', 'run.cmd', 'tool.ps1', 'pkg.msi', 'blob.xyz', 'noext']) expect(needsOpenConfirmation(n), n).toBe(true);
-    for (const n of ['shot.png', 'spec.pdf', 'notes.txt', 'deck.pptx', 'report.docx']) expect(needsOpenConfirmation(n), n).toBe(false);
+    for (const n of ['setup.exe', 'run.bat', 'run.cmd', 'tool.ps1', 'pkg.msi', 'blob.xyz', 'noext', 'macro.docm', 'macro.xlsm']) expect(needsOpenConfirmation(n), n).toBe(true);
+    for (const n of ['shot.png', 'spec.pdf', 'notes.txt', 'deck.pptx', 'report.docx', 'book.xlsx', 'data.csv']) expect(needsOpenConfirmation(n), n).toBe(false);
   });
 
   it('previewable unless the type is unknown', () => {
     expect(isPreviewable('a.png')).toBe(true);
+    expect(isPreviewable('a.docx')).toBe(true);
+    expect(isPreviewable('a.xlsx')).toBe(true);
+    expect(isPreviewable('a.csv')).toBe(true);
+    expect(isPreviewable('a.pptx')).toBe(true);
     expect(isPreviewable('a.exe')).toBe(false);
   });
 

@@ -3,6 +3,7 @@ import { AlertTriangle, FolderOpen, MonitorUp, Puzzle, Trash2 } from 'lucide-rea
 import type { PluginInfo, PluginsSnapshot } from '../../shared/plugins';
 import { pluginMcpCommandAllowed } from '../../shared/plugins';
 import { useAppStore } from '../store/appStore';
+import { useMcpAppStore } from '../store/mcpAppStore';
 import { confirmDialog } from './ui/ConfirmDialog';
 import { Toggle } from './Toggle';
 
@@ -129,12 +130,25 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                 </div>
               </div>
               {p.hasUi && p.valid && (
-                <button type="button" className="qv-btn" style={{ height: 30 }} data-testid={`plugin-open-ui-${p.id}`} onClick={() => void run(p.id, async () => {
-                  const r = await window.qoder.plugins.openUi(p.id);
-                  if (!r.ok) throw new Error(r.error ?? 'Cannot open UI');
-                })}>
-                  <MonitorUp size={13} /> Open UI
-                </button>
+                <>
+                  {p.enabled && p.approved && (
+                    <button
+                      type="button"
+                      className="qv-btn"
+                      style={{ height: 30 }}
+                      data-testid={`plugin-open-app-${p.id}`}
+                      onClick={() => useMcpAppStore.getState().openPluginApp(p.id)}
+                    >
+                      <MonitorUp size={13} /> MCP App
+                    </button>
+                  )}
+                  <button type="button" className="qv-btn" style={{ height: 30 }} data-testid={`plugin-open-ui-${p.id}`} onClick={() => void run(p.id, async () => {
+                    const r = await window.qoder.plugins.openUi(p.id);
+                    if (!r.ok) throw new Error(r.error ?? 'Cannot open UI');
+                  })}>
+                    <MonitorUp size={13} /> Open UI
+                  </button>
+                </>
               )}
               <button type="button" className="qv-btn" style={{ height: 30 }} title="Open folder" aria-label={`Open folder of ${p.id}`} data-testid={`plugin-open-dir-${p.id}`} onClick={() => void window.qoder.plugins.openDir(p.id)}>
                 <FolderOpen size={13} />

@@ -142,6 +142,9 @@ export const IPC_CHANNELS = {
   PREVIEW_GRANT: 'preview:grant',
   PREVIEW_REVOKE: 'preview:revoke',
   PREVIEW_PICK: 'preview:pick',
+  PREVIEW_SAVE_ANNOTATED: 'preview:save-annotated',
+  PREVIEW_CHECK_FRESH: 'preview:check-fresh',
+  PREVIEW_PARSE_OFFICE: 'preview:parse-office',
   FILE_ACTION: 'files:action',
 
   MODELS_LIST: 'models:list',
@@ -305,6 +308,12 @@ export const IPC_CHANNELS = {
   PLUGINS_OPEN_UI: 'plugins:open-ui',
   PLUGINS_CREATE_CONTEXT: 'plugins:create-context',
   PLUGINS_CHANGED: 'plugins:changed',
+
+  MCP_APP_READ_PLUGIN_UI: 'mcp-app:read-plugin-ui',
+  MCP_APP_CALL_PLUGIN_TOOL: 'mcp-app:call-plugin-tool',
+  MCP_APP_READ_ARTIFACT: 'mcp-app:read-artifact',
+  MCP_APP_SAVE_ARTIFACT_STATE: 'mcp-app:save-artifact-state',
+  MCP_APP_CALL_ARTIFACT_TOOL: 'mcp-app:call-artifact-tool',
 
   SITES_LIST: 'sites:list',
   SITES_CREATE: 'sites:create',
@@ -792,6 +801,13 @@ export interface PreviewApi {
   /** S25-J: a file dialog (starting in the task folder); the chosen file counts as one the user listed. */
   pick: (sessionId: string, defaultDir?: string) => Promise<string | null>;
   fileAction: (sessionId: string, filePath: string, action: FileActionKind) => Promise<FileActionResult>;
+  saveAnnotated: (
+    sessionId: string,
+    sourcePath: string,
+    pngBase64: string,
+  ) => Promise<import('./filePreview').SaveAnnotatedResult>;
+  checkFresh: (grantId: string) => Promise<import('./filePreview').PreviewFreshnessResult>;
+  parseOffice: (sessionId: string, filePath: string) => Promise<import('./officePreview').OfficePreviewResult>;
 }
 
 export interface SitesApi {
@@ -854,6 +870,49 @@ export interface BrowserConnectorApi {
   onChanged: (cb: (status: BrowserConnectorStatus) => void) => () => void;
 }
 
+export interface McpAppApi {
+  readPluginUi: (
+    pluginId: string,
+    resourceId?: string,
+  ) => Promise<{
+    ok: boolean;
+    html?: string;
+    title?: string;
+    allowedTools?: string[];
+    resources?: Array<{ id: string; title?: string }>;
+    error?: string;
+  }>;
+  callPluginTool: (
+    pluginId: string,
+    toolName: string,
+    args?: Record<string, unknown>,
+    timeoutMs?: number,
+  ) => Promise<{ ok: boolean; result?: unknown; code?: string; error?: string }>;
+  readArtifact: (
+    sessionId: string,
+    htmlPath: string,
+  ) => Promise<{
+    ok: boolean;
+    id?: string;
+    title?: string;
+    html?: string;
+    state?: unknown;
+    allowedTools?: string[];
+    error?: string;
+  }>;
+  saveArtifactState: (
+    sessionId: string,
+    htmlPath: string,
+    state: unknown,
+  ) => Promise<{ ok: boolean; state?: unknown; code?: string; error?: string }>;
+  callArtifactTool: (
+    sessionId: string,
+    htmlPath: string,
+    toolName: string,
+    args?: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; result?: unknown; code?: string; error?: string }>;
+}
+
 export interface QoderApi {
   media: MediaApi;
   window: WindowControlApi;
@@ -883,6 +942,7 @@ export interface QoderApi {
   actions: ActionsApi;
   attach: AttachApi;
   plugins: PluginsApi;
+  mcpApp: McpAppApi;
   dnd: DndApi;
   app: AppApi;
   preview: PreviewApi;

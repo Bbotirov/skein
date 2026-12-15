@@ -79,6 +79,18 @@ export type ContentBlock =
       type: 'notice';
       kind: NoticeKind;
       text: string;
+    }
+  | {
+      type: 'artifact';
+      artifactKind: 'annotated-image' | 'interactive-ui';
+      id: string;
+      path: string;
+      name: string;
+      sourcePath?: string;
+      title?: string;
+      size?: number;
+      annotationCount?: number;
+      createdAt: string;
     };
 
 export type NoticeKind = 'compaction' | 'retry' | 'attachment' | 'plan' | 'goal' | 'policy';

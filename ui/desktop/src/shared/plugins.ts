@@ -27,6 +27,19 @@ export interface PluginMcpSpec {
   env?: Record<string, string>;
 }
 
+export interface PluginUiResource {
+  id: string;
+  path: string;
+  title?: string;
+}
+
+export interface PluginMcpAppConfig {
+  /** Tools on this plugin's own MCP server that its UI iframe may call via postMessage. */
+  allowedTools?: string[];
+  /** Sandboxed HTML UI resources inside the plugin directory. */
+  uiResources?: PluginUiResource[];
+}
+
 export interface PluginManifest {
   name: string;
   version: string;
@@ -37,6 +50,7 @@ export interface PluginManifest {
   hooks?: string;
   mcp?: PluginMcpSpec;
   ui?: string;
+  mcpApp?: PluginMcpAppConfig;
 }
 
 export interface PluginValidationIssue {
@@ -64,6 +78,9 @@ export interface PluginInfo {
   hooksActive: boolean;
   hasUi: boolean;
   uiPath?: string;
+  /** S22b-E: allowlisted tools and sandboxed UI resources declared in mcpApp. */
+  allowedTools: string[];
+  uiResources: Array<PluginUiResource & { absPath: string }>;
   /** S25 L-P1: the current plugin.json + hooks were approved in Skein's enable dialog. */
   approved: boolean;
   /** Enabled on disk but changed (or written) since the last approval: nothing of it runs until approved again. */
