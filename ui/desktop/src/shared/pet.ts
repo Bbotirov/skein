@@ -17,7 +17,34 @@ export type PetVisualKey =
 export interface PetCatalogEntry {
   id: string;
   name: string;
-  source: 'builtin';
+  source: 'builtin' | 'petdex';
+  slug?: string;
+  displayName?: string;
+  version?: 1 | 2;
+  rows?: number;
+  cellWidth?: number;
+  cellHeight?: number;
+}
+
+export interface PetSheetPayload {
+  ok: boolean;
+  dataUrl?: string;
+  id?: string;
+  displayName?: string;
+  columns?: number;
+  rows?: number;
+  cellWidth?: number;
+  cellHeight?: number;
+  version?: 1 | 2;
+  error?: string;
+}
+
+export interface PetdexImportResult {
+  ok: boolean;
+  pet?: import('./petdex').InstalledPetdex;
+  cached?: boolean;
+  error?: string;
+  catalog: PetCatalogEntry[];
 }
 
 /** S25: the only pet. Older configs with another appearance are read as this one. */

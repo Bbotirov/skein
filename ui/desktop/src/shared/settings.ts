@@ -477,8 +477,12 @@ export const SettingsSchema = z
     desktopPet: z
       .object({
         enabled: z.boolean().default(true),
-        // S25: Qoduck is the only pet; any stored value (kleidisDog, a Petdex id) reads as qoduck.
-        appearance: z.string().catch('qoduck').default('qoduck').transform(() => 'qoduck'),
+        // S25/S22c-J: Qoduck (builtin) or an installed Petdex package id (`petdex:<slug>`); unknown legacy ids fall back to Qoduck.
+        appearance: z
+          .string()
+          .catch('qoduck')
+          .default('qoduck')
+          .transform((v) => (v === 'qoduck' || v.startsWith('petdex:') ? v : 'qoduck')),
         sizePercent: z.number().int().min(50).max(150).catch(100).default(100),
         activityWidth: z.number().int().min(280).max(480).catch(380).default(380),
         dynamicIsland: z.boolean().default(false),

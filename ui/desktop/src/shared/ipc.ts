@@ -44,7 +44,7 @@ import type {
   SkillDescriptor,
 } from './knowledge';
 import type { AddMcpServerInput, McpServerStatus } from './mcp';
-import type { DesktopPetState, PetActionPayload, PetCatalogEntry, PetPhase, PetPointerSample } from './pet';
+import type { DesktopPetState, PetActionPayload, PetCatalogEntry, PetPhase, PetPointerSample, PetSheetPayload, PetdexImportResult } from './pet';
 import type { RecordingContinuePayload, RecordingUiState } from './recordReplay';
 import type {
   AppShotPayload,
@@ -235,6 +235,11 @@ export const IPC_CHANNELS = {
   PET_POINTER_SAMPLE: 'desktop-pet:pointer-sample',
   PET_SIMULATE_ACTIVITY: 'companion-activity:set-demo',
   PET_CAPTURE_SHOTS: 'desktop-pet:capture-shots',
+  PET_SHEET: 'desktop-pet:sheet',
+  PETDEX_LIST: 'petdex:list',
+  PETDEX_IMPORT_FOLDER: 'petdex:import-folder',
+  PETDEX_IMPORT_ZIP: 'petdex:import-zip',
+  PETDEX_REMOVE: 'petdex:remove',
 
   COMPUTER_USE_STATUS: 'computer-use:status',
   COMPUTER_USE_PING: 'computer-use:ping',
@@ -637,6 +642,11 @@ export interface PetApi {
   setDemoActivity: (demo: { phase: PetPhase; title: string; detail: string; activityOpen?: boolean }) => Promise<DesktopPetState>;
   captureShots: (opts?: { petOnly?: boolean }) => Promise<{ petShot: string; companionShot: string; petWindowShot?: string; petWindowError?: string }>;
   windowInfo: () => Promise<{ open: boolean; bounds: { x: number; y: number; width: number; height: number } | null }>;
+  /** S22c-J: spritesheet of an installed Petdex pet as a data URL (null for unknown ids). */
+  sheet: (petId: string) => Promise<PetSheetPayload | null>;
+  importPetdexFolder: (folderPath?: string) => Promise<PetdexImportResult>;
+  importPetdexZip: (zipPath?: string) => Promise<PetdexImportResult>;
+  removePetdex: (idOrSlug: string) => Promise<PetdexImportResult>;
 }
 
 export interface ComputerUseApi {

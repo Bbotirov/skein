@@ -78,6 +78,7 @@ import { WorktreesHost } from './worktreesHost';
 import type { WorktreeDeleteInput, WorktreeCreateInput, WorktreeRecord } from '../shared/worktrees';
 import { AppShotHost } from './appshotHost';
 import { McpOAuthHost } from './mcpOAuthHost';
+import { PetdexHost } from './petdexHost';
 import { RecordReplayHost } from './recordReplayHost';
 import { effectiveAppshotShortcut } from '../shared/appshot';
 import {
@@ -380,6 +381,7 @@ class QoderBridgeRuntime {
   private appshot: AppShotHost;
   private recordReplay: RecordReplayHost;
   private mcpOAuth: McpOAuthHost;
+  private petdex: PetdexHost;
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -603,6 +605,7 @@ class QoderBridgeRuntime {
       },
     });
     this.usage = new UsageStore(this.getDataDir());
+    this.petdex = new PetdexHost({ dataDir: this.getDataDir() });
     this.appshot = new AppShotHost({
       dataDir: this.getDataDir(),
       getSettings: () => this.uiStore.getSettings().computerUse.appshot,
@@ -1141,7 +1144,27 @@ class QoderBridgeRuntime {
     hooks.setPetSize(dp.sizePercent);
     hooks.setPetActivityWidth?.(dp.activityWidth);
     hooks.setPetBubbleOpen?.(dp.showTasks);
+    // An appearance whose Petdex package was removed falls back to Qoduck.
+    const wantPet = dp.appearance === 'qoduck' || (dp.appearance.startsWith('petdex:') && this.petdex.getInstalled(dp.appearance)) ? dp.appearance : 'qoduck';
+    hooks.setActivePet?.(wantPet);
     hooks.setPetEnabled(dp.enabled);
+  }
+
+  private petCatalog(): import('../shared/pet').PetCatalogEntry[] {
+    return [
+      { id: 'qoduck', name: 'Qoduck', source: 'builtin' as const },
+      ...this.petdex.listInstalled().map((p) => ({
+        id: p.id,
+        name: p.displayName,
+        displayName: p.displayName,
+        slug: p.slug,
+        source: 'petdex' as const,
+        version: p.spriteVersionNumber,
+        rows: p.rows,
+        cellWidth: p.cellWidth,
+        cellHeight: p.cellHeight,
+      })),
+    ];
   }
 
   public attachMainWindow(
@@ -5341,10 +5364,74 @@ class QoderBridgeRuntime {
     ipcMain.handle(IPC_CHANNELS.PET_SET_SIZE, (_ev, sizePercent: number) =>
       this.overlayHooks?.setPetSize(sizePercent),
     );
-    ipcMain.handle(IPC_CHANNELS.PET_SET_ACTIVE, (_ev, petId: string) =>
-      this.overlayHooks?.setActivePet(petId),
-    );
-    ipcMain.handle(IPC_CHANNELS.PET_CATALOG, () => [{ id: 'qoduck', name: 'Qoduck', source: 'builtin' as const }]);
+    ipcMain.handle(IPC_CHANNELS.PET_SET_ACTIVE, (_ev, petId: string) => {
+      const wanted = typeof petId === 'string' && petId.startsWith('petdex:') && !this.petdex.getInstalled(petId) ? 'qoduck' : petId;
+      const next = this.uiStore.updateSettings({ desktopPet: { appearance: wanted } });
+      const state = this.overlayHooks?.setActivePet(wanted) ?? null;
+      this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      return state;
+    });
+    ipcMain.handle(IPC_CHANNELS.PET_CATALOG, () => this.petCatalog());
+    ipcMain.handle(IPC_CHANNELS.PET_SHEET, (_ev, petId: string): import('../shared/pet').PetSheetPayload | null => {
+      if (typeof petId !== 'string' || !petId.startsWith('petdex:')) return null;
+      const data = this.petdex.sheetDataUrl(petId);
+      if (!data) return { ok: false, error: 'Petdex spritesheet is missing; re-import the package' };
+      const { pet } = data;
+      return {
+        ok: true,
+        dataUrl: data.dataUrl,
+        id: pet.id,
+        displayName: pet.displayName,
+        columns: pet.columns,
+        rows: pet.rows,
+        cellWidth: pet.cellWidth,
+        cellHeight: pet.cellHeight,
+        version: pet.spriteVersionNumber,
+      };
+    });
+    ipcMain.handle(IPC_CHANNELS.PETDEX_LIST, () => this.petdex.listInstalled());
+    ipcMain.handle(IPC_CHANNELS.PETDEX_IMPORT_FOLDER, async (_ev, folderPath?: string) => {
+      let target = folderPath?.trim();
+      if (!target) {
+        const win = this.getMainWindow();
+        const picked = await (win ? dialog.showOpenDialog(win, { properties: ['openDirectory'] }) : dialog.showOpenDialog({ properties: ['openDirectory'] }));
+        if (picked.canceled || picked.filePaths.length === 0) return { ok: false, error: '', catalog: this.petCatalog() };
+        target = picked.filePaths[0];
+      }
+      try {
+        const res = this.petdex.installFromFolder(target);
+        return { ok: true, pet: res.pet, cached: res.cached, catalog: this.petCatalog() };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err), catalog: this.petCatalog() };
+      }
+    });
+    ipcMain.handle(IPC_CHANNELS.PETDEX_IMPORT_ZIP, async (_ev, zipPath?: string) => {
+      let target = zipPath?.trim();
+      if (!target) {
+        const win = this.getMainWindow();
+        const picked = await (win
+          ? dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Petdex package', extensions: ['zip'] }] })
+          : dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Petdex package', extensions: ['zip'] }] }));
+        if (picked.canceled || picked.filePaths.length === 0) return { ok: false, error: '', catalog: this.petCatalog() };
+        target = picked.filePaths[0];
+      }
+      try {
+        const res = await this.petdex.installFromZip(target);
+        return { ok: true, pet: res.pet, cached: res.cached, catalog: this.petCatalog() };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err), catalog: this.petCatalog() };
+      }
+    });
+    ipcMain.handle(IPC_CHANNELS.PETDEX_REMOVE, (_ev, idOrSlug: string) => {
+      const removed = this.petdex.remove(idOrSlug);
+      const dp = this.uiStore.getSettings().desktopPet;
+      if (removed && dp.appearance.startsWith('petdex:') && !this.petdex.getInstalled(dp.appearance)) {
+        const next = this.uiStore.updateSettings({ desktopPet: { appearance: 'qoduck' } });
+        this.overlayHooks?.setActivePet?.('qoduck');
+        this.emitToRenderer(IPC_CHANNELS.SETTINGS_CHANGED, next);
+      }
+      return { ok: removed, catalog: this.petCatalog() };
+    });
     ipcMain.handle(IPC_CHANNELS.PET_ACTION, async (_ev, payload: PetActionPayload) => {
       if (this.overlayHooks?.handlePetAction?.(payload)) return;
       if (payload.action === 'openWorkbench' || payload.action === 'openTask') {

@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Check, Loader2, MessageSquare, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { formatDuration, type DesktopPetState, type PetPointerSample, type PetTaskCard, type PetVisualKey } from '../../shared/pet';
+import { formatDuration, type DesktopPetState, type PetPointerSample, type PetSheetPayload, type PetTaskCard, type PetVisualKey } from '../../shared/pet';
+import { PETDEX_ID_PREFIX, petdexCellStyle, petdexRowForPhase } from '../../shared/petdex';
 import { lookVisualFor, QODUCK_SPRITES } from './petAssets';
 
 const DRAG_THRESHOLD_PX = 4;
@@ -113,6 +114,8 @@ export const PetSurface: React.FC = () => {
   const [hovered, setHovered] = useState(false);
   const [stackHovered, setStackHovered] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [petSheet, setPetSheet] = useState<PetSheetPayload | null>(null);
+  const [petFrame, setPetFrame] = useState(0);
 
   const reducedMotion = useMemo(
     () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
@@ -143,6 +146,35 @@ export const PetSurface: React.FC = () => {
       if (jumpTimerRef.current) clearTimeout(jumpTimerRef.current);
     };
   }, []);
+
+  const isPetdex = petState.activePetId.startsWith(PETDEX_ID_PREFIX);
+  useEffect(() => {
+    setPetFrame(0);
+    if (!petState.activePetId.startsWith(PETDEX_ID_PREFIX)) {
+      setPetSheet(null);
+      return undefined;
+    }
+    let alive = true;
+    void window.qoder.pet
+      .sheet(petState.activePetId)
+      .then((res) => {
+        if (alive) setPetSheet(res);
+      })
+      .catch(() => {
+        if (alive) setPetSheet(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [petState.activePetId]);
+
+  const petdexReady = isPetdex && Boolean(petSheet?.ok && petSheet.dataUrl);
+  useEffect(() => {
+    if (!petdexReady || reducedMotion) return undefined;
+    const ms = petState.phase === 'idle' ? 220 : 130;
+    const timer = window.setInterval(() => setPetFrame((f) => (f + 1) % 8), ms);
+    return () => window.clearInterval(timer);
+  }, [petdexReady, reducedMotion, petState.phase]);
 
   useEffect(() => {
     if (petState.phase !== 'idle' || waving || pointer.withinRadius || dragDir) {
@@ -251,6 +283,22 @@ export const PetSurface: React.FC = () => {
   }, [dragDir, jumping, petState.phase, waving, pointer.withinRadius, pointer.onPet, pointer.direction, pointer.dx, pointer.dy, blinking, reducedMotion]);
 
   const displayedSrc = imageFailed ? sprites.idle.stillSrc : imgSrc;
+  const petdexRow = petdexRowForPhase(petState.phase);
+  const petdexCol = reducedMotion ? 0 : petFrame % 8;
+  const petdexGeom = petdexReady && petSheet
+    ? petdexCellStyle(
+        {
+          columns: petSheet.columns ?? 8,
+          rows: petSheet.rows ?? 9,
+          cellWidth: petSheet.cellWidth ?? 48,
+          cellHeight: petSheet.cellHeight ?? 52,
+        },
+        petdexRow,
+        petdexCol,
+        spriteSize,
+      )
+    : null;
+  const visualKeyFinal = petdexReady ? `petdex-${petdexRow}-${petdexCol}` : visualKey;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -293,6 +341,7 @@ export const PetSurface: React.FC = () => {
       data-testid="pet-surface"
       data-phase={petState.phase}
       data-bubble-side={bubbleSide}
+      data-active-pet={petState.activePetId}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       style={{
@@ -376,7 +425,7 @@ export const PetSurface: React.FC = () => {
             if (dragOriginRef.current?.dragging) return;
             void window.qoder.pet.action({ action: 'contextMenu' });
           }}
-          data-visual-key={visualKey}
+          data-visual-key={visualKeyFinal}
           style={{
             position: 'relative',
             width: spriteSize,
@@ -386,21 +435,53 @@ export const PetSurface: React.FC = () => {
             placeItems: 'center',
           }}
         >
-          <img
-            src={displayedSrc}
-            alt="Qoduck"
-            draggable={false}
-            onError={() => setImageFailed(true)}
-            onLoad={() => setImageFailed(false)}
-            style={{
-              width: spriteSize,
-              height: spriteSize,
-              objectFit: 'contain',
-              pointerEvents: 'none',
-              transform: `translate(${lookOffset.x}px, ${lookOffset.y}px)`,
-              transition: reducedMotion ? 'none' : 'transform 140ms ease-out',
-            }}
-          />
+          {petdexReady && petdexGeom && petSheet?.dataUrl ? (
+            <div
+              data-testid="pet-sprite-petdex"
+              data-row={petdexRow}
+              data-col={petdexCol}
+              style={{
+                width: (petSheet.cellWidth ?? 48) * petdexGeom.scale,
+                height: (petSheet.cellHeight ?? 52) * petdexGeom.scale,
+                overflow: 'hidden',
+                position: 'relative',
+                pointerEvents: 'none',
+              }}
+            >
+              <img
+                src={petSheet.dataUrl}
+                alt={petSheet.displayName ?? 'Petdex pet'}
+                draggable={false}
+                onError={() => setPetSheet(null)}
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                  width: petdexGeom.sheetWidth,
+                  height: petdexGeom.sheetHeight,
+                  maxWidth: 'none',
+                  transform: `translate(${petdexGeom.offsetX}px, ${petdexGeom.offsetY}px)`,
+                  pointerEvents: 'none',
+                }}
+              />
+            </div>
+          ) : (
+            <img
+              src={displayedSrc}
+              alt="Qoduck"
+              draggable={false}
+              onError={() => setImageFailed(true)}
+              onLoad={() => setImageFailed(false)}
+              style={{
+                width: spriteSize,
+                height: spriteSize,
+                objectFit: 'contain',
+                pointerEvents: 'none',
+                transform: `translate(${lookOffset.x}px, ${lookOffset.y}px)`,
+                transition: reducedMotion ? 'none' : 'transform 140ms ease-out',
+              }}
+            />
+          )}
         </div>
 
         <div className="qv-pet-toolbar" data-testid="pet-toolbar" data-visible={hovered ? 'true' : 'false'}>

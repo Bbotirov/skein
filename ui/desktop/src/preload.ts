@@ -591,6 +591,10 @@ const qoderAPI: QoderApi = {
     setDemoActivity: (demo) => ipcRenderer.invoke(IPC_CHANNELS.PET_SIMULATE_ACTIVITY, demo),
     captureShots: (opts?: { petOnly?: boolean }) => ipcRenderer.invoke(IPC_CHANNELS.PET_CAPTURE_SHOTS, opts),
     windowInfo: () => ipcRenderer.invoke(IPC_CHANNELS.PET_WINDOW_INFO),
+    sheet: (petId) => ipcRenderer.invoke(IPC_CHANNELS.PET_SHEET, petId),
+    importPetdexFolder: (folderPath) => ipcRenderer.invoke(IPC_CHANNELS.PETDEX_IMPORT_FOLDER, folderPath),
+    importPetdexZip: (zipPath) => ipcRenderer.invoke(IPC_CHANNELS.PETDEX_IMPORT_ZIP, zipPath),
+    removePetdex: (idOrSlug) => ipcRenderer.invoke(IPC_CHANNELS.PETDEX_REMOVE, idOrSlug),
   },
   computerUse: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_STATUS),

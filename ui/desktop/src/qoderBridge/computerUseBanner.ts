@@ -735,10 +735,13 @@ export class ComputerUseOverlayManager implements OverlayBridgeHooks {
     return this.getPetState();
   }
 
-  /** S25: Qoduck is the only pet; any other id (older configs) is read as Qoduck. */
-  public setActivePet(_petId: string): DesktopPetState {
-    this.petState = { ...this.petState, activePetId: 'qoduck' };
-    this.broadcastPetState();
+  /** S25/S22c-J: Qoduck or an installed Petdex pet id (`petdex:<slug>`). */
+  public setActivePet(petId: string): DesktopPetState {
+    const next = typeof petId === 'string' && (petId === 'qoduck' || petId.startsWith('petdex:')) ? petId : 'qoduck';
+    if (this.petState.activePetId !== next) {
+      this.petState = { ...this.petState, activePetId: next };
+      this.broadcastPetState();
+    }
     return this.getPetState();
   }
 
