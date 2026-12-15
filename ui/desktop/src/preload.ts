@@ -19,6 +19,7 @@ import type { TaskRecap } from './shared/recap';
 import type { StreamEvent } from './shared/chat';
 import type { TerminalDataEvent, TerminalExitEvent } from './shared/workspaceTools';
 import type { ComputerUseBannerState } from './shared/computerUse';
+import type { RecordingContinuePayload, RecordingUiState } from './shared/recordReplay';
 import type { McpServerStatus } from './shared/mcp';
 import type { DesktopPetState, PetPointerSample } from './shared/pet';
 import type { AppSettings, ModelOverride } from './shared/settings';
@@ -598,6 +599,13 @@ const qoderAPI: QoderApi = {
     cancelActive: () => ipcRenderer.invoke(IPC_CHANNELS.COMPUTER_USE_CANCEL_ACTIVE),
     onBannerStateChanged: (cb) =>
       subscribeQoder<ComputerUseBannerState>(IPC_CHANNELS.COMPUTER_USE_BANNER_CHANGED, cb),
+  },
+  recordReplay: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.RECORD_REPLAY_STATE),
+    stopAndKeep: () => ipcRenderer.invoke(IPC_CHANNELS.RECORD_REPLAY_STOP_KEEP),
+    discard: () => ipcRenderer.invoke(IPC_CHANNELS.RECORD_REPLAY_DISCARD),
+    onChanged: (cb) => subscribeQoder<RecordingUiState>(IPC_CHANNELS.RECORD_REPLAY_CHANGED, cb),
+    onContinue: (cb) => subscribeQoder<RecordingContinuePayload>(IPC_CHANNELS.RECORD_REPLAY_CONTINUE, cb),
   },
   automations: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.AUTOMATIONS_LIST),

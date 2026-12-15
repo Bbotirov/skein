@@ -40,6 +40,8 @@ import { PluginAppModal } from './components/mcpApps/PluginAppModal';
 import { DockSurfaceSlot } from './components/RightDock';
 import { usePreviewStore } from './store/previewStore';
 import { useBrowserStore } from './store/browserStore';
+import { subscribeRecordReplay } from './store/recordReplayStore';
+import { RecordControlsBar } from './components/RecordControlsBar';
 import { useFilesPanelKey, useWorkspaceCwd } from './hooks/useWorkspaceContext';
 
 export const App: React.FC = () => {
@@ -475,6 +477,18 @@ export const App: React.FC = () => {
         })
       : undefined;
     void useBrowserStore.getState().init();
+    // S22c-H: when a recording ends (timer or bar button) the owning task resumes with the continuation message.
+    const unsubRecordReplay = subscribeRecordReplay((payload) => {
+      const sess = useSessionStore.getState();
+      const task = sess.tasks.find((t) => t.id === payload.sessionId);
+      if (!task) return;
+      const app = useAppStore.getState();
+      if (app.activeView !== 'chat' || sess.activeTaskId !== payload.sessionId) {
+        sess.setActiveTaskId(payload.sessionId);
+        app.navigate('chat', { taskId: payload.sessionId });
+      }
+      void useSessionStore.getState().sendMessageToTask(payload.sessionId, payload.message);
+    });
     const unsubBrowserState = window.qoder.browser?.onStateChanged
       ? window.qoder.browser.onStateChanged((snap) => useBrowserStore.getState().applySnapshot(snap))
       : undefined;
@@ -529,6 +543,7 @@ export const App: React.FC = () => {
       unsubBrowserEvent?.();
       unsubSessions?.();
       unsubEngine?.();
+      unsubRecordReplay?.();
     };
   }, [applyStreamEvent, enqueueComposerAttachment, pushToast, setPendingApproval, setPendingAskUser, setProcessesSnapshot, setSessionTodos]);
 
@@ -1574,6 +1589,7 @@ export const App: React.FC = () => {
         onNotify={(msg) => pushToast(msg)}
         rightSlot={activeView === 'settings' ? undefined : <WorkspaceToolsButtons />}
       />
+      <RecordControlsBar />
 
       <div className="app-body">
         <Sidebar />

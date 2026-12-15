@@ -618,6 +618,67 @@ function buildMockHandlers(state) {
       state.cu.actionResults = toolTurns.slice(4).map((m) => contentToText(m.content)).join('\n');
       reply.text(`S22C_CU_DONE tools=${n} screen=${/\.png/.test(state.cu.screenShotText) ? 'linked' : 'missing'} window=${/\.png/.test(state.cu.windowShotText) ? 'linked' : 'missing'}`);
     },
+    S22C_RECORD_START: ({ body, toolTurns, reply }) => {
+      const n = toolTurns.length;
+      const last = n > 0 ? contentToText(toolTurns[n - 1].content) : '';
+      if (n === 0) {
+        reply.tool(toolOrFail(body, ['event_stream_start', 'record__event_stream_start']), {
+          max_duration_seconds: 300,
+          screenshot_mode: 'off',
+        });
+        return;
+      }
+      reply.text(`S22C_REC_STARTED ${/"isRecording":true/.test(last) ? 'recording' : 'idle'}`);
+    },
+    S22C_RECORD_STATUS: ({ body, toolTurns, reply }) => {
+      const n = toolTurns.length;
+      const last = n > 0 ? contentToText(toolTurns[n - 1].content) : '';
+      if (n === 0) {
+        reply.tool(toolOrFail(body, ['event_stream_status', 'record__event_stream_status']), {});
+        return;
+      }
+      const count = /"eventCount":(\d+)/.exec(last)?.[1] ?? '?';
+      reply.text(`S22C_REC_STATUS ${/"isRecording":true/.test(last) ? 'recording' : 'idle'} events=${count}`);
+    },
+    S22C_RECORD_CANCEL_START: ({ body, toolTurns, reply }) => {
+      const n = toolTurns.length;
+      const last = n > 0 ? contentToText(toolTurns[n - 1].content) : '';
+      if (n === 0) {
+        reply.tool(toolOrFail(body, ['event_stream_start', 'record__event_stream_start']), {
+          max_duration_seconds: 120,
+          screenshot_mode: 'off',
+        });
+        return;
+      }
+      reply.text(`S22C_REC_CANCEL_STARTED ${/"isRecording":true/.test(last) ? 'recording' : 'idle'}`);
+    },
+    "I'm done recording.": ({ body, toolTurns, reply }) => {
+      const n = toolTurns.length;
+      const last = n > 0 ? contentToText(toolTurns[n - 1].content) : '';
+      if (n === 0) {
+        reply.tool(toolOrFail(body, ['event_stream_create_skill', 'record__event_stream_create_skill']), {
+          name: 'invoice-entry-demo',
+          description: 'Create and save a new invoice in the demo app from the recorded workflow.',
+          body: [
+            '# Invoice entry demo',
+            '',
+            '## Steps',
+            '1. Open the Invoices window.',
+            '2. Click New invoice.',
+            '3. Type the invoice number (ask the user for it; never reuse recorded values).',
+            '4. Press Ctrl+S to save and verify the confirmation.',
+            '',
+            '## Verification',
+            '- The invoice appears in the list with the provided number.',
+          ].join('\n'),
+        });
+        return;
+      }
+      reply.text(`S22C_SKILL_CREATED ${/invoice-entry-demo/.test(last) && /"ok":true/.test(last) ? 'YES' : `NO ${last.slice(0, 240)}`}`);
+    },
+    "I've cancelled recording.": ({ reply }) => {
+      reply.text('S22C_REC_CANCELLED_ACK');
+    },
   };
 }
 
@@ -707,6 +768,127 @@ async function scenarioGDeepComputerUse(ctx) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Block H: Record & Replay
+// ---------------------------------------------------------------------------
+async function controlEvent(state, payload) {
+  const resp = await fetch(`${state.control.url}/control/event`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Skein-Token': state.control.token },
+    body: JSON.stringify(payload),
+  });
+  assert.equal(resp.status, 200, `control event ${payload.kind} accepted`);
+  const json = await resp.json();
+  assert.equal(json.ok, true);
+  return json.event;
+}
+
+async function scenarioHRecordReplay(ctx) {
+  const { mainPage: page } = ctx;
+  log('Scenario H: Record & Replay (event_stream_start/status/stop via MCP mock, controlled events, files, endReason, skill from recording)');
+
+  await sendAndWait(page, 'S22C_RECORD_START begin recording', 'S22C_REC_STARTED recording', 60000);
+  const bar = page.locator('[data-testid="record-controls-bar"]');
+  await bar.waitFor({ state: 'visible', timeout: 8000 });
+  assert.match(await bar.innerText(), /Recording/);
+  await page.locator('[data-testid="record-stop-keep"]').waitFor({ state: 'visible', timeout: 3000 });
+  await page.locator('[data-testid="record-discard"]').waitFor({ state: 'visible', timeout: 3000 });
+
+  let state = await page.evaluate(() => window.qoder.recordReplay.getState());
+  assert.equal(state.isRecording, true, 'host reports active recording');
+  assert.equal(state.maxDurationSeconds, 300, 'max_duration_seconds passed through');
+  assert.equal(state.screenshotMode, 'off');
+  assert.ok(state.control?.url && state.control?.token, 'E2E control endpoint exposed');
+  const recDir = state.sessionDirectoryPath;
+  const recId = state.recordingId;
+  assert.ok(fs.existsSync(path.join(recDir, 'session.json')), 'session.json created at start');
+  assert.ok(fs.existsSync(path.join(recDir, 'events.jsonl')), 'events.jsonl created at start');
+
+  // Controlled events through the loopback control endpoint (helper hook is not started in E2E).
+  await controlEvent(state, { kind: 'window.changed', title: 'Invoices', processName: 'demo-app', focusedElement: 'New invoice' });
+  await controlEvent(state, { kind: 'mouse.click', x: 120, y: 240, button: 'left', focusedElement: 'New invoice' });
+  await controlEvent(state, { kind: 'keyboard.text_input', text: 'INV-2026-001', focusedElement: 'Invoice number' });
+  await controlEvent(state, { kind: 'keyboard.shortcut', keys: 'Ctrl+S', focusedElement: 'Invoice number' });
+  await controlEvent(state, { kind: 'mouse.drag', from: { x: 10, y: 20 }, to: { x: 180, y: 90 }, button: 'left' });
+  await poll(async () => {
+    const st = await page.evaluate(() => window.qoder.recordReplay.getState());
+    return st.eventCount === 5;
+  }, { timeoutMs: 6000, label: '5 controlled events recorded' });
+
+  await sendAndWait(page, 'S22C_RECORD_STATUS check recording', 'S22C_REC_STATUS recording events=5', 60000);
+  ctx.shots.push(await shot(page, 'S22-08-record-replay.png'));
+
+  // Stop with keep: the bar resumes the task with "I'm done recording." and the mock model creates a skill.
+  await page.locator('[data-testid="record-stop-keep"]').click();
+  await poll(async () => (await page.locator('[data-testid="record-controls-bar"]').count()) === 0, {
+    timeoutMs: 8000,
+    label: 'recording bar hidden after Stop and keep',
+  });
+  await poll(async () => {
+    const txt = await page.locator('main').innerText().catch(() => '');
+    return txt.includes('S22C_SKILL_CREATED YES');
+  }, { timeoutMs: 60000, intervalMs: 250, label: 'skill created from recording' });
+  await waitTurnIdle(page, 30000);
+
+  state = await page.evaluate(() => window.qoder.recordReplay.getState());
+  assert.equal(state.isRecording, false);
+  assert.equal(state.endReason, 'stopped');
+  assert.equal(state.recordingId, recId);
+  const meta = JSON.parse(fs.readFileSync(path.join(recDir, 'session.json'), 'utf8'));
+  assert.equal(meta.endReason, 'stopped');
+  assert.equal(meta.eventCount, 5);
+  assert.equal(meta.eventsPath, 'events.jsonl');
+  assert.equal(meta.sessionId, state.sessionId);
+  assert.ok(meta.startedAt && meta.endedAt, 'session.json has start and end timestamps');
+  const events = fs
+    .readFileSync(path.join(recDir, 'events.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ['window.changed', 'mouse.click', 'keyboard.text_input', 'keyboard.shortcut', 'mouse.drag'],
+  );
+  assert.equal(events[0].title, 'Invoices');
+  assert.equal(events[1].focusedElement, 'New invoice');
+  assert.equal(events[2].text, 'INV-2026-001');
+  assert.equal(events[3].keys, 'Ctrl+S');
+  assert.deepEqual(events[4].to, { x: 180, y: 90 });
+  assert.ok(events.every((e, i) => e.seq === i + 1 && typeof e.ts === 'string'), 'events are sequenced and timestamped');
+
+  const skillMd = path.join(GOOSE_ROOT, 'data', 'skills', 'custom', 'invoice-entry-demo', 'SKILL.md');
+  assert.ok(fs.existsSync(skillMd), `skill created in skills host: ${skillMd}`);
+  const skillText = fs.readFileSync(skillMd, 'utf8');
+  assert.match(skillText, /name: "?invoice-entry-demo"?/);
+  assert.match(skillText, /Create and save a new invoice/);
+  assert.match(skillText, /## Steps/);
+  assert.ok(!skillText.includes(recDir), 'SKILL.md must not embed recording artifact paths');
+  assert.ok(fs.existsSync(path.join(GOOSE_ROOT, 'config', 'skills', 'invoice-entry-demo', 'SKILL.md')), 'skill synced to Goose skills root');
+
+  // Discard path: start again, one event, press Discard -> endReason cancelled, continuation is "I've cancelled recording."
+  await sendAndWait(page, 'S22C_RECORD_CANCEL_START second recording', 'S22C_REC_CANCEL_STARTED recording', 60000);
+  await page.locator('[data-testid="record-controls-bar"]').waitFor({ state: 'visible', timeout: 8000 });
+  const state2 = await page.evaluate(() => window.qoder.recordReplay.getState());
+  assert.equal(state2.isRecording, true);
+  await controlEvent(state2, { kind: 'mouse.click', x: 5, y: 6 });
+  await page.locator('[data-testid="record-discard"]').click();
+  await poll(async () => {
+    const txt = await page.locator('main').innerText().catch(() => '');
+    return txt.includes('S22C_REC_CANCELLED_ACK');
+  }, { timeoutMs: 60000, intervalMs: 250, label: 'cancelled continuation acknowledged' });
+  await waitTurnIdle(page, 30000);
+  const state2After = await page.evaluate(() => window.qoder.recordReplay.getState());
+  assert.equal(state2After.isRecording, false);
+  assert.equal(state2After.endReason, 'cancelled');
+  const meta2 = JSON.parse(fs.readFileSync(path.join(state2.sessionDirectoryPath, 'session.json'), 'utf8'));
+  assert.equal(meta2.endReason, 'cancelled');
+  const cancelledTranscript = await page.locator('main').innerText();
+  assert.ok(cancelledTranscript.includes("I've cancelled recording."), 'cancelled recording resumes the task with the exact cancellation message');
+  assert.ok(cancelledTranscript.includes("I'm done recording."), 'kept recording resumed the task with the exact continuation message');
+
+  log('Scenario H PASS');
+}
+
 async function main() {
   const shortcutHygiene = startShortcutHygiene('S22C-E2E');
   assert.ok(fs.existsSync(GOOSE_BINARY), `goose.exe not found at ${GOOSE_BINARY}`);
@@ -749,6 +931,7 @@ async function main() {
       await sendAndWait(inst.mainPage, 'S22C_START task', 'S22C_STARTED', 60000);
 
       if (want('g')) await scenarioGDeepComputerUse(ctx);
+      if (want('h')) await scenarioHRecordReplay(ctx);
 
       allErrors.push(...inst.errors);
     } catch (err) {

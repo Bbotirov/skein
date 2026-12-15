@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { systemFileOps } from './systemFileOps';
 import { guardAttachPaths, guardRevealPath, guardShotPath } from './pathGuards';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, powerSaveBlocker, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, powerSaveBlocker, safeStorage, screen, session, shell } from 'electron';
 import type { CreateElicitationRequest, McpServer } from '@agentclientprotocol/sdk/unstable';
 import { checkUiAutomation, probeMcpServer, type McpProbeTarget } from './mcpHealth';
 import { createLocalSite, listLocalSites } from './sitesHost';
@@ -77,6 +77,7 @@ import { CheckpointsHost } from './checkpointsHost';
 import { WorktreesHost } from './worktreesHost';
 import type { WorktreeDeleteInput, WorktreeCreateInput, WorktreeRecord } from '../shared/worktrees';
 import { AppShotHost } from './appshotHost';
+import { RecordReplayHost } from './recordReplayHost';
 import { effectiveAppshotShortcut } from '../shared/appshot';
 import {
   buildSideTaskContext,
@@ -376,6 +377,7 @@ class QoderBridgeRuntime {
   private checkpoints: CheckpointsHost;
   private worktrees: WorktreesHost;
   private appshot: AppShotHost;
+  private recordReplay: RecordReplayHost;
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -605,6 +607,31 @@ class QoderBridgeRuntime {
       onCaptured: (payload) => this.emitToRenderer(IPC_CHANNELS.COMPUTER_USE_APPSHOT_CAPTURED, payload),
     });
     void this.appshot.applySettings(this.uiStore.getSettings().computerUse.appshot);
+    this.recordReplay = new RecordReplayHost({
+      dataDir: this.getDataDir(),
+      createSkill: (input) => {
+        const skill = createSkill(this.getDataDir(), input, this.gooseRoot);
+        syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+        return skill;
+      },
+      onStateChanged: (state) => this.emitToRenderer(IPC_CHANNELS.RECORD_REPLAY_CHANGED, state),
+      onContinue: (payload) => this.emitToRenderer(IPC_CHANNELS.RECORD_REPLAY_CONTINUE, payload),
+      getOwnerSessionId: () => this.lastActiveSessionId,
+      captureScreen: async (sessionDir, fileName) => {
+        const primary = screen.getPrimaryDisplay();
+        const request = {
+          width: Math.max(1, Math.round(primary.size.width * primary.scaleFactor)),
+          height: Math.max(1, Math.round(primary.size.height * primary.scaleFactor)),
+        };
+        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: request, fetchWindowIcons: false });
+        const source = sources.find((s) => String(s.display_id) === String(primary.id)) ?? sources[0];
+        const thumb = source?.thumbnail;
+        if (!thumb || thumb.isEmpty()) return false;
+        fs.writeFileSync(path.join(sessionDir, fileName), thumb.toPNG());
+        return true;
+      },
+    });
+    void this.recordReplay.ensureStarted().catch((err) => console.warn('[record] endpoint start failed:', err));
     this.automations = new AutomationsHost({
       dataDir: this.getDataDir(),
       runner: async (auto, trigger, onSession, signal) => {
@@ -1918,6 +1945,7 @@ class QoderBridgeRuntime {
     await this.askUserServer.close().catch(() => undefined);
     await this.inAppBrowserServer.close().catch(() => undefined);
     await this.browserConnector?.close().catch(() => undefined);
+    await this.recordReplay.dispose().catch(() => undefined);
     await this.appshot.dispose().catch(() => undefined);
     this.inAppBrowser.dispose();
     await this.hooks.close().catch(() => undefined);
@@ -2327,6 +2355,7 @@ class QoderBridgeRuntime {
   private async getSessionMcpServers(cwd: string): Promise<McpServer[]> {
     await this.askUserServer.ensureStarted();
     await this.inAppBrowserServer.ensureStarted();
+    await this.recordReplay.ensureStarted().catch(() => undefined);
     const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
     const servers: McpServer[] = [this.askUserServer.getMcpServerConfig(askUserScript)];
     for (const def of SESSION_MCP_SERVERS) {
@@ -2377,6 +2406,12 @@ class QoderBridgeRuntime {
         { name: 'SKEIN_CODE_INDEX_DATA_DIR', value: this.getDataDir() },
         ...(name === 'bg-process' ? [{ name: 'SKEIN_BG_DIR', value: this.bgRegistry.dir }] : []),
         ...(name === 'grep' && bundledRipgrepPath() ? [{ name: 'SKEIN_RG_PATH', value: bundledRipgrepPath()! }] : []),
+        ...(name === 'record' && this.recordReplay.info
+          ? [
+              { name: 'SKEIN_RECORD_REPLAY_URL', value: this.recordReplay.info.url },
+              { name: 'SKEIN_RECORD_REPLAY_TOKEN', value: this.recordReplay.info.token },
+            ]
+          : []),
         ...this.mediaMcpEnv(name),
       ],
     };
@@ -5048,6 +5083,20 @@ class QoderBridgeRuntime {
       return this.engineStatus();
     });
 
+    // Record & Replay (S22c-H): recording bar controls + state for the renderer
+    ipcMain.handle(IPC_CHANNELS.RECORD_REPLAY_STATE, async () => {
+      await this.recordReplay.ensureStarted().catch(() => undefined);
+      return this.recordReplay.uiState();
+    });
+    ipcMain.handle(IPC_CHANNELS.RECORD_REPLAY_STOP_KEEP, async () => {
+      await this.recordReplay.stop('stopped', true);
+      return this.recordReplay.uiState();
+    });
+    ipcMain.handle(IPC_CHANNELS.RECORD_REPLAY_DISCARD, async () => {
+      await this.recordReplay.stop('cancelled', true);
+      return this.recordReplay.uiState();
+    });
+
     // Computer Use & Pet / Companion (§4a)
     // S25 M-P1: the desktop driver is the computer-use stdio MCP (PowerShell + UI Automation); status and the
     // helper check describe that server, not a placeholder.
@@ -5763,7 +5812,7 @@ function s18MetaFields(
   };
 }
 
-type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser' | 'ui';
+type SessionMcpName = 'code-index' | 'grep' | 'docs-reader' | 'computer-use' | 'image-search' | 'image-gen' | 'ppt' | 'bg-process' | 'browser' | 'ui' | 'record';
 
 const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|patch|shell|exec|execute|run_command|delete|remove_file|move|rename|create_file)$/i;
 
@@ -5843,6 +5892,13 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
           description:
             'Windows desktop control via UI Automation (launch, read, type, close) and deep input/monitor tools (list_monitors, screen_screenshot, window_screenshot, click_at, double_click_at, drag, scroll_at); HUD banner + Esc cancel on every control call',
           readOnlyTools: ['list_windows', 'wait_for_window', 'list_monitors', 'screen_screenshot', 'window_screenshot'],
+        },
+        {
+          name: 'record' as const,
+          script: 'record-mcp.mjs',
+          description:
+            'Record & Replay (Windows): event_stream_start / event_stream_status / event_stream_stop capture a demonstrated workflow into events.jsonl + session.json; event_stream_create_skill saves it through the skills host',
+          readOnlyTools: ['event_stream_status'],
         },
       ]
     : []),

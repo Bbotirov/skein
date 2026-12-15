@@ -45,6 +45,7 @@ import type {
 } from './knowledge';
 import type { AddMcpServerInput, McpServerStatus } from './mcp';
 import type { DesktopPetState, PetActionPayload, PetCatalogEntry, PetPhase, PetPointerSample } from './pet';
+import type { RecordingContinuePayload, RecordingUiState } from './recordReplay';
 import type {
   AppShotPayload,
   ComputerAppInfo,
@@ -240,6 +241,12 @@ export const IPC_CHANNELS = {
   COMPUTER_USE_BANNER_STATE: 'computer-use:banner-state',
   COMPUTER_USE_CANCEL_ACTIVE: 'computer-use:cancel-active',
   COMPUTER_USE_BANNER_CHANGED: 'computer-use:banner-changed',
+
+  RECORD_REPLAY_STATE: 'record-replay:state',
+  RECORD_REPLAY_STOP_KEEP: 'record-replay:stop-keep',
+  RECORD_REPLAY_DISCARD: 'record-replay:discard',
+  RECORD_REPLAY_CHANGED: 'record-replay:changed',
+  RECORD_REPLAY_CONTINUE: 'record-replay:continue',
 
   WORKTREES_SNAPSHOT: 'worktrees:snapshot',
   WORKTREES_CHECK: 'worktrees:check',
@@ -638,6 +645,14 @@ export interface ComputerUseApi {
   onBannerStateChanged: (cb: (state: ComputerUseBannerState) => void) => () => void;
 }
 
+export interface RecordReplayApi {
+  getState: () => Promise<RecordingUiState>;
+  stopAndKeep: () => Promise<RecordingUiState>;
+  discard: () => Promise<RecordingUiState>;
+  onChanged: (cb: (state: RecordingUiState) => void) => () => void;
+  onContinue: (cb: (payload: RecordingContinuePayload) => void) => () => void;
+}
+
 export interface DeepLinkPayload {
   kind: 'new-task' | 'settings' | 'session' | 'automations';
   prompt?: string;
@@ -932,6 +947,7 @@ export interface QoderApi {
   mcp: McpApi;
   pet: PetApi;
   computerUse: ComputerUseApi;
+  recordReplay: RecordReplayApi;
   automations: AutomationsApi;
   checkpoints: CheckpointsApi;
   usage: UsageApi;
