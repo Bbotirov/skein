@@ -2,6 +2,8 @@
 
 Дата: 2026-12-14 · Автор: **Bbotirov** · База: `639a54d` (main) · Push/GitHub Release не выполнялись.
 
+> **v2 (S23.1, 2026-12-16):** панель переработана в bee-dark по композиции Claude in Chrome, добавлены зелёная группа вкладок «Skein» (Chrome tabGroups), чистый набор MCP-инструментов companion-сессии, обогащённый скилл и AI-браузер функции (console/network read-only без debugger, расширенные действия, extract, snapshot compact/full, Auto-режим, история чатов, гейт connector-инструментов для основного чата). Подробности, таблица «элемент → файлы → тест/скриншот» и свежие цифры проверок — в [docs/S23.1-REPORT.md](./S23.1-REPORT.md) и [docs/S23.1-PROGRESS.md](./S23.1-PROGRESS.md). Скриншоты `S23-01..12` обновлены, новые — `S23-13-*.png`.
+
 ---
 
 ## RU
@@ -124,6 +126,8 @@ Skein main (Electron)
 ---
 
 ## EN
+
+> **v2 (S23.1, 2026-12-16):** the side panel is redesigned in bee-dark following Claude in Chrome, adds the green “Skein” tab group (Chrome tabGroups), a clean companion MCP list, an expanded skill, and the AI-browser addendum (read-only console/network without debugger, extended actions, extract, snapshot compact/full, Auto task card, chat history, ordinary-session connector gate). See [docs/S23.1-REPORT.md](./S23.1-REPORT.md) and [docs/S23.1-PROGRESS.md](./S23.1-PROGRESS.md); new screenshots are `S23-13-*.png`.
 
 ### Summary
 
