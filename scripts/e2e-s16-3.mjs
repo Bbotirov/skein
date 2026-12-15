@@ -1320,7 +1320,31 @@ function captureHudShot(file, hwnd, banner) {
   return file;
 }
 
+function desktopIsLocked() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; try { $bmp=New-Object System.Drawing.Bitmap 4,4; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,(New-Object System.Drawing.Size 4,4)); $g.Dispose(); $bmp.Dispose(); Write-Output 'unlocked' } catch { Write-Output 'locked' }",
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    ).trim();
+    return out !== 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
 async function scenarioNotepad(ctx) {
+  if (desktopIsLocked()) {
+    log('Scenario H (notepad) SKIPPED: the Windows desktop is locked; real Notepad input and screen capture need an unlocked desktop.');
+    log('Run S16_3_ONLY=notepad again on an unlocked desktop to verify the Notepad/HUD/Esc scenario (S16-3-14/S16-3-15 were captured on an unlocked run).');
+    ctx.notepadMarkerFound = [];
+    return;
+  }
   try {
     await runNotepadScenario(ctx);
   } finally {

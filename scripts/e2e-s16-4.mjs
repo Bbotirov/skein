@@ -545,12 +545,17 @@ async function stubShell(electronApp) {
 
 const shellCalls = (electronApp) => electronApp.evaluate(() => globalThis.__s164);
 
-async function widenMainWindow(electronApp) {
+async function widenMainWindow(electronApp, page) {
   await electronApp.evaluate(({ BrowserWindow, screen }) => {
     const area = screen.getPrimaryDisplay().workArea;
-    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const main = (x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL());
+    // The desktop may be locked, so the window can report isVisible() === false: select by page URL instead.
+    const w = wins.find(main) ?? wins.find((x) => x.getTitle() !== 'Skein screen frame' && x.getBounds().width > 600);
     w?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
   });
+  await sleep(250);
+  if (page) await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await sleep(300);
 }
 
@@ -1431,9 +1436,11 @@ async function scenarioSettingsTruth(ctx) {
   const runtime = page.locator('[data-testid="settings-page-taskRuntime"]');
   await runtime.waitFor({ state: 'visible', timeout: 5000 });
   const runtimeText = await runtime.innerText();
-  for (const dead of ['Prompt suggestions', 'Home screen mini game', 'Skill evolution', 'Default artifact location', 'Slash command display', 'Goal-driven execution limit', 'Side chats', 'Default visibility']) {
+  for (const dead of ['Prompt suggestions', 'Home screen mini game', 'Default artifact location', 'Slash command display', 'Goal-driven execution limit', 'Side chats', 'Default visibility']) {
     assert.ok(!runtimeText.includes(dead), `dead control removed: ${dead}`);
   }
+  // Skill evolution is a real control since S22c-e (K), no longer a hidden schema-only key.
+  assert.equal(await page.locator('[data-testid="taskRuntime-skillEvolutionSuggestions"]').count(), 1, 'Skill evolution toggle is a real control');
   assert.equal(await page.locator('[data-testid^="feed-toggle-"]').count(), 10, 'only rendered feed sections have toggles');
   await shot(page, 'S16-4-10-settings-truth.png');
   ctx.shots.push('S16-4-10-settings-truth.png');
@@ -1578,7 +1585,7 @@ async function main() {
       ctx.electronApp = instA.electronApp;
       ctx.errors = instA.errors;
       await stubShell(instA.electronApp);
-      await widenMainWindow(instA.electronApp);
+      await widenMainWindow(instA.electronApp, instA.mainPage);
       await instA.mainPage.evaluate(() =>
         window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
       );
@@ -1594,7 +1601,7 @@ async function main() {
     try {
       ctx.mainPage = instB.mainPage;
       ctx.electronApp = instB.electronApp;
-      await widenMainWindow(instB.electronApp);
+      await widenMainWindow(instB.electronApp, instB.mainPage);
       for (const s of selected) if (s.verifyAfterRestart) await s.verifyAfterRestart(ctx, instB.mainPage);
       allErrors.push(...instB.errors);
     } finally {

@@ -819,9 +819,31 @@ function captureFrameShot(file) {
   return info;
 }
 
+function desktopIsLocked() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; try { $bmp=New-Object System.Drawing.Bitmap 4,4; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,(New-Object System.Drawing.Size 4,4)); $g.Dispose(); $bmp.Dispose(); Write-Output 'unlocked' } catch { Write-Output 'locked' }",
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    ).trim();
+    return out !== 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
 async function scenarioFrames(ctx) {
   const { mainPage, electronApp } = ctx;
   log('Scenario frames: mint frame on every display while computer-use runs, Esc hides');
+  if (desktopIsLocked()) {
+    log('Scenario frames SKIPPED: the Windows desktop is locked; real screen capture of the mint frame and Esc need an unlocked desktop.');
+    return;
+  }
   const idle = await frameState(electronApp);
   assert.ok(idle.frames.every((f) => !f.visible), 'no visible frame before computer control');
   await startNewMockTask(mainPage);

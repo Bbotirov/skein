@@ -552,12 +552,17 @@ function shellToolCall(body, reply, command) {
   reply.tool(spec?.name ?? 'shell', { command });
 }
 
-async function widenMainWindow(electronApp) {
+async function widenMainWindow(electronApp, page) {
   await electronApp.evaluate(({ BrowserWindow, screen }) => {
     const area = screen.getPrimaryDisplay().workArea;
-    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const main = (x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL());
+    // The desktop may be locked, so the window can report isVisible() === false: select by page URL instead.
+    const w = wins.find(main) ?? wins.find((x) => x.getTitle() !== 'Skein screen frame' && x.getBounds().width > 600);
     w?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
   });
+  await sleep(250);
+  if (page) await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await sleep(300);
 }
 
@@ -881,7 +886,9 @@ async function scenarioAttachmentsPath(ctx) {
   assert.ok(!/image_url|data:image/.test(mock.stats.byPathRaw), 'no inline image content for the by-path png');
   assert.match(mock.stats.byPathWrite, /read-only|only inside the task folder|denied|not allowed/i, `write to the by-path file refused: ${mock.stats.byPathWrite}`);
   assert.equal(fs.statSync(fx.big).size, size, 'big file untouched');
-  await poll(async () => (await page.locator('[data-testid="user-attachment-by-path"]').count()) === 2, { timeoutMs: 5000, label: 'by-path chips in the message' });
+  // Big binary renders as a FileCard with the "by path" badge; since S21.2 P3 a by-path image renders as a preview image tile.
+  await poll(async () => (await page.locator('[data-testid="user-attachment-by-path"]').count()) === 1
+    && (await page.locator('[data-testid="user-attachment-image"]').count()) === 1, { timeoutMs: 5000, label: 'by-path chips in the message' });
   ctx.byPathTask = await activeTaskId(page);
   log('Scenario attachments-path PASS');
 }
@@ -890,7 +897,9 @@ async function verifyAttachmentsPathAfterRestart(ctx, page) {
   if (!ctx.byPathTask) return;
   await page.locator(`[data-testid="sidebar-task-${ctx.byPathTask}"]`).click();
   try {
-    await poll(async () => (await page.locator('[data-testid="user-attachment"]').count()) >= 2, { timeoutMs: 30000, label: 'attachments after restart' });
+    // big-data.bin is a FileCard (user-attachment); the by-path image renders as a preview image tile since S21.2 P3.
+    await poll(async () => (await page.locator('[data-testid="user-attachment"]').count()) >= 1
+      && (await page.locator('[data-testid="user-attachment-image"]').count()) >= 1, { timeoutMs: 30000, label: 'attachments after restart' });
   } catch (err) {
     await page.screenshot({ path: path.join(REPO_ROOT, '_tmp-s20-restart-fail.png') });
     log('restart transcript:', (await page.locator('[data-testid="transcript-message"]').allInnerTexts()).join(' | ').slice(0, 800));
@@ -905,7 +914,11 @@ async function verifyAttachmentsPathAfterRestart(ctx, page) {
 // ---------------------------------------------------------------------------
 async function openFromChip(page, electronApp, file) {
   const chip = await attachViaDialog(page, electronApp, file);
+  // Since S21.2 P3 a composer attachment tile opens the lightbox; Preview opens from the lightbox action.
   await chip.locator('[data-testid="composer-attachment-name"]').click();
+  await page.locator('[data-testid="attachment-lightbox"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="lightbox-open-preview"]').click();
+  await page.locator('[data-testid="attachment-lightbox"]').waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined);
   await waitPreview(page, path.basename(file));
 }
 
@@ -1016,10 +1029,12 @@ async function scenarioPreviewTabsEsc(ctx) {
 
   const chipName = page.locator('[data-testid="composer-attachment-name"]').first();
   await chipName.click();
-  await chipName.focus();
+  await page.locator('[data-testid="lightbox-open-preview"]').click();
+  await page.locator('[data-testid="preview-panel"]').waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.press('Escape');
   await poll(async () => (await page.locator('[data-testid="preview-panel"]').count()) === 0, { timeoutMs: 3000, label: 'Esc closes the panel' });
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'composer-attachment-name', 'focus returns to the opener');
+  const focusedTestId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? '');
+  assert.ok(['composer-attachment-chip', 'composer-attachment-name'].includes(focusedTestId), `focus returns to the attachment tile (got ${focusedTestId})`);
 
   await page.locator('[data-testid="titlebar-files-btn"]').click();
   const row = page.locator('[data-testid="files-row"][data-rel="media"]');
@@ -1056,10 +1071,16 @@ async function scenarioPreviewTabsEsc(ctx) {
 }
 
 async function setMainWidth(electronApp, width) {
-  await electronApp.evaluate(({ BrowserWindow }, w) => {
-    const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+  await electronApp.evaluate(async ({ BrowserWindow }, w) => {
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const win =
+      wins.find((x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL())) ??
+      wins.find((x) => x.getBounds().width > 600);
+    if (!win) return;
     const b = win.getBounds();
     win.setBounds({ ...b, width: w });
+    await new Promise((r) => setTimeout(r, 250));
+    await win.webContents.executeJavaScript("window.dispatchEvent(new Event('resize'))").catch(() => undefined);
   }, width);
   await sleep(400);
 }
@@ -1518,7 +1539,7 @@ async function main() {
       ctx.mainPage = instA.mainPage;
       ctx.electronApp = instA.electronApp;
       await stubSystem(instA.electronApp);
-      await widenMainWindow(instA.electronApp);
+      await widenMainWindow(instA.electronApp, instA.mainPage);
       await instA.mainPage.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }));
       await sleep(150);
       for (const s of selected) await s.run(ctx);
@@ -1532,7 +1553,7 @@ async function main() {
     try {
       ctx.mainPage = instB.mainPage;
       ctx.electronApp = instB.electronApp;
-      await widenMainWindow(instB.electronApp);
+      await widenMainWindow(instB.electronApp, instB.mainPage);
       for (const s of selected) if (s.verifyAfterRestart) await s.verifyAfterRestart(ctx, instB.mainPage);
       allErrors.push(...instB.errors);
     } finally {

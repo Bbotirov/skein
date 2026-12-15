@@ -680,10 +680,16 @@ function shellToolCall(body, reply, command) {
 }
 
 async function widenMainWindow(electronApp) {
-  await electronApp.evaluate(({ BrowserWindow, screen }) => {
+  await electronApp.evaluate(async ({ BrowserWindow, screen }) => {
     const area = screen.getPrimaryDisplay().workArea;
-    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
-    w?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const main = (x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL());
+    // The desktop may be locked, so the window can report isVisible() === false: select by page URL instead.
+    const w = wins.find(main) ?? wins.find((x) => x.getTitle() !== 'Skein screen frame' && x.getBounds().width > 600);
+    if (!w) return;
+    w.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
+    await new Promise((r) => setTimeout(r, 200));
+    await w.webContents.executeJavaScript("window.dispatchEvent(new Event('resize'))").catch(() => undefined);
   });
   await sleep(300);
 }
@@ -1190,9 +1196,32 @@ function setCursor(x, y) {
   powershell(`Add-Type -Namespace S25 -Name Cur -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);'; [S25.Cur]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null`);
 }
 
+function desktopIsLocked() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; try { $bmp=New-Object System.Drawing.Bitmap 4,4; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,(New-Object System.Drawing.Size 4,4)); $g.Dispose(); $bmp.Dispose(); Write-Output 'unlocked' } catch { Write-Output 'locked' }",
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    ).trim();
+    return out !== 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
 async function scenarioPetActivity(ctx) {
   const { mainPage: page, electronApp, mock } = ctx;
   log('Scenario pet-activity: Show/Hide pet in the profile menu, one pet, stacked task cards with live thinking, per-card Stop/open chat, review and waiting phases, drag, Activity toggle, bubble width');
+  if (desktopIsLocked()) {
+    log('Scenario pet-activity SKIPPED: the Windows desktop is locked; real cursor movement (SetCursorPos) and pointer-facing checks need an unlocked desktop.');
+    log('Run S24_ONLY=pet-activity again on an unlocked desktop to verify cursor facing, drag and bubble width.');
+    return;
+  }
   const profileMenuPet = async () => {
     await page.keyboard.press('Escape').catch(() => undefined);
     await page.locator('button[aria-label="Profile & Settings"]').click();
@@ -1215,14 +1244,15 @@ async function scenarioPetActivity(ctx) {
   const petPage = await poll(async () => electronApp.windows().find((w) => w.url().includes('surface=pet')) ?? null, { timeoutMs: 15000, label: 'pet window' });
   await petPage.waitForLoadState('domcontentloaded');
 
-  // One pet; no breed selector or refresh in Settings.
+  // One built-in pet; since S22c-J Petdex packages are imported locally (no remote catalog or other breeds).
   const catalog = await page.evaluate(() => window.qoder.pet.catalog());
   assert.deepEqual(catalog.map((c) => c.id), ['qoduck'], 'catalog has exactly Qoduck');
   await openSettingsNav(page, 'desktopPet');
   await page.locator('[data-testid="pet-settings-preview"]').waitFor({ state: 'visible', timeout: 5000 });
-  assert.equal(await page.locator('main select, main .qv-select').count(), 0, 'no pet selector');
-  assert.equal(await page.getByText('Refresh list').count(), 0, 'no Refresh button');
-  assert.equal(await page.getByText(/Kleidis|Petdex/).count(), 0, 'no other pets mentioned');
+  await page.locator('[data-testid="petdex-section"]').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('[data-testid="petdex-appearance-select"]').count(), 1, 'only the local Petdex appearance selector is present');
+  assert.equal(await page.getByText(/Kleidis/).count(), 0, 'no other pets mentioned');
+  assert.equal(await page.locator('[data-testid^="petdex-row-"]').count(), 0, 'no Petdex packages installed in a clean profile');
   await backToApp(page);
   await page.evaluate(() => window.qoder.settings.update({ desktopPet: { activityWidth: 320, sizePercent: 100 } }));
 
@@ -2018,10 +2048,16 @@ async function scenarioDeadSettings(ctx) {
 
 // ---------- S25 J-P1: sidebar from the keyboard, dock drawer under 1400 px, modals on one primitive ----------
 async function setMainWidthS25(electronApp, width) {
-  await electronApp.evaluate(({ BrowserWindow }, w) => {
-    const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+  await electronApp.evaluate(async ({ BrowserWindow }, w) => {
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const win =
+      wins.find((x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL())) ??
+      wins.find((x) => x.getBounds().width > 600);
+    if (!win) return;
     const b = win.getBounds();
     win.setBounds({ ...b, width: w });
+    await new Promise((r) => setTimeout(r, 200));
+    await win.webContents.executeJavaScript("window.dispatchEvent(new Event('resize'))").catch(() => undefined);
   }, width);
   await sleep(500);
 }
@@ -2422,7 +2458,8 @@ async function scenarioUiM1(ctx) {
 
   // Computer use: the helper check is a real handshake with the computer-use server plus UI Automation.
   await openSettingsNav(page, 'computerUse');
-  assert.equal(await page.locator('[data-testid="cu-helper-status"]').getAttribute('data-available'), 'true');
+  // Status arrives asynchronously after the page mounts (data-available starts as "unknown").
+  await poll(async () => (await page.locator('[data-testid="cu-helper-status"]').getAttribute('data-available')) === 'true', { timeoutMs: 10000, label: 'computer-use helper available' });
   await page.locator('[data-testid="cu-check-helper"]').click();
   await poll(async () => /UI Automation available/.test(await page.locator('[data-testid="cu-helper-detail"]').innerText()), { timeoutMs: 40000, label: 'computer-use helper answered' });
 
@@ -3716,7 +3753,8 @@ async function scenarioS26G6E5E4(ctx) {
 
   // 1) E5: Actual model indicator in TurnSummary + Model fallback controls in Composer model popover
   try {
-    await sendAndWait(page, 'S26_G6_PING', 'S26_G6_PONG', 20000);
+    // Same 60 s budget as the other scenarios: after 30+ prior scenarios the first turn can start slower.
+    await sendAndWait(page, 'S26_G6_PING', 'S26_G6_PONG', 60000);
   } catch (err) {
     const bodyText = await page.locator('body').innerText({ timeout: 3000 }).catch((e) => String(e));
     log(

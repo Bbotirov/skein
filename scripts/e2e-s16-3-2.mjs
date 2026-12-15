@@ -653,9 +653,15 @@ async function stubShell(electronApp) {
 async function widenMainWindow(electronApp, page) {
   await electronApp.evaluate(({ BrowserWindow, screen }) => {
     const area = screen.getPrimaryDisplay().workArea;
-    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.getTitle() !== 'Skein screen frame' && x.isVisible() && x.getBounds().width > 600);
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const main = (x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL());
+    // The desktop may be locked, so the window can report isVisible() === false: select by page URL instead.
+    const w = wins.find(main) ?? wins.find((x) => x.getTitle() !== 'Skein screen frame' && x.getBounds().width > 600);
     w?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
   });
+  await sleep(250);
+  if (page) await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+  await sleep(200);
   await poll(async () => (await page.evaluate(() => window.innerWidth)) >= 1400, { timeoutMs: 5000, label: 'window at least 1400 px wide' });
 }
 
@@ -1061,9 +1067,31 @@ function captureEdgeShot(file) {
   assert.ok(fs.existsSync(file), `${file} must exist`);
 }
 
+function desktopIsLocked() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; try { $bmp=New-Object System.Drawing.Bitmap 4,4; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,(New-Object System.Drawing.Size 4,4)); $g.Dispose(); $bmp.Dispose(); Write-Output 'unlocked' } catch { Write-Output 'locked' }",
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    ).trim();
+    return out !== 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
 async function scenarioDiffuseFrame(ctx) {
   const { mainPage, electronApp } = ctx;
   log('Scenario diffuse-frame: soft mint glow fading inward, click-through, Esc');
+  if (desktopIsLocked()) {
+    log('Scenario diffuse-frame SKIPPED: the Windows desktop is locked; real screen capture of the mint frame and SendKeys Esc need an unlocked desktop.');
+    return;
+  }
   await startNewMockTask(mainPage);
   await sendPromptFromComposer(mainPage, 'S16_32_FRAME wait for a window');
   const shown = await poll(

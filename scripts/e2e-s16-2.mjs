@@ -781,7 +781,8 @@ async function main() {
       const railTitles = await mainPage.locator('.left-rail button').evaluateAll((els) =>
         els.map((e) => e.getAttribute('title') || e.getAttribute('aria-label') || '').join('|'),
       );
-      assert.ok(!/qbot|repo wiki|knowledge base|sites/i.test(`${railText}|${railTitles}`), `Unexpected excluded rail items: ${railTitles}`);
+      // Repo Wiki is a real feature since S22c-e (M2); QBot, Knowledge Base and Sites stay excluded.
+      assert.ok(!/qbot|knowledge base|sites/i.test(`${railText}|${railTitles}`), `Unexpected excluded rail items: ${railTitles}`);
 
       await mainPage.locator('button[aria-label="Profile & Settings"]').click();
       await mainPage.locator('.menu-popup button', { hasText: 'Settings' }).click();

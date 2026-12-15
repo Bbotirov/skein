@@ -725,8 +725,30 @@ async function bridgePost(url, token, body) {
   return { status: res.status, text: await res.text() };
 }
 
+function desktopIsLocked() {
+  try {
+    const out = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; try { $bmp=New-Object System.Drawing.Bitmap 4,4; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0,0,0,0,(New-Object System.Drawing.Size 4,4)); $g.Dispose(); $bmp.Dispose(); Write-Output 'unlocked' } catch { Write-Output 'locked' }",
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    ).trim();
+    return out !== 'unlocked';
+  } catch {
+    return false;
+  }
+}
+
 async function scenarioAppshot(mock) {
   log('Scenario B: AppShot — loopback trigger, capture chip, "+" menu, settings, restart persistence, Test, Off');
+  if (desktopIsLocked()) {
+    log('Scenario B SKIPPED: the Windows desktop is locked; AppShot screen capture needs an unlocked desktop (S22-03/S22-03b were captured on an unlocked run).');
+    return;
+  }
   const targetTitle = 'Skein AppShot Target';
   let targetWin = null;
   const baseline = getGoosePids();
@@ -1149,7 +1171,8 @@ async function scenarioSideTasks(mock) {
       await setWindowSize(electronApp, 1440, 860);
       await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 20000 });
       assert.equal((await page.evaluate(() => window.qoder.settings.get())).experiments.recoverableSideTasks, true, 'recoverable setting survived restart');
-      assert.equal(await page.evaluate(() => window.__skeinTest.getActiveTaskId()), state.parentId, 'main task is the default view after restart');
+      // Hydration (session list) finishes after the UI mounts, so wait for the restored active task instead of sampling once.
+      await poll(async () => (await page.evaluate(() => window.__skeinTest.getActiveTaskId())) === state.parentId, { timeoutMs: 15000, label: 'main task is the default view after restart' });
       await poll(async () => (await storeTasks(page)).filter((t) => t.sideTask && !t.sideClosed).length === 4, { timeoutMs: 20000, label: 'open side tasks restored after restart' });
       await page.locator('[data-testid="side-task-tabs"]').waitFor({ state: 'visible', timeout: 10000 });
       const closedRow = page.locator(`[data-testid="dock-side-task-${state.recoverableSide}"]`);

@@ -168,8 +168,13 @@ async function main() {
     'resources/app.asar.unpacked/node_modules/node-pty/package.json',
     'resources/mcp-servers/web-search-mcp.mjs',
     'resources/mcp-servers/browser/browser-mcp.mjs',
+    'resources/mcp-servers/record-mcp.mjs',
+    'resources/mcp-servers/wiki-mcp.mjs',
+    'resources/mcp-servers/wiki-core.mjs',
+    'resources/mcp-servers/computer-use-core.mjs',
     'resources/starter-skills',
     'resources/starter-skills/browser/skein-browser/SKILL.md',
+    'resources/starter-skills/wiki/skein-wiki/SKILL.md',
     'resources/plugin-template/plugin.json',
   ];
   for (const rel of must) assert.ok(fs.existsSync(path.join(INSTALL_DIR, rel)), `installed file missing: ${rel}`);
@@ -280,11 +285,15 @@ async function main() {
       row.bundledMcp = { running: scripts.length, fromInstallDir: true };
       log(`bundled MCP servers: ${scripts.length}, all from ${path.join(INSTALL_DIR, 'resources')}`);
 
-      // S21: verify browser MCP + skein-browser skill are registered and built-in browser panel opens/closes cleanly.
+      // S21/S22: verify built-in MCP servers (browser, ui, record, wiki) and starter skills are registered.
       const mcpList = await page.evaluate(() => window.qoder.mcp.list());
-      assert.ok(mcpList.some((m) => m.name === 'browser'), 'browser MCP registered in installed build');
+      for (const name of ['browser', 'ui', 'record', 'wiki']) {
+        assert.ok(mcpList.some((m) => m.name === name), `${name} MCP registered in installed build`);
+      }
       const skillList = await page.evaluate(() => window.qoder.knowledge.listSkills());
-      assert.ok(skillList.some((s) => s.slug === 'skein-browser'), 'skein-browser starter skill installed');
+      for (const slug of ['skein-browser', 'skein-browser-connector', 'skein-wiki']) {
+        assert.ok(skillList.some((s) => s.slug === slug), `${slug} starter skill installed`);
+      }
       await page.locator('[data-testid="titlebar-browser-btn"]').click();
       await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
       await page.locator('[data-testid="browser-close"]').click();

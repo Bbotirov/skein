@@ -556,12 +556,18 @@ async function stubShell(electronApp) {
 
 const shellCalls = (electronApp) => electronApp.evaluate(() => globalThis.__s18);
 
-async function widenMainWindow(electronApp) {
+async function widenMainWindow(electronApp, page) {
   await electronApp.evaluate(({ BrowserWindow, screen }) => {
     const area = screen.getPrimaryDisplay().workArea;
-    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.isVisible() && x.getBounds().width > 600);
+    const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
+    const main = (x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL());
+    // The desktop may be locked, so the window can report isVisible() === false: select by page URL instead.
+    const w = wins.find(main) ?? wins.find((x) => x.getTitle() !== 'Skein screen frame' && x.getBounds().width > 600);
     w?.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1520), height: Math.min(area.height, 860) });
   });
+  await sleep(250);
+  // A hidden/locked-desktop window does not always receive Chromium's own resize event: dispatch it so the store updates windowWidth.
+  if (page) await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await sleep(300);
 }
 
@@ -813,16 +819,17 @@ async function scenarioShare(ctx) {
 
 // ---------- B: recap ----------
 async function setMainWidth(electronApp, width) {
-  await electronApp.evaluate(({ BrowserWindow }, w) => {
+  await electronApp.evaluate(async ({ BrowserWindow }, w) => {
     // The main window by its page, not by visibility: another app taking the desktop can minimize it.
     const wins = BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed());
     const win =
       wins.find((x) => /\/index\.html/.test(x.webContents.getURL()) && !/surface=/.test(x.webContents.getURL())) ??
       wins.sort((a, b) => b.getBounds().width - a.getBounds().width)[0];
     if (win.isMinimized()) win.restore();
-    if (!win.isVisible()) win.show();
     const b = win.getBounds();
     win.setBounds({ ...b, width: w });
+    await new Promise((r) => setTimeout(r, 250));
+    await win.webContents.executeJavaScript("window.dispatchEvent(new Event('resize'))").catch(() => undefined);
   }, width);
   await sleep(300);
 }
@@ -856,7 +863,7 @@ async function scenarioRecap(ctx) {
   await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { feed: { recap: { visibility: 'hidden' } } } }));
   await poll(async () => (await page.locator('[data-testid="recap-collapsed"]').count()) === 0, { timeoutMs: 5000, label: 'collapsed recap hidden by the toggle' });
   await page.evaluate(() => window.qoder.settings.update({ taskRuntime: { feed: { recap: { visibility: 'visible' } } } }));
-  await widenMainWindow(electronApp);
+  await widenMainWindow(electronApp, page);
   await poll(async () => (await card.count()) === 1, { timeoutMs: 5000, label: 'recap back after toggle on' });
   log('Scenario recap-visibility PASS', lines.join(' | '));
 }
@@ -1413,7 +1420,7 @@ async function main() {
       ctx.electronApp = instA.electronApp;
       ctx.errors = instA.errors;
       await stubShell(instA.electronApp);
-      await widenMainWindow(instA.electronApp);
+      await widenMainWindow(instA.electronApp, instA.mainPage);
       await instA.mainPage.evaluate(() =>
         window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }),
       );
@@ -1429,7 +1436,7 @@ async function main() {
     try {
       ctx.mainPage = instB.mainPage;
       ctx.electronApp = instB.electronApp;
-      await widenMainWindow(instB.electronApp);
+      await widenMainWindow(instB.electronApp, instB.mainPage);
       for (const s of selected) if (s.verifyAfterRestart) await s.verifyAfterRestart(ctx, instB.mainPage);
       allErrors.push(...instB.errors);
     } finally {
@@ -1444,7 +1451,7 @@ async function main() {
         ctx.mainPage = instC.mainPage;
         ctx.electronApp = instC.electronApp;
         await stubShell(instC.electronApp);
-        await widenMainWindow(instC.electronApp);
+        await widenMainWindow(instC.electronApp, instC.mainPage);
         for (const s of nodeScenarios) await s.nodePhase(ctx);
         allErrors.push(...instC.errors);
       } finally {

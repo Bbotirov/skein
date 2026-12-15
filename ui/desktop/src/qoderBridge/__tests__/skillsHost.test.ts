@@ -75,6 +75,28 @@ describe('qoderBridge/skillsHost', () => {
     expect(ensureStarterSkills(dataDir, starterDir)).toBe(0);
   });
 
+  it('migrates legacy late-pack markers once so newly added skills reach existing profiles', () => {
+    const root = mkTmp();
+    const dataDir = path.join(root, 'data');
+    const starterDir = path.resolve(__dirname, '..', '..', '..', 'resources', 'starter-skills');
+    ensureStarterSkills(dataDir, starterDir);
+    const skillsRoot = path.join(dataDir, 'skills');
+    const added = path.join(skillsRoot, 'browser', 'skein-browser-connector');
+    fs.rmSync(added, { recursive: true, force: true });
+    for (const p of ['browser', 'commands', 'office', 'wiki']) {
+      fs.writeFileSync(path.join(skillsRoot, `.starter-seeded-${p}`), '2026-01-01T00:00:00.000Z\n');
+    }
+
+    expect(ensureStarterSkills(dataDir, starterDir)).toBe(1);
+    expect(fs.existsSync(path.join(added, 'SKILL.md'))).toBe(true);
+    expect(ensureStarterSkills(dataDir, starterDir)).toBe(0);
+
+    // A skill deleted after the migration is not re-added.
+    fs.rmSync(added, { recursive: true, force: true });
+    expect(ensureStarterSkills(dataDir, starterDir)).toBe(0);
+    expect(fs.existsSync(added)).toBe(false);
+  });
+
   it('toggles skills on/off and removes disabled skills from Goose config/skills', () => {
     const root = mkTmp();
     const dataDir = path.join(root, 'data');

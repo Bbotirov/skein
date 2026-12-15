@@ -806,7 +806,8 @@ async function scenarioTerminal(ctx) {
   await poll(async () => (await terminalText(page)).replace(/\s*\n\s*/g, '').includes(want), { timeoutMs: 15000, label: 'cd works' });
   await page.keyboard.press('ArrowUp');
   const lastLine = async () => (await terminalText(page)).split('\n').map((l) => l.trimEnd()).filter(Boolean).slice(-3).join('');
-  await poll(async () => /term-sub> cd term-sub; "CWD=\$\(\(Get-Location\)\.Path\)"$/.test(await lastLine()), { timeoutMs: 5000, label: 'history recall with Up' }).catch(async (e) => {
+  // Narrower terminals wrap right after "; " and trimEnd drops the trailing space at the wrap boundary.
+  await poll(async () => /term-sub> cd term-sub;\s*"CWD=\$\(\(Get-Location\)\.Path\)"$/.test(await lastLine()), { timeoutMs: 5000, label: 'history recall with Up' }).catch(async (e) => {
     throw new Error(`${e.message}; last line: ${JSON.stringify(await lastLine())}`);
   });
   await page.keyboard.press('Escape');

@@ -5,6 +5,8 @@ import { resolveResourcePath, writeUtf8NoBom } from './providerConfig';
 
 const STATE_FILE = 'skills-state.json';
 const SEEDED_MARKER = '.starter-seeded';
+// Bump when a skill is added to an existing late pack: old profiles must receive missing skills once without re-adding deleted ones later.
+const SEEDED_VERSION = 'v2';
 /** Packs added after the first release: seeded once into data dirs that were already seeded. */
 const LATE_STARTER_PACKS = ['commands', 'office', 'browser', 'wiki'];
 
@@ -156,7 +158,11 @@ export function ensureStarterSkills(dataDir: string, starterSourceDir?: string):
   fs.mkdirSync(root, { recursive: true });
   const markerPath = path.join(root, SEEDED_MARKER);
   const initialSeed = !fs.existsSync(markerPath);
-  const latePacks = LATE_STARTER_PACKS.filter((p) => !fs.existsSync(path.join(root, `${SEEDED_MARKER}-${p}`)));
+  const packMarkerCurrent = (p: string): boolean => {
+    const file = path.join(root, `${SEEDED_MARKER}-${p}`);
+    return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(SEEDED_VERSION);
+  };
+  const latePacks = LATE_STARTER_PACKS.filter((p) => !packMarkerCurrent(p));
   if (!initialSeed && latePacks.length === 0) {
     return 0;
   }
@@ -184,7 +190,7 @@ export function ensureStarterSkills(dataDir: string, starterSourceDir?: string):
     }
   }
 
-  const stamp = `${new Date().toISOString()}\n`;
+  const stamp = `${new Date().toISOString()} ${SEEDED_VERSION}\n`;
   if (initialSeed) writeUtf8NoBom(markerPath, stamp);
   for (const p of initialSeed ? LATE_STARTER_PACKS : latePacks) writeUtf8NoBom(path.join(root, `${SEEDED_MARKER}-${p}`), stamp);
   return copied;
