@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="bee-dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
     <title>Skein Browser Companion</title>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
@@ -10,146 +11,254 @@
     <div id="app" data-testid="skein-sidepanel">
       <header class="topbar">
         <div class="brand">
-          <span class="brand-mark">S</span>
-          <span>Skein</span>
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M12 2.5v19M3.8 7.25l16.4 9.5M20.2 7.25L3.8 16.75" />
+            </svg>
+          </span>
+          <span class="brand-name">Skein</span>
         </div>
-        <span id="statusPill" class="status-pill" data-state="idle" data-testid="connector-status">
-          <span class="dot"></span><span id="statusText">Connecting…</span>
+        <span id="statusPill" class="status-pill" data-state="idle" data-testid="connector-status" role="status" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="status-label"><span id="statusPrefix" class="status-prefix">Skein: </span><span id="statusText">Connecting…</span></span>
         </span>
         <span class="spacer"></span>
-        <select id="modelSelect" class="model-select" data-testid="model-select" title="Model"></select>
-        <button id="newChatBtn" class="icon-btn" data-testid="new-chat" title="New chat" aria-label="New chat">＋</button>
-        <button id="logBtn" class="icon-btn" data-testid="open-log" title="Action Log" aria-label="Action Log">☰</button>
-        <button id="settingsBtn" class="icon-btn" data-testid="open-settings" title="Settings" aria-label="Settings">⚙</button>
+        <button id="newChatBtn" class="icon-btn" data-testid="new-chat" title="New chat" aria-label="New chat">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+        <button id="chatsBtn" class="icon-btn" data-testid="open-chats" title="Chat history" aria-label="Chat history">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6.5h14a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-7l-3.5 2.5v-2.5H5A1.5 1.5 0 0 1 3.5 15V8A1.5 1.5 0 0 1 5 6.5Z" /></svg>
+        </button>
+        <button id="logBtn" class="icon-btn" data-testid="open-log" title="Action Log" aria-label="Action Log">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3L3.5 8" /><path d="M3.5 3.5V8H8" /><path d="M12 7.5V12l3 1.8" /></svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" data-testid="open-settings" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+        </button>
       </header>
 
-      <section id="contextCard" class="context-card" data-testid="tab-context">
-        <div id="contextTitle" class="context-title">This page</div>
-        <div id="contextMeta" class="context-meta">Waiting for the active tab…</div>
+      <section id="scopeTabs" class="scope-tabs hidden" data-testid="scope-tabs" aria-label="Skein tabs"></section>
+
+      <section id="contextCard" class="context-strip" data-testid="tab-context">
+        <div class="context-main">
+          <span class="eyebrow" id="contextEyebrow">Page</span>
+          <div class="context-lines">
+            <div id="contextTitle" class="context-title">This page</div>
+            <div id="contextMeta" class="context-meta">Waiting for the active tab…</div>
+          </div>
+        </div>
         <div class="context-actions">
-          <button id="usePageBtn" class="chip-btn" data-testid="use-page" aria-pressed="true">Use this page</button>
-          <button id="askSelectionBtn" class="chip-btn" data-testid="ask-selection" disabled>Ask about selection</button>
-          <button id="tabsBtn" class="chip-btn" data-testid="open-tabs">Open tabs</button>
+          <button id="usePageBtn" class="toggle-chip" data-testid="use-page" aria-pressed="true">
+            <span class="toggle-dot" aria-hidden="true"></span><span id="usePageLabel">Use page</span>
+          </button>
+          <button id="tabsBtn" class="icon-btn compact" data-testid="open-tabs" title="Open tabs" aria-label="Open tabs">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="4" y="6" width="13" height="13" rx="2" /><path d="M8 6V5a1.5 1.5 0 0 1 1.5-1.5H18A1.5 1.5 0 0 1 19.5 5v8.5A1.5 1.5 0 0 1 18 15h-1" /></svg>
+          </button>
         </div>
       </section>
 
+      <div id="selectionRow" class="selection-row hidden">
+        <div id="selectionChip" class="selection-chip hidden" data-testid="selection-chip">
+          <span class="selection-mark" aria-hidden="true">“</span>
+          <span id="selectionText" class="selection-text"></span>
+          <button id="clearSelectionBtn" class="selection-clear" type="button" aria-label="Clear selection" title="Clear selection">×</button>
+        </div>
+        <button id="askSelectionBtn" class="ask-selection" data-testid="ask-selection" disabled>Ask about selection</button>
+      </div>
+
+      <div id="taskCard" class="task-card hidden" data-testid="task-card" data-state="idle" aria-live="polite">
+        <div class="task-card-main">
+          <div id="taskCardTitle" class="task-card-title"></div>
+          <div class="task-card-sub"><span class="task-grip" aria-hidden="true">⠿</span><span id="taskCardMeta"></span></div>
+        </div>
+        <button id="taskCardStop" class="task-card-stop" data-testid="task-card-stop" type="button" title="Stop" aria-label="Stop">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+        </button>
+      </div>
+
       <main id="messages" class="messages" data-testid="messages" aria-live="polite">
         <div id="emptyState" class="empty">
-          <div class="empty-title">Ask about this page</div>
-          <div>I can read the active tab, compare open tabs, search the web and act on the page — with your permission.</div>
-          <div class="suggestions">
-            <button class="suggestion" data-suggest="What is on this page?">What is on this page?</button>
-            <button class="suggestion" data-suggest="Summarize this page in five bullets.">Summarize this page in five bullets.</button>
-            <button class="suggestion" data-suggest="Find the latest news about this topic on the web and cite sources.">Find the latest news and cite sources</button>
-            <button class="suggestion" data-suggest="Take a screenshot and explain what is visible.">Screenshot and explain</button>
+          <span class="empty-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M12 2.5v19M3.8 7.25l16.4 9.5M20.2 7.25L3.8 16.75" />
+            </svg>
+          </span>
+          <div class="empty-title">What should we do on this page?</div>
+          <div class="empty-desc">Skein reads this tab, compares open tabs, searches the web and acts with your permission.</div>
+          <div id="onboardingConnect" class="onboarding hidden" data-testid="onboarding-connect">
+            <div class="onboarding-title">Connect to Skein</div>
+            <p id="onboardingText">Start Skein, enable Computer use → Chrome Browser Connector, then pair this panel.</p>
+            <button id="onboardingBtn" class="btn primary" type="button">Pair a browser</button>
+          </div>
+          <div id="suggestions" class="suggestions">
+            <button class="suggestion" type="button" data-suggest="What is on this page?" data-suggest-en="What is on this page?" data-suggest-ru="Что на этой странице?">What is on this page?</button>
+            <button class="suggestion" type="button" data-suggest="Summarize this page in five bullets." data-suggest-en="Summarize this page in five bullets." data-suggest-ru="Кратко перескажи страницу">Summarize this page in five bullets.</button>
+            <button class="suggestion" type="button" data-suggest="Find the latest news about this topic on the web and cite sources." data-suggest-en="Find the latest news and cite sources" data-suggest-ru="Найди свежие новости и источники">Find the latest news and cite sources</button>
+            <button class="suggestion" type="button" data-suggest="Take a screenshot and explain what is visible." data-suggest-en="Take a screenshot and explain" data-suggest-ru="Сделай скриншот и объясни">Take a screenshot and explain</button>
           </div>
         </div>
       </main>
 
       <div class="composer-wrap">
-        <div id="selectionChip" class="selection-chip hidden" data-testid="selection-chip">
-          <strong>Selection</strong><span id="selectionText"></span>
-          <button id="clearSelectionBtn" class="link-btn" type="button">clear</button>
-        </div>
-        <div class="composer">
-          <textarea id="composer" data-testid="composer" rows="1" placeholder="Ask Skein about this page…"></textarea>
-          <button id="sendBtn" class="send-btn" data-testid="send" title="Send" aria-label="Send">➤</button>
-          <button id="stopBtn" class="send-btn stop hidden" data-testid="stop" title="Stop" aria-label="Stop">■</button>
+        <div class="composer" id="composerBox">
+          <textarea id="composer" data-testid="composer" rows="1" placeholder="Ask Skein about this page…" aria-label="Message Skein"></textarea>
+          <div class="composer-bar">
+            <div class="composer-left">
+              <button id="attachBtn" class="composer-icon" data-testid="composer-add-tab" type="button" title="Add a tab" aria-label="Add a tab">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+              <button id="modeBtn" class="mode-chip" data-testid="mode-toggle" data-mode="ask" type="button" aria-pressed="false" title="Mode: Ask">
+                <span class="mode-glyph" aria-hidden="true">▷</span><span id="modeLabel">Ask</span>
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+              </button>
+            </div>
+            <div class="composer-right">
+              <span class="model-wrap">
+                <select id="modelSelect" class="model-select" data-testid="model-select" title="Model" aria-label="Model"></select>
+              </span>
+              <button id="sendBtn" class="send-btn" data-testid="send" type="button" title="Send" aria-label="Send">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+              </button>
+              <button id="stopBtn" class="send-btn stop hidden" data-testid="stop" type="button" title="Stop" aria-label="Stop">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+              </button>
+            </div>
+          </div>
         </div>
         <div class="composer-foot">
           <span id="attachState">Page context on</span>
           <span class="spacer"></span>
-          <button id="clearHistoryBtn" class="link-btn" data-testid="clear-history">Clear chat</button>
+          <button id="clearHistoryBtn" class="link-btn" data-testid="clear-history" type="button">Clear chat</button>
         </div>
       </div>
 
       <section id="settingsSheet" class="sheet" data-testid="settings-sheet" aria-hidden="true">
         <div class="sheet-head">
-          <span class="sheet-title">Settings</span>
+          <span class="sheet-title" id="settingsTitle">Settings</span>
           <span class="spacer"></span>
-          <button class="icon-btn" data-close="settings" aria-label="Close">✕</button>
+          <button class="icon-btn" data-close="settings" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </div>
         <div class="sheet-body">
-          <div class="card">
-            <h3>Connection</h3>
+          <section class="sheet-section">
+            <h3 id="secConnection">Connection</h3>
             <div class="row">
               <div class="row-main">
                 <div class="row-title" id="settingsConnState">Not connected</div>
                 <div class="row-sub" id="settingsConnSub">Start Skein and install the connector in Settings → Computer use.</div>
               </div>
-              <button id="reconnectBtn" class="btn small" data-testid="reconnect">Reconnect</button>
-            </div>
-            <div class="field" style="margin-top: 10px">
-              <label for="pairCode">Pairing code from Skein → Settings → Computer use</label>
-              <input id="pairCode" data-testid="pair-code" inputmode="numeric" maxlength="6" placeholder="000000" />
+              <button id="reconnectBtn" class="btn small" data-testid="reconnect" type="button">Reconnect</button>
             </div>
             <div class="field">
-              <label for="pairPort">Loopback port (optional)</label>
-              <input id="pairPort" data-testid="pair-port" inputmode="numeric" placeholder="auto from native host" />
+              <label for="pairCode" id="pairCodeLabel">Pairing code from Skein → Settings → Computer use</label>
+              <input id="pairCode" data-testid="pair-code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" />
             </div>
-            <div style="display:flex; gap:8px; margin-top:10px">
-              <button id="pairBtn" class="btn primary" data-testid="pair-submit">Pair</button>
-              <button id="disconnectBtn" class="btn danger" data-testid="disconnect">Disconnect</button>
+            <div class="field">
+              <label for="pairPort" id="pairPortLabel">Loopback port (optional)</label>
+              <input id="pairPort" data-testid="pair-port" inputmode="numeric" placeholder="auto from native host" autocomplete="off" />
             </div>
-          </div>
+            <div class="button-row">
+              <button id="pairBtn" class="btn primary" data-testid="pair-submit" type="button">Pair</button>
+              <button id="disconnectBtn" class="btn danger" data-testid="disconnect" type="button">Disconnect</button>
+            </div>
+          </section>
 
-          <div class="card">
-            <h3>Appearance & language</h3>
+          <section class="sheet-section">
+            <h3 id="secScope">Tabs</h3>
+            <div class="row switch-row">
+              <div class="row-main">
+                <div class="row-title" id="scopeToggleTitle">Group tabs (green “Skein” group)</div>
+                <div class="row-sub" id="scopeToggleSub">Tabs Skein works with are grouped in Chrome.</div>
+              </div>
+              <label class="switch" for="scopeGroupToggle">
+                <input id="scopeGroupToggle" data-testid="scope-group-toggle" type="checkbox" checked />
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="sheet-section">
+            <h3 id="secLanguage">Appearance &amp; language</h3>
             <div class="field">
-              <label for="langSelect">Language</label>
+              <label for="langSelect" id="langLabel">Language</label>
               <select id="langSelect" data-testid="language">
                 <option value="auto">Browser language</option>
                 <option value="en">English</option>
                 <option value="ru">Русский</option>
               </select>
             </div>
-            <p>Theme follows the browser (light or dark).</p>
-          </div>
+            <p class="fine-print" id="themeNote">The panel is always dark in Skein’s bee-dark palette.</p>
+          </section>
 
-          <div class="card">
-            <h3>Allowed sites</h3>
-            <div id="sitesList" data-testid="sites-list"><p>No sites allowed yet. Skein asks on first use.</p></div>
-          </div>
+          <section class="sheet-section">
+            <h3 id="secAllowed">Allowed sites</h3>
+            <div id="sitesList" data-testid="sites-list" class="list-block"><p class="fine-print">No sites allowed yet. Skein asks on first use.</p></div>
+          </section>
 
-          <div class="card">
-            <h3>Privacy</h3>
-            <p>Pages are read only through this extension. Keys stay in Skein; this panel never sees them. Chat history is stored locally in the browser.</p>
-            <div style="display:flex; gap:8px; margin-top:10px">
-              <button id="clearLogBtn" class="btn small" data-testid="clear-log">Clear Action Log</button>
-              <button id="clearHistorySettingsBtn" class="btn small" data-testid="clear-history-settings">Clear chat history</button>
+          <section class="sheet-section">
+            <h3 id="secPrivacy">Privacy</h3>
+            <p class="fine-print" id="privacyText">Pages are read only through this extension. Keys stay in Skein; this panel never sees them. Chat history is stored locally in the browser.</p>
+            <div class="button-row">
+              <button id="clearLogBtn" class="btn small" data-testid="clear-log" type="button">Clear Action Log</button>
+              <button id="clearHistorySettingsBtn" class="btn small" data-testid="clear-history-settings" type="button">Clear chat history</button>
             </div>
-          </div>
+          </section>
 
-          <div class="card">
-            <h3>About</h3>
-            <p id="aboutVersion">Skein Browser Connector 1.0.0</p>
-            <p style="margin-top:6px">Local-only: loopback + native messaging. No cloud, no telemetry.</p>
-          </div>
+          <section class="sheet-section">
+            <h3 id="secAbout">About</h3>
+            <p class="fine-print"><span id="aboutVersion">Skein Browser Connector 1.0.0</span><br />Local-only: loopback + native messaging. No cloud, no telemetry.</p>
+          </section>
         </div>
       </section>
 
       <section id="tabsSheet" class="sheet" data-testid="tabs-sheet" aria-hidden="true">
         <div class="sheet-head">
-          <span class="sheet-title">Open tabs</span>
+          <div class="sheet-head-copy">
+            <span class="sheet-title" id="tabsTitle">Open tabs</span>
+            <span class="sheet-sub" id="tabsSub">Pick a tab to read or add it to the Skein group.</span>
+          </div>
           <span class="spacer"></span>
-          <button class="icon-btn" data-close="tabs" aria-label="Close">✕</button>
+          <button class="icon-btn" data-close="tabs" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </div>
         <div class="sheet-body" id="tabsList" data-testid="tabs-list"></div>
       </section>
 
       <section id="logSheet" class="sheet" data-testid="log-sheet" aria-hidden="true">
         <div class="sheet-head">
-          <span class="sheet-title">Action Log</span>
+          <div class="sheet-head-copy">
+            <span class="sheet-title" id="logTitle">Action Log</span>
+            <span class="sheet-sub" id="logSub">Every browser action Skein took, newest first.</span>
+          </div>
           <span class="spacer"></span>
-          <button class="icon-btn" data-close="log" aria-label="Close">✕</button>
+          <button class="icon-btn" data-close="log" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </div>
         <div class="sheet-body" id="logList" data-testid="log-list"></div>
+      </section>
+
+      <section id="chatsSheet" class="sheet" data-testid="chats-sheet" aria-hidden="true">
+        <div class="sheet-head">
+          <div class="sheet-head-copy">
+            <span class="sheet-title" id="chatsTitle">Chat history</span>
+            <span class="sheet-sub" id="chatsSub">Local chats in this browser profile.</span>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn small primary" id="chatsNewBtn" data-testid="chats-new" type="button">New chat</button>
+          <button class="icon-btn" data-close="chats" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body" id="chatsList" data-testid="chats-list"></div>
       </section>
 
       <div id="modalRoot" class="modal-root" data-testid="modal-root">
         <div id="modal" class="modal" role="dialog" aria-modal="true"></div>
       </div>
-      <div id="toast" class="toast" data-testid="toast"></div>
+      <div id="toast" class="toast" data-testid="toast" role="status"></div>
     </div>
     <script src="sidepanel.js" type="module"></script>
   </body>

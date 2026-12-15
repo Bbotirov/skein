@@ -1,5 +1,28 @@
 // S23: Skein Browser Connector service worker.
 // Native host → local Skein instances → one authenticated WebSocket → side panel.
+import {
+  SCOPE_STORAGE_KEY,
+  SCOPE_SETTING_KEY,
+  SCOPE_GROUP_COLOR,
+  applyGroupChange,
+  addTabToScope,
+  badgeColorForStatus,
+  badgeForStatus,
+  clearScope,
+  emptyScope,
+  forgetWindowGroup,
+  groupForWindow,
+  isForbiddenTabUrl,
+  isTabInScope,
+  pruneScope,
+  recordWindowGroup,
+  removeTabFromScope,
+  sanitizeScope,
+  scopeOriginOf,
+  scopeTabIds,
+  titleForStatus,
+} from './tabScopeCore.mjs';
+
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
 
@@ -29,6 +52,14 @@ const state = {
   pendingPermission: new Map(),
   manualPort: 0,
   actionEpoch: 0,
+  scope: emptyScope(),
+  scopeLoaded: null,
+  scopeGrouping: true,
+  scopeStatus: 'idle',
+  scopeActiveRequests: new Set(),
+  scopeReentrance: new Set(),
+  scopeReentranceTimers: new Map(),
+  pendingTimers: new Map(),
 };
 
 function storageGet(keys) {
@@ -36,6 +67,12 @@ function storageGet(keys) {
 }
 function storageSet(values) {
   return new Promise((resolve) => chrome.storage.local.set(values, resolve));
+}
+function sessionGet(keys) {
+  return new Promise((resolve) => chrome.storage.session.get(keys, (data) => resolve(data || {})));
+}
+function sessionSet(values) {
+  return new Promise((resolve) => chrome.storage.session.set(values, () => resolve()));
 }
 function randomId(prefix) {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -78,7 +115,358 @@ function publicState() {
     clients: state.clients.map((c) => ({ id: c.id, name: c.name, port: c.port })),
     browserType,
     clientId: state.client?.id || '',
+    scopeGrouping: state.scopeGrouping,
   };
+}
+
+// ---------------------------------------------------------------------------
+// S23.1 Tab scope: green "Skein" tab group, badges, panel chips and cleanup.
+// Pure state transitions live in tabScopeCore.mjs; this block talks to chrome.*.
+// ---------------------------------------------------------------------------
+
+function currentScopeStatus() {
+  if (state.pendingPermission.size > 0 || state.pendingConfirm.size > 0) return 'attention';
+  if (state.scopeActiveRequests.size > 0) return 'busy';
+  return 'idle';
+}
+
+async function saveScope() {
+  try {
+    await sessionSet({ [SCOPE_STORAGE_KEY]: state.scope });
+  } catch {
+    // storage.session may be unavailable on very old Chrome; grouping still works in memory.
+  }
+}
+
+function markOwnGroup(tabIds) {
+  for (const raw of tabIds || []) {
+    const id = Number(raw);
+    if (!Number.isInteger(id)) continue;
+    state.scopeReentrance.add(id);
+    const prev = state.scopeReentranceTimers.get(id);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(() => {
+      state.scopeReentrance.delete(id);
+      state.scopeReentranceTimers.delete(id);
+    }, 600);
+    state.scopeReentranceTimers.set(id, timer);
+  }
+}
+
+async function clearBadge(tabId) {
+  try {
+    await chrome.action.setBadgeText({ tabId: Number(tabId), text: '' });
+  } catch {
+    // Tab may already be gone.
+  }
+}
+
+async function updateGroupChrome(groupId) {
+  const gid = Number(groupId);
+  if (!Number.isInteger(gid) || gid < 0) return;
+  try {
+    if (chrome.tabGroups?.update) {
+      await chrome.tabGroups.update(gid, {
+        title: titleForStatus(currentScopeStatus()),
+        color: SCOPE_GROUP_COLOR,
+      });
+    }
+  } catch {
+    // Without tabGroups permission the group keeps Chrome's default title/colour.
+  }
+}
+
+async function applyScopePresentation() {
+  const ids = scopeTabIds(state.scope);
+  const status = currentScopeStatus();
+  const badge = badgeForStatus(status);
+  const badgeColor = badgeColorForStatus(status);
+  for (const tabId of ids) {
+    if (!state.scopeGrouping) {
+      await clearBadge(tabId);
+      continue;
+    }
+    try {
+      await chrome.action.setBadgeText({ tabId, text: badge });
+      if (badge && badgeColor) {
+        await chrome.action.setBadgeBackgroundColor({ tabId, color: badgeColor });
+        if (chrome.action.setBadgeTextColor) {
+          await chrome.action.setBadgeTextColor({ tabId, color: '#171407' }).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Tab closed between query and badge update.
+    }
+  }
+  if (!state.scopeGrouping) return;
+  markOwnGroup(ids);
+  for (const groupId of Object.values(state.scope.groups)) {
+    await updateGroupChrome(groupId);
+  }
+}
+
+async function scopeTabsForPanel() {
+  const tabs = await chrome.tabs.query({}).catch(() => []);
+  const ids = new Set(scopeTabIds(state.scope));
+  return tabs
+    .filter((tab) => ids.has(tab.id))
+    .map((tab) => ({
+      tabId: tab.id,
+      title: tab.title || '',
+      url: tab.url || '',
+      favIconUrl: tab.favIconUrl || '',
+      active: Boolean(tab.active),
+      windowId: tab.windowId,
+      origin: scopeOriginOf(state.scope, tab.id) || 'agent',
+    }));
+}
+
+async function scopeSnapshot() {
+  return {
+    tabs: await scopeTabsForPanel(),
+    status: currentScopeStatus(),
+    grouping: state.scopeGrouping,
+  };
+}
+
+async function broadcastScope() {
+  const snapshot = await scopeSnapshot();
+  broadcast({ type: 'scope-changed', ...snapshot });
+}
+
+async function loadScope() {
+  if (!state.scopeLoaded) {
+    state.scopeLoaded = (async () => {
+      try {
+        const [session, local] = await Promise.all([
+          sessionGet(SCOPE_STORAGE_KEY),
+          storageGet(SCOPE_SETTING_KEY),
+        ]);
+        state.scopeGrouping = local[SCOPE_SETTING_KEY] !== false;
+        let scope = sanitizeScope(session[SCOPE_STORAGE_KEY]);
+        const liveTabs = await chrome.tabs.query({}).catch(() => []);
+        scope = pruneScope(scope, liveTabs).state;
+        // Drop window → group refs whose Chrome group no longer exists.
+        for (const [win, gid] of Object.entries(scope.groups)) {
+          const members = await chrome.tabs.query({ groupId: Number(gid) }).catch(() => []);
+          if (!members.length) scope = forgetWindowGroup(scope, Number(win));
+        }
+        state.scope = scope;
+        state.scopeStatus = currentScopeStatus();
+        await saveScope();
+      } catch {
+        state.scope = emptyScope();
+      }
+      if (state.scopeGrouping) await applyScopePresentation();
+    })();
+  }
+  return state.scopeLoaded;
+}
+
+async function createScopeGroup(tab) {
+  try {
+    markOwnGroup([tab.id]);
+    const groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
+    state.scope = recordWindowGroup(state.scope, tab.windowId, groupId);
+    await saveScope();
+    await updateGroupChrome(groupId);
+    return groupId;
+  } catch {
+    return null;
+  }
+}
+
+async function addToScope(tabOrId, origin = 'agent') {
+  await loadScope();
+  if (!state.scopeGrouping) return false;
+  let tab = typeof tabOrId === 'object' && tabOrId ? tabOrId : null;
+  if (!tab) {
+    const id = Number(tabOrId);
+    if (!Number.isInteger(id)) return false;
+    tab = await chrome.tabs.get(id).catch(() => null);
+  }
+  if (!tab?.id || typeof tab.id !== 'number' || tab.incognito) return false;
+  const url = tab.url || tab.pendingUrl || '';
+  if (isForbiddenTabUrl(url)) return false;
+
+  const res = addTabToScope(state.scope, tab.id, { origin, windowId: tab.windowId });
+  if (!res.added) {
+    // Already tracked; make sure the tab is still in its window's group if one exists.
+    if (res.existing && tab.groupId === -1) {
+      const existingGroup = groupForWindow(state.scope, tab.windowId);
+      if (existingGroup !== null) {
+        const members = await chrome.tabs.query({ groupId: existingGroup }).catch(() => []);
+        if (members.length) {
+          markOwnGroup([tab.id]);
+          await chrome.tabs.group({ groupId: existingGroup, tabIds: [tab.id] }).catch(() => undefined);
+        } else if (state.scopeGrouping) {
+          state.scope = forgetWindowGroup(state.scope, tab.windowId);
+          await saveScope();
+          await createScopeGroup(tab);
+        }
+        await applyScopePresentation();
+        await broadcastScope();
+      }
+    }
+    return true;
+  }
+
+  state.scope = res.state;
+  await saveScope();
+  if (res.action?.kind === 'join') {
+    const members = await chrome.tabs.query({ groupId: res.action.groupId }).catch(() => []);
+    if (members.length) {
+      try {
+        markOwnGroup([tab.id]);
+        await chrome.tabs.group({ groupId: res.action.groupId, tabIds: [tab.id] });
+      } catch {
+        // Leave the scope entry; title/badges still work and a later add retries.
+      }
+    } else {
+      state.scope = forgetWindowGroup(state.scope, tab.windowId);
+      await saveScope();
+      await createScopeGroup(tab);
+    }
+  } else if (res.action?.kind === 'create') {
+    await createScopeGroup(tab);
+  }
+  await applyScopePresentation();
+  await broadcastScope();
+  return true;
+}
+
+async function removeFromScope(tabId, { ungroup = true } = {}) {
+  await loadScope();
+  const id = Number(tabId);
+  if (!Number.isInteger(id) || !isTabInScope(state.scope, id)) return false;
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  state.scope = removeTabFromScope(state.scope, id).state;
+  if (tab) {
+    const live = await chrome.tabs.query({}).catch(() => []);
+    const liveIds = new Set(scopeTabIds(state.scope));
+    const stillInWindow = live.some((t) => t.id !== id && t.windowId === tab.windowId && liveIds.has(t.id));
+    if (!stillInWindow) state.scope = forgetWindowGroup(state.scope, tab.windowId);
+  }
+  await saveScope();
+  if (ungroup && tab && typeof tab.groupId === 'number' && tab.groupId >= 0) {
+    markOwnGroup([id]);
+    try {
+      await chrome.tabs.ungroup(id);
+    } catch {
+      // Tab may already be ungrouped.
+    }
+  }
+  await clearBadge(id);
+  await applyScopePresentation();
+  await broadcastScope();
+  return true;
+}
+
+async function clearAllScope({ ungroup = true } = {}) {
+  await loadScope();
+  const ids = scopeTabIds(state.scope);
+  state.scope = emptyScope();
+  await saveScope();
+  state.scopeActiveRequests.clear();
+  state.pendingPermission.clear();
+  state.pendingConfirm.clear();
+  for (const timer of state.pendingTimers.values()) clearTimeout(timer);
+  state.pendingTimers.clear();
+  state.scopeStatus = 'idle';
+  for (const id of ids) await clearBadge(id);
+  if (ungroup && ids.length) {
+    markOwnGroup(ids);
+    for (const id of ids) {
+      try {
+        await chrome.tabs.ungroup(id);
+      } catch {
+        // Tab closed or already ungrouped.
+      }
+    }
+  }
+  await broadcastScope();
+}
+
+async function setScopeGrouping(enabled) {
+  await loadScope();
+  state.scopeGrouping = Boolean(enabled);
+  await storageSet({ [SCOPE_SETTING_KEY]: state.scopeGrouping });
+  await applyScopePresentation();
+  await broadcastScope();
+  return state.scopeGrouping;
+}
+
+async function refreshScopeStatus() {
+  const next = currentScopeStatus();
+  const changed = next !== state.scopeStatus;
+  state.scopeStatus = next;
+  if (state.scopeGrouping) await applyScopePresentation();
+  if (changed || state.scopeGrouping) await broadcastScope();
+}
+
+async function handleTabGroupChange(tabId, groupId, windowId) {
+  await loadScope();
+  if (!state.scopeGrouping) return;
+  if (!Number.isInteger(windowId)) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    windowId = tab?.windowId ?? -1;
+  }
+  const ownChange = state.scopeReentrance.has(tabId);
+  const res = applyGroupChange(state.scope, { tabId, windowId, groupId, ownChange });
+  if (res.action === 'ignore') return;
+  if (res.action === 'remove') {
+    state.scope = res.state;
+    const live = await chrome.tabs.query({}).catch(() => []);
+    const liveIds = new Set(scopeTabIds(state.scope));
+    if (!live.some((t) => t.windowId === windowId && liveIds.has(t.id))) {
+      state.scope = forgetWindowGroup(state.scope, windowId);
+    }
+    await saveScope();
+    await clearBadge(tabId);
+    await applyScopePresentation();
+    await broadcastScope();
+    return;
+  }
+  if (res.action === 'add') {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || isForbiddenTabUrl(tab.url || tab.pendingUrl || '')) {
+      markOwnGroup([tabId]);
+      await chrome.tabs.ungroup(tabId).catch(() => undefined);
+      return;
+    }
+    state.scope = res.state;
+    await saveScope();
+    await applyScopePresentation();
+    await broadcastScope();
+  }
+}
+
+async function forgetRemovedTab(tabId, windowId) {
+  await loadScope();
+  if (!isTabInScope(state.scope, tabId)) return;
+  state.scope = removeTabFromScope(state.scope, tabId).state;
+  const live = await chrome.tabs.query({}).catch(() => []);
+  const liveIds = new Set(scopeTabIds(state.scope));
+  if (!live.some((t) => t.windowId === windowId && liveIds.has(t.id))) {
+    state.scope = forgetWindowGroup(state.scope, windowId);
+  }
+  await saveScope();
+  await clearBadge(tabId);
+  await applyScopePresentation();
+  await broadcastScope();
+}
+
+function armPendingExpiry(kind, id, expiresAt) {
+  const ms = Math.max(1000, Math.min(65000, Number(expiresAt) - Date.now() + 500));
+  const key = `${kind}:${id}`;
+  const prev = state.pendingTimers.get(key);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    state.pendingTimers.delete(key);
+    const map = kind === 'permission' ? state.pendingPermission : state.pendingConfirm;
+    if (map.delete(id)) void refreshScopeStatus();
+  }, ms);
+  state.pendingTimers.set(key, timer);
 }
 
 function setConnection(connection, error = '') {
@@ -182,9 +570,11 @@ async function connectBridge(client) {
     if (event.code === 1008) {
       setConnection('revoked', event.reason || 'Pairing revoked');
       storageSet({ [key]: '' });
+      void clearAllScope();
       return;
     }
     setConnection('disconnected', event.reason || '');
+    void clearAllScope();
     scheduleReconnect();
   };
   ws.onerror = () => {
@@ -213,6 +603,7 @@ function handleServerMessage(msg, ws) {
     case 'connector/revoked':
       setConnection('revoked', msg.reason || '');
       broadcast({ type: 'revoked', reason: msg.reason || '' });
+      void clearAllScope();
       break;
     case 'connector/error':
       setConnection('error', msg.error || 'Connector error');
@@ -229,9 +620,15 @@ function handleServerMessage(msg, ws) {
       state.actionLog = Array.isArray(msg.entries) ? msg.entries : [];
       broadcast({ type: 'action-log', entries: state.actionLog });
       break;
-    case 'chat/event':
+    case 'chat/event': {
+      const eventType = msg.event?.type;
+      if (eventType === 'done' || eventType === 'aborted' || eventType === 'error') {
+        if (msg.requestId) state.scopeActiveRequests.delete(msg.requestId);
+        void refreshScopeStatus();
+      }
       broadcast({ type: 'chat', requestId: msg.requestId, event: msg.event });
       break;
+    }
     case 'invoke':
       void executeInvoke(msg.id, msg.method, msg.params || {});
       break;
@@ -240,10 +637,14 @@ function handleServerMessage(msg, ws) {
       break;
     case 'confirm/request':
       state.pendingConfirm.set(msg.request.id, { request: msg.request });
+      armPendingExpiry('confirm', msg.request.id, msg.request.expiresAt);
+      void refreshScopeStatus();
       broadcast({ type: 'confirm', request: msg.request });
       break;
     case 'permission/request':
       state.pendingPermission.set(msg.request.id, { request: msg.request });
+      armPendingExpiry('permission', msg.request.id, msg.request.expiresAt);
+      void refreshScopeStatus();
       broadcast({ type: 'permission', request: msg.request });
       break;
     default:
@@ -385,6 +786,7 @@ async function runBrowserMethod(method, params) {
         opened = await chrome.tabs.create({ url, active: true });
       }
       const settled = (await waitForTab(opened.id)) || opened;
+      if (settled?.id) await addToScope(settled.id, 'agent').catch(() => undefined);
       await sendContextUpdate();
       return {
         ok: true,
@@ -443,6 +845,7 @@ async function runBrowserMethod(method, params) {
       if (!tabId) throw new Error('No active tab');
       const target = await chrome.tabs.get(tabId);
       if (forbidden(target.url)) throw new Error('This page cannot be controlled');
+      await addToScope(target, 'agent').catch(() => undefined);
       const res = await sendToTab(tabId, method, { ...params, tabId });
       if (!res?.ok) throw new Error(res?.error || 'Page action failed');
       const { ok, ...rest } = res;
@@ -495,6 +898,7 @@ async function disconnect() {
     state.ws.close(1000, 'Disconnected in the side panel');
     state.ws = null;
   }
+  await clearAllScope();
   setConnection('pairing');
   return { ok: true };
 }
@@ -527,11 +931,24 @@ chrome.runtime.onConnect.addListener((port) => {
   port.postMessage({ type: 'bridge/event', event: { type: 'state', state: publicState() } });
   if (!state.nativeConnected) connectNative();
   if (state.connection !== 'connected' && state.client) connectBridge(state.client);
+  void loadScope().then(async () => {
+    try {
+      port.postMessage({ type: 'bridge/event', event: { type: 'state', state: publicState() } });
+      port.postMessage({ type: 'bridge/event', event: { type: 'scope-changed', ...(await scopeSnapshot()) } });
+    } catch {
+      state.panelPorts.delete(port);
+    }
+  });
   port.onDisconnect.addListener(() => state.panelPorts.delete(port));
   port.onMessage.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string') return;
     if (msg.type === 'panel/send') {
-      sendToServer({
+      if (msg.requestId) {
+        state.scopeActiveRequests.add(msg.requestId);
+        void refreshScopeStatus();
+      }
+      if (msg.tab?.id) void addToScope(Number(msg.tab.id), 'agent').catch(() => undefined);
+      const sent = sendToServer({
         type: 'chat/send',
         requestId: msg.requestId,
         params: {
@@ -543,19 +960,32 @@ chrome.runtime.onConnect.addListener((port) => {
           tabs: msg.tabs,
         },
       });
+      if (!sent && msg.requestId) {
+        state.scopeActiveRequests.delete(msg.requestId);
+        void refreshScopeStatus();
+      }
     }
-    if (msg.type === 'panel/stop') sendToServer({ type: 'chat/stop', requestId: msg.requestId });
+    if (msg.type === 'panel/stop') {
+      sendToServer({ type: 'chat/stop', requestId: msg.requestId });
+    }
     if (msg.type === 'panel/confirm') {
       const pending = state.pendingConfirm.get(msg.id);
       if (pending) {
         state.pendingConfirm.delete(msg.id);
+        const timer = state.pendingTimers.get(`confirm:${msg.id}`);
+        if (timer) clearTimeout(timer);
+        state.pendingTimers.delete(`confirm:${msg.id}`);
         sendToServer({ type: 'confirmResult', id: msg.id, approved: Boolean(msg.approved) });
+        void refreshScopeStatus();
       }
     }
     if (msg.type === 'panel/permission') {
       const pending = state.pendingPermission.get(msg.id);
       if (pending) {
         state.pendingPermission.delete(msg.id);
+        const timer = state.pendingTimers.get(`permission:${msg.id}`);
+        if (timer) clearTimeout(timer);
+        state.pendingTimers.delete(`permission:${msg.id}`);
         sendToServer({
           type: 'permissionResult',
           id: msg.id,
@@ -563,11 +993,13 @@ chrome.runtime.onConnect.addListener((port) => {
           always: Boolean(msg.always),
           readOnly: Boolean(msg.readOnly),
         });
+        void refreshScopeStatus();
       }
     }
     if (msg.type === 'panel/refresh') {
       sendContextUpdate();
       port.postMessage({ type: 'bridge/event', event: { type: 'state', state: publicState() } });
+      void broadcastScope();
     }
     if (msg.type === 'panel/site-remove') sendToServer({ type: 'site/remove', origin: msg.origin });
     if (msg.type === 'panel/clear-log') sendToServer({ type: 'log/clear' });
@@ -604,12 +1036,41 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'panel/activate-tab') {
     chrome.tabs.update(Number(msg.tabId), { active: true }).then(async () => {
       await sendContextUpdate();
+      await broadcastScope();
       sendResponse({ ok: true });
-    });
+    }).catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
   if (msg.type === 'panel/open-url') {
     runBrowserMethod('tabs/open', { url: msg.url, newTab: true, active: true }).then(sendResponse);
+    return true;
+  }
+  if (msg.type === 'panel/scope') {
+    loadScope()
+      .then(scopeSnapshot)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ tabs: [], status: currentScopeStatus(), grouping: state.scopeGrouping, error: String(err) }));
+    return true;
+  }
+  if (msg.type === 'panel/scope-add') {
+    (async () => {
+      const ok = await addToScope(Number(msg.tabId), 'user').catch(() => false);
+      sendResponse({ ok, ...(await scopeSnapshot()) });
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg.type === 'panel/scope-remove') {
+    (async () => {
+      const ok = await removeFromScope(Number(msg.tabId), { ungroup: true }).catch(() => false);
+      sendResponse({ ok, ...(await scopeSnapshot()) });
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg.type === 'panel/set-scope-grouping') {
+    (async () => {
+      const grouping = await setScopeGrouping(Boolean(msg.enabled));
+      sendResponse({ ok: true, grouping, ...(await scopeSnapshot()) });
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
   if (msg.type === 'panel/connect-native') {
@@ -620,12 +1081,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
-chrome.tabs.onActivated.addListener(() => void sendContextUpdate());
-chrome.tabs.onUpdated.addListener((_id, info) => {
+chrome.tabs.onActivated.addListener(() => {
+  void sendContextUpdate();
+  void broadcastScope();
+});
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.status === 'complete' || info.active) void sendContextUpdate();
+  if (info.groupId !== undefined) void handleTabGroupChange(tabId, info.groupId, tab?.windowId);
+  if (info.url !== undefined && isForbiddenTabUrl(info.url)) {
+    void removeFromScope(tabId, { ungroup: false });
+  } else if (info.url !== undefined || info.title !== undefined || info.favIconUrl !== undefined) {
+    void loadScope().then(() => {
+      if (isTabInScope(state.scope, tabId)) void broadcastScope();
+    });
+  }
+});
+chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
+  void forgetRemovedTab(tabId, removeInfo?.windowId ?? -1);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) void sendContextUpdate();
 });
 
+void loadScope();
 connectNative();

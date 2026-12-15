@@ -455,7 +455,12 @@ export class BrowserConnectorServer {
           JSON.stringify({
             type: 'chat/event',
             requestId: chat.requestId,
-            event: { type: 'tool', name: toolLabel(event.tool?.name ?? ''), status: 'start' },
+            event: {
+              type: 'tool',
+              name: toolLabel(event.tool?.name ?? ''),
+              detail: String(event.tool?.summary || '').slice(0, 80),
+              status: 'start',
+            },
           }),
         );
         break;
@@ -1265,5 +1270,5 @@ export class BrowserConnectorServer {
 
 function toolLabel(name: string): string {
   if (!name) return 'Browser tool';
-  return name.replace(/^browser-connector__/, '').replace(/_/g, ' ');
+  return name.replace(/^browser-connector__/, '') || 'Browser tool';
 }

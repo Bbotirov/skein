@@ -1,23 +1,31 @@
-// S23: Skein Browser Companion side panel.
-// Talks to background.js over a runtime port; the service worker owns the authenticated WebSocket.
+// S23.1: Skein Browser Companion v2 side panel (bee-dark, always dark).
+// Talks to background.js over a runtime port; the service worker owns the authenticated WebSocket and tab scope.
 const IS_E2E = new URLSearchParams(location.search).has('e2e');
 
 const I18N = {
   en: {
     connecting: 'Connecting…',
-    connected: 'Skein: connected',
+    statusConnected: 'connected',
     pairing: 'Pairing needed',
-    disconnected: 'Skein offline',
+    disconnected: 'Offline',
     revoked: 'Pairing revoked',
     error: 'Connection error',
     noClient: 'Skein is not running',
+    page: 'Page',
     thisPage: 'This page',
     waitingTab: 'Waiting for the active tab…',
-    usePage: 'Use this page',
+    usePage: 'Use page',
     askSelection: 'Ask about selection',
     openTabs: 'Open tabs',
-    emptyTitle: 'Ask about this page',
-    emptyDesc: 'I can read the active tab, compare open tabs, search the web and act on the page — with your permission.',
+    emptyTitle: 'What should we do on this page?',
+    emptyDesc: 'Skein reads this tab, compares open tabs, searches the web and acts with your permission.',
+    onboardingTitle: 'Connect to Skein',
+    onboardingText: 'Start Skein, enable Computer use → Chrome Browser Connector, then pair this panel.',
+    onboardingBtn: 'Pair a browser',
+    suggest1: 'What is on this page?',
+    suggest2: 'Summarize this page in five bullets.',
+    suggest3: 'Find the latest news and cite sources',
+    suggest4: 'Take a screenshot and explain',
     composer: 'Ask Skein about this page…',
     pageContextOn: 'Page context on',
     pageContextOff: 'Page context off',
@@ -27,6 +35,8 @@ const I18N = {
     settings: 'Settings',
     actionLog: 'Action Log',
     openTabsTitle: 'Open tabs',
+    openTabsSub: 'Pick a tab to read or add it to the Skein group.',
+    logSub: 'Every browser action Skein took, newest first.',
     clearChat: 'Clear chat',
     allowOnce: 'Allow once',
     allowFull: 'Read & act',
@@ -47,22 +57,79 @@ const I18N = {
     pairOk: 'Paired',
     pairFail: 'Pairing failed',
     remove: 'Remove',
+    newChat: 'New chat',
+    chatHistory: 'Chat history',
+    chatsTitle: 'Chat history',
+    chatsSub: 'Local chats in this browser profile.',
+    chatsEmpty: 'No saved chats yet. Your conversations stay in this browser profile.',
+    chatMessages: (n) => `${n} ${n === 1 ? 'message' : 'messages'}`,
+    deleteChat: 'Delete chat',
+    modeAsk: 'Ask',
+    modeAuto: 'Auto',
+    modeHintAsk: 'Ask mode: answers and suggests. Click for Auto.',
+    modeHintAuto: 'Auto mode: works on the page step by step. Click for Ask.',
+    modeLabel: 'Mode',
+    scopeRemove: 'Remove from Skein group',
+    scopeAdd: 'Add a tab to the Skein group',
+    scopeGroupTitle: 'Group tabs (green “Skein” group)',
+    scopeGroupSub: 'Tabs Skein works with are grouped in Chrome.',
+    scopeOffToast: 'Grouping is off in Settings → Tabs',
+    inGroup: 'In group',
+    groupTab: 'Group',
+    ungroup: 'Remove',
+    taskRunning: 'Running',
+    taskWaiting: 'Waiting for permission…',
+    taskDone: 'Done',
+    taskStopped: 'Stopped',
+    taskError: 'Error',
+    taskFallbackTitle: 'Browser task',
+    clearSelection: 'Clear selection',
+    close: 'Close',
+    pair: 'Pair',
+    disconnect: 'Disconnect',
+    reconnect: 'Reconnect',
+    pairCodeLabel: 'Pairing code from Skein → Settings → Computer use',
+    pairPortLabel: 'Loopback port (optional)',
+    pairPortPlaceholder: 'auto from native host',
+    secConnection: 'Connection',
+    secScope: 'Tabs',
+    secLanguage: 'Appearance & language',
+    secAllowed: 'Allowed sites',
+    secPrivacy: 'Privacy',
+    secAbout: 'About',
+    langLabel: 'Language',
+    langAuto: 'Browser language',
+    themeNote: 'The panel is always dark in Skein’s bee-dark palette.',
+    privacyText: 'Pages are read only through this extension. Keys stay in Skein; this panel never sees them. Chat history is stored locally in the browser.',
+    aboutLine: 'Local-only: loopback + native messaging. No cloud, no telemetry.',
+    logEmpty: 'No actions yet. Every browser action appears here.',
+    tabsLoading: 'Loading…',
+    composerAddTab: 'Add a tab',
+    clear: 'clear',
   },
   ru: {
     connecting: 'Подключение…',
-    connected: 'Skein: подключено',
+    statusConnected: 'подключено',
     pairing: 'Нужно сопряжение',
-    disconnected: 'Skein не запущен',
+    disconnected: 'Не в сети',
     revoked: 'Сопряжение отозвано',
     error: 'Ошибка соединения',
     noClient: 'Skein не запущен',
+    page: 'Страница',
     thisPage: 'Эта страница',
     waitingTab: 'Ждём активную вкладку…',
-    usePage: 'Использовать страницу',
+    usePage: 'Страница',
     askSelection: 'Спросить о выделении',
     openTabs: 'Открытые вкладки',
-    emptyTitle: 'Спросите об этой странице',
-    emptyDesc: 'Я прочитаю активную вкладку, сравню вкладки, найду в вебе и выполню действия — с вашего разрешения.',
+    emptyTitle: 'Что сделаем на этой странице?',
+    emptyDesc: 'Skein прочитает вкладку, сравнит открытые вкладки, поищет в вебе и выполнит действия — с вашего разрешения.',
+    onboardingTitle: 'Подключение к Skein',
+    onboardingText: 'Запустите Skein, включите Computer use → Chrome Browser Connector и сопрягите панель.',
+    onboardingBtn: 'Сопрячь браузер',
+    suggest1: 'Что на этой странице?',
+    suggest2: 'Кратко перескажи страницу',
+    suggest3: 'Найди свежие новости и источники',
+    suggest4: 'Сделай скриншот и объясни',
     composer: 'Спросите Skein об этой странице…',
     pageContextOn: 'Контекст страницы включён',
     pageContextOff: 'Контекст страницы выключен',
@@ -72,6 +139,8 @@ const I18N = {
     settings: 'Настройки',
     actionLog: 'Журнал действий',
     openTabsTitle: 'Открытые вкладки',
+    openTabsSub: 'Выберите вкладку, чтобы открыть её, или добавьте в группу Skein.',
+    logSub: 'Все действия Skein в браузере, новые сверху.',
     clearChat: 'Очистить чат',
     allowOnce: 'Разрешить раз',
     allowFull: 'Чтение и действия',
@@ -92,6 +161,55 @@ const I18N = {
     pairOk: 'Сопряжено',
     pairFail: 'Не удалось сопрячь',
     remove: 'Убрать',
+    newChat: 'Новый чат',
+    chatHistory: 'История чатов',
+    chatsTitle: 'История чатов',
+    chatsSub: 'Локальные чаты в этом профиле браузера.',
+    chatsEmpty: 'Сохранённых чатов пока нет. Переписка хранится только в этом профиле браузера.',
+    chatMessages: (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'сообщение' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сообщения' : 'сообщений'}`,
+    deleteChat: 'Удалить чат',
+    modeAsk: 'Спросить',
+    modeAuto: 'Авто',
+    modeHintAsk: 'Режим «Спросить»: отвечает и предлагает. Нажмите для «Авто».',
+    modeHintAuto: 'Режим «Авто»: выполняет задачу на странице по шагам. Нажмите для «Спросить».',
+    modeLabel: 'Режим',
+    scopeRemove: 'Убрать из группы Skein',
+    scopeAdd: 'Добавить вкладку в группу Skein',
+    scopeGroupTitle: 'Группировать вкладки (зелёная группа “Skein”)',
+    scopeGroupSub: 'Вкладки, с которыми работает Skein, собираются в группу Chrome.',
+    scopeOffToast: 'Группировка выключена в Настройки → Вкладки',
+    inGroup: 'В группе',
+    groupTab: 'В группу',
+    ungroup: 'Убрать',
+    taskRunning: 'Выполняется',
+    taskWaiting: 'Ожидание разрешения…',
+    taskDone: 'Готово',
+    taskStopped: 'Остановлено',
+    taskError: 'Ошибка',
+    taskFallbackTitle: 'Задача в браузере',
+    clearSelection: 'Сбросить выделение',
+    close: 'Закрыть',
+    pair: 'Сопрячь',
+    disconnect: 'Отключить',
+    reconnect: 'Переподключить',
+    pairCodeLabel: 'Код сопряжения из Skein → Настройки → Computer use',
+    pairPortLabel: 'Порт на loopback (необязательно)',
+    pairPortPlaceholder: 'авто из native host',
+    secConnection: 'Соединение',
+    secScope: 'Вкладки',
+    secLanguage: 'Вид и язык',
+    secAllowed: 'Разрешённые сайты',
+    secPrivacy: 'Приватность',
+    secAbout: 'О программе',
+    langLabel: 'Язык',
+    langAuto: 'Язык браузера',
+    themeNote: 'Панель всегда тёмная, в палитре bee-dark.',
+    privacyText: 'Страницы читаются только через это расширение. Ключи остаются в Skein; панель их не видит. История чатов хранится локально в браузере.',
+    aboutLine: 'Только локально: loopback + native messaging. Без облака и телеметрии.',
+    logEmpty: 'Действий пока нет. Каждое действие в браузере появится здесь.',
+    tabsLoading: 'Загрузка…',
+    composerAddTab: 'Добавить вкладку',
+    clear: 'сбросить',
   },
 };
 
@@ -114,6 +232,14 @@ const S = {
   lang: 'auto',
   nativeConnected: false,
   clients: [],
+  scope: [],
+  scopeStatus: 'idle',
+  scopeGrouping: true,
+  chats: [],
+  chatId: '',
+  mode: 'ask',
+  task: { state: 'idle', title: '', step: '' },
+  lastError: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -129,7 +255,12 @@ function currentLang() {
   return (navigator.language || 'en').toLowerCase().startsWith('ru') ? 'ru' : 'en';
 }
 function t(key) {
-  return I18N[currentLang()][key] ?? I18N.en[key] ?? key;
+  const value = I18N[currentLang()][key] ?? I18N.en[key] ?? key;
+  return typeof value === 'function' ? value : value;
+}
+function tf(key, arg) {
+  const value = I18N[currentLang()][key] ?? I18N.en[key] ?? key;
+  return typeof value === 'function' ? value(arg) : value;
 }
 
 function showToast(message) {
@@ -157,7 +288,7 @@ function markdown(text) {
       html += `<pre><code>${block.replace(/^\w*\n/, '')}</code></pre>`;
       return;
     }
-    let part = block
+    const part = block
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" data-open-url="$2">$1</a>')
@@ -170,15 +301,32 @@ function markdown(text) {
   return html;
 }
 
+const MOCK_FAVICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#2e2916"/><circle cx="8" cy="8" r="4" fill="none" stroke="#e6ce6a" stroke-width="1.4"/><path d="M4 8h8M8 4c2.2 2.3 2.2 5.7 0 8M8 4c-2.2 2.3-2.2 5.7 0 8" fill="none" stroke="#e6ce6a" stroke-width="1.1"/></svg>',
+  );
+
 class MockTransport {
   constructor() {
     this.listeners = new Set();
     this.cancelled = new Set();
     this.connected = true;
-    this.current = { id: 1, title: 'Example Domain', url: 'https://example.com/' };
+    this.scopeGrouping = true;
+    this.tabDefs = [
+      { id: 1, title: 'Example Domain', url: 'https://example.com/' },
+      { id: 2, title: 'Hacker News', url: 'https://news.ycombinator.com/' },
+      { id: 3, title: 'MDN Web Docs', url: 'https://developer.mozilla.org/' },
+    ];
+    this.scopeMap = new Map([
+      [1, { origin: 'agent' }],
+      [2, { origin: 'user' }],
+    ]);
+    this.current = { ...this.tabDefs[0] };
     setTimeout(() => {
       this.emit({ type: 'state', state: this.publicState() });
       this.emit({ type: 'ready', state: this.publicState() });
+      this.emitScope();
     }, 10);
   }
   publicState() {
@@ -217,7 +365,27 @@ class MockTransport {
       ],
       nativeConnected: true,
       clients: [{ id: 'skein-1', name: 'Skein', port: 41234 }],
+      scopeGrouping: this.scopeGrouping,
     };
+  }
+  scopeTabs() {
+    return this.tabDefs
+      .filter((tab) => this.scopeMap.has(tab.id))
+      .map((tab) => ({
+        tabId: tab.id,
+        title: tab.title,
+        url: tab.url,
+        favIconUrl: MOCK_FAVICON,
+        active: tab.id === this.current.id,
+        windowId: 1,
+        origin: this.scopeMap.get(tab.id)?.origin || 'agent',
+      }));
+  }
+  scopeSnapshot() {
+    return { tabs: this.scopeTabs(), status: 'idle', grouping: this.scopeGrouping };
+  }
+  emitScope() {
+    this.emit({ type: 'scope-changed', ...this.scopeSnapshot() });
   }
   onEvent(cb) {
     this.listeners.add(cb);
@@ -238,36 +406,64 @@ class MockTransport {
           url: tab.url,
           origin: new URL(tab.url).origin,
           selection: example ? 'This domain is for use in illustrative examples in documents.' : '',
-          text: example ? 'Example Domain\nThis domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination or asking for permission.' : `${tab.title} page content.`,
-          markdown: example ? '# Example Domain\n\nThis domain is for use in illustrative examples in documents.' : `# ${tab.title}\n\nOpened from Sources.`,
+          text: example
+            ? 'Example Domain\nThis domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination or asking for permission.'
+            : `${tab.title} page content.`,
+          markdown: example
+            ? '# Example Domain\n\nThis domain is for use in illustrative examples in documents.'
+            : `# ${tab.title}\n\nOpened from Sources.`,
           links: example ? [{ text: 'More information...', url: 'https://www.iana.org/domains/example' }] : [],
         },
       };
     }
     if (type === 'panel/tabs') {
-      return [
-        { id: 1, title: 'Example Domain', url: 'https://example.com/', active: true },
-        { id: 2, title: 'Hacker News', url: 'https://news.ycombinator.com/', active: false },
-        { id: 3, title: 'MDN Web Docs', url: 'https://developer.mozilla.org/', active: false },
-      ];
+      return this.tabDefs.map((tab) => ({ ...tab, active: tab.id === this.current.id }));
+    }
+    if (type === 'panel/scope') return this.scopeSnapshot();
+    if (type === 'panel/scope-add') {
+      const id = Number(payload?.tabId);
+      if (this.tabDefs.some((tab) => tab.id === id)) this.scopeMap.set(id, { origin: 'user' });
+      this.emitScope();
+      return { ok: true, ...this.scopeSnapshot() };
+    }
+    if (type === 'panel/scope-remove') {
+      const id = Number(payload?.tabId);
+      this.scopeMap.delete(id);
+      this.emitScope();
+      return { ok: true, ...this.scopeSnapshot() };
+    }
+    if (type === 'panel/set-scope-grouping') {
+      this.scopeGrouping = Boolean(payload?.enabled);
+      this.emitScope();
+      return { ok: true, grouping: this.scopeGrouping, ...this.scopeSnapshot() };
     }
     if (type === 'panel/pair') return { ok: true };
+    if (type === 'panel/disconnect') {
+      this.connected = false;
+      this.scopeMap.clear();
+      this.emitScope();
+      setTimeout(() => this.emit({ type: 'connection', state: this.publicState() }), 10);
+      return { ok: true };
+    }
     if (type === 'panel/open-url') {
       const url = payload?.url || 'https://example.com/';
-      this.current = { id: 9, title: 'Search result', url };
+      const tab = { id: 9, title: 'Search result', url };
+      if (!this.tabDefs.some((t) => t.id === 9)) this.tabDefs.push(tab);
+      this.current = tab;
+      this.scopeMap.set(9, { origin: 'agent' });
       setTimeout(() => {
-        this.emit({
-          type: 'tab',
-          tab: { ...this.current, active: true },
-        });
+        this.emit({ type: 'tab', tab: { ...this.current, active: true } });
+        this.emitScope();
       }, 10);
       return { ok: true };
     }
     if (type === 'panel/activate-tab') {
       const id = Number(payload?.tabId) || 1;
-      this.current = { id, title: id === 1 ? 'Example Domain' : 'Active tab', url: 'https://example.com/' };
+      const found = this.tabDefs.find((tab) => tab.id === id);
+      if (found) this.current = found;
       setTimeout(() => {
         this.emit({ type: 'tab', tab: { ...this.current, active: true } });
+        this.emitScope();
       }, 10);
       return { ok: true };
     }
@@ -276,20 +472,49 @@ class MockTransport {
   send(msg) {
     if (msg.type === 'panel/send') {
       const requestId = msg.requestId;
+      if (this.current?.id) this.scopeMap.set(this.current.id, { origin: 'agent' });
+      this.emitScope();
       setTimeout(() => this.emit({ type: 'chat', requestId, event: { type: 'accepted' } }), 20);
       setTimeout(() => this.emit({ type: 'chat', requestId, event: { type: 'started', runId: 'r1' } }), 40);
       const prompt = String(msg.prompt || '');
-      const answer = prompt.toLowerCase().includes('form')
+      const lower = prompt.toLowerCase();
+      const isSearch = lower.includes('search') || lower.includes('news');
+      const isForm = lower.includes('form');
+      const isShot = lower.includes('screenshot');
+      const answer = isForm
         ? 'I inspected the form. The **Submit** button would send the form, so I need your confirmation before clicking it.'
-        : prompt.toLowerCase().includes('search') || prompt.toLowerCase().includes('news')
+        : isSearch
           ? 'Here is what I found on the web:\n\n1. **Example result** — a short summary from the page.\n2. **Second source** — another relevant page.\n\nI opened the best match and read its main content.'
           : 'This page is **Example Domain**, a placeholder used in documentation. It contains one heading, one paragraph and a “More information...” link to IANA.\n\nThere are no forms, scripts or personal data on the page.';
+      const toolSteps = isForm
+        ? ['connector_snapshot', 'connector_click']
+        : isSearch
+          ? ['connector_web_search', 'connector_read_tab']
+          : ['connector_snapshot', 'connector_read_tab'];
+      const toolDetail = (name) => (name === 'connector_click' ? 'button “Submit order”' : name === 'connector_web_search' ? '“latest news”' : 'https://example.com');
+      const emitToolStart = (name) => this.emit({ type: 'chat', requestId, event: { type: 'tool', name, detail: toolDetail(name), status: 'start' } });
+      const emitToolEnd = () => this.emit({ type: 'chat', requestId, event: { type: 'tool', name: '', status: 'end' } });
+      let activeToolTimer = null;
+      setTimeout(() => {
+        if (this.cancelled.has(requestId)) return;
+        emitToolStart(toolSteps[0]);
+        setTimeout(() => {
+          if (this.cancelled.has(requestId)) return;
+          emitToolEnd();
+          emitToolStart(toolSteps[1]);
+          activeToolTimer = setTimeout(() => {
+            if (!this.cancelled.has(requestId)) emitToolEnd();
+          }, 260);
+        }, 110);
+      }, 70);
       const chunks = answer.split(/(\s+)/);
       let i = 0;
       const tick = () => {
         if (this.cancelled.has(requestId)) return;
         if (i >= chunks.length) {
-          if (prompt.toLowerCase().includes('search') || prompt.toLowerCase().includes('news')) {
+          if (activeToolTimer) clearTimeout(activeToolTimer);
+          emitToolEnd();
+          if (isSearch) {
             this.emit({
               type: 'chat',
               requestId,
@@ -302,7 +527,7 @@ class MockTransport {
               },
             });
           }
-          if (prompt.toLowerCase().includes('screenshot')) {
+          if (isShot) {
             this.emit({ type: 'chat', requestId, event: { type: 'image', dataUrl: mockScreenshot() } });
           }
           this.emit({ type: 'chat', requestId, event: { type: 'done' } });
@@ -310,9 +535,9 @@ class MockTransport {
         }
         this.emit({ type: 'chat', requestId, event: { type: 'delta', text: chunks[i] } });
         i += 1;
-        setTimeout(tick, 12);
+        setTimeout(tick, 14);
       };
-      setTimeout(tick, 120);
+      setTimeout(tick, 210);
     }
     if (msg.type === 'panel/stop' && msg.requestId) {
       this.cancelled.add(msg.requestId);
@@ -326,20 +551,32 @@ function mockScreenshot() {
   canvas.width = 480;
   canvas.height = 260;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 480, 260);
-  grad.addColorStop(0, '#5b7cfa');
-  grad.addColorStop(1, '#a78bfa');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = '#12130f';
   ctx.fillRect(0, 0, 480, 260);
-  ctx.fillStyle = 'rgba(255,255,255,.92)';
-  ctx.font = '600 22px Segoe UI';
-  ctx.fillText('Example Domain', 26, 64);
+  ctx.strokeStyle = '#30322d';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, 478, 258);
+  ctx.fillStyle = '#e6ce6a';
+  ctx.fillRect(26, 34, 4, 34);
+  ctx.fillStyle = '#f2f1e8';
+  ctx.font = '600 24px Georgia';
+  ctx.fillText('Example Domain', 44, 60);
+  ctx.fillStyle = '#8f8d81';
   ctx.font = '14px Segoe UI';
-  ctx.fillText('This domain is for use in illustrative examples.', 26, 100);
-  ctx.fillStyle = 'rgba(255,255,255,.75)';
-  ctx.fillRect(26, 130, 300, 10);
-  ctx.fillRect(26, 152, 380, 10);
-  ctx.fillRect(26, 174, 240, 10);
+  ctx.fillText('This domain is for use in illustrative examples.', 26, 112);
+  ctx.fillStyle = '#252721';
+  ctx.fillRect(26, 142, 300, 8);
+  ctx.fillRect(26, 164, 380, 8);
+  ctx.fillRect(26, 186, 240, 8);
+  ctx.fillStyle = '#2e2916';
+  ctx.strokeStyle = '#5a4d1f';
+  ctx.beginPath();
+  ctx.roundRect(26, 214, 150, 26, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#e6ce6a';
+  ctx.font = '12px Segoe UI';
+  ctx.fillText('More information...', 42, 231);
   return canvas.toDataURL('image/png');
 }
 
@@ -371,6 +608,8 @@ class ChromeTransport {
 
 const transport = IS_E2E ? new MockTransport() : new ChromeTransport();
 
+// ---------- Global state rendering ----------
+
 function applyState(next) {
   if (!next) return;
   S.connection = next.connection ?? S.connection;
@@ -381,6 +620,7 @@ function applyState(next) {
   S.nativeConnected = Boolean(next.nativeConnected ?? S.nativeConnected);
   S.lastError = next.lastError ?? S.lastError;
   S.clients = Array.isArray(next.clients) ? next.clients : S.clients;
+  if (typeof next.scopeGrouping === 'boolean') S.scopeGrouping = next.scopeGrouping;
   if (!S.modelId && S.models.length) {
     S.modelId = (S.models.find((m) => m.isDefault) || S.models[0]).id;
   }
@@ -388,13 +628,14 @@ function applyState(next) {
   renderModels();
   renderSites();
   renderLog();
+  renderScopeToggle();
+  renderOnboarding();
 }
 
-function renderConnection() {
-  const pill = $('statusPill');
-  const text = $('statusText');
-  const labels = {
-    connected: 'connected',
+function statusInfo() {
+  const state = S.connection || 'idle';
+  const key = {
+    connected: 'statusConnected',
     connecting: 'connecting',
     pairing: 'pairing',
     disconnected: 'disconnected',
@@ -402,10 +643,21 @@ function renderConnection() {
     error: 'error',
     'no-client': 'noClient',
     idle: 'connecting',
-  };
-  const state = S.connection || 'idle';
-  pill.dataset.state = state === 'connecting' || state === 'idle' ? 'connecting' : state;
-  text.textContent = t(labels[state] || 'connecting');
+  }[state] || 'connecting';
+  const short = t(key);
+  const dataState = state === 'idle' ? 'connecting' : state === 'no-client' ? 'disconnected' : state;
+  const full = state === 'connected' ? `Skein: ${short}` : short;
+  return { state, dataState, short, full, key };
+}
+
+function renderConnection() {
+  const pill = $('statusPill');
+  const info = statusInfo();
+  pill.dataset.state = info.dataState;
+  pill.setAttribute('title', info.full);
+  pill.setAttribute('aria-label', info.full);
+  $('statusPrefix').classList.toggle('hidden', info.state !== 'connected');
+  $('statusText').textContent = info.short;
   const sub = {
     connected: t('connectedSub'),
     pairing: t('pairingSub'),
@@ -414,8 +666,17 @@ function renderConnection() {
     error: S.lastError || t('offlineSub'),
     'no-client': t('offlineSub'),
   };
-  $('settingsConnState').textContent = text.textContent;
-  $('settingsConnSub').textContent = sub[state] || t('offlineSub');
+  $('settingsConnState').textContent = info.full;
+  $('settingsConnSub').textContent = sub[info.state] || t('offlineSub');
+  renderOnboarding();
+}
+
+function renderOnboarding() {
+  if (!S.messages.length) {
+    const show = ['pairing', 'disconnected', 'revoked', 'error', 'no-client'].includes(S.connection);
+    $('onboardingConnect').classList.toggle('hidden', !show);
+    $('suggestions').classList.toggle('hidden', show);
+  }
 }
 
 function renderModels() {
@@ -443,20 +704,43 @@ function renderContext() {
   $('contextTitle').textContent = tab?.title || t('thisPage');
   $('contextMeta').textContent = tab?.url || t('waitingTab');
   $('usePageBtn').setAttribute('aria-pressed', String(S.attachPage));
-  $('usePageBtn').textContent = t('usePage');
+  $('usePageBtn').setAttribute('title', t('usePage'));
+  $('usePageLabel').textContent = t('usePage');
   $('askSelectionBtn').textContent = t('askSelection');
-  $('tabsBtn').textContent = t('openTabs');
+  $('askSelectionBtn').setAttribute('data-testid', 'ask-selection');
   $('attachState').textContent = S.attachPage ? t('pageContextOn') : t('pageContextOff');
   const selection = (S.context?.selection || S.selection || '').trim();
   const chip = $('selectionChip');
+  const row = $('selectionRow');
   if (selection) {
     chip.classList.remove('hidden');
+    row.classList.remove('hidden');
     $('selectionText').textContent = selection.slice(0, 160);
     $('askSelectionBtn').disabled = false;
   } else {
     chip.classList.add('hidden');
+    row.classList.add('hidden');
     $('askSelectionBtn').disabled = true;
   }
+}
+
+function toolStatus(tool) {
+  if (tool.status === 'error' || tool.status === 'failed') return 'error';
+  if (tool.status === 'aborted' || tool.status === 'stopped') return 'stopped';
+  if (tool.status === 'end' || tool.status === 'completed' || tool.status === 'ok' || tool.status === 'done') return 'ok';
+  return 'running';
+}
+
+function renderToolRows(tools) {
+  if (!tools?.length) return '';
+  return tools
+    .map((tool) => {
+      const status = toolStatus(tool);
+      const glyph = status === 'error' ? '✕' : status === 'ok' ? '✓' : status === 'stopped' ? '–' : '<span class="spinner" aria-hidden="true"></span>';
+      const detail = tool.detail ? `<span class="tool-arg">· ${escapeHtml(tool.detail)}</span>` : '';
+      return `<div class="tool-pill" data-status="${status}" data-testid="tool-pill"><span class="tool-glyph" aria-hidden="true">${glyph}</span><span class="tool-name">${escapeHtml(tool.name || 'Browser tool')}</span>${detail}</div>`;
+    })
+    .join('');
 }
 
 function renderMessages() {
@@ -464,26 +748,24 @@ function renderMessages() {
   const empty = $('emptyState');
   if (S.messages.length === 0) {
     empty.classList.remove('hidden');
-    for (const el of [...root.querySelectorAll('.msg')]) el.remove();
+    for (const el of [...root.querySelectorAll('.msg, .typing-row')]) el.remove();
+    renderOnboarding();
     return;
   }
   empty.classList.add('hidden');
-  for (const el of [...root.querySelectorAll('.msg')]) el.remove();
+  for (const el of [...root.querySelectorAll('.msg, .typing-row')]) el.remove();
   for (const msg of S.messages) {
     const wrap = document.createElement('div');
     wrap.className = `msg ${msg.role}`;
     wrap.dataset.testid = `msg-${msg.role}`;
-    if (msg.role === 'assistant' && msg.status === 'error') {
-      wrap.innerHTML = `<div class="msg-role">Skein · ${t('errorPrefix')}</div><div class="bubble" style="color:var(--danger)">${escapeHtml(msg.text)}</div>`;
-    } else if (msg.role === 'user') {
+    if (msg.role === 'user') {
       wrap.innerHTML = `<div class="bubble">${escapeHtml(msg.text)}</div>`;
+    } else if (msg.status === 'error') {
+      wrap.dataset.status = 'error';
+      wrap.innerHTML = `<div class="msg-meta">Skein · ${t('errorPrefix')}</div><div class="assistant-body">${escapeHtml(msg.text)}</div>`;
     } else {
-      const tools = (msg.tools || [])
-        .map(
-          (tool) =>
-            `<span class="tool-pill" data-status="${tool.status === 'failed' || tool.status === 'error' ? 'error' : 'running'}" data-testid="tool-pill">⚙ ${escapeHtml(tool.name || 'Browser tool')}${tool.status === 'end' || tool.status === 'completed' ? ' ✓' : tool.status === 'error' || tool.status === 'failed' ? ' ✕' : '…'}</span>`,
-        )
-        .join('');
+      wrap.dataset.status = msg.status || 'done';
+      const toolRows = renderToolRows(msg.tools);
       const sources = (msg.sources || [])
         .map(
           (source, i) =>
@@ -491,9 +773,11 @@ function renderMessages() {
         )
         .join('');
       const images = (msg.images || []).map((src) => `<img class="answer-image" alt="Screenshot" src="${src}" />`).join('');
-      wrap.innerHTML = `<div class="msg-role">Skein${msg.stopped ? ` · ${t('stopped')}` : ''}</div><div class="bubble">${markdown(msg.text || '')}${
-        tools ? `<div class="meta-line" style="margin-top:8px">${tools}</div>` : ''
-      }${images}${sources ? `<div class="sources" data-testid="sources">${sources}</div>` : ''}</div>`;
+      const typing = msg.status === 'streaming' ? '<span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
+      const meta = msg.stopped ? `<div class="msg-meta">Skein · ${t('stopped')}</div>` : '';
+      wrap.innerHTML = `${meta}${toolRows ? `<div class="tool-steps">${toolRows}</div>` : ''}<div class="assistant-body">${markdown(msg.text || '')}${typing}</div>${images}${
+        sources ? `<div class="sources" data-testid="sources">${sources}</div>` : ''
+      }`;
     }
     root.appendChild(wrap);
   }
@@ -509,10 +793,41 @@ function renderMessages() {
   root.scrollTop = root.scrollHeight;
 }
 
+function faviconHtml(url, cls = 'scope-favicon') {
+  if (url && /^(https?:|data:)/i.test(url)) return `<img class="${cls}" src="${escapeHtml(url)}" alt="" />`;
+  return `<span class="scope-dot" aria-hidden="true"></span>`;
+}
+
+function renderScopeTabs() {
+  const row = $('scopeTabs');
+  const tabs = Array.isArray(S.scope) ? S.scope : [];
+  if (!tabs.length) {
+    row.classList.add('hidden');
+    row.innerHTML = '';
+    return;
+  }
+  row.classList.remove('hidden');
+  const chips = tabs
+    .map((tab) => {
+      const title = tab.title || tab.url || 'Untitled';
+      const active = Boolean(tab.active);
+      return `<div class="scope-chip${active ? ' active' : ''}" role="button" tabindex="0" data-testid="scope-tab-chip" data-tab-id="${tab.tabId}" data-active="${active}" aria-current="${active ? 'page' : 'false'}" title="${escapeHtml(title)}">${faviconHtml(tab.favIconUrl)}<span class="scope-chip-title">${escapeHtml(title)}</span><button type="button" class="scope-remove" data-scope-remove="${tab.tabId}" aria-label="${escapeHtml(t('scopeRemove'))}" title="${escapeHtml(t('scopeRemove'))}">×</button></div>`;
+    })
+    .join('');
+  row.innerHTML = `${chips}<button type="button" class="scope-add" data-testid="scope-add-tab" title="${escapeHtml(t('scopeAdd'))}" aria-label="${escapeHtml(t('scopeAdd'))}">＋</button>`;
+  row.setAttribute('aria-label', t('scopeGroupTitle'));
+}
+
+function renderScopeToggle() {
+  const input = $('scopeGroupToggle');
+  if (!input) return;
+  input.checked = Boolean(S.scopeGrouping);
+}
+
 function renderLog() {
   const list = $('logList');
   if (!S.actionLog.length) {
-    list.innerHTML = '<p style="color:var(--muted);font-size:12px">No actions yet. Every browser action appears here.</p>';
+    list.innerHTML = `<p class="empty-list">${escapeHtml(t('logEmpty'))}</p>`;
     return;
   }
   list.innerHTML = [...S.actionLog]
@@ -520,7 +835,8 @@ function renderLog() {
     .slice(0, 100)
     .map(
       (entry) => `<div class="log-entry" data-testid="log-entry">
-        <div class="log-action">${escapeHtml(entry.action)} <span class="log-outcome" data-outcome="${entry.outcome}">${entry.outcome}</span></div>
+        <div class="log-action">${escapeHtml(entry.action)}</div>
+        <span class="log-outcome" data-outcome="${escapeHtml(entry.outcome)}">${escapeHtml(entry.outcome)}</span>
         <div class="log-meta">${formatTime(entry.at)} · ${escapeHtml(entry.tabTitle || entry.detail || '')}</div>
       </div>`,
     )
@@ -530,7 +846,7 @@ function renderLog() {
 function renderSites() {
   const list = $('sitesList');
   if (!S.sites.length) {
-    list.innerHTML = `<p>${t('noSites')}</p>`;
+    list.innerHTML = `<p class="fine-print">${escapeHtml(t('noSites'))}</p>`;
     return;
   }
   list.innerHTML = S.sites
@@ -540,7 +856,7 @@ function renderSites() {
           <div class="row-title">${escapeHtml(site.origin)}</div>
           <div class="row-sub">${site.readOnly ? t('readOnly') : t('allowFull')}</div>
         </div>
-        <button class="btn small danger" data-remove-site="${escapeHtml(site.origin)}">${t('remove')}</button>
+        <button class="btn small danger" data-remove-site="${escapeHtml(site.origin)}" type="button">${t('remove')}</button>
       </div>`,
     )
     .join('');
@@ -553,14 +869,153 @@ function renderSites() {
   }
 }
 
+function chatTitleFrom(messages) {
+  const firstUser = messages.find((m) => m.role === 'user' && m.text);
+  const text = String(firstUser?.text || '').replace(/\s+/g, ' ').trim();
+  if (!text) return t('newChat');
+  return text.length > 58 ? `${text.slice(0, 57)}…` : text;
+}
+
+function renderChats() {
+  const list = $('chatsList');
+  if (!S.chats.length) {
+    list.innerHTML = `<p class="empty-list">${escapeHtml(t('chatsEmpty'))}</p>`;
+    return;
+  }
+  list.innerHTML = [...S.chats]
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .map((chat) => {
+      const count = (chat.messages || []).filter((m) => m.role === 'user').length || 1;
+      return `<div class="chat-entry${chat.id === S.chatId ? ' current' : ''}" data-testid="chat-row">
+        <button class="chat-open" data-open-chat="${escapeHtml(chat.id)}" type="button">
+          <span class="row-title chat-title">${escapeHtml(chat.title || t('newChat'))}</span>
+          <span class="row-sub">${formatTime(chat.updatedAt)} · ${escapeHtml(tf('chatMessages', count))}</span>
+        </button>
+        <button class="chat-delete" data-delete-chat="${escapeHtml(chat.id)}" type="button" aria-label="${escapeHtml(t('deleteChat'))}" title="${escapeHtml(t('deleteChat'))}">×</button>
+      </div>`;
+    })
+    .join('');
+}
+
+function applyLanguage() {
+  document.documentElement.lang = currentLang();
+  $('composer').placeholder = t('composer');
+  $('composer').setAttribute('aria-label', t('composer'));
+  $('sendBtn').setAttribute('aria-label', t('send'));
+  $('sendBtn').setAttribute('title', t('send'));
+  $('stopBtn').setAttribute('aria-label', t('stop'));
+  $('stopBtn').setAttribute('title', t('stop'));
+  $('settingsBtn').setAttribute('aria-label', t('settings'));
+  $('settingsBtn').setAttribute('title', t('settings'));
+  $('logBtn').setAttribute('aria-label', t('actionLog'));
+  $('logBtn').setAttribute('title', t('actionLog'));
+  $('chatsBtn').setAttribute('aria-label', t('chatHistory'));
+  $('chatsBtn').setAttribute('title', t('chatHistory'));
+  $('newChatBtn').setAttribute('aria-label', t('newChat'));
+  $('newChatBtn').setAttribute('title', t('newChat'));
+  $('attachBtn').setAttribute('aria-label', t('composerAddTab'));
+  $('attachBtn').setAttribute('title', t('composerAddTab'));
+  $('tabsBtn').setAttribute('aria-label', t('openTabs'));
+  $('tabsBtn').setAttribute('title', t('openTabs'));
+  $('taskCardStop').setAttribute('aria-label', t('stop'));
+  $('taskCardStop').setAttribute('title', t('stop'));
+  $('contextEyebrow').textContent = t('page');
+  $('emptyState').querySelector('.empty-title').textContent = t('emptyTitle');
+  $('emptyState').querySelector('.empty-desc').textContent = t('emptyDesc');
+  $('onboardingConnect').querySelector('.onboarding-title').textContent = t('onboardingTitle');
+  $('onboardingText').textContent = t('onboardingText');
+  $('onboardingBtn').textContent = t('onboardingBtn');
+  for (let i = 0; i < 4; i += 1) {
+    const btn = document.querySelectorAll('[data-suggest]')[i];
+    if (!btn) continue;
+    const text = currentLang() === 'ru' ? btn.dataset.suggestRu : btn.dataset.suggestEn;
+    btn.textContent = text;
+    btn.dataset.suggest = text;
+  }
+  $('clearHistoryBtn').textContent = t('clearChat');
+  $('clearHistoryBtn').setAttribute('aria-label', t('clearChat'));
+  $('settingsTitle').textContent = t('settings');
+  $('secConnection').textContent = t('secConnection');
+  $('secScope').textContent = t('secScope');
+  $('secLanguage').textContent = t('secLanguage');
+  $('secAllowed').textContent = t('secAllowed');
+  $('secPrivacy').textContent = t('secPrivacy');
+  $('secAbout').textContent = t('secAbout');
+  $('reconnectBtn').textContent = t('reconnect');
+  $('pairCodeLabel').textContent = t('pairCodeLabel');
+  $('pairPortLabel').textContent = t('pairPortLabel');
+  $('pairPort').placeholder = t('pairPortPlaceholder');
+  $('pairBtn').textContent = t('pair');
+  $('disconnectBtn').textContent = t('disconnect');
+  $('scopeToggleTitle').textContent = t('scopeGroupTitle');
+  $('scopeToggleSub').textContent = t('scopeGroupSub');
+  $('langLabel').textContent = t('langLabel');
+  $('langSelect').options[0].textContent = t('langAuto');
+  $('themeNote').textContent = t('themeNote');
+  $('clearLogBtn').textContent = t('clearLog');
+  $('clearHistorySettingsBtn').textContent = t('clearHistory');
+  $('privacyText').textContent = t('privacyText');
+  $('aboutVersion').nextSibling;
+  $('aboutVersion').parentElement.innerHTML = `<span id="aboutVersion"></span><br />${escapeHtml(t('aboutLine'))}`;
+  $('tabsTitle').textContent = t('openTabsTitle');
+  $('tabsSub').textContent = t('openTabsSub');
+  $('logTitle').textContent = t('actionLog');
+  $('logSub').textContent = t('logSub');
+  $('chatsTitle').textContent = t('chatsTitle');
+  $('chatsSub').textContent = t('chatsSub');
+  $('chatsNewBtn').textContent = t('newChat');
+  $('chatsNewBtn').setAttribute('aria-label', t('newChat'));
+  for (const closeBtn of document.querySelectorAll('[data-close]')) {
+    closeBtn.setAttribute('aria-label', t('close'));
+    closeBtn.setAttribute('title', t('close'));
+  }
+  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.0';
+  $('aboutVersion').textContent = `Skein Browser Connector ${version}`;
+  renderMode();
+  renderAll();
+}
+
+function renderMode() {
+  const btn = $('modeBtn');
+  const auto = S.mode === 'auto';
+  btn.dataset.mode = auto ? 'auto' : 'ask';
+  btn.setAttribute('aria-pressed', String(auto));
+  btn.setAttribute('title', auto ? t('modeHintAuto') : t('modeHintAsk'));
+  btn.setAttribute('aria-label', `${t('modeLabel')}: ${auto ? t('modeAuto') : t('modeAsk')}`);
+  $('modeLabel').textContent = auto ? t('modeAuto') : t('modeAsk');
+}
+
+function renderTaskCard() {
+  const card = $('taskCard');
+  const visible = S.mode === 'auto' && S.task.state !== 'idle';
+  card.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  const state = S.task.state;
+  card.dataset.state = state;
+  $('taskCardTitle').textContent = S.task.title || t('taskFallbackTitle');
+  let meta = '';
+  if (state === 'running') meta = `${t('taskRunning')}${S.task.step ? ` · ${S.task.step}` : ''}`;
+  else if (state === 'waiting') meta = t('taskWaiting');
+  else if (state === 'done') meta = t('taskDone');
+  else if (state === 'stopped') meta = t('taskStopped');
+  else if (state === 'error') meta = t('taskError');
+  $('taskCardMeta').textContent = meta;
+}
+
 function renderAll() {
   renderConnection();
   renderModels();
   renderContext();
   renderMessages();
+  renderScopeTabs();
+  renderScopeToggle();
+  renderTaskCard();
   renderSites();
   renderLog();
+  renderChats();
 }
+
+// ---------- Chat state and stream events ----------
 
 function assistantMessage() {
   let msg = S.messages[S.messages.length - 1];
@@ -571,6 +1026,26 @@ function assistantMessage() {
   return msg;
 }
 
+function setTaskWaiting(waiting) {
+  if (waiting) {
+    if (S.mode === 'auto' && (S.task.state === 'running' || S.task.state === 'waiting')) {
+      S.task.state = 'waiting';
+      renderTaskCard();
+    }
+  } else if (S.task.state === 'waiting') {
+    S.task.state = S.busy ? 'running' : 'idle';
+    if (S.task.state === 'idle') S.task.step = '';
+    renderTaskCard();
+  }
+}
+
+function settleOpenTools(msg, status) {
+  if (!msg?.tools?.length) return;
+  for (const tool of msg.tools) {
+    if (tool.status === 'start' || tool.status === 'running') tool.status = status;
+  }
+}
+
 function handleChatEvent(requestId, event) {
   if (requestId && S.requestId && requestId !== S.requestId) return;
   switch (event.type) {
@@ -578,16 +1053,28 @@ function handleChatEvent(requestId, event) {
     case 'started':
       S.busy = true;
       assistantMessage();
+      if (S.task.state === 'idle' || S.task.state === 'done' || S.task.state === 'stopped' || S.task.state === 'error') {
+        const lastUser = [...S.messages].reverse().find((m) => m.role === 'user');
+        S.task = { state: 'running', title: lastUser ? chatTitleFrom([lastUser]).slice(0, 64) : t('taskFallbackTitle'), step: '' };
+      } else if (S.task.state !== 'waiting') {
+        S.task.state = 'running';
+      }
       break;
+    case 'tool': {
+      const msg = assistantMessage();
+      if (event.name) {
+        msg.tools.push({ name: event.name, detail: event.detail || '', status: 'start' });
+        S.task.step = event.name;
+        if (S.task.state === 'running' || S.task.state === 'idle') S.task.state = 'running';
+      } else if (msg.tools.length) {
+        msg.tools[msg.tools.length - 1].status = event.status || 'end';
+        if (event.error) msg.tools[msg.tools.length - 1].detail = event.error;
+      }
+      break;
+    }
     case 'delta': {
       const msg = assistantMessage();
       msg.text += event.text || '';
-      break;
-    }
-    case 'tool': {
-      const msg = assistantMessage();
-      if (event.name) msg.tools.push({ name: event.name, status: 'start' });
-      else if (msg.tools.length) msg.tools[msg.tools.length - 1].status = event.status || 'end';
       break;
     }
     case 'sources': {
@@ -603,44 +1090,63 @@ function handleChatEvent(requestId, event) {
       msg.images.push(event.dataUrl);
       break;
     }
-    case 'done':
+    case 'done': {
       S.busy = false;
-      assistantMessage().status = 'done';
+      const msg = assistantMessage();
+      settleOpenTools(msg, 'end');
+      msg.status = 'done';
+      S.task.state = 'done';
+      S.task.step = '';
       saveHistory();
       break;
-    case 'aborted':
+    }
+    case 'aborted': {
       S.busy = false;
-      assistantMessage().stopped = true;
-      assistantMessage().status = 'aborted';
+      const msg = assistantMessage();
+      settleOpenTools(msg, 'aborted');
+      msg.stopped = true;
+      msg.status = 'aborted';
+      S.task.state = 'stopped';
+      S.task.step = '';
       saveHistory();
       break;
-    case 'error':
+    }
+    case 'error': {
       S.busy = false;
-      assistantMessage().status = 'error';
-      assistantMessage().text = event.error || 'Unknown error';
+      const msg = assistantMessage();
+      settleOpenTools(msg, 'error');
+      msg.status = 'error';
+      msg.text = event.error || 'Unknown error';
+      S.task.state = 'error';
+      S.task.step = '';
       saveHistory();
       break;
+    }
     default:
       break;
   }
   renderBusy();
+  renderTaskCard();
   renderMessages();
+}
+
+function updateComposerState() {
+  const send = $('sendBtn');
+  const hasText = Boolean($('composer').value.trim());
+  send.disabled = S.busy || !hasText;
+  $('composer').disabled = false;
 }
 
 function renderBusy() {
   $('sendBtn').classList.toggle('hidden', S.busy);
   $('stopBtn').classList.toggle('hidden', !S.busy);
-  $('composer').disabled = false;
+  updateComposerState();
 }
 
 function onEvent(event) {
   switch (event.type) {
     case 'state':
-      applyState(event.state);
-      break;
     case 'connection':
-      applyState(event.state);
-      break;
     case 'ready':
       applyState(event.state);
       break;
@@ -674,32 +1180,57 @@ function onEvent(event) {
       renderContext();
       void refreshTab();
       break;
+    case 'scope-changed':
+      applyScopeSnapshot(event);
+      break;
     default:
       break;
   }
 }
 
+function applyScopeSnapshot(snapshot) {
+  if (!snapshot) return;
+  if (Array.isArray(snapshot.tabs)) S.scope = snapshot.tabs;
+  if (typeof snapshot.status === 'string') S.scopeStatus = snapshot.status;
+  if (typeof snapshot.grouping === 'boolean') S.scopeGrouping = snapshot.grouping;
+  renderScopeTabs();
+  renderScopeToggle();
+}
+
+// ---------- Sheets, modal ----------
+
+const SHEETS = ['settingsSheet', 'tabsSheet', 'logSheet', 'chatsSheet'];
+
 function openSheet(id) {
-  for (const sheet of ['settingsSheet', 'tabsSheet', 'logSheet']) $(sheet).classList.remove('open');
+  for (const sheet of SHEETS) $(sheet).classList.remove('open');
+  for (const sheet of SHEETS) $(sheet).setAttribute('aria-hidden', sheet === id ? 'false' : 'true');
   $(id).classList.add('open');
-  if (id === 'settingsSheet') renderSites();
+  if (id === 'settingsSheet') {
+    renderSites();
+    renderScopeToggle();
+  }
   if (id === 'logSheet') renderLog();
   if (id === 'tabsSheet') void loadTabs();
+  if (id === 'chatsSheet') renderChats();
 }
 function closeSheets() {
-  for (const sheet of ['settingsSheet', 'tabsSheet', 'logSheet']) $(sheet).classList.remove('open');
+  for (const sheet of SHEETS) {
+    $(sheet).classList.remove('open');
+    $(sheet).setAttribute('aria-hidden', 'true');
+  }
 }
 
 function showConfirm(request) {
   S.confirm = request;
+  setTaskWaiting(true);
   const root = $('modalRoot');
   $('modal').innerHTML = `
     <h2 data-testid="confirm-title">${escapeHtml(request.title)}</h2>
     <p>${escapeHtml(request.description)}</p>
     <p class="modal-origin">${escapeHtml(request.origin || '')}</p>
     <div class="modal-actions">
-      <button class="btn" data-confirm="0" data-testid="confirm-cancel">${escapeHtml(request.cancelLabel || t('cancel'))}</button>
-      <button class="btn primary" data-confirm="1" data-testid="confirm-allow">${escapeHtml(request.confirmLabel || t('allowOnce'))}</button>
+      <button class="btn ghost" data-confirm="0" data-testid="confirm-cancel" type="button">${escapeHtml(request.cancelLabel || t('cancel'))}</button>
+      <button class="btn primary" data-confirm="1" data-testid="confirm-allow" type="button">${escapeHtml(request.confirmLabel || t('allowOnce'))}</button>
     </div>`;
   root.classList.add('open');
   $('modal').querySelectorAll('[data-confirm]').forEach((btn) => {
@@ -707,22 +1238,24 @@ function showConfirm(request) {
       transport.send({ type: 'panel/confirm', id: request.id, approved: btn.dataset.confirm === '1' });
       root.classList.remove('open');
       S.confirm = null;
+      setTaskWaiting(false);
     });
   });
 }
 
 function showPermission(request) {
   S.permission = request;
+  setTaskWaiting(true);
   const root = $('modalRoot');
   $('modal').innerHTML = `
     <h2 data-testid="permission-title">${escapeHtml(request.title)}</h2>
     <p>${escapeHtml(request.description)}</p>
     <p class="modal-origin">${escapeHtml(request.origin || '')}</p>
     <div class="modal-actions">
-      <button class="btn" data-perm="deny" data-testid="permission-deny">${escapeHtml(request.denyLabel || t('deny'))}</button>
-      <button class="btn" data-perm="readOnly" data-testid="permission-readonly">${escapeHtml(request.readOnlyLabel || t('readOnly'))}</button>
-      <button class="btn" data-perm="always" data-testid="permission-always">${escapeHtml(request.allowAlwaysLabel || t('alwaysAllow'))}</button>
-      <button class="btn primary" data-perm="once" data-testid="permission-allow">${escapeHtml(request.allowLabel || t('allowOnce'))}</button>
+      <button class="btn ghost" data-perm="deny" data-testid="permission-deny" type="button">${escapeHtml(request.denyLabel || t('deny'))}</button>
+      <button class="btn" data-perm="readOnly" data-testid="permission-readonly" type="button">${escapeHtml(request.readOnlyLabel || t('readOnly'))}</button>
+      <button class="btn" data-perm="always" data-testid="permission-always" type="button">${escapeHtml(request.allowAlwaysLabel || t('alwaysAllow'))}</button>
+      <button class="btn primary" data-perm="once" data-testid="permission-allow" type="button">${escapeHtml(request.allowLabel || t('allowOnce'))}</button>
     </div>`;
   root.classList.add('open');
   $('modal').querySelectorAll('[data-perm]').forEach((btn) => {
@@ -737,6 +1270,7 @@ function showPermission(request) {
       });
       root.classList.remove('open');
       S.permission = null;
+      setTaskWaiting(false);
     });
   });
 }
@@ -755,34 +1289,99 @@ async function refreshTab() {
   }
 }
 
+async function refreshScope() {
+  try {
+    const res = await transport.request('panel/scope');
+    if (res && Array.isArray(res.tabs)) applyScopeSnapshot(res);
+  } catch {
+    // background may be waking up
+  }
+}
+
+async function activateScopeTab(tabId) {
+  if (!Number.isInteger(tabId)) return;
+  try {
+    await transport.request('panel/activate-tab', { tabId });
+    await refreshTab();
+    await refreshScope();
+  } catch {
+    // tab may have been closed
+  }
+}
+
+async function addScopeTab(tabId) {
+  if (!S.scopeGrouping) {
+    showToast(t('scopeOffToast'));
+    return false;
+  }
+  try {
+    const res = await transport.request('panel/scope-add', { tabId: Number(tabId) });
+    if (res?.tabs) applyScopeSnapshot(res);
+    if (res && res.ok === false) showToast(t('scopeOffToast'));
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
+async function removeScopeTab(tabId) {
+  try {
+    const res = await transport.request('panel/scope-remove', { tabId: Number(tabId) });
+    if (res?.tabs) applyScopeSnapshot(res);
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
 async function loadTabs() {
   const list = $('tabsList');
-  list.innerHTML = '<p style="color:var(--muted);font-size:12px">Loading…</p>';
+  list.innerHTML = `<p class="empty-list">${escapeHtml(t('tabsLoading'))}</p>`;
   try {
     const tabs = await transport.request('panel/tabs');
     if (!Array.isArray(tabs)) throw new Error('No tabs');
+    const scopeIds = new Set((S.scope || []).map((tab) => tab.tabId));
     list.innerHTML = tabs
-      .map(
-        (tab) => `<div class="row" data-testid="tab-row">
-          <div class="row-main">
-            <div class="row-title">${escapeHtml(tab.title || 'Untitled')}</div>
-            <div class="row-sub">${escapeHtml(tab.url)}</div>
+      .map((tab) => {
+        const inScope = scopeIds.has(tab.id);
+        return `<div class="tab-row" data-testid="tab-row" data-tab-id="${tab.id}">
+          <button class="tab-open" data-open-tab="${tab.id}" type="button">
+            ${faviconHtml(tab.favIconUrl, 'tab-favicon')}
+            <span class="row-main">
+              <span class="row-title">${escapeHtml(tab.title || 'Untitled')}</span>
+              <span class="row-sub">${escapeHtml(tab.url)}</span>
+            </span>
+          </button>
+          <div class="tab-actions">
+            ${inScope ? `<span class="tab-in-scope">✓ ${t('inGroup')}</span><button class="btn small ghost" data-remove-scope-tab="${tab.id}" type="button">${t('ungroup')}</button>` : `<button class="btn small" data-add-scope-tab="${tab.id}" data-testid="tab-scope-add" type="button">${t('groupTab')}</button>`}
           </div>
-          <button class="btn small" data-tab-id="${tab.id}" ${tab.active ? 'disabled' : ''}>${tab.active ? 'Active' : 'Open'}</button>
-        </div>`,
-      )
+        </div>`;
+      })
       .join('');
-    for (const btn of list.querySelectorAll('[data-tab-id]')) {
+    for (const btn of list.querySelectorAll('[data-open-tab]')) {
       btn.addEventListener('click', async () => {
-        await transport.request('panel/activate-tab', { tabId: Number(btn.dataset.tabId) });
+        await transport.request('panel/activate-tab', { tabId: Number(btn.dataset.openTab) });
         closeSheets();
         await refreshTab();
+        await refreshScope();
+      });
+    }
+    for (const btn of list.querySelectorAll('[data-add-scope-tab]')) {
+      btn.addEventListener('click', async () => {
+        if (await addScopeTab(btn.dataset.addScopeTab)) await loadTabs();
+      });
+    }
+    for (const btn of list.querySelectorAll('[data-remove-scope-tab]')) {
+      btn.addEventListener('click', async () => {
+        if (await removeScopeTab(btn.dataset.removeScopeTab)) await loadTabs();
       });
     }
   } catch (err) {
-    list.innerHTML = `<p style="color:var(--danger)">${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`;
+    list.innerHTML = `<p class="empty-list" style="color:var(--danger)">${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`;
   }
 }
+
+// ---------- Sending ----------
 
 function sendPrompt(text) {
   const prompt = String(text ?? $('composer').value).trim();
@@ -793,13 +1392,18 @@ function sendPrompt(text) {
     openSheet('settingsSheet');
     return;
   }
+  if (!S.chatId) S.chatId = newChatId();
   S.requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   S.messages.push({ role: 'user', text: prompt });
   S.messages.push({ role: 'assistant', text: '', tools: [], sources: [], images: [], status: 'streaming' });
   S.busy = true;
+  S.task = { state: 'running', title: prompt.length > 64 ? `${prompt.slice(0, 63)}…` : prompt, step: '' };
   $('composer').value = '';
+  autoResizeComposer();
   renderMessages();
   renderBusy();
+  renderTaskCard();
+  saveHistory();
   void transport
     .request('panel/tabs')
     .catch(() => [])
@@ -827,88 +1431,240 @@ function stopPrompt() {
     last.stopped = true;
     last.status = 'aborted';
   }
+  S.task.state = 'stopped';
+  S.task.step = '';
   renderBusy();
+  renderTaskCard();
   renderMessages();
   saveHistory();
 }
 
-function newChat() {
-  if (S.busy) stopPrompt();
-  S.messages = [];
-  S.requestId = null;
-  renderMessages();
-  saveHistory();
+function autoResizeComposer() {
+  const el = $('composer');
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
 }
 
-function historyKey() {
-  return 'skeinHistory';
+// ---------- Local chat history ----------
+
+const CHATS_KEY = 'skeinChats';
+const CURRENT_CHAT_KEY = 'skeinCurrentChat';
+const LEGACY_HISTORY_KEY = 'skeinHistory';
+
+function newChatId() {
+  return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function saveHistory() {
-  const plain = S.messages
+function plainMessages(messages) {
+  return (messages || [])
     .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.text))
-    .slice(-40)
-    .map((m) => ({ role: m.role, text: m.text, sources: m.sources || [] }));
+    .slice(-60)
+    .map((m) => ({
+      role: m.role,
+      text: m.text,
+      sources: m.sources || [],
+      ...(m.stopped ? { stopped: true } : {}),
+    }));
+}
+
+function mirrorStorage(values) {
   try {
-    localStorage.setItem(historyKey(), JSON.stringify(plain));
-    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-      chrome.storage.local.set({ [historyKey()]: plain });
-    }
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) chrome.storage.local.set(values);
+  } catch {
+    // chrome.storage is unavailable in plain file mode
+  }
+}
+
+function persistChatStore() {
+  const chats = S.chats.slice(0, 30);
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+    localStorage.setItem(CURRENT_CHAT_KEY, S.chatId || '');
+    mirrorStorage({ [CHATS_KEY]: chats, [CURRENT_CHAT_KEY]: S.chatId || '' });
   } catch {
     // storage may be full
   }
 }
 
+function saveHistory() {
+  const plain = plainMessages(S.messages);
+  if (!S.chatId) S.chatId = newChatId();
+  const idx = S.chats.findIndex((chat) => chat.id === S.chatId);
+  if (plain.length) {
+    const existing = idx >= 0 ? S.chats[idx] : null;
+    const title = existing?.title || chatTitleFrom(plain);
+    const entry = { id: S.chatId, title, messages: plain, updatedAt: Date.now() };
+    if (idx >= 0) S.chats[idx] = entry;
+    else S.chats.push(entry);
+  } else if (idx >= 0) {
+    S.chats.splice(idx, 1);
+  }
+  persistChatStore();
+  renderChats();
+}
+
 function loadHistory() {
+  let chats = [];
   try {
-    const raw = localStorage.getItem(historyKey());
+    const raw = localStorage.getItem(CHATS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed) && parsed.length) {
-      S.messages = parsed.map((m) => ({ ...m, tools: [], images: [], status: 'done' }));
+    if (Array.isArray(parsed)) {
+      chats = parsed
+        .filter((chat) => chat && typeof chat.id === 'string' && Array.isArray(chat.messages))
+        .map((chat) => ({
+          id: chat.id,
+          title: String(chat.title || ''),
+          messages: chat.messages
+            .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
+            .map((m) => ({ role: m.role, text: m.text, sources: Array.isArray(m.sources) ? m.sources : [], ...(m.stopped ? { stopped: true } : {}) })),
+          updatedAt: Number(chat.updatedAt) || Date.now(),
+        }))
+        .filter((chat) => chat.messages.length);
+    }
+    if (!chats.length) {
+      const legacyRaw = localStorage.getItem(LEGACY_HISTORY_KEY);
+      const legacy = legacyRaw ? JSON.parse(legacyRaw) : [];
+      if (Array.isArray(legacy) && legacy.length) {
+        const messages = plainMessages(legacy);
+        if (messages.length) {
+          const id = newChatId();
+          chats = [{ id, title: chatTitleFrom(messages), messages, updatedAt: Date.now() }];
+          localStorage.removeItem(LEGACY_HISTORY_KEY);
+        }
+      }
     }
   } catch {
+    chats = [];
+  }
+  S.chats = chats.slice(0, 30);
+  let currentId = '';
+  try {
+    currentId = localStorage.getItem(CURRENT_CHAT_KEY) || '';
+  } catch {
+    currentId = '';
+  }
+  const current = S.chats.find((chat) => chat.id === currentId) || S.chats[0];
+  if (current) {
+    S.chatId = current.id;
+    S.messages = current.messages.map((m) => ({ ...m, tools: [], images: [], status: 'done' }));
+  } else {
+    S.chatId = newChatId();
     S.messages = [];
   }
 }
 
-function clearHistory() {
+function newChat() {
+  if (S.busy) stopPrompt();
+  saveHistory();
   S.messages = [];
   S.requestId = null;
+  S.chatId = newChatId();
+  S.task = { state: 'idle', title: '', step: '' };
+  persistChatStore();
+  renderMessages();
+  renderTaskCard();
+  renderBusy();
+  renderChats();
+}
+
+function clearHistory() {
+  S.messages = [];
+  S.chats = [];
+  S.requestId = null;
+  S.chatId = newChatId();
+  S.task = { state: 'idle', title: '', step: '' };
   try {
-    localStorage.removeItem(historyKey());
-    if (typeof chrome !== 'undefined' && chrome.storage?.local) chrome.storage.local.remove(historyKey());
+    localStorage.removeItem(CHATS_KEY);
+    localStorage.removeItem(CURRENT_CHAT_KEY);
+    localStorage.removeItem(LEGACY_HISTORY_KEY);
+    mirrorStorage({ [CHATS_KEY]: [], [CURRENT_CHAT_KEY]: '', [LEGACY_HISTORY_KEY]: [] });
   } catch {
     // ignore
   }
   renderMessages();
+  renderTaskCard();
+  renderBusy();
+  renderChats();
 }
 
-function applyLanguage() {
-  $('composer').placeholder = t('composer');
-  $('sendBtn').setAttribute('aria-label', t('send'));
-  $('stopBtn').setAttribute('aria-label', t('stop'));
-  $('settingsBtn').setAttribute('aria-label', t('settings'));
-  $('logBtn').setAttribute('aria-label', t('actionLog'));
-  $('emptyState').querySelector('.empty-title').textContent = t('emptyTitle');
-  $('emptyState').querySelector('div:nth-child(2)').textContent = t('emptyDesc');
-  $('clearHistoryBtn').textContent = t('clearChat');
-  $('clearLogBtn').textContent = t('clearLog');
-  $('clearHistorySettingsBtn').textContent = t('clearHistory');
-  document.documentElement.lang = currentLang();
-  renderAll();
+function openChat(id) {
+  if (id === S.chatId) {
+    closeSheets();
+    return;
+  }
+  if (S.busy) stopPrompt();
+  saveHistory();
+  const chat = S.chats.find((entry) => entry.id === id);
+  if (!chat) return;
+  S.chatId = chat.id;
+  S.messages = chat.messages.map((m) => ({ ...m, tools: [], images: [], status: 'done' }));
+  S.task = { state: 'idle', title: '', step: '' };
+  persistChatStore();
+  renderMessages();
+  renderTaskCard();
+  renderBusy();
+  renderChats();
+  closeSheets();
 }
+
+function deleteChat(id) {
+  S.chats = S.chats.filter((chat) => chat.id !== id);
+  if (S.chatId === id) {
+    S.messages = [];
+    S.chatId = newChatId();
+    S.task = { state: 'idle', title: '', step: '' };
+    renderMessages();
+    renderTaskCard();
+    renderBusy();
+  }
+  persistChatStore();
+  renderChats();
+}
+
+function setMode(mode) {
+  S.mode = mode === 'auto' ? 'auto' : 'ask';
+  try {
+    localStorage.setItem('skeinMode', S.mode);
+  } catch {
+    // ignore
+  }
+  renderMode();
+  renderTaskCard();
+}
+
+// ---------- Wiring ----------
 
 function wire() {
+  try {
+    const savedLang = localStorage.getItem('skeinLang');
+    if (savedLang === 'en' || savedLang === 'ru' || savedLang === 'auto') {
+      S.lang = savedLang;
+      $('langSelect').value = savedLang;
+    }
+    const savedMode = localStorage.getItem('skeinMode');
+    if (savedMode === 'auto' || savedMode === 'ask') S.mode = savedMode;
+  } catch {
+    // ignore
+  }
   transport.onEvent(onEvent);
   transport.request('panel/state').then(applyState).catch(() => undefined);
   void refreshTab();
+  void refreshScope();
   loadHistory();
   renderAll();
   applyLanguage();
+  renderMode();
+  renderTaskCard();
+  renderBusy();
 
   $('sendBtn').addEventListener('click', () => sendPrompt());
   $('stopBtn').addEventListener('click', stopPrompt);
+  $('taskCardStop').addEventListener('click', stopPrompt);
   $('newChatBtn').addEventListener('click', newChat);
+  $('chatsNewBtn').addEventListener('click', () => {
+    newChat();
+    closeSheets();
+  });
   $('composer').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -916,9 +1672,8 @@ function wire() {
     }
   });
   $('composer').addEventListener('input', () => {
-    const el = $('composer');
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+    autoResizeComposer();
+    updateComposerState();
   });
   for (const suggestion of document.querySelectorAll('[data-suggest]')) {
     suggestion.addEventListener('click', () => sendPrompt(suggestion.dataset.suggest));
@@ -935,23 +1690,33 @@ function wire() {
     }
     S.attachPage = true;
     $('composer').value = currentLang() === 'ru' ? 'Объясни выделенный текст: ' : 'Explain this selection: ';
+    autoResizeComposer();
+    updateComposerState();
     $('composer').focus();
     renderContext();
   });
   $('clearSelectionBtn').addEventListener('click', () => {
     S.selection = '';
     if (S.context) S.context.selection = '';
+    $('askSelectionBtn').disabled = true;
     renderContext();
   });
   $('tabsBtn').addEventListener('click', () => openSheet('tabsSheet'));
+  $('attachBtn').addEventListener('click', () => openSheet('tabsSheet'));
   $('logBtn').addEventListener('click', () => openSheet('logSheet'));
   $('settingsBtn').addEventListener('click', () => openSheet('settingsSheet'));
+  $('chatsBtn').addEventListener('click', () => openSheet('chatsSheet'));
+  $('onboardingBtn').addEventListener('click', () => {
+    openSheet('settingsSheet');
+    setTimeout(() => $('pairCode').focus(), 60);
+  });
   for (const close of document.querySelectorAll('[data-close]')) {
     close.addEventListener('click', closeSheets);
   }
   $('modelSelect').addEventListener('change', (event) => {
     S.modelId = event.target.value;
   });
+  $('modeBtn').addEventListener('click', () => setMode(S.mode === 'auto' ? 'ask' : 'auto'));
   $('reconnectBtn').addEventListener('click', () => {
     transport.request('panel/connect-native').catch(() => undefined);
     transport.send({ type: 'panel/refresh' });
@@ -986,6 +1751,16 @@ function wire() {
     }
     applyLanguage();
   });
+  $('scopeGroupToggle').addEventListener('change', async (event) => {
+    const enabled = Boolean(event.target.checked);
+    S.scopeGrouping = enabled;
+    try {
+      const res = await transport.request('panel/set-scope-grouping', { enabled });
+      if (res) applyScopeSnapshot(res);
+    } catch {
+      renderScopeToggle();
+    }
+  });
   $('clearLogBtn').addEventListener('click', () => {
     transport.send({ type: 'panel/clear-log' });
     S.actionLog = [];
@@ -993,23 +1768,41 @@ function wire() {
   });
   $('clearHistoryBtn').addEventListener('click', clearHistory);
   $('clearHistorySettingsBtn').addEventListener('click', clearHistory);
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    closeSheets();
-    $('modalRoot').classList.remove('open');
-  });
-  try {
-    const savedLang = localStorage.getItem('skeinLang');
-    if (savedLang === 'en' || savedLang === 'ru' || savedLang === 'auto') {
-      S.lang = savedLang;
-      $('langSelect').value = savedLang;
-      applyLanguage();
+  $('scopeTabs').addEventListener('click', (event) => {
+    const remove = event.target.closest('[data-scope-remove]');
+    if (remove) {
+      event.stopPropagation();
+      void removeScopeTab(remove.dataset.scopeRemove);
+      return;
     }
-  } catch {
-    // ignore
-  }
-  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.0';
-  $('aboutVersion').textContent = `Skein Browser Connector ${version}`;
+    const add = event.target.closest('.scope-add');
+    if (add) {
+      openSheet('tabsSheet');
+      return;
+    }
+    const chip = event.target.closest('.scope-chip');
+    if (chip) void activateScopeTab(Number(chip.dataset.tabId));
+  });
+  $('scopeTabs').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const chip = event.target.closest('.scope-chip');
+    if (!chip || event.target.closest('.scope-remove')) return;
+    event.preventDefault();
+    void activateScopeTab(Number(chip.dataset.tabId));
+  });
+  $('chatsList').addEventListener('click', (event) => {
+    const del = event.target.closest('[data-delete-chat]');
+    if (del) {
+      event.stopPropagation();
+      deleteChat(del.dataset.deleteChat);
+      return;
+    }
+    const open = event.target.closest('[data-open-chat]');
+    if (open) openChat(open.dataset.openChat);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('modalRoot').classList.contains('open')) closeSheets();
+  });
 }
 
 if (IS_E2E) {
@@ -1024,11 +1817,19 @@ if (IS_E2E) {
     closeSheets,
     sendPrompt,
     stopPrompt,
+    setMode,
+    renderAll,
+    refreshScope,
     seed(result) {
+      if (result.mode) setMode(result.mode);
       if (result.prompt) sendPrompt(result.prompt);
       if (result.confirm) showConfirm(result.confirm);
       if (result.permission) showPermission(result.permission);
       if (result.sheet) openSheet(result.sheet);
+      if (result.task) {
+        S.task = { ...S.task, ...result.task };
+        renderTaskCard();
+      }
     },
     mockScreenshot,
   };
