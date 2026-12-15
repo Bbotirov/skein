@@ -6,6 +6,7 @@ import {
   COMPANION_MCP_SERVERS,
   companionMcpNames,
   filterCompanionMcpServers,
+  shouldIncludeConnectorInSessions,
 } from '../companionMcp';
 
 describe('S23.1 companion MCP filter', () => {
@@ -61,6 +62,23 @@ describe('S23.1 companion MCP filter', () => {
     const connector = { name: 'browser-connector', command: 'node', args: ['mcp.mjs'], env: [{ name: 'SKEIN_CONNECTOR_PORT', value: '4123' }] };
     const web = { name: 'web-search', command: 'node', args: ['search.mjs'], env: [] };
     expect(filterCompanionMcpServers([connector, web])).toEqual([connector, web]);
+  });
+
+  it('ordinary sessions expose browser-connector only when enabled, listening and paired', () => {
+    expect(shouldIncludeConnectorInSessions({ enabled: true, port: 4123, instances: 1 })).toBe(true);
+    expect(shouldIncludeConnectorInSessions({ enabled: true, port: 4123, instances: 2 })).toBe(true);
+    expect(shouldIncludeConnectorInSessions({ enabled: false, port: 4123, instances: 1 })).toBe(false);
+    expect(shouldIncludeConnectorInSessions({ enabled: true, port: null, instances: 0 })).toBe(false);
+    expect(shouldIncludeConnectorInSessions({ enabled: true, port: 4123, instances: 0 })).toBe(false);
+  });
+
+  it('ordinary session MCP list wires the connector through shouldIncludeConnectorInSessions', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'registerBridge.ts'), 'utf8');
+    const sessionStart = source.indexOf('private async getSessionMcpServers');
+    const sessionBody = source.slice(sessionStart, source.indexOf('private isSessionMcpEnabled', sessionStart));
+    expect(sessionBody).toContain('shouldIncludeConnectorInSessions');
+    expect(sessionBody).toContain("resolveResourcePath('mcp-servers', 'browser-connector', 'browser-connector-mcp.mjs')");
+    expect(sessionBody).toContain('askUserServer.getMcpServerConfig');
   });
 
   it('the companion session uses getCompanionMcpServers, not the full session list', () => {

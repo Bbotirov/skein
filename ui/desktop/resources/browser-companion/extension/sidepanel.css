@@ -817,8 +817,11 @@ button:disabled { cursor: default; opacity: 0.4; }
 .tab-open:hover .row-title { color: var(--accent); }
 .tab-favicon { width: 16px; height: 16px; border-radius: 4px; flex-shrink: 0; object-fit: contain; }
 .tab-favicon-fallback { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--border-strong); flex-shrink: 0; }
+.tab-row .row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; overflow: hidden; }
+.tab-row .row-title,
+.tab-row .row-sub { display: block; }
 .tab-row .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tab-row .row-sub { font-family: var(--font-mono); font-size: 10.5px; white-space: nowrap; }
+.tab-row .row-sub { margin-top: 0; font-family: var(--font-mono); font-size: 10.5px; white-space: nowrap; }
 .tab-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .tab-in-scope { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: 11px; white-space: nowrap; }
 

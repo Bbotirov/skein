@@ -21,3 +21,15 @@ export function filterCompanionMcpServers<T extends { name?: string }>(servers: 
 export function companionMcpNames(servers: readonly { name?: string }[]): CompanionMcpName[] {
   return filterCompanionMcpServers(servers).map((server) => server.name as CompanionMcpName);
 }
+
+/**
+ * G7: ordinary sessions get browser-connector tools only when the bridge is enabled, listening,
+ * and at least one browser is paired/connected. Unpaired sessions keep a clean tool list.
+ */
+export function shouldIncludeConnectorInSessions(input: {
+  enabled: boolean;
+  port: number | null;
+  instances: number;
+}): boolean {
+  return Boolean(input.enabled) && input.port !== null && input.instances > 0;
+}

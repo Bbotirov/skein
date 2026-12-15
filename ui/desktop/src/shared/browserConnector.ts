@@ -204,13 +204,33 @@ export function isSensitiveBrowserUrl(rawUrl: string): boolean {
 }
 
 export interface BrowserActionDescriptor {
-  kind: 'click' | 'type' | 'select' | 'navigate' | 'scroll' | 'read' | 'screenshot' | 'clipboard' | 'history';
+  kind:
+    | 'click'
+    | 'type'
+    | 'select'
+    | 'navigate'
+    | 'scroll'
+    | 'read'
+    | 'screenshot'
+    | 'clipboard'
+    | 'history'
+    | 'hover'
+    | 'double_click'
+    | 'right_click'
+    | 'drag'
+    | 'press_key'
+    | 'scroll_to'
+    | 'wait_for'
+    | 'extract'
+    | 'console'
+    | 'network';
   url?: string;
   label?: string;
   selector?: string;
   elementText?: string;
   formSubmit?: boolean;
   passwordField?: boolean;
+  key?: string;
 }
 
 /**
@@ -222,15 +242,20 @@ export function classifyBrowserAction(action: BrowserActionDescriptor): {
   needsConfirmation: boolean;
   reason: 'form-submit' | 'sensitive-navigation' | 'password-field' | 'clipboard' | 'history' | null;
 } {
-  if (action.kind === 'read' || action.kind === 'screenshot') {
+  if (action.kind === 'read' || action.kind === 'screenshot' || action.kind === 'extract' || action.kind === 'console' || action.kind === 'network' || action.kind === 'wait_for') {
     return { mutating: false, needsConfirmation: false, reason: null };
   }
+  if (action.kind === 'hover') return { mutating: false, needsConfirmation: false, reason: null };
   if (action.kind === 'clipboard') return { mutating: true, needsConfirmation: true, reason: 'clipboard' };
   if (action.kind === 'history') return { mutating: false, needsConfirmation: true, reason: 'history' };
   if (action.kind === 'navigate') {
     return { mutating: true, needsConfirmation: Boolean(action.url && isSensitiveBrowserUrl(action.url)), reason: 'sensitive-navigation' };
   }
-  if (action.kind === 'scroll') return { mutating: true, needsConfirmation: false, reason: null };
+  if (action.kind === 'scroll' || action.kind === 'scroll_to') return { mutating: true, needsConfirmation: false, reason: null };
+  if (action.kind === 'press_key') {
+    const key = String(action.key ?? '').trim().toLowerCase();
+    return { mutating: true, needsConfirmation: key === 'enter', reason: key === 'enter' ? 'form-submit' : null };
+  }
   if (action.passwordField) return { mutating: true, needsConfirmation: true, reason: 'password-field' };
   if (action.formSubmit) return { mutating: true, needsConfirmation: true, reason: 'form-submit' };
   const text = `${action.label ?? ''} ${action.elementText ?? ''}`.trim();
@@ -261,6 +286,26 @@ export function describeBrowserAction(action: BrowserActionDescriptor): string {
       return 'Write to clipboard';
     case 'history':
       return 'Search browser history';
+    case 'hover':
+      return `Hover ${action.label || action.selector || action.elementText || 'element'}`;
+    case 'double_click':
+      return `Double-click ${action.label || action.elementText || action.selector || 'element'}`;
+    case 'right_click':
+      return `Right-click ${action.label || action.elementText || action.selector || 'element'}`;
+    case 'drag':
+      return `Drag ${action.label || action.selector || action.elementText || 'element'}`;
+    case 'press_key':
+      return `Press ${action.key || 'key'}`;
+    case 'scroll_to':
+      return `Scroll to ${action.label || action.selector || action.elementText || 'element'}`;
+    case 'wait_for':
+      return `Wait for ${action.label || action.selector || 'condition'}`;
+    case 'extract':
+      return 'Extract page data';
+    case 'console':
+      return 'Read console';
+    case 'network':
+      return 'Inspect network';
     default:
       return 'Browser action';
   }

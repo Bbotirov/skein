@@ -479,6 +479,8 @@ button:disabled { cursor: default; opacity: 0.4; }
   line-height: 1;
 }
 .tool-pill[data-status="ok"] .tool-glyph { color: var(--ok); }
+.tool-pill[data-status="stopped"] .tool-glyph,
+.tool-pill[data-status="aborted"] .tool-glyph { color: var(--muted); }
 .tool-pill[data-status="error"] .tool-glyph { color: var(--danger); }
 .tool-pill[data-status="error"] .tool-name { color: var(--danger); }
 .tool-name { color: var(--text-2); white-space: nowrap; }
@@ -815,8 +817,11 @@ button:disabled { cursor: default; opacity: 0.4; }
 .tab-open:hover .row-title { color: var(--accent); }
 .tab-favicon { width: 16px; height: 16px; border-radius: 4px; flex-shrink: 0; object-fit: contain; }
 .tab-favicon-fallback { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--border-strong); flex-shrink: 0; }
+.tab-row .row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; overflow: hidden; }
+.tab-row .row-title,
+.tab-row .row-sub { display: block; }
 .tab-row .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tab-row .row-sub { font-family: var(--font-mono); font-size: 10.5px; white-space: nowrap; }
+.tab-row .row-sub { margin-top: 0; font-family: var(--font-mono); font-size: 10.5px; white-space: nowrap; }
 .tab-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .tab-in-scope { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: 11px; white-space: nowrap; }
 
@@ -927,7 +932,7 @@ button:disabled { cursor: default; opacity: 0.4; }
   left: 12px;
   right: 12px;
   bottom: 112px;
-  z-index: 50;
+  z-index: 30;
   display: none;
   padding: 9px 12px;
   border: 1px solid var(--border-strong);

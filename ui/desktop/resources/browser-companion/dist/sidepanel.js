@@ -726,6 +726,7 @@ function renderContext() {
 
 function toolStatus(tool) {
   if (tool.status === 'error' || tool.status === 'failed') return 'error';
+  if (tool.status === 'aborted' || tool.status === 'stopped') return 'stopped';
   if (tool.status === 'end' || tool.status === 'completed' || tool.status === 'ok' || tool.status === 'done') return 'ok';
   return 'running';
 }
@@ -735,7 +736,7 @@ function renderToolRows(tools) {
   return tools
     .map((tool) => {
       const status = toolStatus(tool);
-      const glyph = status === 'error' ? '✕' : status === 'ok' ? '✓' : '<span class="spinner" aria-hidden="true"></span>';
+      const glyph = status === 'error' ? '✕' : status === 'ok' ? '✓' : status === 'stopped' ? '–' : '<span class="spinner" aria-hidden="true"></span>';
       const detail = tool.detail ? `<span class="tool-arg">· ${escapeHtml(tool.detail)}</span>` : '';
       return `<div class="tool-pill" data-status="${status}" data-testid="tool-pill"><span class="tool-glyph" aria-hidden="true">${glyph}</span><span class="tool-name">${escapeHtml(tool.name || 'Browser tool')}</span>${detail}</div>`;
     })
@@ -1038,6 +1039,13 @@ function setTaskWaiting(waiting) {
   }
 }
 
+function settleOpenTools(msg, status) {
+  if (!msg?.tools?.length) return;
+  for (const tool of msg.tools) {
+    if (tool.status === 'start' || tool.status === 'running') tool.status = status;
+  }
+}
+
 function handleChatEvent(requestId, event) {
   if (requestId && S.requestId && requestId !== S.requestId) return;
   switch (event.type) {
@@ -1082,29 +1090,38 @@ function handleChatEvent(requestId, event) {
       msg.images.push(event.dataUrl);
       break;
     }
-    case 'done':
+    case 'done': {
       S.busy = false;
-      assistantMessage().status = 'done';
+      const msg = assistantMessage();
+      settleOpenTools(msg, 'end');
+      msg.status = 'done';
       S.task.state = 'done';
       S.task.step = '';
       saveHistory();
       break;
-    case 'aborted':
+    }
+    case 'aborted': {
       S.busy = false;
-      assistantMessage().stopped = true;
-      assistantMessage().status = 'aborted';
+      const msg = assistantMessage();
+      settleOpenTools(msg, 'aborted');
+      msg.stopped = true;
+      msg.status = 'aborted';
       S.task.state = 'stopped';
       S.task.step = '';
       saveHistory();
       break;
-    case 'error':
+    }
+    case 'error': {
       S.busy = false;
-      assistantMessage().status = 'error';
-      assistantMessage().text = event.error || 'Unknown error';
+      const msg = assistantMessage();
+      settleOpenTools(msg, 'error');
+      msg.status = 'error';
+      msg.text = event.error || 'Unknown error';
       S.task.state = 'error';
       S.task.step = '';
       saveHistory();
       break;
+    }
     default:
       break;
   }
@@ -1400,6 +1417,7 @@ function sendPrompt(text) {
         selection: S.attachPage ? S.context?.selection || S.selection || '' : '',
         pageText: S.attachPage ? S.context?.markdown || S.context?.text || '' : '',
         tabs: Array.isArray(tabs) ? tabs : undefined,
+        mode: S.mode,
       });
     });
   void refreshTab();

@@ -34,8 +34,50 @@ const TOOLS = [
   },
   {
     name: 'connector_snapshot',
-    description: 'Accessibility-style snapshot of interactive elements on the active tab with refs (e1, e2, …) for connector_click/connector_type.',
-    inputSchema: { type: 'object', properties: { tabId: { type: 'number' } } },
+    description: 'Accessibility-style snapshot of interactive elements on the active tab with refs (e1, e2, …) for connector_click/connector_type/connector_extract. mode "compact" (default, 80 refs) or "full" (up to 250).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'number' },
+        mode: { type: 'string', enum: ['compact', 'full'], description: 'compact (default) or full' },
+      },
+    },
+  },
+  {
+    name: 'connector_console',
+    description: 'Read recent console messages and page errors from the active tab (read-only, captured from page load; no stack traces).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'Max entries, 1-200 (default 60)' },
+        level: { type: 'string', enum: ['all', 'log', 'info', 'warn', 'error'], description: 'Filter by level' },
+        tabId: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'connector_network',
+    description: 'Read recent network requests of the active tab: url, method, status, type, duration (read-only metadata from fetch/XHR wrappers and resource timing; no headers or bodies).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'Max entries, 1-200 (default 60)' },
+        type: { type: 'string', description: 'Optional filter: fetch, xhr, img, script, css, …' },
+        tabId: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'connector_extract',
+    description: 'Extract structured read-only data from the page or a selector/ref: visible text, links, tables and form fields (password values are never returned).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string', description: 'CSS selector of a container; omit for the whole page' },
+        ref: { type: 'string', description: 'Element ref from connector_snapshot' },
+        tabId: { type: 'number' },
+      },
+    },
   },
   {
     name: 'connector_screenshot',
@@ -95,6 +137,93 @@ const TOOLS = [
     name: 'connector_scroll',
     description: 'Scroll the active tab.',
     inputSchema: { type: 'object', properties: { deltaY: { type: 'number' }, deltaX: { type: 'number' } } },
+  },
+  {
+    name: 'connector_hover',
+    description: 'Hover an element by ref, CSS selector or visible text (opens hover menus/tooltips).',
+    inputSchema: {
+      type: 'object',
+      properties: { ref: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string' }, tabId: { type: 'number' } },
+    },
+  },
+  {
+    name: 'connector_double_click',
+    description: 'Double-click an element by ref, CSS selector or visible text. Submit/pay/login controls ask the user first.',
+    inputSchema: {
+      type: 'object',
+      properties: { ref: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string' }, tabId: { type: 'number' } },
+    },
+  },
+  {
+    name: 'connector_right_click',
+    description: 'Dispatch a contextmenu (right-click) event on an element by ref, CSS selector or visible text without opening the native browser menu.',
+    inputSchema: {
+      type: 'object',
+      properties: { ref: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string' }, tabId: { type: 'number' } },
+    },
+  },
+  {
+    name: 'connector_drag',
+    description: 'Drag from an element (ref/selector/text) to another element (toRef/toSelector/toText) or viewport coordinates (toX/toY); dispatches drag + mouse events.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string' },
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        toRef: { type: 'string' },
+        toSelector: { type: 'string' },
+        toText: { type: 'string' },
+        toX: { type: 'number' },
+        toY: { type: 'number' },
+        tabId: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'connector_press_key',
+    description: 'Press a key or shortcut on the focused element (or a ref/selector target): Enter, Escape, Tab, ArrowDown, Ctrl+A, Ctrl+K, … Pressing Enter asks the user first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string', description: 'Key name or shortcut, e.g. "Enter", "Escape", "Tab", "Ctrl+A"' },
+        modifiers: { type: 'array', items: { type: 'string' }, description: 'Optional modifiers: Ctrl, Alt, Shift, Meta' },
+        ref: { type: 'string' },
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        tabId: { type: 'number' },
+      },
+      required: ['key'],
+    },
+  },
+  {
+    name: 'connector_scroll_to',
+    description: 'Scroll an element (ref/selector/text) into view without changing the page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string' },
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        block: { type: 'string', enum: ['start', 'center', 'end', 'nearest'] },
+        tabId: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'connector_wait_for',
+    description: 'Wait until an element/text becomes visible or hidden (selector, ref or text; timeoutMs default 5000, max 25000).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string' },
+        ref: { type: 'string' },
+        text: { type: 'string' },
+        state: { type: 'string', enum: ['visible', 'hidden'], description: 'Wait for visible (default) or hidden' },
+        timeoutMs: { type: 'number' },
+        tabId: { type: 'number' },
+      },
+    },
   },
   {
     name: 'connector_back',

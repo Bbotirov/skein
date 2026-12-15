@@ -155,11 +155,23 @@ class MockBridge {
 
 async function startPages() {
   const html = (title) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
-    <style>body{font-family:system-ui,sans-serif;margin:0;padding:28px;background:#f6f5ef;color:#171814}h1{font-size:24px}button{padding:10px 16px;font-size:15px;border-radius:8px;border:1px solid #30322d;background:#e6ce6a;color:#171407;cursor:pointer}</style>
+    <style>body{font-family:system-ui,sans-serif;margin:0;padding:28px;background:#f6f5ef;color:#171814}h1{font-size:24px}button{padding:10px 16px;font-size:15px;border-radius:8px;border:1px solid #30322d;background:#e6ce6a;color:#171407;cursor:pointer}table{border-collapse:collapse;margin-top:16px}td,th{border:1px solid #999;padding:4px 8px}</style>
     </head><body><h1>${title}</h1><p id="message">Hello from ${title}</p>
     <button id="act" onclick="document.getElementById('message').textContent='clicked ${title}'">Click me</button>
-    <input id="name" placeholder="Name" /></body></html>`;
+    <input id="name" placeholder="Name" />
+    <table id="data"><tr><th>Name</th><th>Role</th></tr><tr><td>Ada</td><td>Engineer</td></tr></table>
+    <script>
+      window.addEventListener('DOMContentLoaded', () => {
+        console.log('${title} loaded', 7);
+        fetch('/api/health').then((r) => r.text()).then((t) => { document.getElementById('message').dataset.health = t; });
+      });
+    </script></body></html>`;
   const server = http.createServer((req, res) => {
+    if ((req.url || '').startsWith('/api/health')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     const which = req.url?.startsWith('/b') ? 'Skein Beta' : req.url?.startsWith('/c') ? 'Skein Gamma' : 'Skein Alpha';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(html(which));
@@ -342,6 +354,30 @@ try {
   const clickRes = await bridge.invoke('page/click', { tabId: pageAId, selector: '#act' });
   assert.equal(clickRes.ok, true, `page/click ok: ${clickRes.error || ''}`);
   assert.equal(await pageA.locator('#message').innerText(), 'clicked Skein Alpha');
+
+  // G1/G3: MAIN-world observer captures console/network; extract + snapshot modes work on the real page.
+  const consoleRes = await bridge.invoke('page/console', { tabId: pageAId });
+  assert.equal(consoleRes.ok, true, `page/console ok: ${consoleRes.error || ''}`);
+  assert.match(consoleRes.text, /Skein Alpha loaded 7/);
+  const netRes = await poll(async () => {
+    const r = await bridge.invoke('page/network', { tabId: pageAId });
+    return r.ok && /\/api\/health/.test(r.text) && r.data?.entries?.some((e) => /\/api\/health$/.test(e.url) && e.status === 200 && e.type === 'fetch') ? r : null;
+  }, { label: 'real extension network observer' });
+  assert.match(netRes.text, /GET 200 fetch .*\/api\/health/);
+  const extractRes = await bridge.invoke('page/extract', { tabId: pageAId });
+  assert.equal(extractRes.ok, true, `page/extract ok: ${extractRes.error || ''}`);
+  assert.ok(extractRes.data.tables.some((t) => t.rows?.[1]?.includes('Ada')), 'extract includes table rows');
+  assert.ok(extractRes.data.fields.some((f) => f.id === 'name'), 'extract includes form fields');
+  assert.match(extractRes.text, /Links \(/);
+  const fullSnap = await bridge.invoke('page/snapshot', { tabId: pageAId, mode: 'full' });
+  assert.equal(fullSnap.ok, true);
+  assert.equal(fullSnap.data.mode, 'full');
+  const hoverRes = await bridge.invoke('page/hover', { tabId: pageAId, selector: '#act' });
+  assert.equal(hoverRes.ok, true, `page/hover ok: ${hoverRes.error || ''}`);
+  const waitRes = await bridge.invoke('page/wait_for', { tabId: pageAId, selector: '#message', state: 'visible', timeoutMs: 1500 });
+  assert.equal(waitRes.ok, true, `page/wait_for ok: ${waitRes.error || ''}`);
+  log('console/network/extract/snapshot modes/extended actions PASS');
+
   const openRes = await bridge.invoke('tabs/open', { url: pages.urlB, newTab: true, active: false });
   assert.equal(openRes.ok, true, `tabs/open ok: ${openRes.error || ''}`);
   const pageB = await poll(async () => {
@@ -476,4 +512,153 @@ try {
   await bridge.stop().catch(() => undefined);
   await new Promise((resolve) => pages.server.close(resolve));
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+async function runVisualStage() {
+  // Headful pass: main Chromium window with the green Skein tab group + extension panel in a popup window, captured from the desktop.
+  const vBridge = new MockBridge();
+  const vPages = await startPages();
+  await vBridge.start();
+  const vTmp = path.join(REPO, '.tmp-e2e-s23', `visual-${Date.now()}`);
+  const vProfile = path.join(vTmp, 'profile');
+  fs.mkdirSync(vProfile, { recursive: true });
+  let vContext;
+  try {
+    vContext = await chromium.launchPersistentContext(vProfile, {
+      channel: 'chromium',
+      headless: false,
+      viewport: null,
+      locale: 'en-US',
+      colorScheme: 'light',
+      args: [
+        `--disable-extensions-except=${DIST}`,
+        `--load-extension=${DIST}`,
+        '--window-size=810,690',
+        '--window-position=0,0',
+        '--no-first-run',
+        '--no-default-browser-check',
+      ],
+    });
+    const vSw = await poll(async () => vContext.serviceWorkers().find((w) => w.url().startsWith('chrome-extension://')), { timeoutMs: 15000, label: 'visual service worker' });
+    const vExtId = new URL(vSw.url()).host;
+    const pageA = vContext.pages()[0] || (await vContext.newPage());
+    await pageA.goto(vPages.urlA);
+    await pageA.bringToFront();
+    const panelUrl = `chrome-extension://${vExtId}/sidepanel.html`;
+    const created = await vSw.evaluate(async (url) => {
+      const win = await chrome.windows.create({ url, type: 'popup', focused: false });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const placed = await chrome.windows.update(win.id, { left: 795, top: 0, width: 430, height: 690, focused: false });
+      return { id: placed.id, left: placed.left, top: placed.top, width: placed.width, height: placed.height, type: placed.type };
+    }, panelUrl);
+    log('visual panel window', JSON.stringify(created));
+    const panel = await poll(async () => vContext.pages().find((p) => p.url().startsWith(panelUrl)), { timeoutMs: 10000, label: 'visual panel page' });
+    await panel.waitForSelector('[data-testid="skein-sidepanel"]');
+    const pEval = (fn, arg) => panel.evaluate(fn, arg);
+    const pClick = (sel) => pEval((s) => document.querySelector(s)?.click(), sel);
+    await pClick('[data-testid="open-settings"]');
+    await panel.waitForSelector('#settingsSheet.open');
+    await panel.fill('[data-testid="pair-code"]', '123456');
+    await panel.fill('[data-testid="pair-port"]', String(vBridge.port));
+    await pClick('[data-testid="pair-submit"]');
+    await poll(async () => (await pEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.state)) === 'connected', { timeoutMs: 15000, label: 'visual panel connected' });
+    await pClick('[data-close="settings"]');
+    await pageA.bringToFront();
+    await poll(async () => /Skein Alpha/.test(await pEval(() => document.getElementById('contextTitle')?.textContent || '')), { label: 'visual panel context' });
+    // Second page grouped through the bridge before the streamed answer, so the tab strip shows a green two-tab Skein group.
+    const vTabs = await vSw.evaluate(async () => (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url })));
+    const pageAId = vTabs.find((t) => t.url?.endsWith('/a'))?.id;
+    assert.ok(pageAId, 'visual page A tab exists');
+    const openRes = await vBridge.invoke('tabs/open', { url: vPages.urlB, newTab: true, active: false });
+    assert.equal(openRes.ok, true, `visual tabs/open: ${openRes.error || ''}`);
+    await pageA.bringToFront();
+    await pEval(() => {
+      const c = document.getElementById('composer');
+      c.value = 'What is on this page?';
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[data-testid="send"]').click();
+    });
+    await poll(() => vBridge.messages.some((m) => m.type === 'chat/send'), { label: 'visual chat/send' });
+    const req = vBridge.messages.find((m) => m.type === 'chat/send');
+    vBridge.sendChatEvent(req.requestId, { type: 'started', runId: 'visual-run' });
+    vBridge.sendChatEvent(req.requestId, { type: 'tool', name: 'connector_snapshot', detail: 'active tab', status: 'start' });
+    vBridge.sendChatEvent(req.requestId, { type: 'tool', name: '', status: 'end' });
+    vBridge.sendChatEvent(req.requestId, { type: 'tool', name: 'connector_read_tab', detail: 'http://127.0.0.1/a', status: 'start' });
+    vBridge.sendChatEvent(req.requestId, { type: 'tool', name: '', status: 'end' });
+    vBridge.sendChatEvent(req.requestId, { type: 'delta', text: 'Skein Alpha is a local test page. The **Click me** button is visible, and the page has a small table with one row.' });
+    vBridge.sendChatEvent(req.requestId, { type: 'done' });
+    await poll(async () => !(await pEval(() => document.getElementById('stopBtn') && !document.getElementById('stopBtn').classList.contains('hidden'))), { label: 'visual answer done' });
+    await poll(async () => (await pEval(() => document.querySelectorAll('[data-testid="scope-tab-chip"]').length)) === 2, { label: 'visual scope chips' });
+    await poll(async () => {
+      const s = await vSw.evaluate(async () => (await chrome.storage.session.get('skein.scope'))['skein.scope'] || null);
+      return s && Object.keys(s.tabs || {}).length === 2 ? s : null;
+    }, { label: 'visual scope storage' });
+    await poll(async () => pEval(() => !document.getElementById('toast').classList.contains('show')), { timeoutMs: 7000, label: 'visual toast hidden' });
+    await pageA.bringToFront();
+    await sleep(600);
+    const psScript = path.join(vTmp, 'capture.ps1');
+    fs.writeFileSync(
+      psScript,
+      [
+        'param([string]$Out)',
+        'Add-Type -AssemblyName System.Windows.Forms',
+        'Add-Type -AssemblyName System.Drawing',
+        'Add-Type @"',
+        'using System;',
+        'using System.Text;',
+        'using System.Runtime.InteropServices;',
+        'public class SkeinWin {',
+        '  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);',
+        '  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);',
+        '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);',
+        '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int max);',
+        '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
+        '  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);',
+        '  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }',
+        '}',
+        '"@',
+        '$targets = New-Object System.Collections.ArrayList',
+        '$cb = [SkeinWin+EnumProc]{',
+        '  param($h, $l)',
+        '  if ([SkeinWin]::IsWindowVisible($h)) {',
+        '    $sb = New-Object System.Text.StringBuilder 512',
+        '    [void][SkeinWin]::GetWindowText($h, $sb, 512)',
+        '    $title = $sb.ToString()',
+        '    $rect = New-Object SkeinWin+RECT',
+        '    [void][SkeinWin]::GetWindowRect($h, [ref]$rect)',
+        '    $isPanel = ($rect.Left -ge 900 -and $rect.Right -le 1536 -and $title.Length -gt 0 -and ($rect.Right - $rect.Left) -le 700)',
+        '    if ($title -match "Skein Alpha" -or ($title -match "Skein Browser Companion") -or $isPanel) {',
+        '      if ($rect.Right - $rect.Left -gt 200 -and $rect.Bottom - $rect.Top -gt 200) { [void]$targets.Add($h); Write-Output ("target: " + $title + " [" + $rect.Left + "," + $rect.Top + "," + $rect.Right + "," + $rect.Bottom + "]") }',
+        '    }',
+        '  }',
+        '  return $true',
+        '}',
+        '[void][SkeinWin]::EnumWindows($cb, [IntPtr]::Zero)',
+        'foreach ($h in $targets) { [void][SkeinWin]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0003) }',
+        'Start-Sleep -Milliseconds 700',
+        '$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds',
+        '$bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height',
+        '$g = [System.Drawing.Graphics]::FromImage($bmp)',
+        '$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)',
+        '$g.Dispose()',
+        '$bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)',
+        '$bmp.Dispose()',
+        'foreach ($h in $targets) { [void][SkeinWin]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x0003) }',
+      ].join('\r\n'),
+      'utf8',
+    );
+    const out = path.join(SHOTS, 'S23-13-real-extension-window.png');
+    execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psScript, '-Out', out], { stdio: 'inherit' });
+    assert.ok(fs.existsSync(out), 'window screenshot exists');
+    log('shot S23-13-real-extension-window.png');
+  } finally {
+    await vContext?.close().catch(() => undefined);
+    await vBridge.stop().catch(() => undefined);
+    await new Promise((resolve) => vPages.server.close(resolve));
+    fs.rmSync(vTmp, { recursive: true, force: true });
+  }
+}
+
+if (process.argv.includes('--visual')) {
+  await runVisualStage();
 }

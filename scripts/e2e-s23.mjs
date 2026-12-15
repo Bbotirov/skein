@@ -41,6 +41,7 @@ function buildExtension() {
 
 async function shot(page, name) {
   const file = path.join(SHOTS, name);
+  await sleep(220);
   await page.screenshot({ path: file });
   assert.ok(fs.existsSync(file), `${name} screenshot should exist`);
   log('shot', name);
@@ -67,17 +68,27 @@ async function runSidepanel() {
   assert.equal(await page.locator('#contextTitle').innerText(), 'Example Domain');
   assert.equal(await page.locator('[data-testid="model-select"] option').count(), 2);
 
-  // S23-01: chat answer about the current page.
+  // Panel v2: bee-dark empty state + scope chips from the mock bridge.
+  assert.ok(await page.locator('[data-testid="scope-tabs"]').isVisible());
+  assert.equal(await page.locator('[data-testid="scope-tab-chip"]').count(), 2);
+  assert.equal(await page.locator('[data-testid="scope-tab-chip"][data-tab-id="1"]').getAttribute('data-active'), 'true');
+  assert.equal(await page.locator('[data-testid="scope-tab-chip"][data-tab-id="2"]').getAttribute('data-active'), 'false');
+  await shot(page, 'S23-13-panel-v2-empty.png');
+
+  // S23-01: chat answer about the current page (serif answer + tool rows + user bubble).
   await page.locator('[data-testid="composer"]').fill('What is on this page?');
   await page.locator('[data-testid="send"]').click();
   await poll(async () => /Example Domain/.test(await page.locator('[data-testid="msg-assistant"]').last().innerText()), { label: 'assistant answer' });
   await poll(async () => !(await page.locator('[data-testid="stop"]').isVisible()), { label: 'reply finished' });
+  assert.ok((await page.locator('[data-testid="tool-pill"]').count()) >= 2, 'tool steps render as mono rows');
   await shot(page, 'S23-01-panel-page.png');
+  await shot(page, 'S23-13-panel-v2-chat.png');
 
   // S23-02: open tabs context.
   await page.locator('[data-testid="open-tabs"]').click();
   await page.locator('[data-testid="tabs-list"] [data-testid="tab-row"]').first().waitFor({ timeout: 5000 });
   assert.equal(await page.locator('[data-testid="tabs-list"] [data-testid="tab-row"]').count(), 3);
+  assert.equal(await page.locator('[data-testid="tabs-list"] [data-testid="tab-scope-add"]').count(), 1, 'MDN tab is outside the group and offers Group');
   await shot(page, 'S23-02-tab-context.png');
   await page.locator('[data-close="tabs"]').click();
 
@@ -95,10 +106,33 @@ async function runSidepanel() {
   await poll(async () => !(await page.locator('[data-testid="stop"]').isVisible()), { label: 'search reply finished' });
   await shot(page, 'S23-04-web-search-sources.png');
 
-  // S23-05: clicking a source opens the result tab.
+  // S23-05: clicking a source opens the result tab (and joins the scope).
   await page.locator('[data-testid="source-chip"]').first().click();
   await poll(async () => /example\.com\/result/.test(await page.locator('#contextMeta').innerText()), { label: 'result opened' });
   await shot(page, 'S23-05-open-result.png');
+  await poll(async () => (await page.locator('[data-testid="scope-tab-chip"]').count()) === 3, { label: 'opened source joins scope chips' });
+
+  // B2: scope chips activate tabs, × ungroups, tabs sheet Group adds back, ＋ opens the tabs sheet.
+  await page.locator('[data-testid="scope-tab-chip"][data-tab-id="2"]').click();
+  await poll(async () => (await page.locator('#contextTitle').innerText()) === 'Hacker News', { label: 'chip activates Hacker News' });
+  assert.equal(await page.locator('[data-testid="scope-tab-chip"][data-tab-id="2"]').getAttribute('data-active'), 'true');
+  assert.equal(await page.locator('[data-testid="scope-tab-chip"][data-tab-id="9"]').getAttribute('data-active'), 'false');
+  const chip2 = page.locator('[data-testid="scope-tab-chip"][data-tab-id="2"]');
+  await chip2.hover();
+  await chip2.locator('[data-scope-remove]').click();
+  await poll(async () => (await page.locator('[data-testid="scope-tab-chip"]').count()) === 2, { label: 'scope × removes chip' });
+  assert.equal(await page.locator('[data-testid="scope-tab-chip"][data-tab-id="2"]').count(), 0);
+  await page.locator('[data-testid="scope-add-tab"]').click();
+  await page.locator('#tabsSheet.open').waitFor({ timeout: 3000 });
+  await page.locator('[data-open-tab="1"]').click();
+  await poll(async () => (await page.locator('#contextTitle').innerText()) === 'Example Domain', { label: 'tabs sheet opens Example Domain' });
+  await page.locator('[data-testid="open-tabs"]').click();
+  await page.locator('[data-testid="tabs-list"] [data-testid="tab-row"]').first().waitFor({ timeout: 3000 });
+  const row2 = page.locator('[data-testid="tabs-list"] [data-testid="tab-row"][data-tab-id="2"]');
+  await row2.locator('[data-testid="tab-scope-add"]').click();
+  await poll(async () => (await page.locator('[data-testid="scope-tab-chip"]').count()) === 3, { label: 'tabs sheet Group adds chip back' });
+  await page.locator('[data-close="tabs"]').click();
+  assert.ok(await page.locator('[data-testid="selection-chip"]').isVisible(), 'Example Domain selection restored');
 
   // S23-06: dangerous action confirmation.
   await page.locator('[data-testid="new-chat"]').click();
@@ -119,8 +153,15 @@ async function runSidepanel() {
   await page.locator('[data-testid="confirm-cancel"]').click();
   assert.ok(!(await page.locator('[data-testid="modal-root"]').evaluate((el) => el.classList.contains('open'))));
 
-  // S23-07: site allowlist + permission dialog.
+  // S23-07: settings sheet top + scope toggle + site allowlist + permission dialog.
   await page.locator('[data-testid="open-settings"]').click();
+  await page.locator('#settingsSheet.open').waitFor({ timeout: 3000 });
+  await shot(page, 'S23-13-panel-v2-settings.png');
+  assert.equal(await page.locator('[data-testid="scope-group-toggle"]').isChecked(), true, 'Group tabs toggle defaults ON');
+  await page.locator('[data-testid="scope-group-toggle"]').click();
+  await poll(async () => (await page.evaluate(() => window.__skein.state.scopeGrouping)) === false, { label: 'toggle off stored' });
+  await page.locator('[data-testid="scope-group-toggle"]').click();
+  await poll(async () => (await page.evaluate(() => window.__skein.state.scopeGrouping)) === true, { label: 'toggle on stored' });
   await page.locator('[data-testid="sites-list"] [data-testid="site-row"]').first().waitFor({ timeout: 3000 });
   assert.equal(await page.locator('[data-testid="sites-list"] [data-testid="site-row"]').count(), 2);
   await page.locator('[data-testid="sites-list"]').scrollIntoViewIfNeeded();
@@ -141,6 +182,7 @@ async function runSidepanel() {
   });
   await page.locator('[data-testid="permission-always"]').waitFor({ timeout: 3000 });
   await shot(page, 'S23-07b-site-permission.png');
+  await shot(page, 'S23-13-panel-v2-modal.png');
   await page.locator('[data-testid="permission-deny"]').click();
 
   // S23-08: Action Log.
@@ -148,7 +190,39 @@ async function runSidepanel() {
   await page.locator('[data-testid="log-entry"]').first().waitFor({ timeout: 3000 });
   assert.equal(await page.locator('[data-testid="log-entry"]').count(), 2);
   await shot(page, 'S23-08-action-log.png');
+  await shot(page, 'S23-13-panel-v2-log.png');
   await page.locator('[data-close="log"]').click();
+
+  // G4: Auto mode task card (running step with Stop, then Done) and back to Ask.
+  await page.locator('[data-testid="new-chat"]').click();
+  await page.locator('[data-testid="mode-toggle"]').click();
+  assert.equal(await page.locator('[data-testid="mode-toggle"]').getAttribute('data-mode'), 'auto');
+  assert.equal((await page.locator('#modeLabel').innerText()).trim(), 'Auto');
+  await page.locator('[data-testid="composer"]').fill('What is on this page?');
+  await page.locator('[data-testid="send"]').click();
+  await page.locator('[data-testid="task-card"]:not(.hidden)').waitFor({ timeout: 3000 });
+  await poll(async () => (await page.locator('[data-testid="task-card"]').getAttribute('data-state')) === 'running', { label: 'task card running' });
+  await poll(async () => /Running · connector_/.test(await page.locator('#taskCardMeta').innerText()), { label: 'task card frame shows tool step' });
+  assert.ok(await page.locator('[data-testid="task-card-stop"]').isVisible(), 'task card has Stop while running');
+  await shot(page, 'S23-13-panel-v2-auto.png');
+  await poll(async () => !(await page.locator('[data-testid="stop"]').isVisible()), { label: 'auto reply finished' });
+  await poll(async () => (await page.locator('[data-testid="task-card"]').getAttribute('data-state')) === 'done', { label: 'task card done' });
+  assert.match(await page.locator('#taskCardMeta').innerText(), /Done/);
+  await page.locator('[data-testid="mode-toggle"]').click();
+  assert.equal(await page.locator('[data-testid="mode-toggle"]').getAttribute('data-mode'), 'ask');
+  assert.ok(await page.locator('[data-testid="task-card"]').evaluate((el) => el.classList.contains('hidden')));
+
+  // G6: local chat history sheet (list, switch, delete).
+  await page.locator('[data-testid="open-chats"]').click();
+  await page.locator('#chatsSheet.open').waitFor({ timeout: 3000 });
+  await poll(async () => (await page.locator('[data-testid="chat-row"]').count()) >= 2, { label: 'chat history rows' });
+  const chatCountBefore = await page.locator('[data-testid="chat-row"]').count();
+  await shot(page, 'S23-13-panel-v2-history.png');
+  await page.locator('[data-testid="chat-row"]').last().locator('.chat-delete').click();
+  await poll(async () => (await page.locator('[data-testid="chat-row"]').count()) === chatCountBefore - 1, { label: 'chat delete' });
+  await page.locator('[data-testid="chat-row"]').first().locator('.chat-open').click();
+  await poll(async () => !(await page.locator('#chatsSheet').evaluate((el) => el.classList.contains('open'))), { label: 'chat switch closes sheet' });
+  assert.ok((await page.locator('[data-testid="msg-user"]').count()) >= 1, 'switched chat shows messages');
 
   // S23-10: Stop aborts the stream and leaves a stopped answer.
   await page.locator('[data-testid="new-chat"]').click();
@@ -163,25 +237,73 @@ async function runSidepanel() {
   assert.match(stoppedText, /Stopped/);
   await shot(page, 'S23-10-stop.png');
 
-  // RU locale smoke + mobile-ish width smoke.
+  // RU locale smoke + screenshot (empty state in Russian).
+  await page.locator('[data-testid="new-chat"]').click();
   await page.locator('[data-testid="open-settings"]').click();
   await page.locator('[data-testid="language"]').selectOption('ru');
   await page.locator('[data-close="settings"]').click();
   assert.match(await page.locator('[data-testid="connector-status"]').innerText(), /Skein: подключено/);
   assert.match(await page.locator('[data-testid="composer"]').getAttribute('placeholder'), /Спросите/);
+  assert.match(await page.locator('.empty-title').innerText(), /Что сделаем/);
+  await shot(page, 'S23-13-panel-v2-ru.png');
+
+  // Disconnected onboarding + settings pairing fields (EN), then restore connected.
   await page.locator('[data-testid="open-settings"]').click();
   await page.locator('[data-testid="language"]').selectOption('en');
-
-  // Dark theme follows prefers-color-scheme.
-  await page.emulateMedia({ colorScheme: 'dark' });
   await page.locator('[data-close="settings"]').click();
-  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  assert.notEqual(bg, 'rgb(247, 248, 251)');
-  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => {
+    window.__skein.transport.scopeMap.clear();
+    window.__skein.transport.emitScope();
+    const s = window.__skein.transport.publicState();
+    s.connection = 'pairing';
+    window.__skein.applyState(s);
+  });
+  await page.locator('[data-testid="onboarding-connect"]').waitFor({ state: 'visible', timeout: 3000 });
+  assert.ok(await page.locator('[data-testid="onboarding-connect"] button').isVisible());
+  assert.ok(!(await page.locator('#suggestions').isVisible()), 'suggestions hide while unpaired');
+  await shot(page, 'S23-13-panel-v2-onboarding.png');
+  await page.locator('[data-testid="onboarding-connect"] button').click();
+  await page.locator('#settingsSheet.open').waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('[data-testid="pair-code"]').count(), 1);
+  assert.equal(await page.locator('[data-testid="pair-port"]').count(), 1);
+  await shot(page, 'S23-13-panel-v2-pairing.png');
+  await page.locator('[data-close="settings"]').click();
+  await page.evaluate(() => {
+    const s = window.__skein.transport.publicState();
+    s.connection = 'connected';
+    window.__skein.applyState(s);
+    window.__skein.transport.scopeMap.set(1, { origin: 'agent' });
+    window.__skein.transport.scopeMap.set(2, { origin: 'user' });
+    window.__skein.transport.emitScope();
+  });
+  await page.locator('[data-testid="connector-status"][data-state="connected"]').waitFor({ timeout: 3000 });
+
+  // Width 360px smoke: nothing overflows horizontally, header/context/composer stay inside.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await sleep(120);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal overflow at 360px');
+  const headerOverlap = await page.evaluate(() => {
+    const brand = document.querySelector('.brand').getBoundingClientRect();
+    const status = document.getElementById('statusPill').getBoundingClientRect();
+    const actions = [...document.querySelectorAll('.topbar > .icon-btn')].map((el) => el.getBoundingClientRect());
+    return { statusLeft: status.left, brandRight: brand.right, actionsLeft: Math.min(...actions.map((r) => r.left)), viewport: window.innerWidth };
+  });
+  assert.ok(headerOverlap.statusLeft >= headerOverlap.brandRight - 1, 'status does not overlap brand at 360px');
+  assert.ok(headerOverlap.actionsLeft <= headerOverlap.viewport, 'header actions stay inside viewport at 360px');
+  await shot(page, 'S23-13-panel-v2-360.png');
+  await page.setViewportSize({ width: 400, height: 840 });
+
+  // Panel stays bee-dark under prefers-color-scheme light and dark.
+  for (const scheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.notEqual(bg, 'rgb(247, 248, 251)');
+    assert.equal(bg, 'rgb(16, 17, 14)', `panel stays bee-dark under ${scheme}`);
+  }
 
   assert.deepEqual(errors, [], `no console/page errors: ${errors.join('; ')}`);
   await browser.close();
-  log('side panel scenarios PASS (12 checks, 9 screenshots)');
+  log('side panel scenarios PASS (v2, 12 checks, 21 screenshots)');
 }
 
 async function runContentScript() {
@@ -193,12 +315,32 @@ async function runContentScript() {
     <label for="pass">Password</label><input id="pass" type="password" />
     <label for="choice">Choice</label><select id="choice"><option value="a">Alpha</option><option value="b">Beta</option></select>
     <button id="submit" type="submit">Submit order</button></form>
+    <div id="hoverbox" tabindex="0" style="width:90px;height:24px">Hover me</div>
+    <div id="draggable" draggable="true" style="width:90px;height:24px">Drag me</div>
+    <div id="dropzone" style="width:130px;height:30px;border:1px solid #333">Drop here</div>
+    <div id="wait-target" style="display:none">Later text</div>
+    <table id="data-table"><tr><th>Name</th><th>Role</th></tr><tr><td>Ada</td><td>Engineer</td></tr></table>
+    <p id="api-result"></p>
     <div id="clicked"></div>
     <div style="height:2000px"></div></main>
-    <script>document.getElementById('more').addEventListener('click', (e) => { e.preventDefault(); document.getElementById('clicked').textContent = 'more-clicked'; });
-    document.getElementById('form').addEventListener('submit', (e) => { e.preventDefault(); document.getElementById('clicked').textContent = 'submitted:' + document.getElementById('name').value; });</script>
+    <script>window.__events = { hover: 0, dblclick: 0, contextmenu: 0, drop: 0, keydown: [] };
+    document.getElementById('more').addEventListener('click', (e) => { e.preventDefault(); document.getElementById('clicked').textContent = 'more-clicked'; });
+    document.getElementById('form').addEventListener('submit', (e) => { e.preventDefault(); document.getElementById('clicked').textContent = 'submitted:' + document.getElementById('name').value; });
+    const hb = document.getElementById('hoverbox');
+    hb.addEventListener('mouseover', () => { window.__events.hover += 1; });
+    hb.addEventListener('dblclick', () => { window.__events.dblclick += 1; });
+    hb.addEventListener('contextmenu', (e) => { e.preventDefault(); window.__events.contextmenu += 1; });
+    const dz = document.getElementById('dropzone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); });
+    dz.addEventListener('drop', (e) => { e.preventDefault(); window.__events.drop += 1; });
+    document.addEventListener('keydown', (e) => { window.__events.keydown.push(e.key); });</script>
   </body></html>`;
   const server = http.createServer((req, res) => {
+    if ((req.url || '').startsWith('/api/ping')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(html);
   });
@@ -279,7 +421,101 @@ async function runContentScript() {
     const missing = await send('page/click', { selector: '#does-not-exist' });
     assert.equal(missing.ok, false);
     assert.match(missing.error, /not found/i);
-    log('content script scenarios PASS (refs, context, selection, inspect, click, type, select, scroll, guards)');
+
+    // S23.1 extended actions: hover, double_click, right_click, drag, press_key, scroll_to, wait_for.
+    const hover = await send('page/hover', { selector: '#hoverbox' });
+    assert.equal(hover.ok, true);
+    assert.ok((await page.evaluate(() => window.__events.hover)) >= 1, 'hover fires mouseover');
+    const dbl = await send('page/double_click', { selector: '#hoverbox' });
+    assert.equal(dbl.ok, true);
+    assert.ok((await page.evaluate(() => window.__events.dblclick)) >= 1, 'double_click fires dblclick');
+    const rclick = await send('page/right_click', { selector: '#hoverbox' });
+    assert.equal(rclick.ok, true);
+    assert.equal(rclick.contextMenu, true);
+    assert.ok((await page.evaluate(() => window.__events.contextmenu)) >= 1, 'right_click fires contextmenu');
+    const drag = await send('page/drag', { selector: '#draggable', toSelector: '#dropzone' });
+    assert.equal(drag.ok, true, drag.error || 'drag ok');
+    assert.ok((await page.evaluate(() => window.__events.drop)) >= 1, 'drag fires drop on target');
+    const ctrlA = await send('page/press_key', { key: 'Ctrl+A', selector: '#name' });
+    assert.equal(ctrlA.ok, true, ctrlA.error || 'Ctrl+A ok');
+    assert.equal(ctrlA.defaultAction, 'select-all');
+    assert.equal(
+      await page.evaluate(() => {
+        const el = document.getElementById('name');
+        return el.selectionStart === 0 && el.selectionEnd === el.value.length && el.value.length > 0;
+      }),
+      true,
+      'Ctrl+A selects the input text',
+    );
+    await send('page/click', { selector: '#name' });
+    const enterNoForm = await send('page/press_key', { key: 'Enter', selector: '#name' });
+    assert.equal(enterNoForm.ok, true);
+    const tabKey = await send('page/press_key', { key: 'Tab' });
+    assert.equal(tabKey.ok, true);
+    assert.equal(tabKey.key, 'Tab');
+    assert.ok((await page.evaluate(() => window.__events.keydown)).includes('Tab'), 'keydown reaches the page');
+    const scrollTo = await send('page/scroll_to', { selector: '#submit' });
+    assert.equal(scrollTo.ok, true);
+    assert.match(scrollTo.scrolledTo.label, /Submit order/);
+    const waitHidden = await send('page/wait_for', { selector: '#wait-target', state: 'hidden', timeoutMs: 1000 });
+    assert.equal(waitHidden.ok, true, waitHidden.error || 'wait hidden');
+    await page.evaluate(() => { document.getElementById('wait-target').style.display = 'block'; });
+    const waitVisible = await send('page/wait_for', { selector: '#wait-target', state: 'visible', timeoutMs: 2000 });
+    assert.equal(waitVisible.ok, true, waitVisible.error || 'wait visible');
+    const waitTimeout = await send('page/wait_for', { selector: '#never-there', state: 'visible', timeoutMs: 250 });
+    assert.equal(waitTimeout.ok, false);
+    assert.match(waitTimeout.error, /timed out/i);
+
+    // S23.1 snapshot modes + extract.
+    const snapFull = await send('page/snapshot', { mode: 'full' });
+    assert.equal(snapFull.ok, true);
+    assert.equal(snapFull.mode, 'full');
+    const snapCompact = await send('page/snapshot', {});
+    assert.equal(snapCompact.mode, 'compact');
+    assert.ok(snapCompact.refs.split('\n').some((l) => l.includes('Submit order') && l.includes('(submit-like)')));
+    const extracted = await send('page/extract', {});
+    assert.equal(extracted.ok, true, extracted.error || 'extract ok');
+    assert.ok(extracted.links.some((l) => l.text === 'More info'));
+    assert.ok(extracted.tables.length >= 1 && extracted.tables[0].rows[1].includes('Ada'));
+    const passField = extracted.fields.find((f) => f.id === 'pass');
+    assert.ok(passField && passField.password === true && passField.value === '' && passField.valueLength === 7, 'password value is never extracted');
+    assert.equal(JSON.stringify(extracted.fields).includes('hunter2'), false);
+    assert.ok(extracted.fields.some((f) => f.id === 'name' && f.value === 'Skein'));
+    assert.match(extracted.text_summary, /Links \(/);
+    const formExtract = await send('page/extract', { selector: '#form' });
+    assert.equal(formExtract.ok, true);
+    assert.ok(formExtract.fields.length >= 3);
+    const missingExtract = await send('page/extract', { selector: '#no-such-node' });
+    assert.equal(missingExtract.ok, false);
+
+    // S23.1 read-only console + network observer (MAIN-world script, no debugger permission).
+    await page.addScriptTag({ path: path.join(DIST, 'observer.js') });
+    assert.equal(await page.evaluate(() => window.__skeinPageObserver), true);
+    await page.evaluate(() => {
+      console.log('observer hello', 42);
+      console.warn('observer warn');
+    });
+    await page.evaluate(async () => {
+      const res = await fetch('/api/ping');
+      document.getElementById('api-result').textContent = await res.text();
+    });
+    await poll(async () => {
+      const c = await send('page/console', {});
+      return c.ok && c.entries.some((e) => /observer hello 42/.test(e.text));
+    }, { label: 'console captured' });
+    const warnOnly = await send('page/console', { level: 'warn', limit: 10 });
+    assert.equal(warnOnly.ok, true);
+    assert.ok(warnOnly.entries.length >= 1 && warnOnly.entries.every((e) => e.level === 'warn'));
+    assert.match(warnOnly.text, /observer warn/);
+    await poll(async () => {
+      const n = await send('page/network', {});
+      return n.ok && n.entries.some((e) => /\/api\/ping$/.test(e.url) && e.status === 200 && e.method === 'GET' && e.type === 'fetch');
+    }, { label: 'network captured' });
+    const net = await send('page/network', { type: 'fetch', limit: 10 });
+    assert.equal(net.ok, true);
+    assert.ok(net.entries.every((e) => e.type === 'fetch'));
+    assert.match(net.text, /GET 200 fetch .*\/api\/ping/);
+    log('content script scenarios PASS (refs, context, selection, inspect, click, type, select, scroll, guards, extended actions, extract, console, network)');
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

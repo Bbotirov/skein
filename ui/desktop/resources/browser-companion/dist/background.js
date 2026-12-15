@@ -142,9 +142,9 @@ function markOwnGroup(tabIds) {
   for (const raw of tabIds || []) {
     const id = Number(raw);
     if (!Number.isInteger(id)) continue;
-    state.scopeReentrance.add(id);
     const prev = state.scopeReentranceTimers.get(id);
     if (prev) clearTimeout(prev);
+    state.scopeReentrance.add(id);
     const timer = setTimeout(() => {
       state.scopeReentrance.delete(id);
       state.scopeReentranceTimers.delete(id);
@@ -841,7 +841,17 @@ async function runBrowserMethod(method, params) {
     case 'page/select':
     case 'page/scroll':
     case 'page/highlight':
-    case 'page/snapshot': {
+    case 'page/snapshot':
+    case 'page/hover':
+    case 'page/double_click':
+    case 'page/right_click':
+    case 'page/drag':
+    case 'page/press_key':
+    case 'page/scroll_to':
+    case 'page/wait_for':
+    case 'page/extract':
+    case 'page/console':
+    case 'page/network': {
       if (!tabId) throw new Error('No active tab');
       const target = await chrome.tabs.get(tabId);
       if (forbidden(target.url)) throw new Error('This page cannot be controlled');
@@ -849,9 +859,16 @@ async function runBrowserMethod(method, params) {
       const res = await sendToTab(tabId, method, { ...params, tabId });
       if (!res?.ok) throw new Error(res?.error || 'Page action failed');
       const { ok, ...rest } = res;
+      let text;
+      if (method === 'page/snapshot') text = rest.refs;
+      else if (method === 'page/extract') text = rest.text_summary || rest.text || 'extract ok';
+      else if (method === 'page/console' || method === 'page/network') text = rest.text || `${method.replace('page/', '')} ok`;
+      else if (method === 'page/wait_for') text = `wait_for ${rest.condition || 'visible'} ok (${rest.waitedMs ?? 0} ms)`;
+      else if (typeof rest.text === 'string' && rest.text) text = rest.text;
+      else text = `${method.replace('page/', '')} ok`;
       return {
         ok: true,
-        text: method === 'page/snapshot' ? rest.refs : `${method.replace('page/', '')} ok`,
+        text,
         data: { ...rest, tab: tabInfo(target) },
       };
     }
@@ -958,6 +975,7 @@ chrome.runtime.onConnect.addListener((port) => {
           selection: msg.selection,
           pageText: msg.pageText,
           tabs: msg.tabs,
+          mode: msg.mode,
         },
       });
       if (!sent && msg.requestId) {

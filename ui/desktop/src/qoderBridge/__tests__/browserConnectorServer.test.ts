@@ -368,6 +368,124 @@ describe('S23 BrowserConnectorServer', () => {
     expect(originalMessages.length).toBeGreaterThan(0);
   });
 
+  it('runs console/network/extract and extended actions, confirms risky ones and exposes the connector to the main app', async () => {
+    const h = await harness();
+    const { ws } = await pairAndConnect(h);
+    const invocations: Array<{ method: string; params: Record<string, unknown> }> = [];
+    let confirms = 0;
+    let allowConfirm = false;
+    const seen = new Set<number>();
+    const pump = setInterval(() => {
+      for (let i = 0; i < ws.messages.length; i += 1) {
+        if (seen.has(i)) continue;
+        seen.add(i);
+        const m = ws.messages[i];
+        if (m.type === 'permission/request') {
+          const req = m.request as { id: string; description?: string };
+          const act = /act on this page/.test(req.description || '');
+          ws.send({ type: 'permissionResult', id: req.id, decision: 'allow', always: act, readOnly: false });
+        }
+        if (m.type === 'confirm/request') {
+          confirms += 1;
+          const req = m.request as { id: string };
+          ws.send({ type: 'confirmResult', id: req.id, approved: allowConfirm });
+        }
+        if (m.type === 'invoke') {
+          const id = m.id as string;
+          const method = m.method as string;
+          const params = (m.params || {}) as Record<string, unknown>;
+          invocations.push({ method, params });
+          const base = { tab: { title: 'Example', url: 'https://example.com/' } };
+          if (method === 'page/inspect') {
+            const dangerous = params.selector === '#buy';
+            ws.send({ type: 'result', id, ok: true, data: { label: dangerous ? 'Submit order' : 'Plain item', formSubmit: dangerous, passwordField: false, ...base } });
+          } else if (method === 'page/console') {
+            ws.send({ type: 'result', id, ok: true, text: '[12:00:00] [log] hello', data: { entries: [{ level: 'log', text: 'hello' }], ...base } });
+          } else if (method === 'page/network') {
+            ws.send({ type: 'result', id, ok: true, text: 'GET 200 fetch https://example.com/api', data: { entries: [], ...base } });
+          } else if (method === 'page/extract') {
+            ws.send({ type: 'result', id, ok: true, text: 'Title: Example', data: { links: [], tables: [], fields: [], text_summary: 'Title: Example', ...base } });
+          } else if (method === 'page/snapshot') {
+            ws.send({ type: 'result', id, ok: true, text: '[e1] button "Go"', data: { refs: '[e1] button "Go"', mode: params.mode, count: 1, ...base } });
+          } else if (method === 'page/hover') {
+            ws.send({ type: 'result', id, ok: true, text: 'hover ok', data: { hovered: { label: 'Plain item' }, ...base } });
+          } else {
+            ws.send({ type: 'result', id, ok: true, text: `${method} ok`, data: { ...base } });
+          }
+        }
+      }
+    }, 5);
+    cleanup.push(async () => clearInterval(pump));
+    ws.send({ type: 'context/update', context: { title: 'Example', url: 'https://example.com/', id: 7 } });
+    const auth = { Authorization: `Bearer ${h.toolToken}` };
+
+    const con = await post(h.port, '/tool', { tool: 'console', args: { limit: 10 } }, auth);
+    expect(con.json.ok).toBe(true);
+    expect(con.json.text).toContain('[log] hello');
+    const net = await post(h.port, '/tool', { tool: 'network', args: {} }, auth);
+    expect(net.json.ok).toBe(true);
+    expect(String(net.json.text)).toContain('GET 200 fetch');
+    const ext = await post(h.port, '/tool', { tool: 'extract', args: { selector: '#form' } }, auth);
+    expect(ext.json.ok).toBe(true);
+    expect(invocations.find((x) => x.method === 'page/extract')?.params.selector).toBe('#form');
+
+    const full = await post(h.port, '/tool', { tool: 'snapshot', args: { mode: 'full' } }, auth);
+    expect(full.json.ok).toBe(true);
+    expect(invocations.find((x) => x.method === 'page/snapshot')?.params.mode).toBe('full');
+    const hover = await post(h.port, '/tool', { tool: 'hover', args: { selector: '#menu' } }, auth);
+    expect(hover.json.ok).toBe(true);
+    expect(invocations.some((x) => x.method === 'page/hover')).toBe(true);
+
+    // Risky double-click on a submit-like control needs a separate confirmation; denying does not invoke it.
+    allowConfirm = false;
+    const deniedDbl = await post(h.port, '/tool', { tool: 'double_click', args: { selector: '#buy' } }, auth);
+    expect(deniedDbl.json.ok).toBe(false);
+    expect(String(deniedDbl.json.error)).toMatch(/cancelled/i);
+    expect(invocations.some((x) => x.method === 'page/double_click')).toBe(false);
+    expect(confirms).toBe(1);
+    allowConfirm = true;
+    const dbl = await post(h.port, '/tool', { tool: 'double_click', args: { selector: '#buy' } }, auth);
+    expect(dbl.json.ok).toBe(true);
+    expect(confirms).toBe(2);
+    expect(invocations.filter((x) => x.method === 'page/double_click')).toHaveLength(1);
+    const plainDbl = await post(h.port, '/tool', { tool: 'double_click', args: { selector: '#plain' } }, auth);
+    expect(plainDbl.json.ok).toBe(true);
+    expect(confirms).toBe(2);
+
+    // press_key Enter is confirmed, Tab is not.
+    allowConfirm = false;
+    const deniedEnter = await post(h.port, '/tool', { tool: 'press_key', args: { key: 'Enter' } }, auth);
+    expect(deniedEnter.json.ok).toBe(false);
+    expect(confirms).toBe(3);
+    const tabKey = await post(h.port, '/tool', { tool: 'press_key', args: { key: 'Tab' } }, auth);
+    expect(tabKey.json.ok).toBe(true);
+    expect(confirms).toBe(3);
+    expect(invocations.some((x) => x.method === 'page/press_key' && x.params.key === 'Tab')).toBe(true);
+
+    const drag = await post(h.port, '/tool', { tool: 'drag', args: { selector: '#plain', toSelector: '#drop' } }, auth);
+    expect(drag.json.ok).toBe(true);
+    expect(invocations.find((x) => x.method === 'page/drag')?.params.toSelector).toBe('#drop');
+    const scrollTo = await post(h.port, '/tool', { tool: 'scroll_to', args: { selector: '#footer' } }, auth);
+    expect(scrollTo.json.ok).toBe(true);
+    const waitFor = await post(h.port, '/tool', { tool: 'wait_for', args: { selector: '#done', state: 'visible', timeoutMs: 1000 } }, auth);
+    expect(waitFor.json.ok).toBe(true);
+    expect(invocations.some((x) => x.method === 'page/wait_for' && x.params.timeoutMs === 1000)).toBe(true);
+
+    const log = h.server.getStatus().actionLog;
+    expect(log.some((e) => e.action === 'Read console' && e.outcome === 'ok')).toBe(true);
+    expect(log.some((e) => e.action === 'Inspect network' && e.outcome === 'ok')).toBe(true);
+    expect(log.some((e) => e.action === 'Extract page data' && e.outcome === 'ok')).toBe(true);
+    expect(log.some((e) => e.action === 'Accessibility snapshot (full)' && e.outcome === 'ok')).toBe(true);
+    expect(log.some((e) => e.action === 'Hover Plain item' && e.outcome === 'ok')).toBe(true);
+    expect(log.some((e) => e.action === 'Press Enter' && e.outcome === 'denied')).toBe(true);
+
+    // G7: the main app uses the same server to read a paired tab; without a browser the error is explicit.
+    const providerRead = await h.server.invokeFromProvider('read_tab', {});
+    expect(providerRead.ok).toBe(true);
+    h.server.revoke();
+    await expect(h.server.invokeFromProvider('read_tab', {})).rejects.toThrow(/No browser is connected/);
+  });
+
   it('uses the active instance when several browsers are connected', async () => {
     const h = await harness();
     const first = await pairAndConnect(h, 'browser-1');

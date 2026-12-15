@@ -1417,6 +1417,7 @@ function sendPrompt(text) {
         selection: S.attachPage ? S.context?.selection || S.selection || '' : '',
         pageText: S.attachPage ? S.context?.markdown || S.context?.text || '' : '',
         tabs: Array.isArray(tabs) ? tabs : undefined,
+        mode: S.mode,
       });
     });
   void refreshTab();
