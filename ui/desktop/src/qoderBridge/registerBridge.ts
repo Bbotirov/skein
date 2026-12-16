@@ -5860,6 +5860,15 @@ class QoderBridgeRuntime {
       if (!this.browserConnector) throw new Error('Browser connector is unavailable');
       return this.browserConnector.uninstallNativeHost();
     });
+    ipcMain.handle(IPC_CHANNELS.BROWSER_CONNECTOR_INSTALL_EXTENSION, async () => {
+      if (!this.browserConnector) throw new Error('Browser connector is unavailable');
+      await this.browserConnector.ensureStarted();
+      return this.browserConnector.installExtension();
+    });
+    ipcMain.handle(IPC_CHANNELS.BROWSER_CONNECTOR_UNINSTALL_EXTENSION, async () => {
+      if (!this.browserConnector) throw new Error('Browser connector is unavailable');
+      return this.browserConnector.uninstallExtension();
+    });
     ipcMain.handle(IPC_CHANNELS.BROWSER_CONNECTOR_GENERATE_CODE, async () => {
       if (!this.browserConnector) throw new Error('Browser connector is unavailable');
       await this.browserConnector.ensureStarted();

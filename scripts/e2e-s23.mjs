@@ -601,7 +601,7 @@ async function runSettings() {
     assert.equal(regHas(), true, 'Chrome native messaging registry key is present after Install');
     const installedStatus = await page.evaluate(() => window.qoder.browserConnector.getStatus());
     assert.ok(installedStatus.nativeHost.manifestPath && fs.existsSync(installedStatus.nativeHost.manifestPath), 'host manifest written under the Skein data folder');
-    assert.deepEqual(JSON.parse(fs.readFileSync(installedStatus.nativeHost.manifestPath, 'utf8')).allowed_origins, ['chrome-extension://lldoiaahbkbnbpnmiomjcnjknnhnicgj/']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(installedStatus.nativeHost.manifestPath, 'utf8')).allowed_origins, ['chrome-extension://gogomfoklfffplkilfddhncghhlgmcln/']);
     await page.locator('[data-testid="connector-main-card"]').scrollIntoViewIfNeeded();
     await shot(page, 'S23-09b-native-host-installed.png');
   } finally {

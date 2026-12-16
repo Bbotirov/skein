@@ -46,7 +46,7 @@ Skein main (Electron)
 ```
 
 - **Сопряжение:** одноразовый 6-значный код из `Settings → Computer use` (TTL 5 мин), ввод в панели; токен хранится в `chrome.storage.local` расширения и в `<dataDir>/browser-connector/pairing.json`; при `Revoke` токен ротируется, все WS закрываются с `connector/revoked`, активные ожидания отклоняются. Rate-limit: 8 попыток/мин.
-- **Origin:** `/pair` и WS принимают только `chrome-extension://lldoiaahbkbnbpnmiomjcnjknnhnicgj` (ID из `key` в manifest; проверено независимым расчётом SHA-256 public key).
+- **Origin:** `/pair` и WS принимают только `chrome-extension://gogomfoklfffplkilfddhncghhlgmcln` (ID из `key` в manifest; проверено независимым расчётом SHA-256 public key).
 - **Модели:** `models/list` отдаёт `customModels` из настроек Skein (id, label, provider, isDefault). Ключи остаются в vault main и в расширение не попадают. Запросы идут в обычный ACP-сеанс Goose; события `text_delta`/`tool_*`/`done`/`aborted`/`error` транслируются в `chat/event`.
 - **Разрешения сайтов:** allowlist по origin (`allow`/`deny`, `readOnly`), первый запрос — модалка в панели (Allow once / Always allow / Read only / Deny). Для чтения и для действий запрашивается отдельно; read-only блокирует клики/ввод.
 - **Подтверждения:** опасные действия (submit/оплата/вход/удаление, `formSubmit`, password-поле, чувствительная навигация, clipboard/history-типы) — отдельный диалог с описанием и origin. Отказ → ошибка инструмента и запись `denied` в Action Log.
@@ -112,7 +112,7 @@ Skein main (Electron)
 
 1. `Settings → Computer use` → включить **Enable Browser Connector** → **Install native host** (статус «Native host installed»).
 2. Открыть `chrome://extensions` (или `edge://extensions`), включить **Developer mode**, **Load unpacked** → выбрать папку `ui/desktop/resources/browser-companion/dist` (в установленной сборке — `<Skein>/resources/browser-companion/dist`; кнопка **Copy extension folder** копирует путь).
-3. Убедиться, что расширение **Skein Browser Connector 1.0.0** загрузилось с ID `lldoiaahbkbnbpnmiomjcnjknnhnicgj`, открыть боковую панель Skein (иконка на панели).
+3. Убедиться, что расширение **Skein Browser Connector 1.0.0** загрузилось с ID `gogomfoklfffplkilfddhncghhlgmcln`, открыть боковую панель Skein (иконка на панели).
 4. В `Settings → Computer use` нажать **Generate pairing code**, ввести 6 цифр в панели → **Pair**. Статус в панели: «Skein: connected», в Settings появится подключённый браузер.
 5. На обычной https-странице: задать вопрос о странице, выделить текст → **Ask about selection**, открыть **Open tabs**, спросить «найди в вебе … и открой лучший результат» (Sources → клик по чипу).
 6. Попросить нажать кнопку/заполнить форму: первый раз — разрешение сайта, для submit/оплаты/пароля — подтверждение; проверить Action Log в панели и в Settings.
@@ -189,7 +189,7 @@ The Qoder Connector v1.7.13 reference was copied to `skein-runs/browser-connecto
 
 1. `Settings → Computer use` → enable **Enable Browser Connector** → **Install native host**.
 2. Open `chrome://extensions` / `edge://extensions`, enable **Developer mode**, **Load unpacked** → choose `ui/desktop/resources/browser-companion/dist` (or the packaged `<Skein>/resources/browser-companion/dist`; **Copy extension folder** copies the path).
-3. Confirm **Skein Browser Connector 1.0.0** is loaded with ID `lldoiaahbkbnbpnmiomjcnjknnhnicgj`; open the Skein side panel.
+3. Confirm **Skein Browser Connector 1.0.0** is loaded with ID `gogomfoklfffplkilfddhncghhlgmcln`; open the Skein side panel.
 4. Press **Generate pairing code** in Settings and enter it in the panel → **Pair**; the panel shows “Skein: connected” and Settings lists the browser.
 5. On a regular https page: ask about the page, select text → **Ask about selection**, open **Open tabs**, ask to search the web and open the best result (Sources → click a chip).
 6. Ask to click a button / fill a form: first a site permission prompt, then a confirmation for submit/payment/password; verify Action Log in the panel and Settings.

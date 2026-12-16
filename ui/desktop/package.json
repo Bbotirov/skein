@@ -70,6 +70,7 @@
     "test:s23c-e2e": "node ../../scripts/e2e-s23c.mjs",
     "test:s23b-visual": "node ../../scripts/e2e-s23b.mjs --visual",
     "build:browser-companion": "node ../../scripts/build-browser-companion.mjs",
+    "pack:extension": "node ../../scripts/pack-extension.mjs",
     "test:s24-e2e": "node ../../scripts/e2e-s24.mjs",
     "test:s17-e2e": "node ../../scripts/e2e-s17.mjs",
     "test:s17-models-e2e": "node ../../scripts/e2e-s17-models.mjs"

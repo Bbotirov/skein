@@ -222,7 +222,7 @@ try {
   const sw = await poll(async () => context.serviceWorkers().find((w) => w.url().startsWith('chrome-extension://')), { timeoutMs: 15000, label: 'extension service worker' });
   const extId = new URL(sw.url()).host;
   log('service worker', extId, 'bridge port', bridge.port);
-  assert.equal(extId, 'lldoiaahbkbnbpnmiomjcnjknnhnicgj', 'stable extension id from manifest key');
+  assert.equal(extId, 'gogomfoklfffplkilfddhncghhlgmcln', 'stable extension id from manifest key');
 
   const panelUrl = `chrome-extension://${extId}/sidepanel.html`;
   const pageA = context.pages()[0] || (await context.newPage());

@@ -30,6 +30,7 @@ import {
 import type { StreamEvent } from '../shared/chat';
 import { LoopbackWebSocketServer, type WebSocketLike } from './wsLoopback';
 import { NativeHostManager } from './browserConnector/nativeHost';
+import { ExtensionInstallManager } from './browserConnector/extensionInstall';
 
 export interface BrowserConnectorSearchItem {
   title: string;
@@ -171,6 +172,7 @@ export class BrowserConnectorServer {
   private readonly pairAttempts: number[] = [];
   private heartbeat: NodeJS.Timeout | null = null;
   private readonly nativeHost: NativeHostManager;
+  private readonly extensionInstall: ExtensionInstallManager;
   private readonly extensionId: string;
   private readonly bridgeDir: string;
 
@@ -178,6 +180,7 @@ export class BrowserConnectorServer {
     this.extensionId = opts.extensionId ?? BROWSER_CONNECTOR_EXTENSION_ID;
     this.bridgeDir = path.join(opts.dataDir, 'browser-connector');
     this.nativeHost = new NativeHostManager({ dataDir: opts.dataDir, extensionId: this.extensionId });
+    this.extensionInstall = new ExtensionInstallManager({ dataDir: opts.dataDir, extensionId: this.extensionId });
     this.loadState();
   }
 
@@ -258,7 +261,12 @@ export class BrowserConnectorServer {
           this.emitStatus();
         }, 15_000);
         this.heartbeat.unref?.();
-        resolve(addr.port);
+        this.extensionInstall
+          .ensureUpdateServer()
+          .catch((err) => {
+            this.extensionInstall.recordError(err);
+          })
+          .finally(() => resolve(addr.port));
       });
     });
     return this.startPromise;
@@ -267,6 +275,7 @@ export class BrowserConnectorServer {
   public async close(): Promise<void> {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
+    await this.extensionInstall.close().catch(() => undefined);
     for (const conn of this.connections.values()) {
       try {
         conn.ws.close(1001, 'Skein is shutting down');
@@ -288,6 +297,7 @@ export class BrowserConnectorServer {
     this.server = null;
     this.port = null;
     this.startPromise = null;
+    await this.extensionInstall.close().catch(() => undefined);
     if (!srv) return;
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
@@ -347,6 +357,7 @@ export class BrowserConnectorServer {
       activeInstanceId: this.activeInstanceId,
       pairingCode: this.pairing && this.pairing.expiresAt > this.now() ? this.pairing : null,
       nativeHost: { ...native, installed: native.installed },
+      extensionInstall: this.extensionInstall.getStatus(),
       sitePermissions: [...this.sitePermissions.values()].sort((a, b) => a.origin.localeCompare(b.origin)),
       actionLog: this.actionLog,
     };
@@ -364,6 +375,22 @@ export class BrowserConnectorServer {
 
   public uninstallNativeHost(): BrowserConnectorStatus {
     this.nativeHost.uninstall();
+    this.emitStatus();
+    return this.getStatus();
+  }
+
+  public async installExtension(): Promise<BrowserConnectorStatus> {
+    try {
+      await this.extensionInstall.installPolicy();
+    } catch (err) {
+      this.extensionInstall.recordError(err);
+    }
+    this.emitStatus();
+    return this.getStatus();
+  }
+
+  public async uninstallExtension(): Promise<BrowserConnectorStatus> {
+    await this.extensionInstall.uninstallPolicy();
     this.emitStatus();
     return this.getStatus();
   }

@@ -90,11 +90,20 @@ function anthropicTextSse(text: string): string[] {
   ];
 }
 
-function scriptedFetch(handlers: Array<(ctx: { url: string; init: RequestInit; body: any }) => Response | Promise<Response>>) {
-  const requests: Array<{ url: string; init: RequestInit; body: any }> = [];
+interface RecordedRequestBody {
+  stream?: boolean;
+  model?: string;
+  system?: string;
+  tools?: Array<{ name: string }>;
+  messages: Array<{ role: string; content?: unknown; tool_call_id?: string; tool_calls?: unknown }>;
+  max_tokens?: number;
+}
+
+function scriptedFetch(handlers: Array<(ctx: { url: string; init: RequestInit; body: RecordedRequestBody }) => Response | Promise<Response>>) {
+  const requests: Array<{ url: string; init: RequestInit; body: RecordedRequestBody }> = [];
   const queue = [...handlers];
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    const body = (init?.body ? JSON.parse(String(init.body)) : {}) as RecordedRequestBody;
     const entry = { url: String(url), init, body };
     requests.push(entry);
     const handler = queue.shift();
@@ -324,7 +333,7 @@ describe('agentCore Anthropic transport', () => {
       },
       { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_0', content: 'refs: e1 button' }] },
     ]);
-    expect(requests[0].body.tools.some((tool: { name: string }) => tool.name === 'connector_click')).toBe(true);
+    expect(requests[0].body.tools?.some((tool: { name: string }) => tool.name === 'connector_click')).toBe(true);
     expect(JSON.stringify(requests[0].body.tools)).not.toContain('web_search');
     expect(deltas).toEqual(['Hi ', 'there']);
     expect(res.content).toBe('Hi there');
@@ -376,7 +385,7 @@ describe('agentCore runAgentLoop', () => {
           `data: ${JSON.stringify({ choices: [{ delta: { content: 'Clicked ' } }] })}\n\ndata: ${JSON.stringify({ choices: [{ delta: { content: '**Pay now**.' } }] })}\n\ndata: [DONE]\n\n`,
         ]),
     ]);
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const executeTool = vi.fn(async (name: string) => {
       if (name === 'connector_snapshot') return { ok: true, text: 'refs: e1 button "Pay now"' };
       return { ok: true, text: 'Clicked Pay now' };
@@ -438,7 +447,7 @@ describe('agentCore runAgentLoop', () => {
       now: () => 1700000000000,
       newId: (p) => `${p}-1`,
     };
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const result = await runAgentLoop({
       config: CONFIG,
       prompt: 'Buy it',
@@ -464,7 +473,7 @@ describe('agentCore runAgentLoop', () => {
       () => streamResponse(openAiToolCallSse('connector_screenshot', '{}', 'call_shot')),
       () => streamResponse([openAiTextSse('Here is the screenshot.')]),
     ]);
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const result = await runAgentLoop({
       config: CONFIG,
       prompt: 'Screenshot',
@@ -484,7 +493,7 @@ describe('agentCore runAgentLoop', () => {
       () => streamResponse(openAiToolCallSse('connector_snapshot', '{}', 'c2')),
       () => streamResponse(openAiToolCallSse('connector_snapshot', '{}', 'c3')),
     ]);
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const executeTool = vi.fn(async () => ({ ok: true, text: 'refs' }));
     const result = await runAgentLoop({
       config: CONFIG,
@@ -506,7 +515,7 @@ describe('agentCore runAgentLoop', () => {
     const abort0 = new AbortController();
     abort0.abort();
     const fetchNever = vi.fn();
-    const events0: Array<Record<string, any>> = [];
+    const events0: Array<Record<string, unknown>> = [];
     const r0 = await runAgentLoop({ config: CONFIG, prompt: 'hi', fetchImpl: fetchNever as unknown as typeof fetch, executeTool: vi.fn(), signal: abort0.signal, onEvent: (e) => events0.push(e) });
     expect(r0).toEqual({ ok: false, aborted: true });
     expect(fetchNever).not.toHaveBeenCalled();
@@ -520,7 +529,7 @@ describe('agentCore runAgentLoop', () => {
           init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })));
         }),
     );
-    const events1: Array<Record<string, any>> = [];
+    const events1: Array<Record<string, unknown>> = [];
     const p1 = runAgentLoop({ config: CONFIG, prompt: 'hi', fetchImpl: fetchHang as unknown as typeof fetch, executeTool: vi.fn(), signal: abort1.signal, onEvent: (e) => events1.push(e) });
     await new Promise((r) => setTimeout(r, 10));
     abort1.abort();
@@ -540,7 +549,7 @@ describe('agentCore runAgentLoop', () => {
       abort2.abort();
       return { ok: true, text: 'ok' };
     });
-    const events2: Array<Record<string, any>> = [];
+    const events2: Array<Record<string, unknown>> = [];
     const r2 = await runAgentLoop({ config: CONFIG, prompt: 'go', fetchImpl: fetchMulti as unknown as typeof fetch, executeTool, signal: abort2.signal, onEvent: (e) => events2.push(e) });
     expect(r2).toEqual({ ok: false, aborted: true });
     expect(executeTool).toHaveBeenCalledTimes(1);
@@ -548,7 +557,7 @@ describe('agentCore runAgentLoop', () => {
   });
 
   it('reports timeouts, network errors and HTTP errors without leaking the key', async () => {
-    const eventsTimeout: Array<Record<string, any>> = [];
+    const eventsTimeout: Array<Record<string, unknown>> = [];
     const fetchHang = vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
@@ -565,7 +574,7 @@ describe('agentCore runAgentLoop', () => {
         throw new Error(`connect ECONNREFUSED with ${SECRET}`);
       },
     ]);
-    const eventsNet: Array<Record<string, any>> = [];
+    const eventsNet: Array<Record<string, unknown>> = [];
     const netRes = await runAgentLoop({ config: CONFIG, prompt: 'hi', fetchImpl: fetchNet as unknown as typeof fetch, executeTool: vi.fn(), onEvent: (e) => eventsNet.push(e) });
     expect(netRes.ok).toBe(false);
     expect(netRes.error).toContain('Could not reach');
@@ -574,7 +583,7 @@ describe('agentCore runAgentLoop', () => {
     const { fetchImpl: fetch401 } = scriptedFetch([
       () => jsonResponse({ error: { message: `Invalid key ${SECRET}` } }, 401),
     ]);
-    const events401: Array<Record<string, any>> = [];
+    const events401: Array<Record<string, unknown>> = [];
     const res401 = await runAgentLoop({ config: CONFIG, prompt: 'hi', fetchImpl: fetch401 as unknown as typeof fetch, executeTool: vi.fn(), onEvent: (e) => events401.push(e) });
     expect(res401.ok).toBe(false);
     expect(res401.error).toContain('HTTP 401');
@@ -591,7 +600,7 @@ describe('agentCore runAgentLoop', () => {
       () => streamResponse([openAiTextSse('I cannot use those tools; only browser tools are available.')]),
     ]);
     const executeTool = vi.fn(async () => ({ ok: true, text: 'should not run' }));
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const result = await runAgentLoop({ config: CONFIG, prompt: 'hack', fetchImpl: fetchImpl as unknown as typeof fetch, executeTool, onEvent: (e) => events.push(e) });
     expect(result.ok).toBe(true);
     expect(executeTool).not.toHaveBeenCalled();
@@ -607,7 +616,7 @@ describe('agentCore runAgentLoop', () => {
       () => streamResponse(anthropicToolUseSse('connector_snapshot', '{}', 'toolu_1')),
       () => streamResponse(anthropicTextSse('The page says Example Domain.')),
     ]);
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const result = await runAgentLoop({
       config: ANTHROPIC,
       prompt: 'What is on the page?',
@@ -633,11 +642,11 @@ describe('agentCore runAgentLoop', () => {
   });
 
   it('rejects an invalid config or empty prompt with an error event', async () => {
-    const events: Array<Record<string, any>> = [];
+    const events: Array<Record<string, unknown>> = [];
     const r1 = await runAgentLoop({ config: { provider: 'openai', baseUrl: '', model: '', apiKey: '' }, prompt: 'hi', executeTool: vi.fn(), onEvent: (e) => events.push(e) });
     expect(r1.ok).toBe(false);
     expect(events.at(-1)).toMatchObject({ type: 'error' });
-    const events2: Array<Record<string, any>> = [];
+    const events2: Array<Record<string, unknown>> = [];
     const r2 = await runAgentLoop({ config: CONFIG, prompt: '   ', executeTool: vi.fn(), onEvent: (e) => events2.push(e) });
     expect(r2.ok).toBe(false);
     expect(events2.at(-1)).toMatchObject({ type: 'error', error: 'Empty prompt' });

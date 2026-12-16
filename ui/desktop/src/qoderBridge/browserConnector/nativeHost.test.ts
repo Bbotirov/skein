@@ -18,7 +18,7 @@ describe('S23 native messaging host registration helpers', () => {
     expect(manifest.name).toBe('com.skein.connector');
     expect(manifest.type).toBe('stdio');
     expect(manifest.path).toMatch(/com\.skein\.connector\.json$/);
-    expect(manifest.allowed_origins).toEqual(['chrome-extension://lldoiaahbkbnbpnmiomjcnjknnhnicgj/']);
+    expect(manifest.allowed_origins).toEqual(['chrome-extension://gogomfoklfffplkilfddhncghhlgmcln/']);
   });
 
   it('writes a .cmd wrapper that runs the host script as Node through Skein.exe', () => {

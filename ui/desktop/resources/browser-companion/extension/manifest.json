@@ -5,7 +5,7 @@
   "default_locale": "en",
   "version": "1.0.0",
   "description": "__MSG_extensionDescription__",
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoLU2+prBtO8acsKafW0y0koU9LMFNSPFVK+hXutfMHTj+NEtzuEzAd/TafEaghh2Hkfyr7LKC8rPGPdS3aUVTPBovgusOm/n53my5kxlsRu+fhePzosBQSCxTaKB+v2MLw5+Kjm4WGxCXUXdoJb224oUDmBxecd5JTDB/60g+VAka8kUfHB1z83mrDA+QmUxC949txu8ZM5YrhW5XP0uZ06PDnY9Gcjo0MIaodPoIsIww2x9p043BaE+yB41zFN4ZG/9D+oqQDkzZA3tiDHsL37Yx6d6USnxL1L9PaJj8QNZpEeilJlprrH036oR4o5BIRSoKKKLoW6BVl0NX9hQ3wIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtVSH6zNMChnZ+WqOJzamFCGMMqXm8Yb4TQrA/4UQQwmjeT3mtSvKt9CAT2KBLchSirDfXU+sfaMAynTEbDbps/c5BdeYvWLtzrKC8ikB8O1PH99X751w+WbW6Dff12iizTtF7AH7Sgtrulvpc0nNU7WV/yBOMNV0p3qkXFJshGbTdv1CPh3dcEeipTsMJPH79C6of2kStLZIygZzuDW8O6w7KwNu2kFaq58RqbVC39hF74h3Rv35QwW1TWD0/qzHgKq5xkFltJi82DydQZjD+2SWQ6kJKovkkCLZ5KKfnyWBVJDKmZR2V36Z2UzJPA3IC2zfRlmxwM5D10t0fN9AXwIDAQAB",
   "permissions": [
     "tabs",
     "activeTab",
@@ -34,15 +34,25 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["observer.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "observer.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
     },
     {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["content.js"],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_start",
       "all_frames": false
     }

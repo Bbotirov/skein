@@ -110,6 +110,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
 
   const enabled = status?.enabled ?? false;
   const host = status?.nativeHost;
+  const ext = status?.extensionInstall;
   const port = status?.port ?? null;
   const code = status?.pairingCode;
   const log = [...(status?.actionLog ?? [])].reverse();
@@ -220,6 +221,78 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
               <Copy size={12} />
               {t('s23.connector.copyPath')}
             </button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div style={sectionTitleStyle}>{t('s23.connector.extInstallTitle')}</div>
+        <div style={cardStyle} data-testid="connector-extension-install-card">
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55 }}>{t('s23.connector.extInstallDesc')}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <span
+              data-testid="connector-extension-install-status"
+              data-installed={String(Boolean(ext?.installed))}
+              data-chrome={String(Boolean(ext?.chromePolicy))}
+              data-edge={String(Boolean(ext?.edgePolicy))}
+              style={pill(ext?.installed ? 'var(--ok)' : 'var(--text-muted)')}
+            >
+              {ext?.installed ? t('s23.connector.extInstalledPolicy') : t('s23.connector.extNotInstalled')}
+            </span>
+            {ext?.installed ? (
+              <span data-testid="connector-extension-restart-hint" style={pill('var(--accent)')}>
+                {t('s23.connector.extRestartHint')}
+              </span>
+            ) : null}
+            {ext?.crxAvailable === false ? (
+              <span data-testid="connector-extension-crx-missing" style={pill('var(--danger)')}>
+                {t('s23.connector.extCrxMissing')}
+              </span>
+            ) : null}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+            <button
+              type="button"
+              style={btnStyle()}
+              data-testid="connector-install-extension"
+              disabled={busy !== '' || ext?.crxAvailable === false}
+              onClick={() => void run('install-extension', () => window.qoder.browserConnector.installExtension())}
+            >
+              <ShieldCheck size={13} />
+              {busy === 'install-extension' ? t('s23.connector.extInstalling') : t('s23.connector.extInstallBtn')}
+            </button>
+            <button
+              type="button"
+              style={btnStyle(true)}
+              data-testid="connector-uninstall-extension"
+              disabled={busy !== '' || !ext?.installed}
+              onClick={() => void run('uninstall-extension', () => window.qoder.browserConnector.uninstallExtension())}
+            >
+              <Trash2 size={13} />
+              {t('s23.connector.extUninstallBtn')}
+            </button>
+          </div>
+          <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+            {ext?.updateUrl ? (
+              <div data-testid="connector-extension-update-url" style={{ wordBreak: 'break-all' }}>
+                {t('s23.connector.extUpdateEndpoint', { url: ext.updateUrl })}
+              </div>
+            ) : null}
+            <div data-testid="connector-extension-id">
+              {t('s23.connector.extIdLabel', { id: ext?.extensionId ?? status?.extensionId ?? '' })}
+            </div>
+            {ext?.error ? (
+              <div data-testid="connector-extension-install-error" style={{ color: 'var(--danger)' }}>
+                {ext.error}
+              </div>
+            ) : null}
+          </div>
+          <div data-testid="connector-extension-unpacked-note" style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+            {t('s23.connector.extUnpackedNote')}
+          </div>
+          <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{t('s23.connector.extStoreTitle')}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{t('s23.connector.extStoreDesc')}</div>
           </div>
         </div>
       </div>

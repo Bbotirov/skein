@@ -387,6 +387,8 @@ export const IPC_CHANNELS = {
   BROWSER_CONNECTOR_SET_ENABLED: 'browser-connector:set-enabled',
   BROWSER_CONNECTOR_INSTALL_HOST: 'browser-connector:install-host',
   BROWSER_CONNECTOR_REMOVE_HOST: 'browser-connector:remove-host',
+  BROWSER_CONNECTOR_INSTALL_EXTENSION: 'browser-connector:install-extension',
+  BROWSER_CONNECTOR_UNINSTALL_EXTENSION: 'browser-connector:uninstall-extension',
   BROWSER_CONNECTOR_GENERATE_CODE: 'browser-connector:generate-code',
   BROWSER_CONNECTOR_REVOKE: 'browser-connector:revoke',
   BROWSER_CONNECTOR_SET_ACTIVE: 'browser-connector:set-active',
@@ -963,6 +965,8 @@ export interface BrowserConnectorApi {
   setEnabled: (enabled: boolean) => Promise<BrowserConnectorStatus>;
   installHost: () => Promise<BrowserConnectorStatus>;
   removeHost: () => Promise<BrowserConnectorStatus>;
+  installExtension: () => Promise<BrowserConnectorStatus>;
+  uninstallExtension: () => Promise<BrowserConnectorStatus>;
   generateCode: () => Promise<BrowserConnectorStatus>;
   revoke: () => Promise<BrowserConnectorStatus>;
   setActive: (instanceId: string) => Promise<BrowserConnectorStatus>;

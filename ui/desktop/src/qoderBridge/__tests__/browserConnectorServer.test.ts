@@ -554,4 +554,26 @@ describe('S23 BrowserConnectorServer', () => {
     expect(second.getStatus().instances.map((i) => i.id)).toEqual(['browser-second']);
     ws.close();
   });
+
+  it('serves the extension update.xml and skein.crx on a stable loopback port', async () => {
+    const h = await harness();
+    const install = h.server.getStatus().extensionInstall;
+    expect(install.extensionId).toBe(BROWSER_CONNECTOR_EXTENSION_ID);
+    expect(install.updatePort).toBeGreaterThan(0);
+    expect(install.updateUrl).toBe(`http://127.0.0.1:${install.updatePort}/extension/update.xml`);
+    const xml = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+      http
+        .get(install.updateUrl!, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+        })
+        .on('error', reject);
+    });
+    expect(xml.status).toBe(200);
+    expect(xml.text).toContain(`appid='${BROWSER_CONNECTOR_EXTENSION_ID}'`);
+    expect(xml.text).toContain(`codebase='http://127.0.0.1:${install.updatePort}/extension/skein.crx'`);
+    expect(xml.text).toContain("version='1.0.0'");
+    expect(fs.existsSync(path.join(h.dir, 'browser-connector', 'extension-update.json'))).toBe(true);
+  });
 });

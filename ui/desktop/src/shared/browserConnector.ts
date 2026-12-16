@@ -2,7 +2,7 @@
 // The extension is a separate bundle: resources/browser-companion/extension.
 
 export const BROWSER_CONNECTOR_PROTOCOL_VERSION = 2;
-export const BROWSER_CONNECTOR_EXTENSION_ID = 'lldoiaahbkbnbpnmiomjcnjknnhnicgj';
+export const BROWSER_CONNECTOR_EXTENSION_ID = 'gogomfoklfffplkilfddhncghhlgmcln';
 export const BROWSER_CONNECTOR_EXTENSION_NAME = 'Skein Browser Connector';
 export const BROWSER_CONNECTOR_HOST_NAME = 'com.skein.connector';
 export const BROWSER_CONNECTOR_MAX_LOG = 200;
@@ -66,6 +66,20 @@ export interface BrowserConnectorModel {
   isDefault: boolean;
 }
 
+export interface BrowserConnectorExtensionInstallStatus {
+  installed: boolean;
+  chromePolicy: boolean;
+  edgePolicy: boolean;
+  policyValue: string | null;
+  updatePort: number | null;
+  updateUrl: string | null;
+  extensionId: string;
+  crxAvailable: boolean;
+  crxPath: string;
+  extensionVersion: string;
+  error?: string;
+}
+
 export interface BrowserConnectorStatus {
   enabled: boolean;
   running: boolean;
@@ -76,6 +90,7 @@ export interface BrowserConnectorStatus {
   activeInstanceId: string | null;
   pairingCode: BrowserConnectorPairingCode | null;
   nativeHost: BrowserConnectorNativeHostStatus;
+  extensionInstall: BrowserConnectorExtensionInstallStatus;
   sitePermissions: BrowserSitePermission[];
   actionLog: BrowserActionLogEntry[];
   error?: string;
