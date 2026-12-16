@@ -194,7 +194,8 @@ async function shot(page, name) {
 }
 
 buildExtension();
-const bridge = new MockBridge();
+let bridge = new MockBridge();
+const allBridges = [bridge];
 const pages = await startPages();
 await bridge.start();
 const tmp = path.join(REPO, '.tmp-e2e-s23', `real-${Date.now()}`);
@@ -271,6 +272,8 @@ try {
   assert.match(await panelText('[data-testid="connector-status"]'), /Skein: connected/i);
   assert.equal(bridge.connections, 1);
   assert.equal(bridge.info?.protocolVersion, 2);
+  assert.ok(await panelHidden('[data-testid="pair-fields"]'), 'pairing code fields hidden once paired');
+  await panelEval(() => { document.getElementById('pairCode').value = ''; });
   await panelClick('[data-close="settings"]');
   log('pairing + WS connected PASS');
 
@@ -298,7 +301,7 @@ try {
     const tab = await tabByPath('/a');
     return tab && tab.groupId >= 0 ? tab : null;
   }, { label: 'pageA grouped' });
-  const groupId = groupedA.groupId;
+  let groupId = groupedA.groupId;
   await poll(async () => (await groupInfo(groupId))?.color === 'green', { label: 'group color green' });
   await poll(async () => (await groupInfo(groupId))?.title === '● Skein', { label: 'group title busy' });
   assert.equal(await badgeText(pageAId), '●');
@@ -318,6 +321,58 @@ try {
   await poll(async () => (await groupInfo(groupId))?.title === 'Skein', { label: 'group title idle' });
   assert.equal(await badgeText(pageAId), '');
   log('chat + green tab group + busy/done titles + badges PASS');
+
+  // 3b. S23.2 pair-once: Skein restarts with a new PID/client id + port; the stored relay token reconnects with no code.
+  const storageSnapshot = () => sw.evaluate(async () => chrome.storage.local.get(null));
+  const storage1 = await storageSnapshot();
+  assert.equal(storage1.skeinRelayToken, TOKEN, 'token stored under the stable skeinRelayToken key');
+  assert.equal(Object.keys(storage1).filter((k) => k.startsWith('skeinToken-')).length, 0, 'no per-client legacy token keys after pairing');
+  const oldBridgePort = bridge.port;
+  const oldBridge = bridge;
+  await oldBridge.stop();
+  await poll(async () => (await panelEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.state)) === 'disconnected', { timeoutMs: 10000, label: 'panel disconnected after Skein closed' });
+  assert.notEqual((await panelEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.state)), 'pairing', 'token stays paired while Skein is offline');
+  assert.equal(await panelEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.mode), 'offline');
+  const bridge2 = new MockBridge();
+  allBridges.push(bridge2);
+  await bridge2.start();
+  assert.notEqual(bridge2.port, oldBridgePort, 'restarted Skein listens on a new port');
+  bridge = bridge2;
+  // Native host would push the new client {id: skein-<new pid>, port, relayToken}; connectBridge is the path it triggers.
+  await sw.evaluate(({ port }) => {
+    const bg = globalThis.__skeinBackground;
+    bg.state.client = { id: 'skein-999999', port, name: 'Skein' };
+    return bg.connectBridge(bg.state.client);
+  }, { port: bridge2.port });
+  await poll(async () => (await panelEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.state)) === 'connected', { timeoutMs: 15000, label: 'auto-reconnected to restarted Skein without code' });
+  assert.equal(bridge2.connections, 1, 'new bridge accepted one authenticated websocket');
+  assert.equal(bridge2.info?.relayToken, TOKEN, 'reconnect reused the stored relay token');
+  assert.equal(await panelEval(() => document.getElementById('pairCode').value), '', 'no pairing code typed');
+  const storage2 = await storageSnapshot();
+  assert.equal(storage2.skeinRelayToken, TOKEN, 'stable token survives reconnect');
+  assert.equal(Object.keys(storage2).filter((k) => k.startsWith('skeinToken-')).length, 0);
+  await panelEval(() => {
+    const c = document.getElementById('composer');
+    c.value = 'After restart';
+    c.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-testid="send"]').click();
+  });
+  await poll(() => bridge2.messages.some((m) => m.type === 'chat/send'), { label: 'chat/send after auto-reconnect' });
+  const restartSend = bridge2.messages.find((m) => m.type === 'chat/send');
+  bridge2.sendChatEvent(restartSend.requestId, { type: 'started', runId: 'run-restart' });
+  bridge2.sendChatEvent(restartSend.requestId, { type: 'delta', text: 'Still paired.' });
+  bridge2.sendChatEvent(restartSend.requestId, { type: 'done' });
+  await poll(async () => /Still paired\./.test(await panelEval(() => {
+    const all = [...document.querySelectorAll('[data-testid="msg-assistant"]')];
+    return all[all.length - 1]?.innerText || '';
+  })), { label: 'answer after auto-reconnect' });
+  const regroupedAfterRestart = await poll(async () => {
+    const tab = await tabByPath('/a');
+    return tab && tab.groupId >= 0 ? tab : null;
+  }, { label: 'pageA regrouped after reconnect chat' });
+  groupId = regroupedAfterRestart.groupId;
+  await poll(async () => (await groupInfo(groupId))?.title === 'Skein', { label: 'group idle after reconnect chat' });
+  log('pair-once reconnect after client id/PID change PASS');
 
   // 4. Permission modal (from bridge) -> ! Skein / ! badge -> Allow once result -> back to Skein.
   bridge.sendPermission({
@@ -504,12 +559,25 @@ try {
     const s = await scopeStorage();
     return !s || Object.keys(s.tabs || {}).length === 0;
   }, { label: 'scope storage cleared on revoke' });
-  log('revoke cleanup PASS');
+  const storageAfterRevoke = await storageSnapshot();
+  assert.equal(storageAfterRevoke.skeinRelayToken || '', '', 'revoke clears the stable relay token');
+  assert.equal(Object.keys(storageAfterRevoke).filter((k) => k.startsWith('skeinToken-') && storageAfterRevoke[k]).length, 0, 'revoke leaves no legacy token keys');
+  assert.equal(await panelEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.mode), 'offline');
+  const connectionsBeforeRevokeRetry = bridge.connections;
+  await sw.evaluate(({ port }) => {
+    const bg = globalThis.__skeinBackground;
+    bg.state.client = { id: 'skein-999999', port, name: 'Skein' };
+    return bg.connectBridge(bg.state.client);
+  }, { port: bridge.port });
+  await sleep(700);
+  assert.equal(bridge.connections, connectionsBeforeRevokeRetry, 'revoked token is not reused to reconnect');
+  assert.equal(await panelEval(() => document.querySelector('[data-testid="connector-status"]')?.dataset.state), 'revoked');
+  log('revoke cleanup + token cleared PASS');
 
   log('ALL REAL-EXTENSION CHECKS PASS');
 } finally {
   await context?.close().catch(() => undefined);
-  await bridge.stop().catch(() => undefined);
+  for (const b of allBridges) await b.stop().catch(() => undefined);
   await new Promise((resolve) => pages.server.close(resolve));
   fs.rmSync(tmp, { recursive: true, force: true });
 }

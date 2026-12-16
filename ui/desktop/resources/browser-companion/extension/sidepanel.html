@@ -150,13 +150,15 @@
               </div>
               <button id="reconnectBtn" class="btn small" data-testid="reconnect" type="button">Reconnect</button>
             </div>
-            <div class="field">
-              <label for="pairCode" id="pairCodeLabel">Pairing code from Skein → Settings → Computer use</label>
-              <input id="pairCode" data-testid="pair-code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" />
-            </div>
-            <div class="field">
-              <label for="pairPort" id="pairPortLabel">Loopback port (optional)</label>
-              <input id="pairPort" data-testid="pair-port" inputmode="numeric" placeholder="auto from native host" autocomplete="off" />
+            <div id="pairFields" data-testid="pair-fields">
+              <div class="field" id="pairCodeField">
+                <label for="pairCode" id="pairCodeLabel">Pairing code from Skein → Settings → Computer use</label>
+                <input id="pairCode" data-testid="pair-code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" />
+              </div>
+              <div class="field" id="pairPortField">
+                <label for="pairPort" id="pairPortLabel">Loopback port (optional)</label>
+                <input id="pairPort" data-testid="pair-port" inputmode="numeric" placeholder="auto from native host" autocomplete="off" />
+              </div>
             </div>
             <div class="button-row">
               <button id="pairBtn" class="btn primary" data-testid="pair-submit" type="button">Pair</button>

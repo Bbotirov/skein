@@ -22,6 +22,16 @@ import {
   scopeTabIds,
   titleForStatus,
 } from './tabScopeCore.mjs';
+import {
+  PAIRED_AT_KEY,
+  RELAY_TOKEN_KEY,
+  clearPairingStorageValues,
+  legacyTokenKeys,
+  migratedStorageValues,
+  offlineConnectionState,
+  pairStorageValues,
+  selectStoredToken,
+} from './pairingCore.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -60,6 +70,10 @@ const state = {
   scopeReentrance: new Set(),
   scopeReentranceTimers: new Map(),
   pendingTimers: new Map(),
+  hasToken: false,
+  pairedAt: 0,
+  pairingRevoked: false,
+  wsClientId: '',
 };
 
 function storageGet(keys) {
@@ -88,9 +102,21 @@ async function browserClientId() {
 }
 
 async function tokenFor(client) {
-  const key = `skeinToken-${client.id || client.port}`;
-  const data = await storageGet([key]);
-  return { key, token: data[key] || '' };
+  const all = await storageGet(null);
+  const selected = selectStoredToken(all, client);
+  if (selected.token && selected.migrateFrom) {
+    await storageSet(migratedStorageValues(selected.token, selected.migrateFrom));
+  }
+  state.hasToken = Boolean(selected.token);
+  state.pairedAt = Number(all[PAIRED_AT_KEY]) || state.pairedAt || 0;
+  return { key: RELAY_TOKEN_KEY, token: selected.token, source: selected.source };
+}
+
+async function clearStoredPairing() {
+  const all = await storageGet(null);
+  await storageSet(clearPairingStorageValues(all));
+  state.hasToken = false;
+  state.pairedAt = 0;
 }
 
 function broadcast(event) {
@@ -116,6 +142,8 @@ function publicState() {
     browserType,
     clientId: state.client?.id || '',
     scopeGrouping: state.scopeGrouping,
+    paired: state.hasToken,
+    pairedAt: state.pairedAt,
   };
 }
 
@@ -491,9 +519,28 @@ function connectNative() {
       state.clients = msg.clients;
       broadcast({ type: 'native-clients', clients: publicState().clients });
       const next = msg.clients[0];
-      if (next && (!state.client || state.client.port !== next.port)) {
+      if (next) {
+        const changed = !state.client || state.client.port !== next.port || state.client.id !== next.id;
         state.client = next;
-        connectBridge(next);
+        if (changed || state.connection !== 'connected' || state.wsClientId !== next.id) {
+          connectBridge(next);
+        }
+      } else if (state.client) {
+        // Skein was closed: keep the stored token, drop the stale client and wait for the next start.
+        state.client = null;
+        clearReconnect();
+        const oldWs = state.ws;
+        state.ws = null;
+        state.wsClientId = '';
+        if (oldWs) {
+          try {
+            oldWs.close(1000, 'Skein closed');
+          } catch {
+            // ignore
+          }
+        }
+        void clearAllScope();
+        setConnection(offlineConnectionState({ revoked: state.pairingRevoked, paired: state.hasToken }), 'Skein is not running');
       }
     }
   });
@@ -510,24 +557,33 @@ function clearReconnect() {
   state.reconnectTimer = null;
 }
 
+async function revokeLocalPairing(reason) {
+  state.pairingRevoked = true;
+  await clearStoredPairing();
+  setConnection('revoked', reason || 'Pairing revoked');
+  void clearAllScope();
+}
+
 async function connectBridge(client) {
   clearReconnect();
   if (!client) {
     setConnection('no-client');
     return;
   }
-  const { key, token } = await tokenFor(client);
+  const { token } = await tokenFor(client);
   if (!token) {
-    setConnection('pairing');
+    setConnection(offlineConnectionState({ revoked: state.pairingRevoked, paired: state.hasToken }));
     return;
   }
   if (state.ws) {
+    const old = state.ws;
+    state.ws = null;
+    state.wsClientId = '';
     try {
-      state.ws.close(1000, 'reconnect');
+      old.close(1000, 'reconnect');
     } catch {
       // ignore
     }
-    state.ws = null;
   }
   setConnection('connecting');
   let ws;
@@ -539,6 +595,8 @@ async function connectBridge(client) {
     return;
   }
   state.ws = ws;
+  state.wsClientId = client.id || '';
+  const wsClientKey = `${client.id || ''}:${client.port}`;
   ws.onopen = async () => {
     state.reconnectDelay = 1000;
     state.appInfo = { name: client.name, port: client.port };
@@ -567,15 +625,16 @@ async function connectBridge(client) {
   ws.onclose = (event) => {
     if (state.ws !== ws) return;
     state.ws = null;
+    state.wsClientId = '';
     if (event.code === 1008) {
-      setConnection('revoked', event.reason || 'Pairing revoked');
-      storageSet({ [key]: '' });
-      void clearAllScope();
+      // Server revoked the pairing: clear the token so the next connection asks for a fresh code.
+      void revokeLocalPairing(event.reason || 'Pairing revoked');
       return;
     }
+    // Normal drop (Skein closed / network blip): keep the stored token and reconnect with backoff.
     setConnection('disconnected', event.reason || '');
     void clearAllScope();
-    scheduleReconnect();
+    if (state.client && `${state.client.id || ''}:${state.client.port}` === wsClientKey) scheduleReconnect();
   };
   ws.onerror = () => {
     if (state.ws === ws) setConnection('error', 'WebSocket error');
@@ -585,7 +644,10 @@ async function connectBridge(client) {
 function scheduleReconnect() {
   clearReconnect();
   state.reconnectTimer = setTimeout(() => {
-    if (state.client) connectBridge(state.client);
+    state.reconnectTimer = null;
+    if (!state.client || state.connection === 'connected') return;
+    if (state.pairingRevoked) return;
+    connectBridge(state.client);
   }, state.reconnectDelay);
   state.reconnectDelay = Math.min(state.reconnectDelay * 2, 15000);
 }
@@ -601,6 +663,8 @@ function handleServerMessage(msg, ws) {
       sendContextUpdate();
       break;
     case 'connector/revoked':
+      state.pairingRevoked = true;
+      void clearStoredPairing();
       setConnection('revoked', msg.reason || '');
       broadcast({ type: 'revoked', reason: msg.reason || '' });
       void clearAllScope();
@@ -896,8 +960,13 @@ async function pair(code, portOverride) {
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok) return { ok: false, error: data.error || `HTTP ${resp.status}` };
-    const key = `skeinToken-${client.id || client.port}`;
-    await storageSet({ [key]: data.token });
+    const all = await storageGet(null);
+    const legacyClear = {};
+    for (const oldKey of legacyTokenKeys(all)) legacyClear[oldKey] = '';
+    await storageSet({ ...pairStorageValues(data.token), ...legacyClear });
+    state.hasToken = true;
+    state.pairedAt = Date.now();
+    state.pairingRevoked = false;
     state.client = client;
     connectBridge(client);
     return { ok: true };
@@ -907,13 +976,18 @@ async function pair(code, portOverride) {
 }
 
 async function disconnect() {
-  if (state.client) {
-    const { key } = await tokenFor(state.client);
-    await storageSet({ [key]: '' });
-  }
-  if (state.ws) {
-    state.ws.close(1000, 'Disconnected in the side panel');
-    state.ws = null;
+  clearReconnect();
+  await clearStoredPairing();
+  state.pairingRevoked = false;
+  const oldWs = state.ws;
+  state.ws = null;
+  state.wsClientId = '';
+  if (oldWs) {
+    try {
+      oldWs.close(1000, 'Disconnected in the side panel');
+    } catch {
+      // ignore
+    }
   }
   await clearAllScope();
   setConnection('pairing');
@@ -1121,5 +1195,23 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId === 0) void sendContextUpdate();
 });
 
+async function initPairingState() {
+  const all = await storageGet(null);
+  const selected = selectStoredToken(all, null);
+  if (selected.token) {
+    if (selected.migrateFrom) await storageSet(migratedStorageValues(selected.token, selected.migrateFrom));
+    state.hasToken = true;
+    state.pairedAt = Number(all[PAIRED_AT_KEY]) || 0;
+    if (state.connection === 'idle') setConnection('disconnected', 'Skein is not running');
+  } else if (state.connection === 'idle') {
+    state.hasToken = false;
+    setConnection('pairing');
+  }
+}
+
+// Service-worker internals for extension E2E tests (not reachable from web pages).
+globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState };
+
+void initPairingState();
 void loadScope();
 connectNative();

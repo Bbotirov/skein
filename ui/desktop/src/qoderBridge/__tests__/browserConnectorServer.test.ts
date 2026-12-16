@@ -504,4 +504,54 @@ describe('S23 BrowserConnectorServer', () => {
     first.ws.close();
     ws2.close();
   });
+
+  it('reuses the pairing token across Skein restarts with a new client id and no new code', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-conn-restart-'));
+    cleanup.push(async () => fs.rmSync(dir, { recursive: true, force: true }));
+    const make = () =>
+      new BrowserConnectorServer({
+        dataDir: dir,
+        extensionId: BROWSER_CONNECTOR_EXTENSION_ID,
+        getEnabled: () => true,
+        getModels: () => [],
+        getAppInfo: () => ({ name: 'Skein', version: '1.0.0' }),
+        startCompanionTurn: async () => ({ sessionId: 'sess' }),
+        stopCompanionTurn: async () => undefined,
+        searchWeb: async () => ({ engine: 'none', items: [] }),
+      });
+    const first = make();
+    cleanup.push(() => first.close());
+    const port1 = await first.ensureStarted();
+    const code = first.generatePairingCode().code;
+    const paired = await post(
+      port1,
+      '/pair',
+      { code, extensionId: BROWSER_CONNECTOR_EXTENSION_ID, browserClientId: 'browser-first', browserType: 'chrome', extensionVersion: '1.0.0', displayName: 'Google Chrome' },
+      { Origin: ORIGIN },
+    );
+    expect(paired.status).toBe(200);
+    const token = String(paired.json.token);
+    expect(token.length).toBeGreaterThan(20);
+    await first.close();
+
+    // Second app start on the same dataDir: same token, fresh pairing code not required.
+    const second = make();
+    cleanup.push(() => second.close());
+    const port2 = await second.ensureStarted();
+    const ws = await wsConnect(port2, `/extension/v2?token=${token}`, ORIGIN);
+    ws.send({
+      type: 'extensionInfo',
+      protocolVersion: BROWSER_CONNECTOR_PROTOCOL_VERSION,
+      extensionVersion: '1.0.0',
+      browserType: 'chrome',
+      browserClientId: 'browser-second',
+      displayName: 'Google Chrome',
+      capabilities: ['tabs', 'read'],
+      relayToken: token,
+    });
+    const ready = await ws.waitFor((m) => m.type === 'connector/ready', 'connector/ready after restart');
+    expect(ready.instanceId).toBe('browser-second');
+    expect(second.getStatus().instances.map((i) => i.id)).toEqual(['browser-second']);
+    ws.close();
+  });
 });

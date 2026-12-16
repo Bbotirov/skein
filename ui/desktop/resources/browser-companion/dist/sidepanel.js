@@ -11,6 +11,11 @@ const I18N = {
     revoked: 'Pairing revoked',
     error: 'Connection error',
     noClient: 'Skein is not running',
+    skeinOffline: 'Skein is offline',
+    standaloneBadge: 'Standalone · in Chrome',
+    offlinePairedSub: 'Skein is offline. The stored pairing is kept — reconnect when Skein starts.',
+    revokedSub: 'Pairing was revoked. Enter a new code from Skein to pair again.',
+    pairedSub: 'Paired with Skein. No code needed after restarts.',
     page: 'Page',
     thisPage: 'This page',
     waitingTab: 'Waiting for the active tab…',
@@ -86,7 +91,7 @@ const I18N = {
     clearSelection: 'Clear selection',
     close: 'Close',
     pair: 'Pair',
-    disconnect: 'Disconnect',
+    disconnect: 'Unpair',
     reconnect: 'Reconnect',
     pairCodeLabel: 'Pairing code from Skein → Settings → Computer use',
     pairPortLabel: 'Loopback port (optional)',
@@ -115,6 +120,11 @@ const I18N = {
     revoked: 'Сопряжение отозвано',
     error: 'Ошибка соединения',
     noClient: 'Skein не запущен',
+    skeinOffline: 'Skein не запущен',
+    standaloneBadge: 'Автономно · Chrome',
+    offlinePairedSub: 'Skein не запущен. Сопряжение сохранено — панель подключится сама, когда Skein откроется.',
+    revokedSub: 'Сопряжение отозвано. Введите новый код из Skein, чтобы сопрячь панель снова.',
+    pairedSub: 'Панель сопряжена со Skein. Код не понадобится после перезапусков.',
     page: 'Страница',
     thisPage: 'Эта страница',
     waitingTab: 'Ждём активную вкладку…',
@@ -190,7 +200,7 @@ const I18N = {
     clearSelection: 'Сбросить выделение',
     close: 'Закрыть',
     pair: 'Сопрячь',
-    disconnect: 'Отключить',
+    disconnect: 'Отвязать',
     reconnect: 'Переподключить',
     pairCodeLabel: 'Код сопряжения из Skein → Настройки → Computer use',
     pairPortLabel: 'Порт на loopback (необязательно)',
@@ -240,6 +250,9 @@ const S = {
   mode: 'ask',
   task: { state: 'idle', title: '', step: '' },
   lastError: '',
+  paired: false,
+  pairedAt: 0,
+  agent: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -621,6 +634,9 @@ function applyState(next) {
   S.lastError = next.lastError ?? S.lastError;
   S.clients = Array.isArray(next.clients) ? next.clients : S.clients;
   if (typeof next.scopeGrouping === 'boolean') S.scopeGrouping = next.scopeGrouping;
+  if (typeof next.paired === 'boolean') S.paired = next.paired;
+  if (typeof next.pairedAt === 'number') S.pairedAt = next.pairedAt;
+  if (next.agent && typeof next.agent === 'object') S.agent = next.agent;
   if (!S.modelId && S.models.length) {
     S.modelId = (S.models.find((m) => m.isDefault) || S.models[0]).id;
   }
@@ -632,10 +648,25 @@ function applyState(next) {
   renderOnboarding();
 }
 
+function standaloneReady() {
+  return Boolean(S.agent?.configured);
+}
+
+function needsPairingCode() {
+  return S.connection === 'pairing' || S.connection === 'revoked' || !S.paired;
+}
+
 function statusInfo() {
   const state = S.connection || 'idle';
+  if (state === 'connected') {
+    const short = t('statusConnected');
+    return { state, dataState: 'connected', mode: 'skein', short, full: `Skein: ${short}` };
+  }
+  if (standaloneReady()) {
+    const label = t('standaloneBadge');
+    return { state, dataState: 'standalone', mode: 'standalone', short: label, full: label };
+  }
   const key = {
-    connected: 'statusConnected',
     connecting: 'connecting',
     pairing: 'pairing',
     disconnected: 'disconnected',
@@ -644,36 +675,39 @@ function statusInfo() {
     'no-client': 'noClient',
     idle: 'connecting',
   }[state] || 'connecting';
-  const short = t(key);
+  const offline = state === 'disconnected' || state === 'no-client';
+  const short = offline ? t('skeinOffline') : t(key);
   const dataState = state === 'idle' ? 'connecting' : state === 'no-client' ? 'disconnected' : state;
-  const full = state === 'connected' ? `Skein: ${short}` : short;
-  return { state, dataState, short, full, key };
+  return { state, dataState, mode: 'offline', short, full: short };
 }
 
 function renderConnection() {
   const pill = $('statusPill');
   const info = statusInfo();
   pill.dataset.state = info.dataState;
+  pill.dataset.mode = info.mode;
   pill.setAttribute('title', info.full);
   pill.setAttribute('aria-label', info.full);
-  $('statusPrefix').classList.toggle('hidden', info.state !== 'connected');
+  $('statusPrefix').classList.toggle('hidden', info.mode !== 'skein');
   $('statusText').textContent = info.short;
-  const sub = {
-    connected: t('connectedSub'),
-    pairing: t('pairingSub'),
-    disconnected: t('offlineSub'),
-    revoked: t('offlineSub'),
-    error: S.lastError || t('offlineSub'),
-    'no-client': t('offlineSub'),
-  };
+  let subText;
+  if (info.state === 'connected') subText = t('connectedSub');
+  else if (info.state === 'pairing') subText = t('pairingSub');
+  else if (info.state === 'revoked') subText = t('revokedSub');
+  else if (info.state === 'error') subText = S.lastError || t('offlineSub');
+  else if (S.paired) subText = t('offlinePairedSub');
+  else subText = t('offlineSub');
   $('settingsConnState').textContent = info.full;
-  $('settingsConnSub').textContent = sub[info.state] || t('offlineSub');
+  $('settingsConnSub').textContent = subText;
+  const hidePair = !needsPairingCode();
+  $('pairFields').classList.toggle('hidden', hidePair);
+  $('pairBtn').classList.toggle('hidden', hidePair);
   renderOnboarding();
 }
 
 function renderOnboarding() {
   if (!S.messages.length) {
-    const show = ['pairing', 'disconnected', 'revoked', 'error', 'no-client'].includes(S.connection);
+    const show = needsPairingCode() && !standaloneReady();
     $('onboardingConnect').classList.toggle('hidden', !show);
     $('suggestions').classList.toggle('hidden', show);
   }
@@ -1152,6 +1186,7 @@ function onEvent(event) {
       break;
     case 'revoked':
       S.connection = 'revoked';
+      S.paired = false;
       renderConnection();
       break;
     case 'models':
@@ -1741,6 +1776,7 @@ function wire() {
   $('disconnectBtn').addEventListener('click', async () => {
     await transport.request('panel/disconnect').catch(() => undefined);
     S.connection = 'pairing';
+    S.paired = false;
     renderConnection();
   });
   $('langSelect').addEventListener('change', (event) => {
