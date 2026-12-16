@@ -32,9 +32,21 @@ import {
   pairStorageValues,
   selectStoredToken,
 } from './pairingCore.mjs';
+import {
+  AGENT_CONFIG_KEY,
+  listProviderModels,
+  redactSecret,
+  runAgentLoop,
+  testProviderConnection,
+  validateAgentConfig,
+} from './agentCore.mjs';
+import { executeStandaloneTool } from './standalonePolicy.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
+const STANDALONE_SITES_KEY = 'skeinStandaloneSites';
+const STANDALONE_LOG_KEY = 'skeinStandaloneLog';
+const STANDALONE_LOG_MAX = 200;
 
 const browserType = (() => {
   const ua = navigator.userAgent || '';
@@ -74,6 +86,10 @@ const state = {
   pairedAt: 0,
   pairingRevoked: false,
   wsClientId: '',
+  standaloneSites: {},
+  standaloneLog: [],
+  agentConfig: null,
+  agentTurns: new Map(),
 };
 
 function storageGet(keys) {
@@ -129,14 +145,32 @@ function broadcast(event) {
   }
 }
 
+function standaloneSitesList() {
+  return Object.values(state.standaloneSites || {}).sort((a, b) => a.origin.localeCompare(b.origin));
+}
+
+function agentPublic() {
+  const cfg = state.agentConfig;
+  const valid = cfg ? validateAgentConfig(cfg) : { ok: false, error: '' };
+  return {
+    configured: Boolean(valid.ok),
+    provider: cfg?.provider === 'anthropic' ? 'anthropic' : 'openai',
+    baseUrl: cfg?.baseUrl || '',
+    model: cfg?.model || '',
+    hasKey: Boolean(cfg?.apiKey),
+    error: cfg && !valid.ok ? valid.error || '' : '',
+  };
+}
+
 function publicState() {
+  const connected = state.connection === 'connected';
   return {
     nativeConnected: state.nativeConnected,
     connection: state.connection,
     appInfo: state.appInfo,
     models: state.models,
-    sites: state.sites,
-    actionLog: state.actionLog,
+    sites: connected ? state.sites : standaloneSitesList(),
+    actionLog: connected ? state.actionLog : state.standaloneLog,
     lastError: state.lastError,
     clients: state.clients.map((c) => ({ id: c.id, name: c.name, port: c.port })),
     browserType,
@@ -144,7 +178,12 @@ function publicState() {
     scopeGrouping: state.scopeGrouping,
     paired: state.hasToken,
     pairedAt: state.pairedAt,
+    agent: agentPublic(),
   };
+}
+
+function broadcastState() {
+  broadcast({ type: 'state', state: publicState() });
 }
 
 // ---------------------------------------------------------------------------
@@ -491,10 +530,257 @@ function armPendingExpiry(kind, id, expiresAt) {
   if (prev) clearTimeout(prev);
   const timer = setTimeout(() => {
     state.pendingTimers.delete(key);
-    const map = kind === 'permission' ? state.pendingPermission : state.pendingConfirm;
-    if (map.delete(id)) void refreshScopeStatus();
+    if (kind === 'permission') settlePendingPermission(id, { decision: 'deny', always: false, readOnly: false });
+    else settlePendingConfirm(id, false);
   }, ms);
   state.pendingTimers.set(key, timer);
+}
+
+function settlePendingConfirm(id, approved) {
+  const pending = state.pendingConfirm.get(id);
+  if (!pending) return false;
+  state.pendingConfirm.delete(id);
+  const timer = state.pendingTimers.get(`confirm:${id}`);
+  if (timer) clearTimeout(timer);
+  state.pendingTimers.delete(`confirm:${id}`);
+  if (pending.resolveLocal) pending.resolveLocal(Boolean(approved));
+  else sendToServer({ type: 'confirmResult', id, approved: Boolean(approved) });
+  void refreshScopeStatus();
+  return true;
+}
+
+function settlePendingPermission(id, decision) {
+  const pending = state.pendingPermission.get(id);
+  if (!pending) return false;
+  state.pendingPermission.delete(id);
+  const timer = state.pendingTimers.get(`permission:${id}`);
+  if (timer) clearTimeout(timer);
+  state.pendingTimers.delete(`permission:${id}`);
+  if (pending.resolveLocal) pending.resolveLocal(decision);
+  else {
+    sendToServer({
+      type: 'permissionResult',
+      id,
+      decision: decision.decision === 'allow' ? 'allow' : 'deny',
+      always: Boolean(decision.always),
+      readOnly: Boolean(decision.readOnly),
+    });
+  }
+  void refreshScopeStatus();
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// S23.2 Standalone in-Chrome agent: config, local site permissions, modals, action log.
+// The agent only ever receives connector_* tools executed through runBrowserMethod (pages/tabs).
+// ---------------------------------------------------------------------------
+
+function sanitizeStandaloneSites(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [origin, site] of Object.entries(raw)) {
+    if (!origin || !site || typeof site !== 'object') continue;
+    if (site.decision !== 'allow' && site.decision !== 'deny') continue;
+    out[origin] = {
+      origin,
+      decision: site.decision,
+      readOnly: site.decision === 'allow' ? Boolean(site.readOnly) : false,
+      updatedAt: Number(site.updatedAt) || Date.now(),
+    };
+  }
+  return out;
+}
+
+async function loadStandaloneState() {
+  try {
+    const data = await storageGet([AGENT_CONFIG_KEY, STANDALONE_SITES_KEY, STANDALONE_LOG_KEY]);
+    const rawCfg = data[AGENT_CONFIG_KEY];
+    if (rawCfg && typeof rawCfg === 'object') {
+      state.agentConfig = {
+        provider: rawCfg.provider === 'anthropic' ? 'anthropic' : 'openai',
+        baseUrl: String(rawCfg.baseUrl || ''),
+        model: String(rawCfg.model || ''),
+        apiKey: String(rawCfg.apiKey || ''),
+      };
+    }
+    state.standaloneSites = sanitizeStandaloneSites(data[STANDALONE_SITES_KEY]);
+    state.standaloneLog = Array.isArray(data[STANDALONE_LOG_KEY]) ? data[STANDALONE_LOG_KEY].slice(-STANDALONE_LOG_MAX) : [];
+  } catch {
+    state.standaloneSites = {};
+    state.standaloneLog = [];
+  }
+  if (state.panelPorts.size) broadcastState();
+}
+
+async function saveStandaloneSites() {
+  await storageSet({ [STANDALONE_SITES_KEY]: state.standaloneSites });
+  broadcast({ type: 'sites', sites: standaloneSitesList() });
+}
+
+function logStandaloneAction(entry) {
+  const full = {
+    id: randomId('act'),
+    at: Date.now(),
+    instanceId: 'standalone',
+    browserType,
+    tabTitle: '',
+    tabUrl: '',
+    action: 'Browser action',
+    detail: '',
+    outcome: 'ok',
+    ...entry,
+  };
+  state.standaloneLog = [...state.standaloneLog, full].slice(-STANDALONE_LOG_MAX);
+  void storageSet({ [STANDALONE_LOG_KEY]: state.standaloneLog });
+  broadcast({ type: 'action-log', entries: state.standaloneLog });
+}
+
+function waitForPanelPermission(request, requestId, signal) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (decision) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve(decision);
+    };
+    const onAbort = () => {
+      const entry = state.pendingPermission.get(request.id);
+      if (entry && entry.resolveLocal === done) {
+        state.pendingPermission.delete(request.id);
+        const timer = state.pendingTimers.get(`permission:${request.id}`);
+        if (timer) clearTimeout(timer);
+        state.pendingTimers.delete(`permission:${request.id}`);
+        void refreshScopeStatus();
+      }
+      done({ decision: 'deny', always: false, readOnly: false });
+    };
+    if (signal?.aborted) {
+      done({ decision: 'deny', always: false, readOnly: false });
+      return;
+    }
+    state.pendingPermission.set(request.id, { request, local: true, requestId, resolveLocal: done });
+    signal?.addEventListener('abort', onAbort, { once: true });
+    armPendingExpiry('permission', request.id, request.expiresAt);
+    void refreshScopeStatus();
+    broadcast({ type: 'permission', request });
+  });
+}
+
+function waitForPanelConfirm(request, requestId, signal) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (approved) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve(Boolean(approved));
+    };
+    const onAbort = () => {
+      const entry = state.pendingConfirm.get(request.id);
+      if (entry && entry.resolveLocal === done) {
+        state.pendingConfirm.delete(request.id);
+        const timer = state.pendingTimers.get(`confirm:${request.id}`);
+        if (timer) clearTimeout(timer);
+        state.pendingTimers.delete(`confirm:${request.id}`);
+        void refreshScopeStatus();
+      }
+      done(false);
+    };
+    if (signal?.aborted) {
+      done(false);
+      return;
+    }
+    state.pendingConfirm.set(request.id, { request, local: true, requestId, resolveLocal: done });
+    signal?.addEventListener('abort', onAbort, { once: true });
+    armPendingExpiry('confirm', request.id, request.expiresAt);
+    void refreshScopeStatus();
+    broadcast({ type: 'confirm', request });
+  });
+}
+
+async function requestStandalonePermission(request, meta, ctx) {
+  const existing = state.standaloneSites[meta.origin];
+  if (existing) {
+    if (existing.decision === 'deny') return { decision: 'deny', always: false, readOnly: false };
+    if (meta.mode === 'act' && existing.readOnly) return { decision: 'allow', always: false, readOnly: true };
+    return { decision: 'allow', always: false, readOnly: Boolean(existing.readOnly) };
+  }
+  const decision = await waitForPanelPermission(request, ctx?.requestId || '', ctx?.signal);
+  if (decision.decision === 'allow' && decision.always) {
+    state.standaloneSites[meta.origin] = {
+      origin: meta.origin,
+      decision: 'allow',
+      readOnly: Boolean(decision.readOnly || meta.mode === 'read'),
+      updatedAt: Date.now(),
+    };
+    await saveStandaloneSites();
+  }
+  return decision;
+}
+
+async function startStandaloneTurn(msg) {
+  const requestId = String(msg.requestId || '');
+  const finish = () => {
+    state.scopeActiveRequests.delete(requestId);
+    state.agentTurns.delete(requestId);
+    void refreshScopeStatus();
+  };
+  const validation = validateAgentConfig(state.agentConfig);
+  if (!validation.ok) {
+    broadcast({
+      type: 'chat',
+      requestId,
+      event: {
+        type: 'error',
+        error: `Standalone browser agent is not configured (${validation.error || 'no provider saved'}). Open Settings → Browser agent (standalone) and add your provider base URL, API key and model.`,
+      },
+    });
+    finish();
+    return;
+  }
+  const controller = new AbortController();
+  state.agentTurns.set(requestId, { controller });
+  const signal = controller.signal;
+  const deps = {
+    invoke: (method, params) => runBrowserMethod(method, params),
+    getActiveTab: async () => {
+      const tab = await activeTab();
+      return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
+    },
+    getTab: async (tabId) => {
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
+    },
+    requestPermission: (request, meta) => requestStandalonePermission(request, meta, { requestId, signal }),
+    requestConfirm: (request) => waitForPanelConfirm(request, requestId, signal),
+    logAction: (entry) => logStandaloneAction(entry),
+  };
+  try {
+    await runAgentLoop({
+      config: state.agentConfig,
+      prompt: String(msg.prompt || ''),
+      context: {
+        tab: msg.tab,
+        selection: typeof msg.selection === 'string' ? msg.selection : '',
+        pageText: typeof msg.pageText === 'string' ? msg.pageText : '',
+        tabs: Array.isArray(msg.tabs) ? msg.tabs : undefined,
+        mode: msg.mode === 'auto' ? 'auto' : 'ask',
+      },
+      executeTool: (name, args) => executeStandaloneTool({ name, args, deps }),
+      onEvent: (event) => broadcast({ type: 'chat', requestId, event }),
+      signal,
+      fetchImpl: (...args) => fetch(...args),
+    });
+  } catch (err) {
+    broadcast({
+      type: 'chat',
+      requestId,
+      event: { type: 'error', error: redactSecret(err instanceof Error ? err.message : String(err), state.agentConfig?.apiKey || '') },
+    });
+  } finally {
+    finish();
+  }
 }
 
 function setConnection(connection, error = '') {
@@ -1052,49 +1338,61 @@ chrome.runtime.onConnect.addListener((port) => {
           mode: msg.mode,
         },
       });
-      if (!sent && msg.requestId) {
-        state.scopeActiveRequests.delete(msg.requestId);
-        void refreshScopeStatus();
+      if (!sent) {
+        if (msg.requestId) void startStandaloneTurn(msg);
+        else {
+          state.scopeActiveRequests.delete(msg.requestId);
+          void refreshScopeStatus();
+        }
       }
     }
     if (msg.type === 'panel/stop') {
+      const turn = state.agentTurns.get(msg.requestId);
+      if (turn) {
+        turn.controller.abort();
+        for (const [id, pending] of [...state.pendingPermission.entries()]) {
+          if (pending.resolveLocal && pending.requestId === msg.requestId) {
+            settlePendingPermission(id, { decision: 'deny', always: false, readOnly: false });
+          }
+        }
+        for (const [id, pending] of [...state.pendingConfirm.entries()]) {
+          if (pending.resolveLocal && pending.requestId === msg.requestId) settlePendingConfirm(id, false);
+        }
+      }
       sendToServer({ type: 'chat/stop', requestId: msg.requestId });
     }
     if (msg.type === 'panel/confirm') {
-      const pending = state.pendingConfirm.get(msg.id);
-      if (pending) {
-        state.pendingConfirm.delete(msg.id);
-        const timer = state.pendingTimers.get(`confirm:${msg.id}`);
-        if (timer) clearTimeout(timer);
-        state.pendingTimers.delete(`confirm:${msg.id}`);
-        sendToServer({ type: 'confirmResult', id: msg.id, approved: Boolean(msg.approved) });
-        void refreshScopeStatus();
-      }
+      settlePendingConfirm(msg.id, Boolean(msg.approved));
     }
     if (msg.type === 'panel/permission') {
-      const pending = state.pendingPermission.get(msg.id);
-      if (pending) {
-        state.pendingPermission.delete(msg.id);
-        const timer = state.pendingTimers.get(`permission:${msg.id}`);
-        if (timer) clearTimeout(timer);
-        state.pendingTimers.delete(`permission:${msg.id}`);
-        sendToServer({
-          type: 'permissionResult',
-          id: msg.id,
-          decision: msg.decision,
-          always: Boolean(msg.always),
-          readOnly: Boolean(msg.readOnly),
-        });
-        void refreshScopeStatus();
-      }
+      settlePendingPermission(msg.id, {
+        decision: msg.decision === 'allow' ? 'allow' : 'deny',
+        always: Boolean(msg.always),
+        readOnly: Boolean(msg.readOnly),
+      });
     }
     if (msg.type === 'panel/refresh') {
       sendContextUpdate();
       port.postMessage({ type: 'bridge/event', event: { type: 'state', state: publicState() } });
       void broadcastScope();
     }
-    if (msg.type === 'panel/site-remove') sendToServer({ type: 'site/remove', origin: msg.origin });
-    if (msg.type === 'panel/clear-log') sendToServer({ type: 'log/clear' });
+    if (msg.type === 'panel/site-remove') {
+      if (state.connection === 'connected') sendToServer({ type: 'site/remove', origin: msg.origin });
+      else if (state.standaloneSites[msg.origin]) {
+        delete state.standaloneSites[msg.origin];
+        void saveStandaloneSites();
+        broadcastState();
+      }
+    }
+    if (msg.type === 'panel/clear-log') {
+      if (state.connection === 'connected') sendToServer({ type: 'log/clear' });
+      else {
+        state.standaloneLog = [];
+        void storageSet({ [STANDALONE_LOG_KEY]: [] });
+        broadcast({ type: 'action-log', entries: [] });
+        broadcastState();
+      }
+    }
   });
 });
 
@@ -1170,6 +1468,75 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     sendResponse({ ok: true });
     return false;
   }
+  if (msg.type === 'panel/agent-config-get') {
+    const cfg = state.agentConfig || {};
+    sendResponse({
+      provider: cfg.provider === 'anthropic' ? 'anthropic' : 'openai',
+      baseUrl: cfg.baseUrl || '',
+      model: cfg.model || '',
+      apiKey: cfg.apiKey || '',
+      hasKey: Boolean(cfg.apiKey),
+      configured: agentPublic().configured,
+    });
+    return false;
+  }
+  if (msg.type === 'panel/agent-config-save') {
+    (async () => {
+      const candidate = {
+        provider: msg.provider === 'anthropic' ? 'anthropic' : 'openai',
+        baseUrl: String(msg.baseUrl || '').trim(),
+        model: String(msg.model || '').trim(),
+        apiKey: String(msg.apiKey || '').trim(),
+      };
+      const valid = validateAgentConfig(candidate);
+      if (!valid.ok) {
+        sendResponse({ ok: false, error: valid.error });
+        return;
+      }
+      state.agentConfig = {
+        provider: candidate.provider,
+        baseUrl: candidate.baseUrl.replace(/\/+$/, ''),
+        model: candidate.model,
+        apiKey: candidate.apiKey,
+      };
+      await storageSet({ [AGENT_CONFIG_KEY]: state.agentConfig });
+      broadcastState();
+      sendResponse({ ok: true, agent: agentPublic() });
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg.type === 'panel/agent-test') {
+    (async () => {
+      const stored = state.agentConfig || {};
+      const candidate = {
+        provider: msg.provider === 'anthropic' ? 'anthropic' : 'openai',
+        baseUrl: String(msg.baseUrl || '').trim(),
+        model: String(msg.model || '').trim(),
+        apiKey: String(msg.apiKey || '').trim() || (stored.apiKey && String(stored.baseUrl || '').replace(/\/+$/, '') === String(msg.baseUrl || '').trim().replace(/\/+$/, '') ? stored.apiKey : ''),
+      };
+      const valid = validateAgentConfig(candidate);
+      if (!valid.ok) {
+        sendResponse({ ok: false, error: valid.error });
+        return;
+      }
+      const result = await testProviderConnection(candidate, { fetchImpl: (...args) => fetch(...args) });
+      sendResponse(result);
+    })().catch((err) => sendResponse({ ok: false, error: redactSecret(String(err), state.agentConfig?.apiKey || '') }));
+    return true;
+  }
+  if (msg.type === 'panel/agent-load-models') {
+    (async () => {
+      const stored = state.agentConfig || {};
+      const candidate = {
+        provider: msg.provider === 'anthropic' ? 'anthropic' : 'openai',
+        baseUrl: String(msg.baseUrl || '').trim(),
+        apiKey: String(msg.apiKey || '').trim() || (stored.apiKey && String(stored.baseUrl || '').replace(/\/+$/, '') === String(msg.baseUrl || '').trim().replace(/\/+$/, '') ? stored.apiKey : ''),
+      };
+      const result = await listProviderModels(candidate, { fetchImpl: (...args) => fetch(...args) });
+      sendResponse(result);
+    })().catch((err) => sendResponse({ ok: false, error: redactSecret(String(err), state.agentConfig?.apiKey || '') }));
+    return true;
+  }
   return false;
 });
 
@@ -1212,6 +1579,7 @@ async function initPairingState() {
 // Service-worker internals for extension E2E tests (not reachable from web pages).
 globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState };
 
+void loadStandaloneState();
 void initPairingState();
 void loadScope();
 connectNative();

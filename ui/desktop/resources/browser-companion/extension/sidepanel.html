@@ -90,6 +90,10 @@
             <p id="onboardingText">Start Skein, enable Computer use → Chrome Browser Connector, then pair this panel.</p>
             <button id="onboardingBtn" class="btn primary" type="button">Pair a browser</button>
           </div>
+          <div id="onboardingActions" class="onboarding-actions hidden">
+            <button id="onboardingAgentBtn" class="btn" data-testid="onboarding-agent" type="button">Set up standalone agent</button>
+          </div>
+          <div id="standaloneNotice" class="standalone-notice hidden" data-testid="standalone-banner" role="status"></div>
           <div id="suggestions" class="suggestions">
             <button class="suggestion" type="button" data-suggest="What is on this page?" data-suggest-en="What is on this page?" data-suggest-ru="Что на этой странице?">What is on this page?</button>
             <button class="suggestion" type="button" data-suggest="Summarize this page in five bullets." data-suggest-en="Summarize this page in five bullets." data-suggest-ru="Кратко перескажи страницу">Summarize this page in five bullets.</button>
@@ -166,6 +170,50 @@
             </div>
           </section>
 
+          <section class="sheet-section" id="agentSection" data-testid="agent-settings-section">
+            <h3 id="secAgent">Browser agent (standalone)</h3>
+            <p class="fine-print" id="agentIntro">When Skein desktop is offline or the connector is off, the side panel works as an in-Chrome browser agent with your own API key. It can only read and act on web pages with your permission — no desktop, files or shell.</p>
+            <div class="field">
+              <label for="agentProvider" id="agentProviderLabel">Provider</label>
+              <select id="agentProvider" data-testid="agent-provider">
+                <option value="openai">OpenAI-compatible</option>
+                <option value="anthropic">Anthropic</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="agentBaseUrl" id="agentBaseUrlLabel">Base URL</label>
+              <input id="agentBaseUrl" data-testid="agent-base-url" type="url" inputmode="url" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="preset-row" role="group" aria-labelledby="agentPresetsLabel">
+              <span class="preset-label" id="agentPresetsLabel">Presets</span>
+              <button type="button" class="preset-btn" data-agent-preset="openai" data-testid="agent-preset-openai">OpenAI</button>
+              <button type="button" class="preset-btn" data-agent-preset="openrouter" data-testid="agent-preset-openrouter">OpenRouter</button>
+              <button type="button" class="preset-btn" data-agent-preset="deepseek" data-testid="agent-preset-deepseek">DeepSeek</button>
+              <button type="button" class="preset-btn" data-agent-preset="ollama" data-testid="agent-preset-ollama">Ollama</button>
+              <button type="button" class="preset-btn" data-agent-preset="anthropic" data-testid="agent-preset-anthropic">Anthropic</button>
+            </div>
+            <div class="field">
+              <label for="agentApiKey" id="agentApiKeyLabel">API key</label>
+              <input id="agentApiKey" data-testid="agent-api-key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" aria-describedby="agentKeyHint" />
+              <span class="field-hint" id="agentKeyHint">Stored only in chrome.storage.local on this browser, never in chat history. Ollama can be left empty.</span>
+            </div>
+            <div class="field">
+              <label for="agentModel" id="agentModelLabel">Model</label>
+              <div class="field-row">
+                <input id="agentModel" data-testid="agent-model" type="text" list="agentModelList" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
+                <button id="agentLoadModels" class="btn small" data-testid="agent-load-models" type="button">Load models</button>
+              </div>
+              <datalist id="agentModelList"></datalist>
+            </div>
+            <div class="button-row">
+              <button id="agentSave" class="btn primary" data-testid="agent-save" type="button">Save</button>
+              <button id="agentTest" class="btn" data-testid="agent-test" type="button">Test connection</button>
+            </div>
+            <p class="fine-print agent-status" id="agentStatus" data-testid="agent-status" data-state="idle" role="status" aria-live="polite"></p>
+          </section>
+
+          
+
           <section class="sheet-section">
             <h3 id="secScope">Tabs</h3>
             <div class="row switch-row">
@@ -200,7 +248,7 @@
 
           <section class="sheet-section">
             <h3 id="secPrivacy">Privacy</h3>
-            <p class="fine-print" id="privacyText">Pages are read only through this extension. Keys stay in Skein; this panel never sees them. Chat history is stored locally in the browser.</p>
+            <p class="fine-print" id="privacyText">Pages are read only through this extension. With Skein connected, keys stay in Skein. In standalone mode your provider API key is stored only locally in chrome.storage.local and never written to chat history. Chat history is stored locally in the browser.</p>
             <div class="button-row">
               <button id="clearLogBtn" class="btn small" data-testid="clear-log" type="button">Clear Action Log</button>
               <button id="clearHistorySettingsBtn" class="btn small" data-testid="clear-history-settings" type="button">Clear chat history</button>

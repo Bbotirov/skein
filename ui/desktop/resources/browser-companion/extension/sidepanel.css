@@ -966,3 +966,21 @@ button:disabled { cursor: default; opacity: 0.4; }
     scroll-behavior: auto !important;
   }
 }
+
+/* S23.2 standalone agent: settings section, standalone banner, status pill mode */
+.status-pill[data-state="standalone"] { color: var(--accent); border-color: var(--accent-border); background: var(--accent-dim); }
+.status-pill[data-state="standalone"] .dot { background: var(--accent); }
+.standalone-notice { margin: 10px auto 0; max-width: 320px; padding: 8px 12px; border: 1px solid var(--accent-border); border-radius: 10px; background: var(--accent-dim); color: var(--text-2); font-size: 11.5px; line-height: 1.45; text-align: center; }
+.onboarding-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.preset-label { color: var(--muted); font-size: 11.5px; margin-right: 2px; }
+.preset-btn { border: 1px solid var(--border-subtle); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
+.preset-btn:hover { border-color: var(--accent-border); color: var(--text); }
+.preset-btn.active, .preset-btn[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent-border); color: var(--accent); }
+.field-row { display: flex; gap: 8px; align-items: center; }
+.field-row input { flex: 1; min-width: 0; }
+.field-hint { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+.agent-status { min-height: 16px; margin-top: 8px; overflow-wrap: anywhere; }
+.agent-status[data-state="ok"] { color: var(--ok); }
+.agent-status[data-state="error"] { color: var(--danger); }
+.agent-status[data-state="pending"] { color: var(--accent); }

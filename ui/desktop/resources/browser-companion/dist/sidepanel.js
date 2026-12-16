@@ -13,9 +13,48 @@ const I18N = {
     noClient: 'Skein is not running',
     skeinOffline: 'Skein is offline',
     standaloneBadge: 'Standalone · in Chrome',
+    standaloneNotice: 'Standalone · in Chrome — working without Skein desktop. Model: {model}.',
+    standaloneSub: 'Skein is offline. The standalone browser agent is ready in Chrome.',
     offlinePairedSub: 'Skein is offline. The stored pairing is kept — reconnect when Skein starts.',
     revokedSub: 'Pairing was revoked. Enter a new code from Skein to pair again.',
     pairedSub: 'Paired with Skein. No code needed after restarts.',
+    onboardingAgent: 'Set up standalone agent',
+    modelTitle: 'Model',
+    standaloneModelTitle: 'Standalone model from Settings',
+    agentStandaloneModelTitle: 'Standalone model from Settings',
+    secAgent: 'Browser agent (standalone)',
+    agentIntro: 'When Skein desktop is offline or the connector is off, the side panel works as an in-Chrome browser agent with your own API key. It can only read and act on web pages with your permission — no desktop, files or shell.',
+    agentProviderLabel: 'Provider',
+    agentProviderOpenAI: 'OpenAI-compatible',
+    agentProviderAnthropic: 'Anthropic',
+    agentBaseUrlLabel: 'Base URL',
+    agentPresetsLabel: 'Presets',
+    agentPresetOpenai: 'OpenAI',
+    agentPresetOpenrouter: 'OpenRouter',
+    agentPresetDeepseek: 'DeepSeek',
+    agentPresetOllama: 'Ollama',
+    agentPresetAnthropic: 'Anthropic',
+    agentApiKeyLabel: 'API key',
+    agentKeyHint: 'Stored only in chrome.storage.local on this browser, never in chat history. Ollama can be left empty.',
+    agentModelLabel: 'Model',
+    agentLoadModels: 'Load models',
+    agentLoadModelsError: 'Load models is available for OpenAI-compatible providers.',
+    agentModelPlaceholderOpenAI: 'gpt-4o-mini',
+    agentModelPlaceholderAnthropic: 'claude-sonnet-4-5',
+    agentSave: 'Save',
+    agentTest: 'Test connection',
+    agentSaving: 'Saving…',
+    agentSaved: 'Saved. Standalone agent is ready.',
+    agentFail: 'Could not save',
+    agentTesting: 'Testing…',
+    agentTestOk: 'Connection OK',
+    agentTestOkModels: 'Connection OK · {n} models available',
+    agentTestFail: 'Connection failed',
+    agentModelsLoading: 'Loading models…',
+    agentModelsLoaded: 'Loaded models: {n}',
+    agentModelsNone: 'No models returned by the provider',
+    agentModelsFail: 'Could not load models',
+    agentStatusIdle: 'Not tested',
     page: 'Page',
     thisPage: 'This page',
     waitingTab: 'Waiting for the active tab…',
@@ -25,7 +64,7 @@ const I18N = {
     emptyTitle: 'What should we do on this page?',
     emptyDesc: 'Skein reads this tab, compares open tabs, searches the web and acts with your permission.',
     onboardingTitle: 'Connect to Skein',
-    onboardingText: 'Start Skein, enable Computer use → Chrome Browser Connector, then pair this panel.',
+    onboardingText: 'Start Skein, enable Computer use → Chrome Browser Connector, then pair this panel. Or set up the standalone browser agent with your API key in Settings.',
     onboardingBtn: 'Pair a browser',
     suggest1: 'What is on this page?',
     suggest2: 'Summarize this page in five bullets.',
@@ -105,7 +144,7 @@ const I18N = {
     langLabel: 'Language',
     langAuto: 'Browser language',
     themeNote: 'The panel is always dark in Skein’s bee-dark palette.',
-    privacyText: 'Pages are read only through this extension. Keys stay in Skein; this panel never sees them. Chat history is stored locally in the browser.',
+    privacyText: 'Pages are read only through this extension. With Skein connected, keys stay in Skein. In standalone mode your provider API key is stored only locally in chrome.storage.local and never written to chat history. Chat history is stored locally in the browser.',
     aboutLine: 'Local-only: loopback + native messaging. No cloud, no telemetry.',
     logEmpty: 'No actions yet. Every browser action appears here.',
     tabsLoading: 'Loading…',
@@ -122,9 +161,48 @@ const I18N = {
     noClient: 'Skein не запущен',
     skeinOffline: 'Skein не запущен',
     standaloneBadge: 'Автономно · Chrome',
+    standaloneNotice: 'Автономно · Chrome — работа без Skein desktop. Модель: {model}.',
+    standaloneSub: 'Skein не запущен. Автономный браузерный агент готов работать в Chrome.',
     offlinePairedSub: 'Skein не запущен. Сопряжение сохранено — панель подключится сама, когда Skein откроется.',
     revokedSub: 'Сопряжение отозвано. Введите новый код из Skein, чтобы сопрячь панель снова.',
     pairedSub: 'Панель сопряжена со Skein. Код не понадобится после перезапусков.',
+    onboardingAgent: 'Настроить автономного агента',
+    modelTitle: 'Модель',
+    standaloneModelTitle: 'Модель автономного агента из настроек',
+    agentStandaloneModelTitle: 'Модель автономного агента из настроек',
+    secAgent: 'Автономный агент (в Chrome)',
+    agentIntro: 'Если Skein desktop не запущен или коннектор выключен, боковая панель работает как браузерный AI-агент в Chrome с вашим API-ключом. Он читает и выполняет действия только на веб-страницах и только с вашего разрешения — без доступа к ОС, файлам и shell.',
+    agentProviderLabel: 'Провайдер',
+    agentProviderOpenAI: 'OpenAI-совместимый',
+    agentProviderAnthropic: 'Anthropic',
+    agentBaseUrlLabel: 'Базовый URL',
+    agentPresetsLabel: 'Пресеты',
+    agentPresetOpenai: 'OpenAI',
+    agentPresetOpenrouter: 'OpenRouter',
+    agentPresetDeepseek: 'DeepSeek',
+    agentPresetOllama: 'Ollama',
+    agentPresetAnthropic: 'Anthropic',
+    agentApiKeyLabel: 'API-ключ',
+    agentKeyHint: 'Хранится только в chrome.storage.local этого браузера и не попадает в историю чатов. Для Ollama можно оставить пустым.',
+    agentModelLabel: 'Модель',
+    agentLoadModels: 'Загрузить модели',
+    agentLoadModelsError: 'Загрузка моделей доступна только для OpenAI-совместимых провайдеров.',
+    agentModelPlaceholderOpenAI: 'gpt-4o-mini',
+    agentModelPlaceholderAnthropic: 'claude-sonnet-4-5',
+    agentSave: 'Сохранить',
+    agentTest: 'Проверить подключение',
+    agentSaving: 'Сохранение…',
+    agentSaved: 'Сохранено. Автономный агент готов.',
+    agentFail: 'Не удалось сохранить',
+    agentTesting: 'Проверка…',
+    agentTestOk: 'Подключение работает',
+    agentTestOkModels: 'Подключение работает · доступно моделей: {n}',
+    agentTestFail: 'Ошибка подключения',
+    agentModelsLoading: 'Загрузка моделей…',
+    agentModelsLoaded: 'Загружено моделей: {n}',
+    agentModelsNone: 'Провайдер не вернул список моделей',
+    agentModelsFail: 'Не удалось загрузить модели',
+    agentStatusIdle: 'Не проверено',
     page: 'Страница',
     thisPage: 'Эта страница',
     waitingTab: 'Ждём активную вкладку…',
@@ -134,7 +212,7 @@ const I18N = {
     emptyTitle: 'Что сделаем на этой странице?',
     emptyDesc: 'Skein прочитает вкладку, сравнит открытые вкладки, поищет в вебе и выполнит действия — с вашего разрешения.',
     onboardingTitle: 'Подключение к Skein',
-    onboardingText: 'Запустите Skein, включите Computer use → Chrome Browser Connector и сопрягите панель.',
+    onboardingText: 'Запустите Skein, включите Computer use → Chrome Browser Connector и сопрягите панель. Или настройте автономного браузерного агента с API-ключом в Настройках.',
     onboardingBtn: 'Сопрячь браузер',
     suggest1: 'Что на этой странице?',
     suggest2: 'Кратко перескажи страницу',
@@ -176,7 +254,8 @@ const I18N = {
     chatsTitle: 'История чатов',
     chatsSub: 'Локальные чаты в этом профиле браузера.',
     chatsEmpty: 'Сохранённых чатов пока нет. Переписка хранится только в этом профиле браузера.',
-    chatMessages: (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'сообщение' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сообщения' : 'сообщений'}`,
+    chatMessages: (n) =>
+    `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'сообщение' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сообщения' : 'сообщений'}`,
     deleteChat: 'Удалить чат',
     modeAsk: 'Спросить',
     modeAuto: 'Авто',
@@ -214,7 +293,7 @@ const I18N = {
     langLabel: 'Язык',
     langAuto: 'Язык браузера',
     themeNote: 'Панель всегда тёмная, в палитре bee-dark.',
-    privacyText: 'Страницы читаются только через это расширение. Ключи остаются в Skein; панель их не видит. История чатов хранится локально в браузере.',
+    privacyText: 'Страницы читаются только через это расширение. Когда Skein подключён, ключи остаются в Skein. В автономном режиме API-ключ провайдера хранится только локально в chrome.storage.local и не попадает в историю чатов. История чатов хранится локально в браузере.',
     aboutLine: 'Только локально: loopback + native messaging. Без облака и телеметрии.',
     logEmpty: 'Действий пока нет. Каждое действие в браузере появится здесь.',
     tabsLoading: 'Загрузка…',
@@ -252,7 +331,7 @@ const S = {
   lastError: '',
   paired: false,
   pairedAt: 0,
-  agent: null,
+  agent: { configured: false, provider: 'openai', baseUrl: '', model: '', hasKey: false },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -692,9 +771,11 @@ function renderConnection() {
   $('statusText').textContent = info.short;
   let subText;
   if (info.state === 'connected') subText = t('connectedSub');
+  else if (standaloneReady()) subText = t('standaloneSub');
   else if (info.state === 'pairing') subText = t('pairingSub');
   else if (info.state === 'revoked') subText = t('revokedSub');
   else if (info.state === 'error') subText = S.lastError || t('offlineSub');
+  else if (standaloneReady()) subText = t('standaloneSub');
   else if (S.paired) subText = t('offlinePairedSub');
   else subText = t('offlineSub');
   $('settingsConnState').textContent = info.full;
@@ -707,9 +788,15 @@ function renderConnection() {
 
 function renderOnboarding() {
   if (!S.messages.length) {
-    const show = needsPairingCode() && !standaloneReady();
+    const ready = standaloneReady();
+    const show = needsPairingCode() && !ready;
     $('onboardingConnect').classList.toggle('hidden', !show);
+    $('onboardingActions').classList.toggle('hidden', !show);
     $('suggestions').classList.toggle('hidden', show);
+    const notice = $('standaloneNotice');
+    const showNotice = S.connection !== 'connected' && ready;
+    notice.classList.toggle('hidden', !showNotice);
+    if (showNotice) notice.textContent = t('standaloneNotice').replace('{model}', S.agent?.model || '—');
   }
 }
 
@@ -717,20 +804,35 @@ function renderModels() {
   const select = $('modelSelect');
   const current = S.modelId;
   select.innerHTML = '';
-  if (!S.models.length) {
-    const opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = 'Skein default';
-    select.appendChild(opt);
+  if (S.connection === 'connected') {
+    select.disabled = false;
+    select.title = 'Model';
+    if (!S.models.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Skein default';
+      select.appendChild(opt);
+      return;
+    }
+    for (const model of S.models) {
+      const opt = document.createElement('option');
+      opt.value = model.id;
+      opt.textContent = model.label || model.id;
+      if (model.id === current) opt.selected = true;
+      select.appendChild(opt);
+    }
     return;
   }
-  for (const model of S.models) {
-    const opt = document.createElement('option');
-    opt.value = model.id;
-    opt.textContent = model.label || model.id;
-    if (model.id === current) opt.selected = true;
-    select.appendChild(opt);
+  select.disabled = true;
+  select.title = t('agentStandaloneModelTitle');
+  const opt = document.createElement('option');
+  opt.value = '';
+  if (standaloneReady()) {
+    opt.textContent = S.agent?.model || 'Standalone model';
+  } else {
+    opt.textContent = 'Skein default';
   }
+  select.appendChild(opt);
 }
 
 function renderContext() {
@@ -959,6 +1061,7 @@ function applyLanguage() {
   $('onboardingConnect').querySelector('.onboarding-title').textContent = t('onboardingTitle');
   $('onboardingText').textContent = t('onboardingText');
   $('onboardingBtn').textContent = t('onboardingBtn');
+  $('onboardingAgentBtn').textContent = t('onboardingAgent');
   for (let i = 0; i < 4; i += 1) {
     const btn = document.querySelectorAll('[data-suggest]')[i];
     if (!btn) continue;
@@ -970,6 +1073,26 @@ function applyLanguage() {
   $('clearHistoryBtn').setAttribute('aria-label', t('clearChat'));
   $('settingsTitle').textContent = t('settings');
   $('secConnection').textContent = t('secConnection');
+  $('secAgent').textContent = t('secAgent');
+  $('agentIntro').textContent = t('agentIntro');
+  $('agentProviderLabel').textContent = t('agentProviderLabel');
+  $('agentProvider').options[0].textContent = t('agentProviderOpenAI');
+  $('agentProvider').options[1].textContent = t('agentProviderAnthropic');
+  $('agentBaseUrlLabel').textContent = t('agentBaseUrlLabel');
+  $('agentPresetsLabel').textContent = t('agentPresetsLabel');
+  for (const btn of document.querySelectorAll('[data-agent-preset]')) {
+    const name = btn.dataset.agentPreset || '';
+    const key = `agentPreset${name ? name[0].toUpperCase() + name.slice(1) : ''}`;
+    btn.textContent = t(key);
+  }
+  $('agentApiKeyLabel').textContent = t('agentApiKeyLabel');
+  $('agentKeyHint').textContent = t('agentKeyHint');
+  $('agentModelLabel').textContent = t('agentModelLabel');
+  $('agentLoadModels').textContent = t('agentLoadModels');
+  $('agentSave').textContent = t('agentSave');
+  $('agentTest').textContent = t('agentTest');
+  renderAgentSettings();
+  if ($('agentStatus').dataset.state === 'idle') setAgentStatus(t('agentStatusIdle'), 'idle');
   $('secScope').textContent = t('secScope');
   $('secLanguage').textContent = t('secLanguage');
   $('secAllowed').textContent = t('secAllowed');
@@ -1126,6 +1249,7 @@ function handleChatEvent(requestId, event) {
     }
     case 'done': {
       S.busy = false;
+      if (S.confirm || S.permission) closeModal();
       const msg = assistantMessage();
       settleOpenTools(msg, 'end');
       msg.status = 'done';
@@ -1136,6 +1260,7 @@ function handleChatEvent(requestId, event) {
     }
     case 'aborted': {
       S.busy = false;
+      if (S.confirm || S.permission) closeModal();
       const msg = assistantMessage();
       settleOpenTools(msg, 'aborted');
       msg.stopped = true;
@@ -1147,6 +1272,7 @@ function handleChatEvent(requestId, event) {
     }
     case 'error': {
       S.busy = false;
+      if (S.confirm || S.permission) closeModal();
       const msg = assistantMessage();
       settleOpenTools(msg, 'error');
       msg.status = 'error';
@@ -1236,6 +1362,119 @@ function applyScopeSnapshot(snapshot) {
 
 const SHEETS = ['settingsSheet', 'tabsSheet', 'logSheet', 'chatsSheet'];
 
+// ---------- Standalone browser agent settings ----------
+
+const AGENT_PRESETS = {
+  openai: { provider: 'openai', baseUrl: 'https://api.openai.com/v1' },
+  openrouter: { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1' },
+  deepseek: { provider: 'openai', baseUrl: 'https://api.deepseek.com/v1' },
+  ollama: { provider: 'openai', baseUrl: 'http://localhost:11434/v1' },
+  anthropic: { provider: 'anthropic', baseUrl: 'https://api.anthropic.com' },
+};
+
+function setAgentStatus(text, state = 'idle') {
+  const el = $('agentStatus');
+  if (!el) return;
+  el.textContent = text || '';
+  el.dataset.state = state;
+}
+
+function readAgentDraft() {
+  return {
+    provider: $('agentProvider').value === 'anthropic' ? 'anthropic' : 'openai',
+    baseUrl: $('agentBaseUrl').value.trim(),
+    apiKey: $('agentApiKey').value.trim(),
+    model: $('agentModel').value.trim(),
+  };
+}
+
+function renderAgentSettings() {
+  const provider = $('agentProvider').value === 'anthropic' ? 'anthropic' : 'openai';
+  const baseUrl = $('agentBaseUrl').value.trim().replace(/\/+$/, '');
+  $('agentBaseUrl').placeholder = provider === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1';
+  $('agentModel').placeholder = provider === 'anthropic' ? 'claude-sonnet-4-5' : 'gpt-4o-mini';
+  const loadBtn = $('agentLoadModels');
+  loadBtn.disabled = provider === 'anthropic';
+  loadBtn.title = provider === 'anthropic' ? t('agentLoadModelsError') : '';
+  for (const btn of document.querySelectorAll('[data-agent-preset]')) {
+    const preset = AGENT_PRESETS[btn.dataset.agentPreset];
+    const active = Boolean(preset && preset.provider === provider && preset.baseUrl === baseUrl);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+}
+
+async function loadAgentConfigIntoForm() {
+  try {
+    const cfg = await transport.request('panel/agent-config-get');
+    if (!cfg || typeof cfg !== 'object' || typeof cfg.provider !== 'string') return;
+    $('agentProvider').value = cfg.provider === 'anthropic' ? 'anthropic' : 'openai';
+    $('agentBaseUrl').value = cfg.baseUrl || '';
+    $('agentApiKey').value = cfg.apiKey || '';
+    $('agentModel').value = cfg.model || '';
+  } catch {
+    // background may be waking up
+  }
+  renderAgentSettings();
+}
+
+async function saveAgentConfig() {
+  const draft = readAgentDraft();
+  setAgentStatus(t('agentSaving'), 'pending');
+  const res = await transport.request('panel/agent-config-save', draft).catch((err) => ({ ok: false, error: String(err) }));
+  if (res?.ok) {
+    if (res.agent && typeof res.agent === 'object') S.agent = res.agent;
+    setAgentStatus(t('agentSaved'), 'ok');
+    renderAll();
+  } else {
+    setAgentStatus(`${t('agentSaveFail')}${res?.error || ''}`, 'error');
+  }
+}
+
+async function testAgentConnection() {
+  const draft = readAgentDraft();
+  setAgentStatus(t('agentTesting'), 'pending');
+  const res = await transport.request('panel/agent-test', draft).catch((err) => ({ ok: false, error: String(err) }));
+  if (res?.ok) {
+    const count = Array.isArray(res.models) ? res.models.length : 0;
+    const text = count ? t('agentTestOkModels').replace('{n}', String(count)) : t('agentTestOk');
+    setAgentStatus(text, 'ok');
+  } else {
+    setAgentStatus(`${t('agentTestFail')}${res?.error || ''}`, 'error');
+  }
+}
+
+async function loadAgentModels() {
+  const draft = readAgentDraft();
+  if (draft.provider === 'anthropic') {
+    setAgentStatus(t('agentLoadModelsError'), 'error');
+    return;
+  }
+  setAgentStatus(t('agentModelsLoading'), 'pending');
+  const res = await transport.request('panel/agent-load-models', draft).catch((err) => ({ ok: false, error: String(err) }));
+  if (res?.ok && Array.isArray(res.models)) {
+    const list = $('agentModelList');
+    list.innerHTML = '';
+    for (const model of res.models.slice(0, 300)) {
+      const opt = document.createElement('option');
+      opt.value = model;
+      list.appendChild(opt);
+    }
+    const text = res.models.length ? t('agentModelsLoaded').replace('{n}', String(res.models.length)) : t('agentModelsNone');
+    setAgentStatus(text, res.models.length ? 'ok' : 'error');
+  } else {
+    setAgentStatus(`${t('agentModelsFail')}${res?.error || ''}`, 'error');
+  }
+}
+
+function closeModal() {
+  $('modalRoot').classList.remove('open');
+  S.confirm = null;
+  S.permission = null;
+  $('modal').innerHTML = '';
+  setTaskWaiting(false);
+}
+
 function openSheet(id) {
   for (const sheet of SHEETS) $(sheet).classList.remove('open');
   for (const sheet of SHEETS) $(sheet).setAttribute('aria-hidden', sheet === id ? 'false' : 'true');
@@ -1243,6 +1482,8 @@ function openSheet(id) {
   if (id === 'settingsSheet') {
     renderSites();
     renderScopeToggle();
+    renderAgentSettings();
+    void loadAgentConfigIntoForm();
   }
   if (id === 'logSheet') renderLog();
   if (id === 'tabsSheet') void loadTabs();
@@ -1422,11 +1663,6 @@ function sendPrompt(text) {
   const prompt = String(text ?? $('composer').value).trim();
   if (!prompt) return;
   if (S.busy) return;
-  if (S.connection !== 'connected' && !IS_E2E) {
-    showToast(t('notConnectedToast'));
-    openSheet('settingsSheet');
-    return;
-  }
   if (!S.chatId) S.chatId = newChatId();
   S.requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   S.messages.push({ role: 'user', text: prompt });
@@ -1746,6 +1982,27 @@ function wire() {
     openSheet('settingsSheet');
     setTimeout(() => $('pairCode').focus(), 60);
   });
+  $('onboardingAgentBtn').addEventListener('click', () => {
+    openSheet('settingsSheet');
+    setTimeout(() => {
+      $('agentSection').scrollIntoView({ block: 'start' });
+      $('agentBaseUrl').focus();
+    }, 80);
+  });
+  $('agentProvider').addEventListener('change', () => renderAgentSettings());
+  $('agentBaseUrl').addEventListener('input', () => renderAgentSettings());
+  for (const btn of document.querySelectorAll('[data-agent-preset]')) {
+    btn.addEventListener('click', () => {
+      const preset = AGENT_PRESETS[btn.dataset.agentPreset];
+      if (!preset) return;
+      $('agentProvider').value = preset.provider;
+      $('agentBaseUrl').value = preset.baseUrl;
+      renderAgentSettings();
+    });
+  }
+  $('agentSave').addEventListener('click', () => void saveAgentConfig());
+  $('agentTest').addEventListener('click', () => void testAgentConnection());
+  $('agentLoadModels').addEventListener('click', () => void loadAgentModels());
   for (const close of document.querySelectorAll('[data-close]')) {
     close.addEventListener('click', closeSheets);
   }

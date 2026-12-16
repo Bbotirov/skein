@@ -2,6 +2,7 @@
 // Usage: node scripts/build-browser-companion.mjs
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const ROOT = path.join(REPO, 'ui', 'desktop', 'resources', 'browser-companion');
@@ -35,6 +36,32 @@ for (const script of manifest.content_scripts || []) {
   for (const file of script.js || []) {
     if (!fs.existsSync(path.join(SRC, file))) throw new Error(`missing content script: ${file}`);
   }
+}
+
+// S23.2: standalone agent tools must stay identical to the connector_* MCP schemas (minus web_search).
+const mcpSource = fs.readFileSync(path.join(REPO, 'ui', 'desktop', 'resources', 'mcp-servers', 'browser-connector', 'browser-connector-mcp.mjs'), 'utf8');
+const toolsStart = mcpSource.indexOf('const TOOLS = [');
+const toolsEnd = mcpSource.indexOf('\n];', toolsStart);
+if (toolsStart < 0 || toolsEnd < 0) throw new Error('browser-connector-mcp.mjs: TOOLS literal not found');
+const mcpTools = new Function(`return ${mcpSource.slice(toolsStart + 'const TOOLS = '.length, toolsEnd + 2)}`)();
+const mcpByName = new Map(mcpTools.map((t) => [t.name, t]));
+const { STANDALONE_TOOLS, STANDALONE_TOOL_NAMES } = await import(pathToFileURL(path.join(SRC, 'agentTools.mjs')).href);
+const EXPECTED_STANDALONE = [
+  'connector_list_tabs', 'connector_read_tab', 'connector_snapshot', 'connector_extract', 'connector_console',
+  'connector_network', 'connector_screenshot', 'connector_navigate', 'connector_click', 'connector_type',
+  'connector_select', 'connector_scroll', 'connector_scroll_to', 'connector_hover', 'connector_double_click',
+  'connector_right_click', 'connector_drag', 'connector_press_key', 'connector_wait_for', 'connector_back',
+  'connector_forward', 'connector_reload', 'connector_switch_tab', 'connector_close_tab',
+];
+if (JSON.stringify([...STANDALONE_TOOL_NAMES].sort()) !== JSON.stringify([...EXPECTED_STANDALONE].sort())) {
+  throw new Error(`agentTools.mjs: standalone tool set drifted: ${STANDALONE_TOOL_NAMES.join(', ')}`);
+}
+for (const tool of STANDALONE_TOOLS) {
+  const ref = mcpByName.get(tool.name);
+  if (!ref) throw new Error(`agentTools.mjs: ${tool.name} is not in browser-connector-mcp.mjs`);
+  if (tool.description !== ref.description) throw new Error(`agentTools.mjs: description drift for ${tool.name}`);
+  if (JSON.stringify(tool.inputSchema) !== JSON.stringify(ref.inputSchema)) throw new Error(`agentTools.mjs: inputSchema drift for ${tool.name}`);
+  if (/desktop|shell|file_|terminal|exec/i.test(tool.name)) throw new Error(`agentTools.mjs: non-browser tool not allowed: ${tool.name}`);
 }
 
 fs.rmSync(DIST, { recursive: true, force: true });
