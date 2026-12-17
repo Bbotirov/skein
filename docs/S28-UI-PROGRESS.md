@@ -55,6 +55,10 @@
 8. **Проверка полноты DoD:** все 8 разделов задания присутствуют (0–8 + Appendix A); §4.1–4.11 на месте; 6 открытых вопросов (≤8); все 23 E2E, 16 файлов/22 маршрута настроек, 117 tsx, 78 testid расширения учтены.
 9. **Проверка отсутствия изменений кода:** `git status` до коммита содержит только `docs/S28-UI-PLAN.md` и `docs/S28-UI-PROGRESS.md`; никаких app/test/config/extension изменений.
 
+### Пост-проверка замечаний фоновых субагентов (после основного коммита)
+- Проверено утверждение о хардкоде `TaskContextMenu.tsx:198` «Checkpoints» — подтверждено, добавлено в §4.8 и новый ключ `s28.menu.checkpoints`; план/леджер дополнены отдельным docs-коммитом.
+- Отклонены как неточные: `WorkspaceActions.tsx:126-129` уже имеет `aria-label`/`aria-haspopup`/`aria-expanded`; `CommandPalette.tsx` имеет пустое состояние `palette.empty`; `LeftRail.tsx:88-96` содержит кнопку Automations (не только Sidebar); `GlobalSearch.tsx:239` уже показывает tooltip disabled-причины; `TaskHeader.tsx:311` — это `task-share-btn` (testid на месте).
+
 ### Проверки (выполнены)
 - Скрипты инвентаря: `inventory.cjs` (202 файла, 117 tsx, 57 331 строка), `i18n.cjs`/`i18nstats.cjs` (2193/2237, 0 missing RU, 44 plural-only), `testids.cjs`+`tidcount` (1145 tsx occurrences, 954 unique), `contrast.cjs`/`contrast2.cjs` (AA-проверка 8 тем), `e2e.cjs` (23 скрипта, 320 unused literal testids), `validate-md.cjs` (0 table mismatches), `checkkeys.cjs` (0 missing s28 keys), `checkapp2.cjs` (Appendix A: 117/37035/1145/9).
 - `git status --short`: только два docs-файла перед коммитом.
