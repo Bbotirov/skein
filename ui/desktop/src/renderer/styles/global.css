@@ -5857,3 +5857,14 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   border: 1px solid var(--border-subtle);
   background: var(--bg-raised);
 }
+
+/* S28 W2a: Menu primitive (keyboard navigation, submenu, z-index scale). */
+.s28-menu,
+.s28-submenu { z-index: var(--z-popover); }
+.s28-menu-item { width: 100%; }
+.s28-menu-icon { display: inline-flex; align-items: center; flex: none; }
+.s28-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.s28-menu-shortcut { margin-left: var(--space-2); color: var(--text-faint); font-family: var(--font-mono); font-size: var(--text-xs); }
+.s28-menu-chevron { margin-left: var(--space-2); color: var(--text-muted); flex: none; }
+.s28-submenu-wrap { position: relative; }
+.s28-submenu { position: absolute; left: calc(100% + var(--space-1)); top: 0; min-width: 190px; }
