@@ -8,7 +8,11 @@
   --chat-font-size: 14.5px;
   --chat-line-height: 1.62;
   --content-max-width: 820px;
+  --rail-w: 44px;
+  --sidebar-w: 224px;
+  --dock-w: 320px;
 
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -30,6 +34,8 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
   --warning: var(--warn);
   --bg-surface: var(--bg-panel);
   --bg-canvas: var(--bg-app);
@@ -41,12 +47,17 @@
   --text-sm: 12px;
   --text-md: 13px;
   --text-lg: 15px;
+  --text-base: 14px;
   --text-xl: 18px;
+  --text-2xl: 22px;
   --control-h: 28px;
   --control-h-lg: 32px;
   --icon-sm: 14px;
   --icon-md: 16px;
+  --hit-min: 24px;
   --z-dropdown: 200;
+  --z-popover: 250;
+  --z-drawer: 300;
   --z-toast: 350;
   --z-modal: 400;
   --z-confirm: 450;
@@ -80,7 +91,7 @@
   --task-attention-ring: #d8f7d3;
   --task-pill-bg: color-mix(in srgb, #23251f 92%, transparent);
   --task-glow-alpha: 35%;
-  --focus-ring-color: var(--accent);
+  --focus-ring-color: var(--accent-text);
 }
 html[data-theme$='-light'] {
   --task-run: #6f7414;
@@ -88,7 +99,7 @@ html[data-theme$='-light'] {
   --task-attention: #9a4f06;
   --task-attention-ring: #2f6b28;
   --task-pill-bg: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
-  --focus-ring-color: var(--accent-strong);
+  --focus-ring-color: var(--accent-text);
 }
 
 /* =========================================================
@@ -122,6 +133,13 @@ html[data-theme='bee-dark'],
   --accent-dim-hover: #3a331a;
   --accent-border: #5a4d1f;
   --on-accent: #171407;
+
+  --accent-text: #e6ce6a;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #171407;
+  --danger-hover: #ff6669;
+  --danger-text: #ff7875;
+  --border-control: #717170;
 
   --user-bubble-bg: #2e2916;
   --user-bubble-border: #463d1e;
@@ -186,6 +204,13 @@ html[data-theme='forest-dark'] {
   --accent-border: #335942;
   --on-accent: #080807;
 
+  --accent-text: #62ad78;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #171407;
+  --danger-hover: #ff6669;
+  --danger-text: #ff7875;
+  --border-control: #767777;
+
   --user-bubble-bg: #1a2e21;
   --user-bubble-border: #2a4735;
 
@@ -248,6 +273,13 @@ html[data-theme='mint-dark'] {
   --accent-border: #285546;
   --on-accent: #07130f;
 
+  --accent-text: #62c9a8;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #171407;
+  --danger-hover: #ff6669;
+  --danger-text: #ff7875;
+  --border-control: #707170;
+
   --user-bubble-bg: #122a24;
   --user-bubble-border: #21483c;
 
@@ -309,6 +341,13 @@ html[data-theme='parchment-dark'] {
   --accent-dim-hover: #43271f;
   --accent-border: #704233;
   --on-accent: #1b0e09;
+
+  --accent-text: #e08a68;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #171407;
+  --danger-hover: #ff6669;
+  --danger-text: #ff7875;
+  --border-control: #727171;
 
   --user-bubble-bg: #321f19;
   --user-bubble-border: #553328;
@@ -375,6 +414,13 @@ html[data-theme='bee-light'] {
   --accent-border: #e0ca7c;
   --on-accent: #171407;
 
+  --accent-text: #7d5f00;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #ffffff;
+  --danger-hover: #b02b33;
+  --danger-text: #c9363e;
+  --border-control: #878785;
+
   --user-bubble-bg: #f6f0d6;
   --user-bubble-border: #e2d59f;
 
@@ -436,6 +482,13 @@ html[data-theme='forest-light'] {
   --accent-dim-hover: #d5e4db;
   --accent-border: #b3c9bc;
   --on-accent: #ffffff;
+
+  --accent-text: #3f5d4c;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #ffffff;
+  --danger-hover: #b02b33;
+  --danger-text: #c9363e;
+  --border-control: #878787;
 
   --user-bubble-bg: #e6efe9;
   --user-bubble-border: #c6d9cd;
@@ -499,6 +552,13 @@ html[data-theme='mint-light'] {
   --accent-border: #9bd0be;
   --on-accent: #ffffff;
 
+  --accent-text: #276b5b;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #ffffff;
+  --danger-hover: #b02b33;
+  --danger-text: #c9363e;
+  --border-control: #848685;
+
   --user-bubble-bg: #dcf1e9;
   --user-bubble-border: #b3dccd;
 
@@ -560,6 +620,13 @@ html[data-theme='parchment-light'] {
   --accent-dim-hover: #f2d2c6;
   --accent-border: #e5a58e;
   --on-accent: #191919;
+
+  --accent-text: #9b3c24;
+  --focus-ring-color: var(--accent-text);
+  --on-danger: #ffffff;
+  --danger-hover: #b02b33;
+  --danger-text: #c9363e;
+  --border-control: #868585;
 
   --user-bubble-bg: #f6e7e0;
   --user-bubble-border: #e6c2b4;
