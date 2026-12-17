@@ -27,6 +27,14 @@ let cfg = {
   // The Vite plugin keeps only .vite; Skein also needs node-pty (copied in packageAfterCopy).
   ignore: (file) => !!file && !file.startsWith('/.vite'),
   icon: 'src/images/icon',
+  appCopyright: 'Copyright © 2026 Bbotirov',
+  win32metadata: {
+    CompanyName: 'Bbotirov',
+    FileDescription: 'Skein: local desktop agent workbench on the Goose engine',
+    ProductName: 'Skein',
+    InternalName: 'Skein',
+    OriginalFilename: 'Skein.exe',
+  },
   // Windows specific configuration
   win32: {
     icon: 'src/images/icon.ico',

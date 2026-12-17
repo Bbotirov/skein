@@ -127,7 +127,7 @@ export class AcpHostClient {
         },
       },
       clientInfo: {
-        name: 'qoder-goose-shell',
+        name: 'skein',
         version: '1.62.0',
       },
     });

@@ -340,11 +340,39 @@ export class ExtensionInstallManager {
     const chromeOk = this.setPolicyValue('chrome', value);
     const edgeOk = this.setPolicyValue('edge', value);
     if (!chromeOk && !edgeOk) {
-      this.lastError = 'Could not write the ExtensionInstallForcelist policy keys.';
+      this.lastError =
+        'Could not write the ExtensionInstallForcelist policy keys. Windows protects HKCU\\Software\\Policies and needs administrator rights: run Skein as administrator, use the Chrome Web Store (unlisted) build, or Load unpacked in chrome://extensions.';
     } else {
       this.lastError = '';
     }
     return this.getStatus();
+  }
+
+  private isRegistryKeyEmpty(key: string): boolean {
+    const res = this.runner(['query', key]);
+    if (!res.ok) return false;
+    const lines = String(res.output || '')
+      .replace(/\r/g, '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const subkeys = lines.filter((l) => /^HKEY_/i.test(l)).length;
+    const values = lines.filter((l) => /\sREG_[A-Z_]+\s/i.test(l)).length;
+    return subkeys <= 1 && values === 0;
+  }
+
+  /** Removes the policy value key and empty parent keys created by the install, never foreign values. */
+  private removeEmptyPolicyKeys(target: PolicyBrowserTarget): void {
+    let key = policyRegistryKey(target);
+    if (!this.isRegistryKeyEmpty(key)) return;
+    if (!this.runner(['delete', key, '/f']).ok) return;
+    let parent = key.slice(0, key.lastIndexOf('\\'));
+    while (parent.toLowerCase().startsWith('hkcu\\software\\policies')) {
+      if (!this.isRegistryKeyEmpty(parent)) break;
+      if (!this.runner(['delete', parent, '/f']).ok) break;
+      if (parent.toLowerCase() === 'hkcu\\software\\policies') break;
+      parent = parent.slice(0, parent.lastIndexOf('\\'));
+    }
   }
 
   /** Removes only Skein-owned ExtensionInstallForcelist values (data starts with our extension id). */
@@ -353,6 +381,7 @@ export class ExtensionInstallManager {
       const own = this.listPolicyEntries(target).filter((entry) => entry.data.startsWith(`${this.extensionId};`));
       for (const entry of own) this.runner(policyDeleteArgs(target, entry.name));
       this.policies[target] = null;
+      this.removeEmptyPolicyKeys(target);
     }
     this.refreshPolicies();
     this.lastError = '';

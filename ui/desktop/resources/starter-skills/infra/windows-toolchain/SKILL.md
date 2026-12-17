@@ -69,9 +69,9 @@ npx playwright install chromium   # only if browsers are actually missing
 Browsers are normally preinstalled here - verify first (see data-automation).
 
 ## 6. Where artifacts go
-Everything lives under `C:\Users\user\Desktop\Agent-Workspace` - NEVER temp,
-and nothing gets auto-cleaned. Subfolders by project. Skills/config for both
-CLIs are copied from `Desktop\Agent-Workspace\agent-config\skills`.
+Keep artifacts in a project workspace folder, NEVER in temp, and do not
+auto-clean old artifacts. Subfolders by project. Shared skills/config for
+both CLIs live under `agent-config\skills` inside that workspace.
 
 ## 7. Common traps (read before debugging)
 Full list in `references/traps.md`: UTF-8 BOM written by PowerShell, PATH not
