@@ -50,6 +50,13 @@ import {
 } from './CodingAndDevicesPanels';
 import { Select } from '../components/ui/Select';
 
+const THEME_PREVIEW_PALETTE: Record<ThemeName, { darkBg: string; lightBg: string; accent: string; cardDark: string; cardLight: string }> = {
+  forest: { darkBg: '#191B1A', lightBg: '#F2F4F2', accent: '#4D9C61', cardDark: '#212622', cardLight: '#FFFFFF' },
+  mint: { darkBg: '#0B110E', lightBg: '#E6F5F0', accent: '#62C9A8', cardDark: '#151E1A', cardLight: '#F9FBF9' },
+  bee: { darkBg: '#10110E', lightBg: '#F3F4EA', accent: '#E6CE6A', cardDark: '#1D1F1A', cardLight: '#FFFFFF' },
+  parchment: { darkBg: '#151310', lightBg: '#F1F0ED', accent: '#E08A68', cardDark: '#201C18', cardLight: '#FBFBFA' },
+};
+
 const ThemePreviewCard: React.FC<{
   theme: ThemeName;
   label: string;
@@ -57,60 +64,35 @@ const ThemePreviewCard: React.FC<{
   mode: ThemeMode;
   onSelect: () => void;
 }> = ({ theme, label, selected, mode, onSelect }) => {
-  const palette: Record<ThemeName, { darkBg: string; lightBg: string; accent: string; cardDark: string; cardLight: string }> = {
-    forest: { darkBg: '#191B1A', lightBg: '#F2F4F2', accent: '#4D9C61', cardDark: '#212622', cardLight: '#FFFFFF' },
-    mint: { darkBg: '#0B110E', lightBg: '#E6F5F0', accent: '#62C9A8', cardDark: '#151E1A', cardLight: '#F9FBF9' },
-    bee: { darkBg: '#10110E', lightBg: '#F3F4EA', accent: '#E6CE6A', cardDark: '#1D1F1A', cardLight: '#FFFFFF' },
-    parchment: { darkBg: '#151310', lightBg: '#F1F0ED', accent: '#E08A68', cardDark: '#201C18', cardLight: '#FBFBFA' },
-  };
-  const c = palette[theme];
+  const c = THEME_PREVIEW_PALETTE[theme];
   const bg = mode === 'dark' ? c.darkBg : c.lightBg;
   const card = mode === 'dark' ? c.cardDark : c.cardLight;
+  const previewStyle = {
+    '--s28-preview-bg': bg,
+    '--s28-preview-card': card,
+    '--s28-preview-accent': c.accent,
+  } as React.CSSProperties;
 
   return (
-    <button type="button" onClick={onSelect} style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div
-        style={{
-          height: 82,
-          borderRadius: 10,
-          background: bg,
-          border: selected ? `1.5px solid ${c.accent}` : '1px solid var(--border-default)',
-          padding: 10,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ width: '58%', height: 6, borderRadius: 3, background: c.accent }} />
-          <div
-            style={{
-              width: 12,
-              height: 12,
-              borderRadius: 9999,
-              border: selected ? `3.5px solid ${c.accent}` : '1.5px solid var(--border-strong)',
-              background: selected ? (mode === 'dark' ? '#10110E' : '#FFFFFF') : 'transparent',
-            }}
-          />
+    <button
+      type="button"
+      className="s28-theme-card"
+      data-testid={'theme-card-' + theme}
+      data-theme-name={theme}
+      aria-pressed={selected}
+      onClick={onSelect}
+    >
+      <div className="s28-theme-preview" style={previewStyle}>
+        <div className="s28-theme-preview-top">
+          <span className="s28-theme-preview-bar" />
+          <span className="s28-theme-preview-radio" data-selected={selected || undefined} />
         </div>
-        <div
-          style={{
-            borderRadius: 6,
-            background: card,
-            padding: 6,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
-        >
-          <div style={{ width: '70%', height: 4, borderRadius: 2, background: 'rgba(137,135,122,0.55)' }} />
-          <div style={{ width: '48%', height: 4, borderRadius: 2, background: 'rgba(137,135,122,0.35)' }} />
+        <div className="s28-theme-preview-mini">
+          <span />
+          <span />
         </div>
       </div>
-      <span style={{ fontSize: 12.5, fontWeight: selected ? 600 : 400, color: selected ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-        {label}
-      </span>
+      <span className="s28-theme-card-label">{label}</span>
     </button>
   );
 };
@@ -285,31 +267,31 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
   if (page === 'appearance') {
     const a = settings.appearance;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.appearance.title')}</h1>
-        <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t('settings.appearance.interfaceStyle')}</div>
+      <div className="s28-appearance">
+        <h1 className="s28-settings-h1">{t('settings.appearance.title')}</h1>
+        <div className="s28-settings-section-title">{t('settings.appearance.interfaceStyle')}</div>
 
-        <div style={cardStyle}>
-          <div style={{ padding: '14px 18px', borderBottom: '1px dashed var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div className="s28-settings-card s28-appearance-card">
+          <div className="s28-appearance-theme-row">
+            <div className="s28-appearance-theme-head">
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('settings.appearance.themeMode')}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('settings.appearance.themeModeDesc')}</div>
+                <div className="s28-appearance-theme-title">{t('settings.appearance.themeMode')}</div>
+                <div className="s28-appearance-theme-desc">{t('settings.appearance.themeModeDesc')}</div>
               </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="qv-btn"
-                  onClick={() => void update({ appearance: { themeMode: a.themeMode === 'dark' ? 'light' : 'dark' } })}
-                >
-                  {a.themeMode === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
-                  <span>{a.themeMode === 'dark' ? t('settings.appearance.dark') : t('settings.appearance.light')}</span>
-                  <ChevronDown size={13} style={{ color: 'var(--text-muted)' }} />
-                </button>
-              </div>
+              <button
+                type="button"
+                className="qv-btn s28-theme-mode-btn"
+                data-testid="theme-mode-toggle"
+                aria-pressed={a.themeMode === 'light'}
+                onClick={() => void update({ appearance: { themeMode: a.themeMode === 'dark' ? 'light' : 'dark' } })}
+              >
+                {a.themeMode === 'dark' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
+                <span>{a.themeMode === 'dark' ? t('settings.appearance.dark') : t('settings.appearance.light')}</span>
+                <ChevronDown size={13} aria-hidden="true" />
+              </button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
+            <div className="s28-theme-grid">
               {(['forest', 'mint', 'bee', 'parchment'] as ThemeName[]).map((themeKey) => (
                 <ThemePreviewCard
                   key={themeKey}

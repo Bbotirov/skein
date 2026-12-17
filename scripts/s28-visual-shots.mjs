@@ -310,6 +310,63 @@ async function seedCuratedChat(page, sessionId) {
   }, sessionId);
 }
 
+function buildDemoDailyCounts() {
+  const counts = {};
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(today.getDate() - 52 * 7 + 1);
+  for (let w = 0; w < 52; w += 1) {
+    for (let d = 0; d < 7; d += 1) {
+      const cur = new Date(start);
+      cur.setDate(start.getDate() + w * 7 + d);
+      if (cur.getTime() > today.getTime()) continue;
+      const key = cur.toISOString().slice(0, 10);
+      const v = (((w * 7 + d + 11) * 2654435761) >>> 0) % 100;
+      if (v < 42) counts[key] = v < 8 ? 4 : v < 18 ? 3 : v < 30 ? 2 : 1;
+    }
+  }
+  return counts;
+}
+
+async function seedProtoHomeState(page) {
+  const counts = buildDemoDailyCounts();
+  await page.evaluate((c) => {
+    window.__skeinTest.seedQuietShell();
+    window.__skeinTest.seedDailyCounts(c);
+  }, counts);
+  await sleep(250);
+}
+
+async function seedProtoChat(page, sessionId) {
+  await sleep(350);
+  await page.evaluate((sid) => window.__skeinTest.seedVisualReference(sid), sessionId);
+  await page.locator('[data-testid="s28-attention-slot"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="approval-banner"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="plan-card"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="chat-todo-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="changes-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[data-testid="background-tasks-pill"]').waitFor({ state: 'visible', timeout: 5000 });
+  await sleep(300);
+  await scrollTranscriptToBottom(page);
+  await sleep(400);
+}
+
+async function scrollTranscriptToBottom(page) {
+  await page.evaluate(() => {
+    const msg = document.querySelector('[data-testid="transcript-message"]');
+    let el = msg ? msg.parentElement : null;
+    while (el) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight) {
+        el.scrollTop = el.scrollHeight;
+        break;
+      }
+      el = el.parentElement;
+    }
+  });
+  await sleep(200);
+}
+
 async function ensureChat(page) {
   const tasks = await page.evaluate(() => window.__skeinTest.getTasks().filter((t) => !t.sideTask));
   if (tasks.length === 0) {
@@ -317,7 +374,8 @@ async function ensureChat(page) {
     await selectMockModel(page);
     await sendDemoPrompt(page, 'Review the session sidebar changes and keep the transcript calm.');
     const id = await page.evaluate(() => window.__skeinTest.getActiveTaskId());
-    await seedCuratedChat(page, id);
+    if (SET === 'proto') await seedProtoChat(page, id);
+    else await seedCuratedChat(page, id);
     await sleep(500);
     return;
   }
@@ -325,11 +383,15 @@ async function ensureChat(page) {
   await row.click();
   await page.locator('[data-testid="chat-drop-zone"]').waitFor({ state: 'visible', timeout: 6000 });
   const id = ((await row.getAttribute('data-testid')) || '').replace(/^sidebar-task-/, '');
-  if ((await page.locator('[data-testid="transcript-message"]').count()) === 0) {
-    await seedCuratedChat(page, id);
+  if (SET === 'proto') {
+    await seedProtoChat(page, id);
+  } else {
+    if ((await page.locator('[data-testid="transcript-message"]').count()) === 0) {
+      await seedCuratedChat(page, id);
+    }
+    await page.locator('[data-testid="transcript-message"]').first().waitFor({ state: 'visible', timeout: 6000 });
+    await sleep(400);
   }
-  await page.locator('[data-testid="transcript-message"]').first().waitFor({ state: 'visible', timeout: 6000 });
-  await sleep(400);
 }
 
 async function openAppearance(page) {
@@ -367,6 +429,9 @@ async function main() {
     });
 
     if (SET === 'before' || SET === 'proto') {
+      if (SET === 'proto') {
+        await ensureChat(page);
+      }
       const prefix = SET === 'before' ? 'S28-before' : 'S28-proto';
       const variants = SET === 'before'
         ? [
@@ -381,14 +446,9 @@ async function main() {
         const suffix = palette + '-' + mode;
         await setTheme(page, palette, mode);
         if (want('home')) {
+          if (SET === 'proto') await seedProtoHomeState(page);
           await openHome(page);
-          if (SET === 'proto') {
-            // Prototype-only sample activity so the quiet 52-week heatmap is readable.
-            await page.evaluate(() => {
-              const el = document.querySelector('[data-testid="new-task-drop-zone"]');
-              if (el) el.setAttribute('data-s28-proto', '1');
-            });
-          }
+          if (SET === 'proto') await seedProtoHomeState(page);
           await capture(page, path.join(SHOTS_DIR, prefix + '-home-' + suffix + '.png'));
         }
         if (want('chat')) {
@@ -396,9 +456,38 @@ async function main() {
           await capture(page, path.join(SHOTS_DIR, prefix + '-chat-' + suffix + '.png'));
         }
         if (want('settings')) {
+          if (SET === 'proto') await page.evaluate(() => window.__skeinTest.seedQuietShell());
           await openAppearance(page);
           await capture(page, path.join(SHOTS_DIR, prefix + '-settings-' + suffix + '.png'));
         }
+      }
+    } else if (SET === 'smoke8') {
+      await seedProtoHomeState(page);
+      const themes = [
+        ['bee', 'dark'], ['bee', 'light'],
+        ['forest', 'dark'], ['forest', 'light'],
+        ['mint', 'dark'], ['mint', 'light'],
+        ['parchment', 'dark'], ['parchment', 'light'],
+      ];
+      for (const [palette, mode] of themes) {
+        await setTheme(page, palette, mode);
+        await seedProtoHomeState(page);
+        await openHome(page);
+        const homeOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
+        assert.equal(homeOverflow, false, 'Home overflow at ' + palette + '-' + mode);
+        assert.equal(await page.locator('[data-testid="newtask-activity-toggle"]').getAttribute('aria-expanded'), 'true');
+        await ensureChat(page);
+        const chatOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
+        assert.equal(chatOverflow, false, 'Chat overflow at ' + palette + '-' + mode);
+        assert.equal(await page.locator('[data-testid="s28-attention-slot"]').count(), 1);
+        await page.evaluate(() => window.__skeinTest.seedQuietShell());
+        await openAppearance(page);
+        const selectedCard = page.locator('[data-testid="theme-card-' + palette + '"]');
+        assert.equal(await selectedCard.getAttribute('aria-pressed'), 'true', 'Selected theme card ' + palette);
+        assert.equal(await page.locator('[data-testid="theme-mode-toggle"]').count(), 1);
+        const settingsOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
+        assert.equal(settingsOverflow, false, 'Settings overflow at ' + palette + '-' + mode);
+        log('smoke8 ok', palette + '-' + mode);
       }
     } else if (SET === 'themes') {
       const themes = [

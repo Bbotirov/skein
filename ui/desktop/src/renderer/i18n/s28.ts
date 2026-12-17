@@ -11,6 +11,11 @@ export const s28En = {
   toast: {
     more: 'More',
   },
+  newTask: {
+    activityTitle: '52-week activity',
+    activitySummary: '{{count}} tasks · {{days}} active days',
+    activityToggle: 'Show or hide calendar',
+  },
 };
 
 export const s28Ru = {
@@ -24,5 +29,10 @@ export const s28Ru = {
   },
   toast: {
     more: 'Ещё',
+  },
+  newTask: {
+    activityTitle: 'Активность за 52 недели',
+    activitySummary: '{{count}} задач · {{days}} активных дней',
+    activityToggle: 'Показать или скрыть календарь',
   },
 };

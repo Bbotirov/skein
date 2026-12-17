@@ -234,38 +234,42 @@ export const ChatView: React.FC = () => {
             )}
           </div>
 
-          <div style={{ padding: '0 var(--chat-pad-x, 24px) 14px' }}>
-            <TodoPlanPanel taskId={viewedTask.id} />
-            <ChangesPanel taskId={viewedTask.id} busy={viewedTask.status === 'running' || viewedTask.status === 'waiting'} />
-            <PlanCard taskId={viewedTask.id} />
-            <ApprovalBanner taskId={viewedTask.id} />
-            <BackgroundTasksPill />
-            <SkillSuggestionCard task={viewedTask} />
-            <Composer
-              mode="chat"
-              draftKey={viewedTask.id}
-              isStreaming={viewedTask.status === 'running' || viewedTask.status === 'waiting'}
-              contextPercent={viewedTask.contextPercent}
-              permissionLocked={Boolean(viewedTask.sideTask)}
-              lockedPermissionMode={viewedTask.permissionMode}
-              onSend={(prompt, attachments) => sendMessageToTask(viewedTask.id, prompt, attachments)}
-              onStop={() => stopTask(viewedTask.id)}
-              queuedCount={viewedTask.queuedPrompts.length}
-              onClearQueue={() => clearQueue(viewedTask.id)}
-              queuedPrompts={viewedTask.queuedPrompts.map((q) => q.prompt)}
-              onRemoveQueued={(index) => removeQueued(viewedTask.id, index)}
-              onScrollToBottom={awayFromBottom ? () => transcriptRef.current?.scrollToBottom() : undefined}
-              onCompact={() => {
-                if (viewedTask.sideTask) {
-                  return useSessionStore
-                    .getState()
-                    .compactTask(viewedTask.id)
-                    .then(() => true);
-                }
-                return contextActions.compact();
-              }}
-              onClear={viewedTask.sideTask ? undefined : () => void contextActions.clear()}
-            />
+          <div className="s28-chat-bottom">
+            <div className="s28-attention-slot" data-testid="s28-attention-slot">
+              <ApprovalBanner taskId={viewedTask.id} />
+              <PlanCard taskId={viewedTask.id} />
+              <TodoPlanPanel taskId={viewedTask.id} />
+              <ChangesPanel taskId={viewedTask.id} busy={viewedTask.status === 'running' || viewedTask.status === 'waiting'} />
+              <BackgroundTasksPill />
+              <SkillSuggestionCard task={viewedTask} />
+            </div>
+            <div className="s28-chat-composer">
+              <Composer
+                mode="chat"
+                draftKey={viewedTask.id}
+                isStreaming={viewedTask.status === 'running' || viewedTask.status === 'waiting'}
+                contextPercent={viewedTask.contextPercent}
+                permissionLocked={Boolean(viewedTask.sideTask)}
+                lockedPermissionMode={viewedTask.permissionMode}
+                onSend={(prompt, attachments) => sendMessageToTask(viewedTask.id, prompt, attachments)}
+                onStop={() => stopTask(viewedTask.id)}
+                queuedCount={viewedTask.queuedPrompts.length}
+                onClearQueue={() => clearQueue(viewedTask.id)}
+                queuedPrompts={viewedTask.queuedPrompts.map((q) => q.prompt)}
+                onRemoveQueued={(index) => removeQueued(viewedTask.id, index)}
+                onScrollToBottom={awayFromBottom ? () => transcriptRef.current?.scrollToBottom() : undefined}
+                onCompact={() => {
+                  if (viewedTask.sideTask) {
+                    return useSessionStore
+                      .getState()
+                      .compactTask(viewedTask.id)
+                      .then(() => true);
+                  }
+                  return contextActions.compact();
+                }}
+                onClear={viewedTask.sideTask ? undefined : () => void contextActions.clear()}
+              />
+            </div>
             <StatusBar task={viewedTask} />
           </div>
         </div>

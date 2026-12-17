@@ -106,6 +106,139 @@ export const App: React.FC = () => {
     } | null = null;
     (window as unknown as { __skeinTest?: unknown }).__skeinTest = {
       seedMessages: (taskId: string, messages: TranscriptMessage[]) => useSessionStore.getState().seedMessagesForTest(taskId, messages),
+      seedDailyCounts: (counts: Record<string, number>) => useSessionStore.setState({ dailyCounts: counts }),
+      seedQuietShell: () =>
+        useSessionStore.setState((s) => ({
+          backgroundProcesses: [],
+          pendingApprovals: {},
+          todosByTask: {},
+          tasks: s.tasks.map((task) => ({ ...task, status: 'idle', unread: false })),
+        })),
+      seedVisualReference: (taskId?: string | null) => {
+        const sid = taskId ?? useSessionStore.getState().activeTaskId;
+        if (!sid) return;
+        const now = Date.now();
+        const messages: TranscriptMessage[] = [
+          {
+            id: 's28-ref-u1',
+            role: 'user',
+            blocks: [{ type: 'text', text: 'Review the session sidebar and make the active task state calmer.' }],
+            timestamp: new Date(now - 120000).toISOString(),
+            status: 'done',
+          },
+          {
+            id: 's28-ref-a1',
+            role: 'assistant',
+            blocks: [
+              {
+                type: 'text',
+                text: 'I reviewed the sidebar and the task header.\n\n- Group active work first\n- Keep one running indicator\n- Move secondary actions into the overflow menu',
+              },
+            ],
+            timestamp: new Date(now - 80000).toISOString(),
+            status: 'done',
+          },
+          {
+            id: 's28-ref-u2',
+            role: 'user',
+            blocks: [{ type: 'text', text: 'Go ahead and implement the task grouping.' }],
+            timestamp: new Date(now - 30000).toISOString(),
+            status: 'done',
+          },
+          {
+            id: 's28-ref-a2',
+            role: 'assistant',
+            blocks: [
+              { type: 'thinking', phrase: 'Thinking', text: 'Planning the sidebar grouping and the shared Attention slot.', active: true },
+              { type: 'text', text: 'I started with the sidebar structure and the shared **Attention** tray above the composer. The running task stays visible without adding another competing banner.' },
+            ],
+            timestamp: new Date(now - 5000).toISOString(),
+            status: 'streaming',
+          },
+        ];
+        useSessionStore.setState((s) => ({
+          activeTaskId: sid,
+          tasks: s.tasks.map((task) =>
+            task.id === sid
+              ? {
+                  ...task,
+                  title: 'Refactor session sidebar',
+                  status: 'running',
+                  loaded: true,
+                  modelId: 'e2e-mock::e2e-mock-model',
+                  effort: 'medium',
+                  contextPercent: 38,
+                  updatedAt: new Date(now).toISOString(),
+                  messages,
+                }
+              : task,
+          ),
+          todosByTask: {
+            ...s.todosByTask,
+            [sid]: [
+              { id: 's28-t1', content: 'Audit sidebar task rows', status: 'completed' },
+              { id: 's28-t2', content: 'Group active tasks and add the Attention slot', status: 'in_progress' },
+            ],
+          },
+          planByTask: {
+            ...s.planByTask,
+            [sid]: { status: 'drafting', text: '', blockedTools: [], updatedAt: new Date(now).toISOString() },
+          },
+          pendingApprovals: {
+            ...s.pendingApprovals,
+            [sid]: {
+              approvalId: 's28-ref-approval',
+              sessionId: sid,
+              runId: 's28-ref-run',
+              toolName: 'shell',
+              summary: 'npm test -- --run',
+              riskLevel: 'normal',
+              reason: 'Run the workspace test suite',
+              input: { command: 'npm test -- --run' },
+              preview: 'npm test -- --run',
+              createdAt: new Date(now).toISOString(),
+            },
+          },
+          backgroundProcesses: [
+            {
+              id: 'bg-s28-ref',
+              sessionId: sid,
+              toolCallId: 'call-s28-ref',
+              toolName: 'shell',
+              command: 'npm run dev',
+              cwd: '',
+              pid: 4242,
+              status: 'running',
+              exitCode: null,
+              output: '',
+              startedAt: new Date(now - 4000).toISOString(),
+              kind: 'background',
+            },
+          ],
+        }));
+        useChangesStore.setState((cs) => ({
+          byTask: {
+            ...cs.byTask,
+            [sid]: {
+              changes: {
+                sessionId: sid,
+                baseCheckpointId: null,
+                baseLabel: null,
+                files: [
+                  { path: 'src/session/Sidebar.tsx', status: 'modified', additions: 18, deletions: 6, binary: false, large: false, mtimeMs: now },
+                  { path: 'src/session/taskGrouping.ts', status: 'added', additions: 42, deletions: 0, binary: false, large: false, mtimeMs: now - 1000 },
+                ],
+              },
+              reviewed: [],
+              open: false,
+              selected: null,
+              diff: null,
+              busy: false,
+              error: null,
+            },
+          },
+        }));
+      },
       addWorkspace: (ws: { name: string; path: string; icon: string; color: string; indexed: boolean }) =>
         useSessionStore.getState().addWorkspace(ws),
       setActiveWorkspaceId: (id: string | null) => useSessionStore.getState().setActiveWorkspaceId(id),
