@@ -3,30 +3,46 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { useAppStore, type ToastItem } from '../../store/appStore';
 
+/** R-22: one source for toast lifetimes (ms); null = stays until the user closes it. */
+export function effectiveToastDuration(toast: Pick<ToastItem, 'tone' | 'action' | 'detail' | 'durationMs'>): number | null {
+  if (toast.durationMs !== undefined) return toast.durationMs;
+  const isError = toast.tone === 'error';
+  if (isError && (toast.action || toast.detail)) return null;
+  if (isError) return 8000;
+  if (toast.action) return 6000;
+  return 4000;
+}
+
 function ToastCard({ toast }: { toast: ToastItem }) {
   const { t } = useTranslation();
   const dismiss = useAppStore((s) => s.dismissToast);
   const [paused, setPaused] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
-  const left = useRef(toast.durationMs ?? 3000);
+  const duration = effectiveToastDuration(toast);
+  const left = useRef<number | null>(duration);
   const started = useRef(Date.now());
 
   useEffect(() => {
-    if (paused || showDetail) return;
+    if (duration === null || paused || showDetail) return;
     started.current = Date.now();
-    const timer = window.setTimeout(() => dismiss(toast.id), left.current);
+    const timer = window.setTimeout(() => dismiss(toast.id), left.current ?? duration);
     return () => {
       window.clearTimeout(timer);
-      left.current = Math.max(800, left.current - (Date.now() - started.current));
+      if (left.current !== null) {
+        left.current = Math.max(800, left.current - (Date.now() - started.current));
+      }
     };
-  }, [paused, showDetail, dismiss, toast.id]);
+  }, [duration, paused, showDetail, dismiss, toast.id]);
 
   const Icon = toast.tone === 'error' ? AlertCircle : toast.tone === 'success' ? CheckCircle2 : Info;
+  const isError = toast.tone === 'error';
   return (
     <div
       data-testid="toast-item"
       data-tone={toast.tone ?? 'info'}
       className="qv-toast"
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -62,12 +78,22 @@ function ToastCard({ toast }: { toast: ToastItem }) {
   );
 }
 
-/** S24-F: bottom-right toast stack with tone icon, action, close, details and pause on hover. */
+/** S24-F / S28 W2b: bottom-right toast stack (max 3 visible + More); tones, actions, details and R-22 timings. */
 export function Toasts() {
+  const { t } = useTranslation();
   const toasts = useAppStore((s) => s.toasts);
+  const visible = toasts.length > 3 ? toasts.slice(-3) : toasts;
+  const openNotificationCenter = () => {
+    document.querySelector<HTMLButtonElement>('[data-testid="notification-center-btn"]')?.click();
+  };
   return (
-    <div className="qv-toasts" role="status" aria-live="polite" aria-relevant="additions">
-      {toasts.map((toast) => (
+    <div className="qv-toasts" aria-relevant="additions">
+      {toasts.length > 3 && (
+        <button type="button" className="qv-toast-btn qv-toasts-more" data-testid="s28-toast-more" onClick={openNotificationCenter}>
+          {t('s28.toast.more')}
+        </button>
+      )}
+      {visible.map((toast) => (
         <ToastCard key={toast.id} toast={toast} />
       ))}
     </div>

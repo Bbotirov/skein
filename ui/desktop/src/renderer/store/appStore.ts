@@ -348,7 +348,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   pushToast: (message, tone = 'info', opts) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const durationMs = opts?.durationMs ?? (tone === 'error' ? 6000 : opts?.action ? 5000 : 3000);
+    const persistent = tone === 'error' && Boolean(opts?.action || opts?.detail);
+    const durationMs = opts?.durationMs ?? (persistent ? undefined : tone === 'error' ? 8000 : opts?.action ? 6000 : 4000);
     const item: ToastItem = { id, message, tone, action: opts?.action, detail: opts?.detail, durationMs, createdAt: new Date().toISOString() };
     // Timers live in the Toasts host (pause on hover); the store only keeps the list.
     set((s) => ({
