@@ -46,6 +46,11 @@ export const s28En = {
     activityTitle: '52-week activity',
     activitySummary: '{{count}} tasks · {{days}} active days',
     activityToggle: 'Show or hide calendar',
+    activityCell: '{{date}} · {{count}} tasks',
+    duckAlt: 'Qoduck',
+  },
+  plugin: {
+    openUiError: 'Couldn’t open plugin UI',
   },
   palette: {
     loadingSources: 'Loading sources…',
@@ -99,6 +104,11 @@ export const s28Ru = {
     activityTitle: 'Активность за 52 недели',
     activitySummary: '{{count}} задач · {{days}} активных дней',
     activityToggle: 'Показать или скрыть календарь',
+    activityCell: '{{date}} · {{count}} задач',
+    duckAlt: 'Qoduck',
+  },
+  plugin: {
+    openUiError: 'Не удалось открыть интерфейс плагина',
   },
   palette: {
     loadingSources: 'Загрузка источников…',

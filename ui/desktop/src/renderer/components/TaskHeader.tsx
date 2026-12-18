@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MoreHorizontal,
@@ -23,6 +23,7 @@ import { GoalChip } from './GoalEditor';
 import { SessionBudgetChip } from './SessionBudgetChip';
 import { FileAccessChip } from './FileAccessChip';
 import { WorkspaceActions } from './WorkspaceActions';
+import { Menu, MenuItem } from './ui/Menu';
 
 export interface TaskHeaderProps {
   task: TaskItem;
@@ -34,57 +35,38 @@ function HeaderOverflowMenu({
   position,
   onClose,
   items,
+  returnFocusRef,
 }: {
   position: { left: number; top: number };
   onClose: () => void;
-  items: Array<{ id: string; label: string; Icon: React.FC<{ size?: number }>; run: () => void }>;
+  items: Array<{ id: string; label: string; Icon: React.FC<{ size?: number; 'aria-hidden'?: boolean | 'true' | 'false' }>; run: () => void }>;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node) && !(e.target as Element)?.closest?.('[data-testid="task-header-overflow"]')) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const list = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-      e.preventDefault();
-      const at = list.indexOf(document.activeElement as HTMLElement);
-      list[(at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus();
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey, true);
-    };
-  }, [onClose]);
   return (
-    <div ref={ref} className="menu-popup" role="menu" data-testid="task-header-overflow-menu" style={{ left: Math.max(8, position.left), top: position.top, minWidth: 220 }}>
+    <Menu
+      open
+      onClose={onClose}
+      label={items[0]?.label ?? ''}
+      className="task-overflow-menu"
+      data-testid="task-header-overflow-menu"
+      anchorSelector='[data-testid="task-header-overflow"]'
+      returnFocusRef={returnFocusRef}
+      style={{ left: Math.max(8, position.left), top: position.top }}
+    >
       {items.map(({ id, label, Icon, run }) => (
-        <button
+        <MenuItem
           key={id}
-          type="button"
-          role="menuitem"
-          className="menu-item"
+          icon={<Icon size={14} aria-hidden="true" />}
           data-testid={id}
-          onClick={() => {
+          onSelect={() => {
             onClose();
             run();
           }}
         >
-          <span className="menu-item-left">
-            <Icon size={14} />
-            <span>{label}</span>
-          </span>
-        </button>
+          {label}
+        </MenuItem>
       ))}
-    </div>
+    </Menu>
   );
 }
 
@@ -94,6 +76,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   const [renaming, setRenaming] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState(task.title);
+  const overflowBtnRef = useRef<HTMLButtonElement>(null);
 
   const renameTask = useSessionStore((s) => s.renameTask);
   const forkTask = useSessionStore((s) => s.forkTask);
@@ -125,26 +108,18 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
     }
   };
 
+  const startRename = () => {
+    setDraftTitle(task.title);
+    setRenaming(true);
+  };
+
   return (
-    <div
-      className="task-header"
-      style={{
-        height: 44,
-        padding: tight ? '0 10px' : '0 16px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 6,
-        minWidth: 0,
-        flexShrink: 0,
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+    <div className="task-header" data-tight={tight || undefined} data-ultra-tight={ultraTight || undefined}>
+      <div className="task-header-left">
         {renaming ? (
           <input
             autoFocus
-            className="qv-input"
-            style={{ height: 28, fontSize: 13.5, width: 260 }}
+            className="qv-input task-header-rename"
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
             onBlur={() => {
@@ -161,16 +136,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
             }}
           />
         ) : (
-          <span
-            style={{
-              fontSize: 14,
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
+          <span className="task-header-title" title={task.title} onDoubleClick={startRename}>
             {task.title}
           </span>
         )}
@@ -178,208 +144,174 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
         <button
           type="button"
           className="titlebar-icon-btn"
-          aria-label="Task actions"
+          aria-label={t('s28.a11y.taskActions')}
+          title={t('s28.a11y.taskActions')}
           data-testid="task-header-menu"
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             setMenuPos({ left: rect.left, top: rect.bottom + 4 });
           }}
         >
-          <MoreHorizontal size={16} />
+          <MoreHorizontal size={16} aria-hidden="true" />
         </button>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: tight ? 4 : 6, flexShrink: 0 }}>
-        {task.sideTask && (
-          <span
-            data-testid="task-side-chip"
-            title={
-              task.sideContext
-                ? t('s22a.sideTasks.inheritedTitle', { summary: task.sideContext })
-                : t('s22a.sideTasks.permissionLocked')
-            }
-            style={{
-              height: 24,
-              padding: tight ? '0 7px' : '0 8px',
-              borderRadius: 9999,
-              border: '1px solid var(--info-border, var(--border-subtle))',
-              background: 'var(--info-dim)',
-              color: 'var(--info)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              fontSize: 11.5,
-              fontWeight: 500,
-              flexShrink: 0,
-            }}
+      <div className="task-header-right">
+        <div className="task-header-context">
+          {task.sideTask && (
+            <span
+              className="task-chip task-chip--info"
+              data-testid="task-side-chip"
+              title={
+                task.sideContext
+                  ? t('s22a.sideTasks.inheritedTitle', { summary: task.sideContext })
+                  : t('s22a.sideTasks.permissionLocked')
+              }
+            >
+              <MessageSquareText size={12} aria-hidden="true" />
+              {!ultraTight && <span>{t('s22a.sideTasks.sideView')}</span>}
+            </span>
+          )}
+          {task.worktreeId && (
+            <span
+              className="task-chip task-chip--accent"
+              data-testid="task-worktree-chip"
+              data-worktree-id={task.worktreeId}
+              title={t('s22a.worktrees.headerChipTitle', {
+                branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+                path: task.cwd,
+              })}
+            >
+              <GitFork size={12} aria-hidden="true" />
+              {!ultraTight && (
+                <span className="task-chip-label">
+                  {t('s22a.worktrees.headerChip')}
+                  {!tight && worktreeDir ? ` · ${worktreeDir}` : ''}
+                </span>
+              )}
+            </span>
+          )}
+          {!ultraTight && task.agentLabel && (
+            <span className="home-agent-chip" data-testid="task-agent-chip" title={task.agentLabel}>
+              {task.agentLabel.startsWith('Team:') ? <Users size={11} aria-hidden="true" /> : <Bot size={11} aria-hidden="true" />}
+              {task.agentLabel}
+            </span>
+          )}
+          {!ultraTight && <GoalChip taskId={task.id} />}
+          {!ultraTight && <SessionBudgetChip task={task} />}
+          {!task.sideTask && <FileAccessChip task={task} />}
+          <button
+            type="button"
+            className="header-mode-chip"
+            data-testid="header-plan-chip"
+            data-kind="plan"
+            data-active={planMode ? 'true' : 'false'}
+            aria-pressed={planMode}
+            aria-label={t('planCard.chip')}
+            title={planMode ? t('planCard.chipOn') : t('planCard.chipOff')}
+            onClick={togglePlanMode}
           >
-            <MessageSquareText size={12} />
-            {!ultraTight && <span>{t('s22a.sideTasks.sideView')}</span>}
-          </span>
-        )}
-        {task.worktreeId && (
+            <ListTodo size={12} aria-hidden="true" />
+            {!ultraTight && t('planCard.chip')}
+          </button>
           <span
-            data-testid="task-worktree-chip"
-            data-worktree-id={task.worktreeId}
-            title={t('s22a.worktrees.headerChipTitle', {
-              branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
-              path: task.cwd,
-            })}
-            style={{
-              height: 24,
-              maxWidth: ultraTight ? 34 : tight ? 150 : 260,
-              padding: tight ? '0 7px' : '0 8px',
-              borderRadius: 9999,
-              border: '1px solid var(--accent-border, var(--border-subtle))',
-              background: 'var(--accent-dim)',
-              color: 'var(--accent)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              fontSize: 11.5,
-              fontWeight: 500,
-              minWidth: 0,
-              overflow: 'hidden',
-            }}
+            className="task-status-chip"
+            role="status"
+            aria-live="polite"
+            title={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
+            aria-label={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
           >
-            <GitFork size={12} style={{ flexShrink: 0 }} />
-            {!ultraTight && (
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {t('s22a.worktrees.headerChip')}
-                {!tight && worktreeDir ? ` · ${worktreeDir}` : ''}
-              </span>
-            )}
+            <span className="task-status-dot" data-running={isRunning ? 'true' : 'false'} aria-hidden="true" />
+            {!tight && <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>}
           </span>
-        )}
-        {!ultraTight && task.agentLabel && (
-          <span className="home-agent-chip" data-testid="task-agent-chip" title={task.agentLabel}>
-            {task.agentLabel.startsWith('Team:') ? <Users size={11} /> : <Bot size={11} />}
-            {task.agentLabel}
-          </span>
-        )}
-        {!ultraTight && <GoalChip taskId={task.id} />}
-        {!ultraTight && <SessionBudgetChip task={task} />}
-        {!task.sideTask && <FileAccessChip task={task} />}
-        <button
-          type="button"
-          className="header-mode-chip"
-          data-testid="header-plan-chip"
-          data-kind="plan"
-          data-active={planMode ? 'true' : 'false'}
-          aria-pressed={planMode}
-          aria-label={t('planCard.chip')}
-          title={planMode ? t('planCard.chipOn') : t('planCard.chipOff')}
-          onClick={togglePlanMode}
-        >
-          <ListTodo size={12} />
-          {!ultraTight && t('planCard.chip')}
-        </button>
-        <span
-          title={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
-          aria-label={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
-          style={{
-            height: 24,
-            padding: tight ? '0 7px' : '0 8px',
-            borderRadius: 9999,
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-raised)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            color: 'var(--text-secondary)',
-            fontSize: 11.5,
-          }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 9999,
-              background: isRunning ? 'var(--accent)' : 'var(--ok)',
-            }}
-          />
-          {!tight && <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>}
-        </span>
+        </div>
 
-        <WorkspaceActions task={task} />
+        <span className="task-header-sep" aria-hidden="true" />
 
-{!compact && (
-          <>
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          data-testid="task-share-btn"
-          title={t('share.title')}
-          aria-label={t('share.button')}
-          onClick={() => setShareOpen(true)}
-        >
-          <Share2 size={15} />
-        </button>
+        <div className="task-header-actions">
+          <WorkspaceActions task={task} />
 
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          data-testid="task-fork-btn"
-          title={t('taskHeader.forkSession')}
-          onClick={() => void forkHere()}
-        >
-          <GitBranch size={15} />
-        </button>
+          {!compact && (
+            <>
+              <button
+                type="button"
+                className="titlebar-icon-btn"
+                data-testid="task-share-btn"
+                title={t('share.title')}
+                aria-label={t('share.button')}
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={15} aria-hidden="true" />
+              </button>
 
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          data-testid="task-preview-btn"
-          aria-label={t('s25.preview.openFile')}
-          title={t('s25.preview.openFile')}
-          onClick={() => void usePreviewStore.getState().pickAndPreview(task.id)}
-        >
-          <Eye size={15} />
-        </button>
+              <button
+                type="button"
+                className="titlebar-icon-btn"
+                data-testid="task-fork-btn"
+                title={t('taskHeader.forkSession')}
+                aria-label={t('taskHeader.forkSession')}
+                onClick={() => void forkHere()}
+              >
+                <GitBranch size={15} aria-hidden="true" />
+              </button>
 
-          </>
-        )}
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          title={t('taskHeader.toggleDock')}
-          style={{ color: rightDockOpen ? 'var(--text-primary)' : 'var(--text-muted)' }}
-          onClick={toggleRightDock}
-        >
-          <PanelRight size={15} />
-        </button>
-
-        {!compact && (
+              <button
+                type="button"
+                className="titlebar-icon-btn"
+                data-testid="task-preview-btn"
+                aria-label={t('s25.preview.openFile')}
+                title={t('s25.preview.openFile')}
+                onClick={() => void usePreviewStore.getState().pickAndPreview(task.id)}
+              >
+                <Eye size={15} aria-hidden="true" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="titlebar-icon-btn"
-            title={t('taskHeader.toggleLayout')}
-            onClick={toggleLayoutWideSplit}
+            aria-label={t('taskHeader.toggleDock')}
+            title={t('taskHeader.toggleDock')}
+            data-active={rightDockOpen ? 'true' : undefined}
+            onClick={toggleRightDock}
           >
-            <Columns2 size={15} />
+            <PanelRight size={15} aria-hidden="true" />
           </button>
-        )}
-        {compact && (
-          <button
-            type="button"
-            className="titlebar-icon-btn"
-            data-testid="task-header-overflow"
-            aria-label={t('s25.taskHeader.more')}
-            title={t('s25.taskHeader.more')}
-            aria-haspopup="menu"
-            aria-expanded={Boolean(overflowPos)}
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              setOverflowPos(
-                overflowPos
-                  ? null
-                  : { left: Math.max(8, Math.min(rect.right - 220, window.innerWidth - 228)), top: rect.bottom + 4 },
-              );
-            }}
-          >
-            <MoreHorizontal size={15} />
-          </button>
-        )}
+
+          {!compact && (
+            <button
+              type="button"
+              className="titlebar-icon-btn"
+              aria-label={t('taskHeader.toggleLayout')}
+              title={t('taskHeader.toggleLayout')}
+              onClick={toggleLayoutWideSplit}
+            >
+              <Columns2 size={15} aria-hidden="true" />
+            </button>
+          )}
+          {compact && (
+            <button
+              ref={overflowBtnRef}
+              type="button"
+              className="titlebar-icon-btn"
+              data-testid="task-header-overflow"
+              aria-label={t('s25.taskHeader.more')}
+              title={t('s25.taskHeader.more')}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(overflowPos)}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setOverflowPos(
+                  overflowPos
+                    ? null
+                    : { left: Math.max(8, Math.min(rect.right - 220, window.innerWidth - 228)), top: rect.bottom + 4 },
+                );
+              }}
+            >
+              <MoreHorizontal size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       {shareOpen && <ShareDialog task={task} onClose={() => setShareOpen(false)} />}
@@ -388,6 +320,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
         <HeaderOverflowMenu
           position={overflowPos}
           onClose={() => setOverflowPos(null)}
+          returnFocusRef={overflowBtnRef}
           items={[
             { id: 'task-share-btn', label: t('share.button'), Icon: Share2, run: () => setShareOpen(true) },
             { id: 'task-fork-btn', label: t('taskHeader.forkSession'), Icon: GitBranch, run: () => void forkHere() },
@@ -402,10 +335,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
           task={task}
           position={menuPos}
           onClose={() => setMenuPos(null)}
-          onStartRename={() => {
-            setDraftTitle(task.title);
-            setRenaming(true);
-          }}
+          onStartRename={startRename}
         />
       )}
     </div>

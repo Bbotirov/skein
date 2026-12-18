@@ -42,6 +42,8 @@ export function TitleBarStatusPill() {
   const [open, setOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!window.qoder?.engine?.getStatus) return undefined;
@@ -51,18 +53,38 @@ export function TitleBarStatusPill() {
 
   useEffect(() => {
     if (!open) return undefined;
+    const pop = popRef.current;
+    const focusables = () => Array.from(pop?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
+    const timer = window.setTimeout(() => focusables()[0]?.focus(), 0);
     const onDown = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const list = focusables();
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !pop?.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !pop?.contains(active))) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey, true);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
@@ -88,11 +110,11 @@ export function TitleBarStatusPill() {
 
   const icon =
     summary.state === 'down' ? (
-      <AlertTriangle size={12} />
+      <AlertTriangle size={12} aria-hidden="true" />
     ) : summary.state === 'restarting' || summary.running > 0 ? (
-      <Loader2 size={12} className="spin" />
+      <Loader2 size={12} className="spin" aria-hidden="true" />
     ) : (
-      <Activity size={12} />
+      <Activity size={12} aria-hidden="true" />
     );
 
   const restartEngine = async () => {
@@ -110,6 +132,7 @@ export function TitleBarStatusPill() {
   return (
     <div className="status-pill-wrap titlebar-interactive" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="status-pill"
         data-testid="titlebar-status-pill"
@@ -126,7 +149,7 @@ export function TitleBarStatusPill() {
         <span>{label}</span>
       </button>
       {open && (
-        <div className="menu-popup status-pill-pop" role="dialog" aria-label={t('s25.statusPill.title')} data-testid="titlebar-status-pop">
+        <div ref={popRef} className="menu-popup status-pill-pop" role="dialog" aria-label={t('s25.statusPill.title')} data-testid="titlebar-status-pop">
           <div className="status-pill-section">
             <div className="status-pill-heading">{t('s25.statusPill.tasks')}</div>
             {activeTasks.length === 0 ? (

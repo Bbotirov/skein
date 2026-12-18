@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { confirmAndDeleteTask } from './taskDelete';
 import {
@@ -21,6 +21,7 @@ import type { TaskItem } from '../store/sessionStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
 import { useTaskContextActions } from './useTaskContextActions';
+import { Menu, MenuItem } from './ui/Menu';
 
 export interface TaskContextMenuProps {
   task: TaskItem;
@@ -36,11 +37,8 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   onStartRename,
 }) => {
   const { t } = useTranslation();
-  const [moreHover, setMoreHover] = useState(false);
-  // A click pins the submenu so hover-out (or a re-render under the pointer) does not close it.
-  const [morePinned, setMorePinned] = useState(false);
-  const moreOpen = moreHover || morePinned;
-  const ref = useRef<HTMLDivElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
 
   const togglePinTask = useSessionStore((s) => s.togglePinTask);
   const toggleUnreadTask = useSessionStore((s) => s.toggleUnreadTask);
@@ -54,21 +52,6 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   const navigate = useAppStore((s) => s.navigate);
   const setCheckpointsTaskId = useAppStore((s) => s.setCheckpointsTaskId);
 
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onClose]);
-
   const handleExport = async () => {
     const res = await exportTask(task.id, 'markdown');
     if (res.saved) {
@@ -78,60 +61,48 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
   };
 
   return (
-    <div
-      ref={ref}
-      className="menu-popup"
+    <Menu
+      open
+      onClose={onClose}
+      label={t('s28.sidebar.taskMenu')}
+      className="task-context-menu"
       style={{ left: Math.min(position.left, window.innerWidth - 230), top: position.top, minWidth: 196 }}
-      role="menu"
     >
-      <button
-        type="button"
-        className="menu-item"
+      <MenuItem
+        icon={<Pencil size={14} aria-hidden="true" />}
         data-testid="task-context-rename"
-        onClick={() => {
+        onSelect={() => {
           onClose();
           onStartRename();
         }}
       >
-        <span className="menu-item-left">
-          <Pencil size={14} />
-          <span>{t('taskMenu.rename')}</span>
-        </span>
-      </button>
+        {t('taskMenu.rename')}
+      </MenuItem>
 
-      <button
-        type="button"
-        className="menu-item"
-        onClick={() => {
+      <MenuItem
+        icon={<Pin size={14} aria-hidden="true" />}
+        onSelect={() => {
           togglePinTask(task.id);
           onClose();
         }}
       >
-        <span className="menu-item-left">
-          <Pin size={14} />
-          <span>{task.pinned ? t('taskMenu.unpinGlobally') : t('taskMenu.pinGlobally')}</span>
-        </span>
-      </button>
+        {task.pinned ? t('taskMenu.unpinGlobally') : t('taskMenu.pinGlobally')}
+      </MenuItem>
 
-      <button
-        type="button"
-        className="menu-item"
-        onClick={() => {
+      <MenuItem
+        icon={<Mail size={14} aria-hidden="true" />}
+        onSelect={() => {
           toggleUnreadTask(task.id);
           onClose();
         }}
       >
-        <span className="menu-item-left">
-          <Mail size={14} />
-          <span>{t('taskMenu.markAsUnread')}</span>
-        </span>
-      </button>
+        {t('taskMenu.markAsUnread')}
+      </MenuItem>
 
-      <button
-        type="button"
-        className="menu-item"
+      <MenuItem
+        icon={<GitBranch size={14} aria-hidden="true" />}
         data-testid="task-context-fork"
-        onClick={async () => {
+        onSelect={async () => {
           try {
             const forkedId = await forkTask(task.id);
             if (forkedId) {
@@ -144,17 +115,13 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
           onClose();
         }}
       >
-        <span className="menu-item-left">
-          <GitBranch size={14} />
-          <span>{t('taskMenu.forkSession')}</span>
-        </span>
-      </button>
+        {t('taskMenu.forkSession')}
+      </MenuItem>
 
-      <button
-        type="button"
-        className="menu-item"
+      <MenuItem
+        icon={<Files size={14} aria-hidden="true" />}
         data-testid="task-context-duplicate"
-        onClick={async () => {
+        onSelect={async () => {
           const dupTitle = `${task.title} (${t('taskMenu.copySuffix')})`;
           try {
             const dupId = await forkTask(task.id);
@@ -178,139 +145,107 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
           onClose();
         }}
       >
-        <span className="menu-item-left">
-          <Files size={14} />
-          <span>{t('taskMenu.duplicate')}</span>
-        </span>
-      </button>
+        {t('taskMenu.duplicate')}
+      </MenuItem>
 
-      <button
-        type="button"
-        className="menu-item"
+      <MenuItem
+        icon={<History size={14} aria-hidden="true" />}
         data-testid="task-context-checkpoints"
-        onClick={() => {
+        onSelect={() => {
           setCheckpointsTaskId(task.id);
           onClose();
         }}
       >
-        <span className="menu-item-left">
-          <History size={14} />
-          <span>Checkpoints</span>
-        </span>
-      </button>
+        {t('s28.menu.checkpoints')}
+      </MenuItem>
 
-      <div
-        style={{ position: 'relative' }}
-        onMouseEnter={() => setMoreHover(true)}
-        onMouseLeave={() => setMoreHover(false)}
-      >
+      <div className="s28-submenu-wrap task-context-more-wrap">
         <button
           type="button"
-          className="menu-item"
+          role="menuitem"
+          tabIndex={-1}
+          className="menu-item s28-menu-item s28-submenu-trigger"
           data-testid="task-context-more"
           data-open={moreOpen}
+          aria-haspopup="menu"
           aria-expanded={moreOpen}
-          onClick={() => setMorePinned((v) => !v)}
+          aria-controls={moreId}
+          onClick={() => setMoreOpen((v) => !v)}
         >
-          <span className="menu-item-left">
+          <span className="menu-item-icon s28-menu-icon" aria-hidden="true">
             <MoreHorizontal size={14} />
-            <span>{t('taskMenu.more')}</span>
           </span>
-          <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+          <span className="s28-menu-label">{t('taskMenu.more')}</span>
+          <ChevronRight size={14} className="s28-menu-chevron" aria-hidden="true" />
         </button>
 
         {moreOpen && (
-          <div className="menu-popup" style={{ position: 'absolute', left: '100%', top: -4, marginLeft: 4, minWidth: 185 }}>
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
+          <div id={moreId} role="menu" aria-label={t('taskMenu.more')} className="menu-popup s28-submenu task-context-submenu">
+            <MenuItem
+              icon={<Copy size={14} aria-hidden="true" />}
+              onSelect={() => {
                 void navigator.clipboard.writeText(task.id);
                 pushToast(t('taskMenu.taskIdCopied'));
                 onClose();
               }}
             >
-              <span className="menu-item-left">
-                <Copy size={14} />
-                <span>{t('taskMenu.copyTaskId')}</span>
-              </span>
-            </button>
-            <button type="button" className="menu-item" onClick={() => void handleExport()}>
-              <span className="menu-item-left">
-                <Download size={14} />
-                <span>{t('taskMenu.exportHistory')}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
+              {t('taskMenu.copyTaskId')}
+            </MenuItem>
+            <MenuItem icon={<Download size={14} aria-hidden="true" />} onSelect={() => void handleExport()}>
+              {t('taskMenu.exportHistory')}
+            </MenuItem>
+            <MenuItem
+              icon={<Minimize2 size={14} aria-hidden="true" />}
               data-testid="task-context-compact"
-              aria-disabled={contextActions.busy}
-              title={contextActions.busy ? t('taskActions.stopFirst') : undefined}
-              style={contextActions.busy ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
-              onClick={() => {
+              disabledReason={contextActions.busy ? t('taskActions.stopFirst') : undefined}
+              onSelect={() => {
                 if (contextActions.busy) return;
                 void contextActions.compact();
                 onClose();
               }}
             >
-              <span className="menu-item-left">
-                <Minimize2 size={14} />
-                <span>{t('taskActions.compact')}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
+              {t('taskActions.compact')}
+            </MenuItem>
+            <MenuItem
+              icon={<Eraser size={14} aria-hidden="true" />}
               data-testid="task-context-clear"
-              aria-disabled={contextActions.busy}
-              title={contextActions.busy ? t('taskActions.stopFirst') : undefined}
-              style={contextActions.busy ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
-              onClick={() => {
+              disabledReason={contextActions.busy ? t('taskActions.stopFirst') : undefined}
+              onSelect={() => {
                 if (contextActions.busy) return;
                 void contextActions.clear();
                 onClose();
               }}
             >
-              <span className="menu-item-left">
-                <Eraser size={14} />
-                <span>{t('taskActions.clear')}</span>
-              </span>
-            </button>
+              {t('taskActions.clear')}
+            </MenuItem>
           </div>
         )}
       </div>
 
-      <div className="menu-separator" />
+      <div className="menu-separator" role="separator" />
 
-      <button
-        type="button"
-        className="menu-item danger"
-        onClick={() => {
+      <MenuItem
+        icon={<Archive size={14} aria-hidden="true" />}
+        className="danger"
+        onSelect={() => {
           archiveTask(task.id);
           onClose();
         }}
       >
-        <span className="menu-item-left">
-          <Archive size={14} />
-          <span>{t('taskMenu.archive')}</span>
-        </span>
-      </button>
+        {t('taskMenu.archive')}
+      </MenuItem>
 
-      <button
-        type="button"
-        className="menu-item danger"
+      <MenuItem
+        icon={<Trash2 size={14} aria-hidden="true" />}
+        className="danger"
         data-testid="task-context-delete"
-        onClick={() => {
+        onSelect={() => {
           onClose();
           void confirmAndDeleteTask(task.id);
         }}
       >
-        <span className="menu-item-left">
-          <Trash2 size={14} />
-          <span>{t('taskMenu.permanentlyDelete')}</span>
-        </span>
-      </button>
-    </div>
+        {t('taskMenu.permanentlyDelete')}
+      </MenuItem>
+    </Menu>
   );
 };

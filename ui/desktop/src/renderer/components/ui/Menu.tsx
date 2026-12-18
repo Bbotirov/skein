@@ -36,6 +36,8 @@ export interface UseMenuKeyboardOptions {
   enabled?: boolean;
   onClose: (reason?: MenuCloseReason) => void;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /** Selector for the trigger when the caller cannot hold a ref (clicks on it don't count as outside). */
+  anchorSelector?: string;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   initialFocus?: 'first' | 'last';
   autoFocus?: boolean;
@@ -206,7 +208,9 @@ export function useMenuKeyboard(
       const target = e.target as Node | null;
       if (!target) return;
       if (ref.current?.contains(target)) return;
-      const anchor = optionsRef.current.anchorRef?.current;
+      const anchor =
+        optionsRef.current.anchorRef?.current ??
+        (optionsRef.current.anchorSelector ? document.querySelector<HTMLElement>(optionsRef.current.anchorSelector) : null);
       if (anchor && anchor.contains(target)) return;
       skipRestoreRef.current = true;
       optionsRef.current.onClose('outside');
@@ -239,6 +243,7 @@ export interface MenuProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'r
   onClose: (reason?: MenuCloseReason) => void;
   label: string;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  anchorSelector?: string;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   initialFocus?: 'first' | 'last';
   autoFocus?: boolean;
@@ -250,6 +255,7 @@ export function Menu({
   onClose,
   label,
   anchorRef,
+  anchorSelector,
   returnFocusRef,
   initialFocus = 'first',
   autoFocus = true,
@@ -259,7 +265,7 @@ export function Menu({
   ...rest
 }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
-  useMenuKeyboard(ref, { enabled: open, onClose, anchorRef, returnFocusRef, initialFocus, autoFocus });
+  useMenuKeyboard(ref, { enabled: open, onClose, anchorRef, anchorSelector, returnFocusRef, initialFocus, autoFocus });
   if (!open) return null;
   return (
     <div
