@@ -170,6 +170,7 @@ export const Composer: React.FC<ComposerProps> = ({
     else composerDrafts.delete(key);
   }, [text]);
   const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
+  const [plusMenuStyle, setPlusMenuStyle] = useState<React.CSSProperties>({});
   const [fallbackCfg, setFallbackCfg] = useState<ModelFallbackConfig>(() => loadFallbackConfig());
   const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | 'snippets' | null>(null);
   const [historyFilter, setHistoryFilter] = useState('');
@@ -967,9 +968,23 @@ export const Composer: React.FC<ComposerProps> = ({
               type="button"
               aria-label="Composer options"
               data-testid="composer-plus-btn"
-              onClick={() => {
+              onClick={(e) => {
                 setPlusSubmenu(null);
-                setOpenMenu(openMenu === 'plus' ? null : 'plus');
+                if (openMenu === 'plus') {
+                  setOpenMenu(null);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                const openUp = window.innerHeight - rect.bottom < 360 && rect.top > 260;
+                setPlusMenuStyle({
+                  position: 'fixed',
+                  left: Math.max(8, Math.min(rect.left, window.innerWidth - 220)),
+                  top: openUp ? undefined : rect.bottom + 6,
+                  bottom: openUp ? window.innerHeight - rect.top + 6 : undefined,
+                  maxHeight: Math.max(180, (openUp ? rect.top : window.innerHeight - rect.bottom) - 12),
+                  overflowY: 'auto',
+                });
+                setOpenMenu('plus');
               }}
               style={{
                 width: 26,
@@ -1392,7 +1407,7 @@ export const Composer: React.FC<ComposerProps> = ({
       {openMenu === 'plus' && (
         <div
           className="menu-popup"
-          style={{ position: 'absolute', left: 10, bottom: 72, minWidth: 200, maxWidth: 'calc(100vw - 24px)' }}
+          style={{ ...plusMenuStyle, minWidth: 200, maxWidth: 'calc(100vw - 24px)' }}
         >
           <button type="button" className="menu-item" data-testid="composer-plus-add-file" title={t('attachPlus.addFileAltHint')} onClick={(e) => void attachFromDialog('file', e.altKey)}>
             <span className="menu-item-left">
