@@ -131,6 +131,9 @@ interface AppState {
   /** S18-I: agent or team picked in the New Task home selector; null = plain Skein. */
   homeSelection: HomeSelection | null;
   setHomeSelection: (sel: HomeSelection | null) => void;
+  /** S28 R-06: last screen/task shown before Settings (Back to app returns there, fallback new-task). */
+  lastActiveView: Exclude<MainView, 'settings'>;
+  lastActiveTaskId: string | null;
 
   navigate: (
     view: MainView,
@@ -218,6 +221,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   terminalHeight: 260,
   homeSelection: null,
   setHomeSelection: (sel) => set({ homeSelection: sel }),
+  lastActiveView: 'new-task',
+  lastActiveTaskId: null,
 
   isFilesPanelOpen: (taskKey) => Boolean(get().filesPanelByTask[taskKey]),
   setFilesPanelOpen: (taskKey, open) => {
@@ -249,12 +254,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       prev.settingsTab === entry.settingsTab &&
       prev.taskId === entry.taskId;
     const nextHistory = isSame ? sliced : [...sliced, entry].slice(-40);
+    const lastActive =
+      view === 'settings'
+        ? {}
+        : { lastActiveView: view, lastActiveTaskId: view === 'chat' ? opts?.taskId ?? state.lastActiveTaskId : null };
     set({
       activeView: view,
       settingsTab: nextSettingsTab,
       extensionsTab: nextExtensionsTab,
       history: nextHistory,
       historyIndex: nextHistory.length - 1,
+      ...lastActive,
     });
   },
 

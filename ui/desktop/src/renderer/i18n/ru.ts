@@ -734,12 +734,12 @@ export const ru = {
     },
     searchPlaceholder: 'Поиск настроек…',
     groups: {
-      account: 'Параметры аккаунта',
-      management: 'Управление',
-      extensions: 'Расширения',
+      account: 'Основное',
+      management: 'Инструменты',
+      extensions: 'ИИ и расширения',
       devices: 'Устройства и подключения',
-      coding: 'Разработка',
-      other: 'Прочее',
+      coding: 'Код и Git',
+      other: 'Данные',
     },
     pages: {
       profile: 'Профиль',

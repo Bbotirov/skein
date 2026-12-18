@@ -28,9 +28,11 @@ import {
   ShieldHalf,
 } from 'lucide-react';
 import { useAppStore, type SettingsPageId } from '../store/appStore';
+import { useSessionStore } from '../store/sessionStore';
 import { SettingsPageContent } from './SettingsPages';
 import { useSettingsStore } from '../store/settingsStore';
 import { revealSettingText, searchSettings } from './settingsSearch';
+import { Sheet } from '../components/ui/Sheet';
 
 interface SettingsNavItem {
   id: SettingsPageId;
@@ -49,31 +51,31 @@ const GROUPS: SettingsGroup[] = [
     items: [
       { id: 'profile', Icon: User },
       { id: 'general', Icon: SlidersHorizontal },
-      { id: 'myAttention', Icon: Bell },
-      { id: 'keyboardShortcuts', Icon: Keyboard },
       { id: 'appearance', Icon: Palette },
+      { id: 'keyboardShortcuts', Icon: Keyboard },
+      { id: 'myAttention', Icon: Bell },
       { id: 'desktopPet', Icon: Bird },
+    ],
+  },
+  {
+    groupKey: 'extensions',
+    items: [
+      { id: 'models', Icon: Boxes },
+      { id: 'agent', Icon: Bot, beta: true },
+      { id: 'extensionManagement', Icon: LayoutGrid },
+      { id: 'hooks', Icon: Webhook },
+      { id: 'memory', Icon: Brain },
     ],
   },
   {
     groupKey: 'management',
     items: [
       { id: 'taskRuntime', Icon: Cpu },
-      { id: 'models', Icon: Boxes },
-      { id: 'memory', Icon: Brain },
+      { id: 'permissions', Icon: ShieldHalf },
       { id: 'computerUse', Icon: MousePointerClick },
       { id: 'builtInBrowser', Icon: Globe },
-      { id: 'permissions', Icon: ShieldHalf },
       { id: 'network', Icon: Wifi },
       { id: 'usage', Icon: BarChart3 },
-    ],
-  },
-  {
-    groupKey: 'extensions',
-    items: [
-      { id: 'extensionManagement', Icon: LayoutGrid },
-      { id: 'agent', Icon: Bot, beta: true },
-      { id: 'hooks', Icon: Webhook },
     ],
   },
   {
@@ -87,9 +89,7 @@ const GROUPS: SettingsGroup[] = [
   },
   {
     groupKey: 'other',
-    items: [
-      { id: 'archived', Icon: Archive },
-    ],
+    items: [{ id: 'archived', Icon: Archive }],
   },
 ];
 
@@ -98,23 +98,14 @@ export const SettingsLayout: React.FC = () => {
   const settingsTab = useAppStore((s) => s.settingsTab);
   const setSettingsTab = useAppStore((s) => s.setSettingsTab);
   const navigate = useAppStore((s) => s.navigate);
+  const lastActiveView = useAppStore((s) => s.lastActiveView);
+  const lastActiveTaskId = useAppStore((s) => s.lastActiveTaskId);
   const windowWidth = useAppStore((s) => s.windowWidth);
   const snapSettings = windowWidth < 780;
   const compactSettings = windowWidth >= 780 && windowWidth < 1040;
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    if (!navDrawerOpen) return undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setNavDrawerOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [navDrawerOpen]);
+  const [hitIndex, setHitIndex] = useState(0);
   const saveStatus = useSettingsStore((s) => s.saveStatus);
   const saveError = useSettingsStore((s) => s.saveError);
   const flushSettings = useSettingsStore((s) => s.flush);
@@ -131,6 +122,20 @@ export const SettingsLayout: React.FC = () => {
     })).filter((g) => g.items.length > 0);
   }, [query, search]);
 
+  useEffect(() => {
+    setHitIndex(0);
+  }, [query]);
+
+  const backToApp = () => {
+    void flushSettings();
+    if (lastActiveView === 'chat' && lastActiveTaskId) {
+      useSessionStore.getState().setActiveTaskId(lastActiveTaskId);
+      navigate('chat', { taskId: lastActiveTaskId });
+      return;
+    }
+    navigate(lastActiveView);
+  };
+
   const openHit = (page: SettingsPageId, text: string) => {
     setSettingsTab(page);
     setNavDrawerOpen(false);
@@ -143,38 +148,28 @@ export const SettingsLayout: React.FC = () => {
     window.setTimeout(attempt, 0);
   };
 
+  const hits = search.hits.slice(0, 12);
+  const activeHit = hits.length > 0 ? hits[Math.min(hitIndex, hits.length - 1)] : null;
+  const activeHitId = activeHit ? `settings-search-hit-${Math.min(hitIndex, hits.length - 1)}` : undefined;
+
   const navContent = (
     <>
       {!snapSettings && (
-        <button
-          type="button"
-          className="sidebar-nav-row"
-          style={{ fontWeight: 500 }}
-          onClick={() => {
-            void flushSettings();
-            navigate('new-task');
-          }}
-        >
-          <ArrowLeft size={15} />
+        <button type="button" className="sidebar-nav-row settings-back-btn" onClick={backToApp}>
+          <ArrowLeft size={15} aria-hidden="true" />
           <span>{t('nav.backToApp')}</span>
         </button>
       )}
 
-      <div style={{ position: 'relative' }}>
-        <Search
-          size={13}
-          style={{
-            position: 'absolute',
-            left: 10,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            color: 'var(--text-muted)',
-            pointerEvents: 'none',
-          }}
-        />
+      <div className="settings-search-wrap">
+        <Search size={13} className="settings-search-icon" aria-hidden="true" />
         <input
-          className="qv-input"
-          style={{ width: '100%', paddingLeft: 30, height: 32 }}
+          className="qv-input settings-search-input"
+          role="combobox"
+          aria-expanded={Boolean(query.trim())}
+          aria-controls="settings-search-listbox"
+          aria-autocomplete="list"
+          aria-activedescendant={activeHit ? activeHitId : undefined}
           placeholder={t('settings.searchPlaceholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -182,67 +177,81 @@ export const SettingsLayout: React.FC = () => {
             if (e.key === 'Escape' && query) {
               e.stopPropagation();
               setQuery('');
-            } else if (e.key === 'Enter' && search.hits[0]) {
-              openHit(
-                search.hits[0].page as SettingsPageId,
-                search.hits[0].kind === 'label' ? search.hits[0].text : t(`settings.pages.${search.hits[0].page}`),
-              );
+            } else if (e.key === 'ArrowDown' && hits.length > 0) {
+              e.preventDefault();
+              setHitIndex((i) => (Math.min(i, hits.length - 1) + 1) % hits.length);
+            } else if (e.key === 'ArrowUp' && hits.length > 0) {
+              e.preventDefault();
+              setHitIndex((i) => (Math.min(i, hits.length - 1) - 1 + hits.length) % hits.length);
+            } else if (e.key === 'Enter' && activeHit) {
+              e.preventDefault();
+              openHit(activeHit.page as SettingsPageId, activeHit.kind === 'label' ? activeHit.text : t(`settings.pages.${activeHit.page}`));
             }
           }}
           data-testid="settings-search"
-          aria-label={t('settings.searchPlaceholder')}
+          aria-label={t('s28.settings.searchLabel')}
         />
       </div>
 
       {query.trim() && (
-        <div className="settings-search-results" data-testid="settings-search-results" role="list" aria-label={t('s25.settingsSearch.results')}>
+        <div
+          id="settings-search-listbox"
+          className="settings-search-results"
+          data-testid="settings-search-results"
+          role="listbox"
+          aria-label={t('s25.settingsSearch.results')}
+        >
           {search.hits.length === 0 && search.pages.size === 0 && (
-            <div className="settings-search-empty">{t('s25.settingsSearch.none')}</div>
+            <div className="settings-search-empty">{t('s28.settings.noResults')}</div>
           )}
-          {search.hits.slice(0, 12).map((hit) => (
-            <button
-              key={`${hit.page}:${hit.kind}:${hit.key}:${hit.text}`}
-              type="button"
-              role="listitem"
-              className="settings-search-hit"
-              data-testid="settings-search-hit"
-              data-page={hit.page}
-              data-kind={hit.kind}
-              onClick={() => openHit(hit.page as SettingsPageId, hit.kind === 'label' ? hit.text : t(`settings.pages.${hit.page}`))}
-            >
-              <span className="settings-search-hit-text">{hit.kind === 'key' ? <code>{hit.text}</code> : hit.text}</span>
-              <span className="settings-search-hit-page">{t(`settings.pages.${hit.page}`)}</span>
-            </button>
-          ))}
+          {hits.map((hit, idx) => {
+            const hitId = `settings-search-hit-${idx}`;
+            return (
+              <button
+                key={`${hit.page}:${hit.kind}:${hit.key}:${hit.text}`}
+                id={hitId}
+                type="button"
+                role="option"
+                aria-selected={idx === Math.min(hitIndex, hits.length - 1)}
+                tabIndex={-1}
+                className="settings-search-hit"
+                data-testid="settings-search-hit"
+                data-page={hit.page}
+                data-kind={hit.kind}
+                data-active={idx === Math.min(hitIndex, hits.length - 1) ? 'true' : undefined}
+                onMouseEnter={() => setHitIndex(idx)}
+                onClick={() => openHit(hit.page as SettingsPageId, hit.kind === 'label' ? hit.text : t(`settings.pages.${hit.page}`))}
+              >
+                <span className="settings-search-hit-text">{hit.kind === 'key' ? <code>{hit.text}</code> : hit.text}</span>
+                <span className="settings-search-hit-page">{t(`settings.pages.${hit.page}`)}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 16 }}>
+      <nav className="settings-nav-groups" aria-label={t('s28.settings.navLabel')}>
         {filteredGroups.map((group) => (
-          <div key={group.groupKey} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <div style={{ padding: '0 10px 4px', fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-              {t(`settings.groups.${group.groupKey}`)}
-            </div>
+          <div key={group.groupKey} className="settings-nav-group">
+            <div className="s28-group-title settings-nav-group-title">{t(`settings.groups.${group.groupKey}`)}</div>
             {group.items.map(({ id, Icon, beta }) => {
               const active = settingsTab === id;
               return (
                 <button
                   key={id}
                   type="button"
-                  className="sidebar-nav-row"
+                  className="sidebar-nav-row settings-nav-row"
                   data-testid={`settings-nav-${id}`}
                   data-active={active}
-                  style={{ justifyContent: 'space-between', paddingRight: 8 }}
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => {
                     setSettingsTab(id);
                     setNavDrawerOpen(false);
                   }}
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                    <Icon size={15} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {t(`settings.pages.${id}`)}
-                    </span>
+                  <span className="settings-nav-row-label">
+                    <Icon size={15} aria-hidden="true" />
+                    <span className="settings-nav-row-text">{t(`settings.pages.${id}`)}</span>
                   </span>
                   {beta && <span className="qv-badge-beta">{t('common.beta')}</span>}
                 </button>
@@ -250,27 +259,20 @@ export const SettingsLayout: React.FC = () => {
             })}
           </div>
         ))}
-      </div>
+      </nav>
     </>
   );
 
   return (
     <div
       className={`settings-shell${snapSettings ? ' settings-shell--snap' : ''}`}
-      style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', flexDirection: snapSettings ? 'column' : 'row', gap: snapSettings ? 6 : 10, position: 'relative' }}
+      data-compact={compactSettings ? 'true' : undefined}
     >
       {snapSettings ? (
         <>
           <div className="settings-snap-bar">
-            <button
-              type="button"
-              className="sidebar-nav-row settings-snap-back"
-              onClick={() => {
-                void flushSettings();
-                navigate('new-task');
-              }}
-            >
-              <ArrowLeft size={15} />
+            <button type="button" className="sidebar-nav-row settings-snap-back" onClick={backToApp}>
+              <ArrowLeft size={15} aria-hidden="true" />
               <span>{t('nav.backToApp')}</span>
             </button>
             <button
@@ -281,47 +283,31 @@ export const SettingsLayout: React.FC = () => {
               onClick={() => setNavDrawerOpen((v) => !v)}
             >
               <span>{t(`settings.pages.${settingsTab}`)}</span>
-              <ChevronDown size={14} />
+              <ChevronDown size={14} aria-hidden="true" />
             </button>
           </div>
           {navDrawerOpen && (
-            <div
-              className="settings-nav-backdrop"
-              onMouseDown={(e) => {
-                if (e.target === e.currentTarget) setNavDrawerOpen(false);
-              }}
+            <Sheet
+              open
+              onClose={() => setNavDrawerOpen(false)}
+              side="left"
+              width={300}
+              label={t('s28.settings.navLabel')}
+              className="settings-nav-sheet"
             >
               <aside className="settings-nav-drawer" data-testid="settings-nav-drawer">
                 {navContent}
               </aside>
-            </div>
+            </Sheet>
           )}
         </>
       ) : (
-        <aside
-          style={{
-            width: compactSettings ? 184 : 214,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            padding: '4px 4px 0 0',
-            flexShrink: 0,
-          }}
-        >
+        <aside className={compactSettings ? 'settings-nav-aside settings-nav-aside--compact' : 'settings-nav-aside'}>
           {navContent}
         </aside>
       )}
 
-      {/* Settings Content inside rounded container */}
-      <main
-        className="main-surface"
-        style={{
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          padding: snapSettings ? '14px 12px 28px' : compactSettings ? '20px 20px 36px' : '32px 36px 48px',
-          position: 'relative',
-        }}
-      >
+      <main className="main-surface settings-main">
         <div
           className="settings-save-status"
           data-testid="settings-save-status"
@@ -338,7 +324,7 @@ export const SettingsLayout: React.FC = () => {
                 ? t('s25.settingsSave.error', { error: saveError ?? '' })
                 : ''}
         </div>
-        <div className="settings-page-root" style={{ width: '100%', maxWidth: 710, margin: '0 auto' }}>
+        <div className="settings-page-root">
           <SettingsPageContent page={settingsTab} />
         </div>
       </main>

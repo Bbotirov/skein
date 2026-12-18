@@ -625,6 +625,11 @@ async function openSettingsPage(page, label) {
 
 async function backToApp(page) {
   await page.locator('aside button', { hasText: 'Back to app' }).click();
+  // S28 R-06: Back to app returns to the last active screen; tests that need Home click New Task explicitly.
+  if ((await page.locator('[data-testid="new-task-drop-zone"]').count()) === 0) {
+    const newTask = page.locator('aside button', { hasText: 'New Task' });
+    if ((await newTask.count()) > 0) await newTask.first().click().catch(() => undefined);
+  }
 }
 
 const PLUS = '[data-testid="composer-drop-zone"] [data-testid="composer-plus-btn"]';

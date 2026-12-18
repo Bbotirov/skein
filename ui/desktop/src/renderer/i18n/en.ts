@@ -726,12 +726,12 @@ export const en = {
     },
     searchPlaceholder: 'Search settings…',
     groups: {
-      account: 'Account preferences',
-      management: 'Management',
-      extensions: 'Extension management',
+      account: 'Core',
+      management: 'Tools',
+      extensions: 'AI & extensions',
       devices: 'Devices and connections',
-      coding: 'Coding',
-      other: 'Other',
+      coding: 'Code & Git',
+      other: 'Data',
     },
     pages: {
       profile: 'Profile',

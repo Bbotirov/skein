@@ -217,7 +217,8 @@ export const RightDock: React.FC = () => {
     if (!drawer) return undefined;
     document.querySelector<HTMLElement>('[data-testid="right-dock-drawer-close"]')?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) setDrawerOpen(false);
+      const otherDialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-testid="right-dock"])');
+      if (e.key === 'Escape' && !otherDialog) setDrawerOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
