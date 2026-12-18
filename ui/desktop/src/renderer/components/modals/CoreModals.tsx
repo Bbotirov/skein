@@ -177,7 +177,7 @@ export const CoreModals: React.FC = () => {
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t('dialogs.fileLocation')}</div>
+              <div className="s28-field-label">{t('dialogs.fileLocation')}</div>
               <div
                 className="qv-input"
                 style={{
@@ -193,7 +193,7 @@ export const CoreModals: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t('dialogs.sourceFolders')}</div>
+              <div className="s28-field-label">{t('dialogs.sourceFolders')}</div>
               <button
                 type="button"
                 data-testid="new-workspace-drop-zone"
@@ -223,12 +223,12 @@ export const CoreModals: React.FC = () => {
                     window.qoder?.dnd?.getPathForFile?.(f) ?? '',
                   );
                   if (dropped.length === 0) {
-                    pushToast('Drop a folder from Explorer', 'error');
+                    pushToast(t('s28.modals.dropFolderError'), 'error');
                     return;
                   }
                   const res = await window.qoder.workspace.validatePath(dropped[0]);
                   if (!res.ok || !res.resolvedPath) {
-                    pushToast(res.message || 'Only existing folders can be added as workspaces', 'error');
+                    pushToast(res.message || t('s28.modals.invalidFolderError'), 'error');
                     return;
                   }
                   setWsPath(res.resolvedPath);
@@ -244,7 +244,7 @@ export const CoreModals: React.FC = () => {
                   justifyContent: 'center',
                   gap: 8,
                   color: wsPath ? 'var(--text-primary)' : 'var(--text-muted)',
-                  fontSize: 12.5,
+                  fontSize: 'var(--text-sm)',
                   padding: '0 12px',
                 }}
               >
@@ -254,7 +254,7 @@ export const CoreModals: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t('dialogs.workspaceName')}</div>
+              <div className="s28-field-label">{t('dialogs.workspaceName')}</div>
               <input
                 className="qv-input"
                 placeholder={t('dialogs.workspaceNamePlaceholder')}
@@ -264,7 +264,7 @@ export const CoreModals: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t('dialogs.workspaceIcon')}</div>
+              <div className="s28-field-label">{t('dialogs.workspaceIcon')}</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {WORKSPACE_ICONS.map(({ id, Icon }) => {
                   const active = wsIcon === id;
@@ -273,7 +273,7 @@ export const CoreModals: React.FC = () => {
                       key={id}
                       type="button"
                       onClick={() => setWsIcon(id)}
-                      aria-label={`Workspace icon ${id}`}
+                      aria-label={t('s28.modals.workspaceIconAria', { id })}
                       style={{
                         width: 28,
                         height: 28,
@@ -293,12 +293,14 @@ export const CoreModals: React.FC = () => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t('dialogs.workspaceColor')}</div>
+              <div className="s28-field-label">{t('dialogs.workspaceColor')}</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {WORKSPACE_COLORS.map((col) => (
                   <button
                     key={col}
                     type="button"
+                    aria-label={t('s28.modals.workspaceColorAria', { color: col })}
+                    title={col}
                     onClick={() => setWsColor(col)}
                     style={{
                       width: 24,
@@ -319,7 +321,7 @@ export const CoreModals: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{t('dialogs.workspaceIndex')}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('dialogs.workspaceIndexDesc')}</div>
+                <div className="s28-settings-hint">{t('dialogs.workspaceIndexDesc')}</div>
               </div>
               <Toggle checked={wsIndex} onChange={setWsIndex} />
             </div>
@@ -404,7 +406,7 @@ export const CoreModals: React.FC = () => {
                   value={autoWorkspaceId}
                   onChange={(e) => setAutoWorkspaceId(e.target.value)}
                 >
-                  <option value="">No workspace selected</option>
+                  <option value="">{t('s28.modals.noWorkspaceSelected')}</option>
                   {workspaces.map((ws) => (
                     <option key={ws.id} value={ws.id}>
                       {ws.name}
@@ -430,7 +432,7 @@ export const CoreModals: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 12.5 }}>
+            <div className="s28-form-col">
               <div>
                 <div style={{ fontWeight: 500, marginBottom: 6 }}>{t('dialogs.executionLocation')}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -450,12 +452,12 @@ export const CoreModals: React.FC = () => {
                     data-testid="automation-schedule-select"
                     onChange={(e) => setAutoScheduleType(e.target.value as AutomationScheduleType)}
                   >
-                    <option value="interval">Every N minutes</option>
+                    <option value="interval">{t('s28.modals.scheduleInterval')}</option>
                     <option value="daily">{t('dialogs.scheduleDaily')}</option>
                     <option value="weekly">{t('dialogs.scheduleWeekly')}</option>
                     <option value="hourly">{t('dialogs.scheduleHourly')}</option>
-                    <option value="cron">Custom cron</option>
-                    <option value="once">One-time</option>
+                    <option value="cron">{t('s28.modals.scheduleCron')}</option>
+                    <option value="once">{t('s28.modals.scheduleOnce')}</option>
                   </Select>
                   {(autoScheduleType === 'daily' || autoScheduleType === 'weekly') && (
                     <input
@@ -473,13 +475,13 @@ export const CoreModals: React.FC = () => {
                     value={autoWeekday}
                     onChange={(e) => setAutoWeekday(Number(e.target.value))}
                   >
-                    <option value={1}>Monday</option>
-                    <option value={2}>Tuesday</option>
-                    <option value={3}>Wednesday</option>
-                    <option value={4}>Thursday</option>
-                    <option value={5}>Friday</option>
-                    <option value={6}>Saturday</option>
-                    <option value={0}>Sunday</option>
+                    <option value={1}>{t('s28.modals.weekdayMon')}</option>
+                    <option value={2}>{t('s28.modals.weekdayTue')}</option>
+                    <option value={3}>{t('s28.modals.weekdayWed')}</option>
+                    <option value={4}>{t('s28.modals.weekdayThu')}</option>
+                    <option value={5}>{t('s28.modals.weekdayFri')}</option>
+                    <option value={6}>{t('s28.modals.weekdaySat')}</option>
+                    <option value={0}>{t('s28.modals.weekdaySun')}</option>
                   </Select>
                 )}
                 {autoScheduleType === 'interval' && (
@@ -513,14 +515,14 @@ export const CoreModals: React.FC = () => {
                     onChange={(e) => setAutoRunAt(e.target.value)}
                   />
                 )}
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Local time · {autoTimezone}</div>
+                <div className="s28-settings-hint">{t('s28.modals.localTimezone', { timezone: autoTimezone })}</div>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
                     <div style={{ fontWeight: 500 }}>{t('dialogs.setExpirationDate')}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('dialogs.expirationDesc')}</div>
+                    <div className="s28-settings-hint">{t('dialogs.expirationDesc')}</div>
                   </div>
                   <Toggle checked={autoExpire} onChange={setAutoExpire} />
                 </div>
@@ -549,7 +551,7 @@ export const CoreModals: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ fontWeight: 500 }}>{t('dialogs.executionAuthorization')}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('dialogs.executionAuthDesc')}</div>
+                  <div className="s28-settings-hint">{t('dialogs.executionAuthDesc')}</div>
                 </div>
                 <Toggle checked={autoAuth} onChange={setAutoAuth} />
               </div>
@@ -573,7 +575,7 @@ export const CoreModals: React.FC = () => {
                 if (!window.qoder?.automations) return;
                 try {
                   const input: AutomationCreateInput = {
-                    name: autoName.trim() || 'Daily local check',
+                    name: autoName.trim() || t('s28.modals.defaultAutomationName'),
                     prompt: autoPrompt,
                     scheduleType: autoScheduleType,
                     timeOfDay: autoTime,
@@ -593,7 +595,7 @@ export const CoreModals: React.FC = () => {
                     pushToast(t('s25.automations.saved'), 'success');
                   } else {
                     await window.qoder.automations.create({ ...input, enabled: true });
-                    pushToast('Automation created', 'success');
+                    pushToast(t('s28.modals.automationCreated'), 'success');
                   }
                   setOpenModal('none');
                 } catch (err) {
@@ -658,9 +660,9 @@ export const CoreModals: React.FC = () => {
                 color: 'var(--text-muted)',
               }}
             >
-              <div>Version: {appInfo.version}</div>
-              <div>Electron: {appInfo.electronVersion} · Node: {appInfo.nodeVersion}</div>
-              <div style={{ wordBreak: 'break-all' }}>Data dir: {appInfo.dataDir}</div>
+              <div>{t('s28.modals.aboutVersion', { version: appInfo.version })}</div>
+              <div>{t('s28.modals.aboutRuntime', { electron: appInfo.electronVersion, node: appInfo.nodeVersion })}</div>
+              <div style={{ wordBreak: 'break-all' }}>{t('s28.modals.aboutDataDir', { path: appInfo.dataDir })}</div>
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>

@@ -102,7 +102,7 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
       onClose={() => (preview ? setPreview(null) : onClose())}
     >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px 6px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 14.5 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 'var(--text-base)' }}>
             <Share2 size={16} />
             {t('share.title')}
           </span>
@@ -143,7 +143,7 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
           </div>
         ) : (
           <div style={{ padding: '6px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('share.subtitle', { count: task.messages.length })}</div>
+            <div className="s28-settings-hint">{t('share.subtitle', { count: task.messages.length })}</div>
             <div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>{t('share.format')}</div>
               <div role="radiogroup" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
@@ -184,7 +184,7 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
               </div>
             </div>
             {error && (
-              <div role="alert" data-testid="share-error" style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--danger-dim)', color: 'var(--danger-soft)', fontSize: 12.5 }}>
+              <div role="alert" data-testid="share-error" style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--danger-dim)', color: 'var(--danger-soft)', fontSize: 'var(--text-sm)' }}>
                 {error}
               </div>
             )}
@@ -194,7 +194,7 @@ export function ShareDialog({ task, onClose }: ShareDialogProps) {
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={savedPath}>
                   {savedPath}
                 </span>
-                <button type="button" className="qv-btn" style={{ height: 22, marginLeft: 'auto' }} data-testid="share-show-file" onClick={() => void window.qoder.app.showInFolder(savedPath)}>
+                <button type="button" className="qv-btn s28-btn-sm" style={{ marginLeft: 'auto' }} data-testid="share-show-file" onClick={() => void window.qoder.app.showInFolder(savedPath)}>
                   {t('share.showFile')}
                 </button>
               </div>

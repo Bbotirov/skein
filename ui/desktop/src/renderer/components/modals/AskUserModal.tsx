@@ -94,7 +94,7 @@ export const AskUserModal: React.FC = () => {
           <div
             className="selectable-text"
             style={{
-              fontSize: 13.5,
+              fontSize: 'var(--text-md)',
               lineHeight: 1.5,
               color: 'var(--text-primary)',
               whiteSpace: 'pre-wrap',
@@ -104,7 +104,7 @@ export const AskUserModal: React.FC = () => {
           </div>
 
           {isMulti && (
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            <div className="s28-settings-hint">
               {t('dialogs.askUserMultiHint')}
             </div>
           )}

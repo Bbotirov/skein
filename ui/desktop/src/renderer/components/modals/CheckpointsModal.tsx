@@ -147,7 +147,7 @@ export const CheckpointsModal: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 500 }}>{cp.reason}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  <div className="s28-settings-hint">
                     {formatTime(cp.createdAt, i18n.language)} · {cp.initial ? t('s24.checkpoints.captured', { count: cp.fileCount }) : t('s24.checkpoints.changed', { count: cp.fileCount })}
                   </div>
                 </div>
@@ -203,7 +203,7 @@ export const CheckpointsModal: React.FC = () => {
                 <div
                   style={{
                     fontFamily: 'var(--font-mono, monospace)',
-                    fontSize: 11.5,
+                    fontSize: 'var(--text-xs)',
                     color: 'var(--text-secondary)',
                     maxHeight: 160,
                     overflowY: 'auto',

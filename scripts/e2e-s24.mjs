@@ -3467,9 +3467,10 @@ async function scenarioRadialMenu(ctx) {
   await sleep(250);
   assert.equal(await menu.count(), 0, 'radial menu does not intercept textarea native context menu');
 
-  // Keyboard navigation sanity: reopen via Shift+F10 on non-input element and Esc
+  // Keyboard navigation sanity: reopen via Shift+F10 on non-input element and Esc.
+  // S28 W22: with the terminal open on the centered Home layout the empty workspace margin is left of the 820px column.
   await page.locator('[data-testid="radial-menu"]').count();
-  await page.mouse.click(760, 220, { button: 'left' });
+  await page.mouse.click(320, 220, { button: 'left' });
   await page.keyboard.press('Shift+F10');
   await menu.waitFor({ state: 'visible', timeout: 5000 });
   await page.keyboard.press('Escape');

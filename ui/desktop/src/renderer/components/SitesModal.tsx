@@ -6,6 +6,7 @@ import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
 import { useSessionStore } from '../store/sessionStore';
 import { LoadingState } from './ui/LoadingState';
+import { EmptyState } from './ui/EmptyState';
 import { Modal } from './ui/Modal';
 
 export const SitesModal: React.FC = () => {
@@ -115,7 +116,7 @@ export const SitesModal: React.FC = () => {
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted)' }}>
+        <p className="s28-page-subtitle">
           {t('s26.sites.subtitle')}
         </p>
 
@@ -156,18 +157,8 @@ export const SitesModal: React.FC = () => {
         {loading ? (
           <LoadingState testId="sites-loading" label={t('s26.sites.loading')} skeletonLines={2} />
         ) : sites.length === 0 ? (
-          <div
-            data-testid="sites-empty"
-            style={{
-              padding: 16,
-              borderRadius: 8,
-              border: '1px dashed var(--border-subtle)',
-              color: 'var(--text-faint)',
-              fontSize: 12.5,
-              textAlign: 'center',
-            }}
-          >
-            {t('s26.sites.empty')}
+          <div data-testid="sites-empty">
+            <EmptyState icon={<Globe size={20} />} title={t('s26.sites.empty')} compact />
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
@@ -195,7 +186,7 @@ export const SitesModal: React.FC = () => {
                     </div>
                     <div
                       style={{
-                        fontSize: 11,
+                        fontSize: 'var(--text-xs)',
                         color: 'var(--text-faint)',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',

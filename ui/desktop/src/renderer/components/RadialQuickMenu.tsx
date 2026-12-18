@@ -74,6 +74,7 @@ export const RadialQuickMenu: React.FC = () => {
   const [activeIndex, setActiveIndex] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const openedViaKeyboardRef = useRef(false);
 
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const tasks = useSessionStore((s) => s.tasks);
@@ -97,8 +98,12 @@ export const RadialQuickMenu: React.FC = () => {
       };
     };
 
-    const openAt = (x: number, y: number, target: EventTarget | null) => {
-      openerRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    const openAt = (x: number, y: number, target: EventTarget | null, viaKeyboard = false) => {
+      openedViaKeyboardRef.current = viaKeyboard;
+      openerRef.current =
+        viaKeyboard && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+          ? document.activeElement
+          : null;
       const ctx = buildContextFromElement(target);
       const items = getQuickActionsForContext(ctx);
       if (items.length === 0) return;
@@ -195,7 +200,7 @@ export const RadialQuickMenu: React.FC = () => {
             : null;
         if (isEditableOrSelectionTarget(tgt, sel)) return;
         e.preventDefault();
-        openAt(window.innerWidth / 2, window.innerHeight / 2, active);
+        openAt(window.innerWidth / 2, window.innerHeight / 2, active, true);
       }
     };
 
@@ -210,11 +215,15 @@ export const RadialQuickMenu: React.FC = () => {
   useEffect(() => {
     if (!menu) return undefined;
     const menuEl = menuRef.current;
-    const timer = window.setTimeout(() => {
-      menuEl?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-    }, 0);
+    const viaKeyboard = openedViaKeyboardRef.current;
+    const timer = viaKeyboard
+      ? window.setTimeout(() => {
+          menuEl?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+        }, 0)
+      : null;
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
+      if (!viaKeyboard) return;
       const active = document.activeElement;
       if (!active || active === document.body || (menuEl && menuEl.contains(active))) {
         openerRef.current?.focus();
