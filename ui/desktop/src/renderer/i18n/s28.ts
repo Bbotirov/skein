@@ -19,6 +19,7 @@ export const s28En = {
   menu: {
     exportSession: 'Export conversation (Markdown)',
     back: 'Back to menu',
+    checkpoints: 'Checkpoints',
   },
   a11y: {
     appMenu: 'Application menu',
@@ -26,6 +27,20 @@ export const s28En = {
     maximize: 'Maximize',
     restore: 'Restore',
     closeWindow: 'Close window',
+    profileMenu: 'Profile & Settings',
+    taskActions: 'Task actions',
+  },
+  nav: {
+    attentionCount: 'Needs attention: {{count}}',
+    railAria: 'Primary navigation',
+  },
+  sidebar: {
+    emptyTitle: 'No tasks yet',
+    emptyHint: 'Create a task or drop files into the window',
+    newTask: 'New task',
+    emptyCta: 'Create a task',
+    resize: 'Resize sidebar',
+    taskMenu: 'Task menu',
   },
   newTask: {
     activityTitle: '52-week activity',
@@ -57,6 +72,7 @@ export const s28Ru = {
   menu: {
     exportSession: 'Экспорт диалога (Markdown)',
     back: 'Назад к меню',
+    checkpoints: 'Контрольные точки',
   },
   a11y: {
     appMenu: 'Меню приложения',
@@ -64,6 +80,20 @@ export const s28Ru = {
     maximize: 'Развернуть',
     restore: 'Восстановить',
     closeWindow: 'Закрыть окно',
+    profileMenu: 'Профиль и настройки',
+    taskActions: 'Действия задачи',
+  },
+  nav: {
+    attentionCount: 'Требует внимания: {{count}}',
+    railAria: 'Основная навигация',
+  },
+  sidebar: {
+    emptyTitle: 'Пока нет задач',
+    emptyHint: 'Создайте задачу или перетащите файлы в окно',
+    newTask: 'Новая задача',
+    emptyCta: 'Создать задачу',
+    resize: 'Изменить ширину панели',
+    taskMenu: 'Меню задачи',
   },
   newTask: {
     activityTitle: 'Активность за 52 недели',

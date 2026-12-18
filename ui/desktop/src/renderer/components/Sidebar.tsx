@@ -27,6 +27,8 @@ import { WorkspaceMenu } from './WorkspaceMenu';
 import { confirmDialog } from './ui/ConfirmDialog';
 import { LoadingState } from './ui/LoadingState';
 import { Select } from './ui/Select';
+import { Sheet } from './ui/Sheet';
+import { EmptyState } from './ui/EmptyState';
 import { filterTasksByWorkspace, readTaskFilter, TASK_FILTER_ALL, TASK_FILTER_NONE, writeTaskFilter } from './sidebarTaskFilter';
 import { resolveSidebarTaskState } from './sidebarTaskState';
 
@@ -152,7 +154,7 @@ export const Sidebar: React.FC = () => {
 
   if (!showFullSidebar && !showDrawerSidebar) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 2 }}>
+      <div className="sidebar-rail-slot">
         <LeftRail />
       </div>
     );
@@ -161,45 +163,39 @@ export const Sidebar: React.FC = () => {
   const sidebarAside = (
     <aside
       data-testid={showDrawerSidebar ? 'sidebar-drawer' : undefined}
-      role={showDrawerSidebar ? 'dialog' : undefined}
-      aria-modal={showDrawerSidebar ? true : undefined}
       aria-label={showDrawerSidebar ? t('s21_2.snap.sidebarDrawer') : undefined}
-      className={showDrawerSidebar ? 'sidebar-drawer' : undefined}
-      style={{
-        width: showDrawerSidebar ? Math.min(leftSidebarWidth + 16, Math.max(220, windowWidth - 64)) : leftSidebarWidth + 48,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        padding: showDrawerSidebar ? '10px 8px 8px' : '2px 0 0 2px',
-        position: 'relative',
-        flexShrink: 0,
-      }}
+      className={showDrawerSidebar ? 'sidebar-drawer sidebar-drawer--sheet' : 'sidebar-pane'}
+      data-drawer={showDrawerSidebar ? 'true' : undefined}
+      style={showDrawerSidebar ? undefined : { width: leftSidebarWidth + 44 }}
     >
       {/* Top sidebar navigation strip */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: showDrawerSidebar ? 4 : 48, paddingRight: 4 }}>
+      <div className="sidebar-nav-strip" data-drawer={showDrawerSidebar ? 'true' : undefined}>
         <button
           type="button"
           className="sidebar-nav-row"
+          data-active={activeView === 'new-task'}
+          aria-current={activeView === 'new-task' ? 'page' : undefined}
           onClick={() => {
             setActiveTaskId(null);
             if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
             navigate('new-task');
           }}
         >
-          <Plus size={16} />
-          <span style={{ fontWeight: 500 }}>{t('nav.newTask')}</span>
+          <Plus size={16} aria-hidden="true" />
+          <span className="sidebar-nav-label">{t('nav.newTask')}</span>
         </button>
 
         <button
           type="button"
           className="sidebar-nav-row"
           data-active={activeView === 'automations'}
+          aria-current={activeView === 'automations' ? 'page' : undefined}
           onClick={() => {
             if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
             navigate('automations');
           }}
         >
-          <CalendarClock size={16} />
+          <CalendarClock size={16} aria-hidden="true" />
           <span>{t('nav.automations')}</span>
         </button>
 
@@ -212,30 +208,21 @@ export const Sidebar: React.FC = () => {
             setOpenModal('globalSearch');
           }}
         >
-          <Search size={16} />
+          <Search size={16} aria-hidden="true" />
           <span>{t('nav.search')}</span>
         </button>
       </div>
 
       {/* Lower section: Floating LeftRail + Workspaces & Recent Tasks */}
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 10 }}>
+      <div className="sidebar-body">
         {!showDrawerSidebar && <LeftRail />}
 
-        <div
-          style={{
-            flex: 1,
-            minWidth: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-            paddingRight: 4,
-          }}
-        >
+        <div className="sidebar-tasks-column">
           {/* Workspaces header + list (supports folder drop) */}
           <div
             data-testid="workspaces-drop-zone"
             data-drag-over={wsDragOver ? 'true' : 'false'}
-            className="qv-drop-zone"
+            className="qv-drop-zone sidebar-workspaces"
             onDragEnter={(e) => {
               if (!hasWorkspaceDropTransfer(e.dataTransfer?.types)) return;
               e.preventDefault();
@@ -272,97 +259,42 @@ export const Sidebar: React.FC = () => {
                 void handleWorkspaceFolderDrop(e.dataTransfer);
               }
             }}
-            style={{
-              borderRadius: 8,
-              border: wsDragOver ? '1px dashed var(--accent)' : '1px solid transparent',
-              padding: '2px 2px 4px',
-              marginBottom: 4,
-            }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px 6px' }}>
-              <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>
-                {t('nav.workspaces')}
-              </span>
+            <div className="sidebar-section-head">
+              <span className="s28-group-title">{t('nav.workspaces')}</span>
               <button
                 type="button"
+                className="titlebar-icon-btn sidebar-add-btn"
                 data-testid="workspaces-add-btn"
                 title={t('dialogs.newWorkspace')}
                 aria-label={t('dialogs.newWorkspace')}
                 onClick={() => setOpenModal('newWorkspace')}
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 6,
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: 'var(--text-secondary)',
-                }}
               >
-                <Plus size={13} />
+                <Plus size={13} aria-hidden="true" />
               </button>
             </div>
 
             {wsDragOver && (
-              <div
-                data-testid="workspaces-drop-hint"
-                style={{
-                  margin: '0 4px 6px',
-                  padding: '4px 8px',
-                  borderRadius: 6,
-                  background: 'var(--accent-dim)',
-                  color: 'var(--accent)',
-                  fontSize: 11.5,
-                  fontWeight: 500,
-                }}
-              >
+              <div data-testid="workspaces-drop-hint" className="sidebar-drop-hint">
                 {t('nav.dropWorkspaceHint')}
               </div>
             )}
 
             {workspaces.length === 0 ? (
-              <div style={{ padding: '4px 4px 6px', fontSize: 11.5, color: 'var(--text-faint)' }}>
-                {t('nav.noWorkspaces')}
-              </div>
+              <div className="sidebar-empty-text">{t('nav.noWorkspaces')}</div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 4 }}>
+              <div className="sidebar-ws-list">
                 {workspaces.map((ws) => {
                   const selected = activeWorkspaceId === ws.id;
                   const renamingWs = wsRenamingId === ws.id;
                   return (
-                    <div
-                      key={ws.id}
-                      className="task-row"
-                      data-testid={`sidebar-workspace-${ws.id}`}
-                      data-active={selected && activeView === 'new-task'}
-                      role={renamingWs ? undefined : 'button'}
-                      tabIndex={renamingWs ? -1 : 0}
-                      aria-pressed={selected}
-                      onClick={() => !renamingWs && setActiveWorkspaceId(selected ? null : ws.id)}
-                      onKeyDown={(e) => {
-                        if (renamingWs || e.target !== e.currentTarget) return;
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setActiveWorkspaceId(selected ? null : ws.id);
-                        } else if (e.key === 'F2') {
-                          e.preventDefault();
-                          setWsRenamingId(ws.id);
-                          setWsRenameText(ws.name);
-                        } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                          e.preventDefault();
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          setWsMenu({ id: ws.id, left: rect.right + 4, top: rect.top });
-                        }
-                      }}
-                    >
+                    <div key={ws.id} role="listitem" className="task-row-wrap" data-workspace-row={ws.id}>
                       {renamingWs ? (
                         <input
                           autoFocus
-                          className="qv-input"
+                          className="qv-input task-row-rename-input"
                           data-testid="sidebar-workspace-rename"
                           aria-label={t('s25.workspaces.rename')}
-                          style={{ height: 24, fontSize: 12.5, width: '100%' }}
                           value={wsRenameText}
                           maxLength={80}
                           onChange={(e) => setWsRenameText(e.target.value)}
@@ -377,28 +309,54 @@ export const Sidebar: React.FC = () => {
                           onClick={(e) => e.stopPropagation()}
                         />
                       ) : (
-                        <>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                            <Folder size={14} style={{ color: ws.color || 'var(--accent)', flexShrink: 0 }} />
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ws.path}>
+                        <button
+                          type="button"
+                          className="task-row task-row--workspace"
+                          data-testid={`sidebar-workspace-${ws.id}`}
+                          data-active={selected && activeView === 'new-task'}
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={selected}
+                          onClick={() => setActiveWorkspaceId(selected ? null : ws.id)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setActiveWorkspaceId(selected ? null : ws.id);
+                            } else if (e.key === 'F2') {
+                              e.preventDefault();
+                              setWsRenamingId(ws.id);
+                              setWsRenameText(ws.name);
+                            } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                              e.preventDefault();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setWsMenu({ id: ws.id, left: rect.right + 4, top: rect.top });
+                            }
+                          }}
+                        >
+                          <span className="task-row-main">
+                            <Folder size={14} className="task-row-folder" style={{ color: ws.color || 'var(--accent-text)' }} aria-hidden="true" />
+                            <span className="task-row-title" title={ws.path}>
                               {ws.name}
                             </span>
                           </span>
-                          <button
-                            type="button"
-                            className="task-row-more"
-                            data-testid={`sidebar-workspace-menu-${ws.id}`}
-                            aria-label={t('s25.workspaces.menu')}
-                            aria-haspopup="menu"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              setWsMenu({ id: ws.id, left: rect.right + 4, top: rect.top });
-                            }}
-                          >
-                            <MoreHorizontal size={14} />
-                          </button>
-                        </>
+                        </button>
+                      )}
+                      {!renamingWs && (
+                        <button
+                          type="button"
+                          className="task-row-more"
+                          data-testid={`sidebar-workspace-menu-${ws.id}`}
+                          aria-label={t('s25.workspaces.menu')}
+                          aria-haspopup="menu"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setWsMenu({ id: ws.id, left: rect.right + 4, top: rect.top });
+                          }}
+                        >
+                          <MoreHorizontal size={14} aria-hidden="true" />
+                        </button>
                       )}
                     </div>
                   );
@@ -408,9 +366,9 @@ export const Sidebar: React.FC = () => {
           </div>
 
           {/* Recent tasks */}
-          <div style={{ padding: '4px 6px 6px', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-            <span>{t('nav.recentTasks')}</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <div className="sidebar-section-head sidebar-tasks-head">
+            <span className="s28-group-title">{t('nav.recentTasks')}</span>
+            <div className="sidebar-tasks-tools">
               {workspaces.length > 0 && (
                 <Select
                   variant="compact"
@@ -418,7 +376,7 @@ export const Sidebar: React.FC = () => {
                   aria-label={t('s25.sidebar.filterLabel')}
                   value={effectiveFilter}
                   onChange={(e) => setTaskFilter(e.target.value)}
-                  style={{ maxWidth: 120 }}
+                  className="sidebar-task-filter-select"
                 >
                   <option value={TASK_FILTER_ALL}>{t('s25.sidebar.allWorkspaces')}</option>
                   {workspaces.map((w) => (
@@ -432,6 +390,8 @@ export const Sidebar: React.FC = () => {
               {visibleTasks.length > 0 && (
                 <button
                   type="button"
+                  className="sidebar-icon-action"
+                  data-active={bulkMode ? 'true' : 'false'}
                   data-testid="sidebar-bulk-toggle"
                   title={t('s26.bulk.toggle')}
                   aria-label={t('s26.bulk.toggle')}
@@ -442,19 +402,8 @@ export const Sidebar: React.FC = () => {
                       return !prev;
                     });
                   }}
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: 6,
-                    background: bulkMode ? 'var(--accent-dim)' : 'var(--bg-raised)',
-                    border: bulkMode ? '1px solid var(--accent)' : '1px solid var(--border-subtle)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    color: bulkMode ? 'var(--accent)' : 'var(--text-secondary)',
-                    flexShrink: 0,
-                  }}
                 >
-                  <CheckSquare size={12} />
+                  <CheckSquare size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -465,30 +414,15 @@ export const Sidebar: React.FC = () => {
             const effectiveSelected = selectedTaskIds.filter((id) => visibleIdSet.has(id));
             const count = effectiveSelected.length;
             return (
-              <div
-                data-testid="sidebar-bulk-bar"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 4,
-                  margin: '0 4px 6px',
-                  padding: '4px 6px',
-                  borderRadius: 7,
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: 11,
-                }}
-              >
-                <span data-testid="sidebar-bulk-count" style={{ color: 'var(--text-secondary)', fontWeight: 500, whiteSpace: 'nowrap' }}>
+              <div data-testid="sidebar-bulk-bar" className="sidebar-bulk-bar">
+                <span data-testid="sidebar-bulk-count" className="sidebar-bulk-count">
                   {t('s26.bulk.selectedCount', { count })}
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                <div className="sidebar-bulk-actions">
                   <button
                     type="button"
                     data-testid="sidebar-bulk-select-all"
-                    className="btn-outline"
-                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    className="btn-outline sidebar-bulk-btn"
                     onClick={() => setSelectedTaskIds(visibleTasks.map((x) => x.id))}
                   >
                     {t('s26.bulk.selectAll')}
@@ -496,11 +430,10 @@ export const Sidebar: React.FC = () => {
                   <button
                     type="button"
                     data-testid="sidebar-bulk-archive"
-                    className="btn-outline"
+                    className="btn-outline sidebar-bulk-btn"
                     disabled={count === 0}
                     title={t('s26.bulk.archive')}
                     aria-label={t('s26.bulk.archive')}
-                    style={{ height: 22, padding: '0 6px', fontSize: 10.5, display: 'inline-flex', alignItems: 'center', gap: 3 }}
                     onClick={() => {
                       if (count === 0) return;
                       for (const id of effectiveSelected) archiveTask(id);
@@ -509,24 +442,15 @@ export const Sidebar: React.FC = () => {
                       pushToast(t('s26.bulk.archivedToast', { count }), 'success');
                     }}
                   >
-                    <Archive size={11} />
+                    <Archive size={11} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     data-testid="sidebar-bulk-delete"
-                    className="btn-outline"
+                    className="btn-outline sidebar-bulk-btn sidebar-bulk-btn--danger"
                     disabled={count === 0}
                     title={t('s26.bulk.delete')}
                     aria-label={t('s26.bulk.delete')}
-                    style={{
-                      height: 22,
-                      padding: '0 6px',
-                      fontSize: 10.5,
-                      color: count > 0 ? 'var(--danger)' : undefined,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 3,
-                    }}
                     onClick={async () => {
                       if (count === 0) return;
                       const ok = await confirmDialog({
@@ -543,13 +467,12 @@ export const Sidebar: React.FC = () => {
                       pushToast(t('s26.bulk.deletedToast', { count }), 'success');
                     }}
                   >
-                    <Trash2 size={11} />
+                    <Trash2 size={11} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
                     data-testid="sidebar-bulk-clear"
-                    className="btn-outline"
-                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    className="btn-outline sidebar-bulk-btn"
                     onClick={() => {
                       setSelectedTaskIds([]);
                       setBulkMode(false);
@@ -571,12 +494,32 @@ export const Sidebar: React.FC = () => {
                 skeletonLines={4}
               />
             ) : (
-              <div style={{ padding: '4px 6px', fontSize: 12, color: 'var(--text-faint)' }} data-testid="sidebar-tasks-empty">
-                {effectiveFilter === TASK_FILTER_ALL ? t('nav.noTasks') : t('s25.sidebar.noTasksHere')}
+              <div className="sidebar-empty" data-testid="sidebar-tasks-empty">
+                {effectiveFilter === TASK_FILTER_ALL ? (
+                  <EmptyState
+                    compact
+                    title={t('s28.sidebar.emptyTitle')}
+                    description={t('s28.sidebar.emptyHint')}
+                    action={
+                      <button
+                        type="button"
+                        className="qv-btn qv-btn-primary sidebar-empty-cta"
+                        onClick={() => {
+                          setActiveTaskId(null);
+                          navigate('new-task');
+                        }}
+                      >
+                        {t('s28.sidebar.emptyCta')}
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="sidebar-empty-text">{t('s25.sidebar.noTasksHere')}</div>
+                )}
               </div>
             )
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div className="sidebar-tasks-list" role="list">
               {bootSlow && (
                 <LoadingState
                   compact
@@ -605,45 +548,17 @@ export const Sidebar: React.FC = () => {
                             : '';
                 const rowAriaLabel = stateLabel ? `${task.title} — ${stateLabel}` : task.title;
 
+                const toggleBulkSelection = () =>
+                  setSelectedTaskIds((prev) =>
+                    prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id],
+                  );
+
                 return (
-                  <div
-                    key={task.id}
-                    data-testid={`sidebar-task-${task.id}`}
-                    data-status={task.status}
-                    data-state={visualState}
-                    className="task-row"
-                    data-active={isActive}
-                    role="button"
-                    tabIndex={isRenaming ? -1 : 0}
-                    aria-label={isRenaming ? undefined : rowAriaLabel}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => {
-                      if (isRenaming) return;
-                      if (bulkMode) {
-                        setSelectedTaskIds((prev) =>
-                          prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id],
-                        );
-                        return;
-                      }
-                      openTask(task.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (isRenaming || e.target !== e.currentTarget) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openTask(task.id);
-                      } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                        e.preventDefault();
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        setMenuState({ task, left: rect.right + 4, top: rect.top });
-                      }
-                    }}
-                  >
+                  <div key={task.id} role="listitem" className="task-row-wrap">
                     {isRenaming ? (
                       <input
                         autoFocus
-                        className="qv-input"
-                        style={{ height: 24, fontSize: 12.5, width: '100%' }}
+                        className="qv-input task-row-rename-input"
                         value={renameText}
                         onChange={(e) => setRenameText(e.target.value)}
                         onBlur={() => {
@@ -662,112 +577,132 @@ export const Sidebar: React.FC = () => {
                       />
                     ) : (
                       <>
-                        <span className="task-row-main">
-                          {bulkMode && (
-                            <input
-                              type="checkbox"
-                              data-testid={`sidebar-bulk-check-${task.id}`}
-                              checked={selectedTaskIds.includes(task.id)}
-                              aria-label={task.title}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={() => {
-                                setSelectedTaskIds((prev) =>
-                                  prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id],
-                                );
-                              }}
-                              style={{ accentColor: 'var(--accent)', cursor: 'pointer', flexShrink: 0 }}
-                            />
-                          )}
-                          {task.pinned && <Pin size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
-                          {task.isBranch && (
-                            <span
-                              data-testid="sidebar-task-branch"
-                              title={t('branch.sidebarHint', {
-                                parent: tasks.find((x) => x.id === task.parentSessionId)?.title ?? t('branch.parentUnknown'),
-                              })}
-                              style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--text-muted)' }}
-                            >
-                              <GitBranch size={11} />
-                            </span>
-                          )}
-                          {task.worktreeId && (
-                            <span
-                              data-testid="sidebar-task-worktree"
-                              title={t('s22a.worktrees.sidebarHint', {
-                                branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
-                                path: task.cwd,
-                              })}
-                              style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--accent)' }}
-                            >
-                              <GitFork size={11} />
-                            </span>
-                          )}
-                          {task.worktreeId ? (
-                            <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-                              <span className="task-row-title" title={rowAriaLabel}>
-                                {task.title}
-                              </span>
+                        {bulkMode && (
+                          <input
+                            type="checkbox"
+                            className="task-row-check"
+                            data-testid={`sidebar-bulk-check-${task.id}`}
+                            checked={selectedTaskIds.includes(task.id)}
+                            aria-label={task.title}
+                            onChange={toggleBulkSelection}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          data-testid={`sidebar-task-${task.id}`}
+                          data-status={task.status}
+                          data-state={visualState}
+                          className="task-row"
+                          data-active={isActive}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={rowAriaLabel}
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => {
+                            if (bulkMode) {
+                              toggleBulkSelection();
+                              return;
+                            }
+                            openTask(task.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              if (bulkMode) toggleBulkSelection();
+                              else openTask(task.id);
+                            } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                              e.preventDefault();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setMenuState({ task, left: rect.right + 4, top: rect.top });
+                            }
+                          }}
+                        >
+                          <span className="task-row-main">
+                            {task.pinned && <Pin size={11} className="task-row-pin" aria-hidden="true" />}
+                            {task.isBranch && (
                               <span
-                                data-testid="sidebar-task-worktree-path"
-                                title={task.cwd}
-                                style={{
-                                  fontSize: 10.5,
-                                  lineHeight: 1.3,
-                                  color: 'var(--text-faint)',
-                                  fontFamily: 'var(--font-mono)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
+                                className="task-row-flag"
+                                data-testid="sidebar-task-branch"
+                                title={t('branch.sidebarHint', {
+                                  parent: tasks.find((x) => x.id === task.parentSessionId)?.title ?? t('branch.parentUnknown'),
+                                })}
                               >
-                                {t('s22a.worktrees.sidebarPath', {
+                                <GitBranch size={11} aria-hidden="true" />
+                              </span>
+                            )}
+                            {task.worktreeId && (
+                              <span
+                                className="task-row-flag task-row-flag--accent"
+                                data-testid="sidebar-task-worktree"
+                                title={t('s22a.worktrees.sidebarHint', {
                                   branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
                                   path: task.cwd,
                                 })}
+                              >
+                                <GitFork size={11} aria-hidden="true" />
                               </span>
-                            </span>
-                          ) : (
-                            <span className="task-row-title" title={rowAriaLabel}>
-                              {task.title}
-                            </span>
-                          )}
-                        </span>
-                        <span className="task-row-right">
-                          {visualState !== 'idle' && (
-                            <span
-                              className="task-state-ind"
-                              data-testid="sidebar-task-state"
-                              data-state={visualState}
-                              role="img"
-                              title={stateLabel}
-                              aria-label={stateLabel}
-                            >
-                              {visualState === 'running' && (
-                                <span className="task-dots-3x3" data-testid="sidebar-task-dots-3x3" aria-hidden="true">
-                                  {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => (
-                                    <span key={cell} className="task-dot-cell" data-cell={cell} />
-                                  ))}
+                            )}
+                            {task.worktreeId ? (
+                              <span className="task-row-worktree">
+                                <span className="task-row-title" title={rowAriaLabel}>
+                                  {task.title}
                                 </span>
-                              )}
-                              {visualState === 'question' && <HelpCircle size={13} aria-hidden="true" />}
-                              {visualState === 'approval' && <ShieldAlert size={13} aria-hidden="true" />}
-                              {visualState === 'error' && <AlertCircle size={13} aria-hidden="true" />}
-                              {visualState === 'unread' && <span className="task-state-dot" aria-hidden="true" />}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            className="task-row-more"
-                            aria-label="Task menu"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              setMenuState({ task, left: rect.right + 4, top: rect.top });
-                            }}
-                          >
-                            <MoreHorizontal size={14} />
-                          </button>
-                        </span>
+                                <span
+                                  className="task-row-worktree-path"
+                                  data-testid="sidebar-task-worktree-path"
+                                  title={task.cwd}
+                                >
+                                  {t('s22a.worktrees.sidebarPath', {
+                                    branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+                                    path: task.cwd,
+                                  })}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="task-row-title" title={rowAriaLabel}>
+                                {task.title}
+                              </span>
+                            )}
+                          </span>
+                          <span className="task-row-right">
+                            {visualState !== 'idle' && (
+                              <span
+                                className="task-state-ind"
+                                data-testid="sidebar-task-state"
+                                data-state={visualState}
+                                role="img"
+                                title={stateLabel}
+                                aria-label={stateLabel}
+                              >
+                                {visualState === 'running' && (
+                                  <span className="task-dots-3x3" data-testid="sidebar-task-dots-3x3" aria-hidden="true">
+                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => (
+                                      <span key={cell} className="task-dot-cell" data-cell={cell} />
+                                    ))}
+                                  </span>
+                                )}
+                                {visualState === 'question' && <HelpCircle size={13} aria-hidden="true" />}
+                                {visualState === 'approval' && <ShieldAlert size={13} aria-hidden="true" />}
+                                {visualState === 'error' && <AlertCircle size={13} aria-hidden="true" />}
+                                {visualState === 'unread' && <span className="task-state-dot" aria-hidden="true" />}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="task-row-more"
+                          aria-label={t('s28.sidebar.taskMenu')}
+                          title={t('s28.sidebar.taskMenu')}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setMenuState({ task, left: rect.right + 4, top: rect.top });
+                          }}
+                        >
+                          <MoreHorizontal size={14} aria-hidden="true" />
+                        </button>
                       </>
                     )}
                   </div>
@@ -781,15 +716,30 @@ export const Sidebar: React.FC = () => {
       {/* Resize drag handle */}
       {!showDrawerSidebar && (
         <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('s28.sidebar.resize')}
+          aria-valuemin={190}
+          aria-valuemax={360}
+          aria-valuenow={leftSidebarWidth}
+          tabIndex={0}
+          className="sidebar-resizer"
+          title={t('s28.sidebar.resize')}
           onMouseDown={handleDragStart}
-          title="Resize sidebar"
-          style={{
-            position: 'absolute',
-            top: 0,
-            right: -4,
-            bottom: 0,
-            width: 6,
-            cursor: 'col-resize',
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              setLeftSidebarWidth(leftSidebarWidth - 8);
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              setLeftSidebarWidth(leftSidebarWidth + 8);
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              setLeftSidebarWidth(190);
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              setLeftSidebarWidth(360);
+            }
           }}
         />
       )}
@@ -839,17 +789,19 @@ export const Sidebar: React.FC = () => {
   if (showDrawerSidebar) {
     return (
       <>
-        <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 2 }}>
+        <div className="sidebar-rail-slot">
           <LeftRail />
         </div>
-        <div
-          className="sidebar-drawer-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setNarrowSidebarDrawerOpen(false);
-          }}
+        <Sheet
+          open
+          onClose={() => setNarrowSidebarDrawerOpen(false)}
+          side="left"
+          width={Math.min(leftSidebarWidth + 16, Math.max(220, windowWidth - 64))}
+          label={t('s21_2.snap.sidebarDrawer')}
+          className="sidebar-sheet"
         >
           {sidebarAside}
-        </div>
+        </Sheet>
       </>
     );
   }

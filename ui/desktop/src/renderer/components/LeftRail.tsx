@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Plus,
@@ -13,6 +13,10 @@ import {
 import { useAppStore, type MainView } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useAttentionBadge } from '../hooks/useAttentionBadge';
+import { DEFAULT_SHORTCUTS } from '../settings/VoiceAndAttentionPanels';
+import { Menu, MenuItem } from './ui/Menu';
+
+const SHORTCUT_DEFAULTS = new Map(DEFAULT_SHORTCUTS.map((d) => [d.id, d.defaultCombo]));
 
 export const LeftRail: React.FC = () => {
   const { t } = useTranslation();
@@ -22,38 +26,34 @@ export const LeftRail: React.FC = () => {
   const displayName = useSettingsStore((s) => s.settings.profile.displayName || 'You');
   const petEnabled = useSettingsStore((s) => s.settings.desktopPet.enabled);
   const updateSettings = useSettingsStore((s) => s.update);
+  const shortcutOverrides = useSettingsStore((s) => s.settings.shortcuts ?? {});
 
   const badge = useAttentionBadge();
   const [profileOpen, setProfileOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
+  const profileBtnRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!profileOpen) return;
-    const close = (e: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
-    };
-    window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
-  }, [profileOpen]);
+  const shortcutFor = (id: string, fallback: string): string => {
+    return shortcutOverrides[id] || SHORTCUT_DEFAULTS.get(id) || fallback;
+  };
 
   const initialLetter = displayName.trim().charAt(0).toUpperCase() || 'Y';
 
-  const coreNav: Array<{ id: MainView; label: string; Icon: React.FC<{ size?: number }> }> = [
+  const coreNav: Array<{ id: MainView; label: string; Icon: React.ComponentType<React.SVGProps<SVGSVGElement> & { size?: number }> }> = [
     { id: 'new-task', label: t('nav.home'), Icon: Home },
     { id: 'my-attention', label: t('nav.myAttention'), Icon: Send },
     { id: 'extensions', label: t('nav.extensions'), Icon: LayoutGrid },
   ];
 
   return (
-    <div className="left-rail" aria-label="Primary rail">
+    <nav className="left-rail" aria-label={t('s28.nav.railAria')}>
       <button
         type="button"
         className="left-rail-new"
-        title={`${t('nav.newTask')} (Ctrl+N)`}
+        title={`${t('nav.newTask')} (${shortcutFor('task.new', 'Ctrl+N')})`}
         aria-label={t('nav.newTask')}
         onClick={() => navigate('new-task')}
       >
-        <Plus size={16} strokeWidth={2.4} />
+        <Plus size={16} strokeWidth={2.4} aria-hidden="true" />
       </button>
 
       {coreNav.map(({ id, label, Icon }) => {
@@ -64,15 +64,19 @@ export const LeftRail: React.FC = () => {
             type="button"
             className="left-rail-btn"
             data-active={isActive}
+            aria-current={isActive ? 'page' : undefined}
             title={label}
             aria-label={label}
             onClick={() => navigate(id)}
             data-testid={`left-rail-${id}`}
-            style={{ position: 'relative' }}
           >
-            <Icon size={16} />
+            <Icon size={16} aria-hidden="true" />
             {id === 'my-attention' && badge.label && (
-              <span className="left-rail-badge" data-testid="attention-badge" aria-label={`${badge.count} waiting`}>
+              <span
+                className="left-rail-badge"
+                data-testid="attention-badge"
+                aria-label={t('s28.nav.attentionCount', { count: badge.count })}
+              >
                 {badge.label}
               </span>
             )}
@@ -80,102 +84,93 @@ export const LeftRail: React.FC = () => {
         );
       })}
 
-      <div style={{ width: 20, height: 1, background: 'var(--border-subtle)', margin: '2px 0' }} />
+      <div className="left-rail-divider" aria-hidden="true" />
 
       <button
         type="button"
         className="left-rail-btn"
         data-active={activeView === 'automations'}
+        aria-current={activeView === 'automations' ? 'page' : undefined}
         title={t('nav.automations')}
         aria-label={t('nav.automations')}
         onClick={() => navigate('automations')}
       >
-        <Clock size={16} />
+        <Clock size={16} aria-hidden="true" />
       </button>
 
       <button
         type="button"
         className="left-rail-btn"
         data-active={activeView === 'repo-wiki'}
+        aria-current={activeView === 'repo-wiki' ? 'page' : undefined}
         data-testid="left-rail-repo-wiki"
         title={t('s22d.wiki.navTitle')}
         aria-label={t('s22d.wiki.navTitle')}
         onClick={() => navigate('repo-wiki')}
       >
-        <BookOpen size={16} />
+        <BookOpen size={16} aria-hidden="true" />
       </button>
 
-      <div ref={profileRef} style={{ position: 'relative', marginTop: 2 }}>
+      <div className="left-rail-profile">
         <button
+          ref={profileBtnRef}
           type="button"
-          title={`${displayName} · Settings`}
-          aria-label="Profile & Settings"
+          className="left-rail-avatar"
+          title={`${displayName} · ${t('menu.settings')}`}
+          aria-label={t('s28.a11y.profileMenu')}
+          aria-haspopup="menu"
+          aria-expanded={profileOpen}
           onClick={() => setProfileOpen((v) => !v)}
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 9999,
-            background: 'var(--bg-active)',
-            border: '1px solid var(--border-strong)',
-            color: 'var(--text-primary)',
-            display: 'grid',
-            placeItems: 'center',
-            fontSize: 11.5,
-            fontWeight: 600,
-          }}
         >
           {initialLetter}
         </button>
 
         {profileOpen && (
-          <div className="menu-popup" style={{ left: 54, bottom: 16, minWidth: 200 }}>
-            <div style={{ padding: '6px 10px' }}>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{displayName}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('app.subtitle')}</div>
+          <Menu
+            open
+            onClose={() => setProfileOpen(false)}
+            label={t('s28.a11y.profileMenu')}
+            anchorRef={profileBtnRef}
+            returnFocusRef={profileBtnRef}
+            className="left-rail-menu"
+          >
+            <div className="left-rail-menu-head">
+              <div className="left-rail-menu-name">{displayName}</div>
+              <div className="left-rail-menu-sub">{t('app.subtitle')}</div>
             </div>
-            <div className="menu-separator" />
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
+            <div className="menu-separator" role="separator" />
+            <MenuItem
+              icon={<Settings size={14} aria-hidden="true" />}
+              shortcut={shortcutFor('nav.settings', 'Ctrl+,')}
+              onSelect={() => {
                 setProfileOpen(false);
                 navigate('settings', { settingsTab: 'profile' });
               }}
             >
-              <span className="menu-item-left">
-                <Settings size={14} />
-                <span>{t('menu.settings')}</span>
-              </span>
-              <span className="menu-shortcut">Ctrl+,</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
+              {t('menu.settings')}
+            </MenuItem>
+            <MenuItem
+              icon={<Bird size={14} aria-hidden="true" />}
               data-testid="profile-menu-pet"
               data-pet-enabled={petEnabled ? 'true' : 'false'}
-              onClick={() => {
+              onSelect={() => {
                 setProfileOpen(false);
                 void updateSettings({ desktopPet: { enabled: !petEnabled } });
               }}
             >
-              <span className="menu-item-left">
-                <Bird size={14} />
-                <span>{petEnabled ? t('s25.pet.hide') : t('s25.pet.show')}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => {
+              {petEnabled ? t('s25.pet.hide') : t('s25.pet.show')}
+            </MenuItem>
+            <MenuItem
+              onSelect={() => {
                 setProfileOpen(false);
                 setOpenModal('about');
               }}
             >
-              <span>{t('menu.about')}</span>
-            </button>
-          </div>
+              {t('menu.about')}
+            </MenuItem>
+          </Menu>
         )}
       </div>
-    </div>
+    </nav>
   );
 };

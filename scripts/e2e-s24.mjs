@@ -3109,7 +3109,7 @@ async function scenarioS26E1E2TasksSnippets(ctx) {
   const srcRow = page.locator(`[data-testid="sidebar-task-${sourceId}"]`);
   await srcRow.scrollIntoViewIfNeeded();
   await srcRow.hover();
-  await srcRow.locator('.task-row-more').click({ force: true });
+  await page.locator(`[role="listitem"]:has([data-testid="sidebar-task-${sourceId}"]) .task-row-more`).click({ force: true });
   await page.locator('[data-testid="task-context-duplicate"]').click();
   await poll(
     async () => (await page.locator('[data-testid^="sidebar-task-"][role="button"]').count()) >= beforeCount + 1,
