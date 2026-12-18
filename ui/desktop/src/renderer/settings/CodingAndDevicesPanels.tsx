@@ -48,7 +48,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.git')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.git')}</h1>
 
       <div style={cardStyle}>
         <SettingRow title={t('s24i.codingAndDevicesPanels.branchPrefix')} desc={t('s24i.codingAndDevicesPanels.sentToTheAgentWith')}>
@@ -62,7 +62,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
           />
         </SettingRow>
         <div style={{ padding: '14px 18px' }}>
-          <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 4 }}>{t('s24i.codingAndDevicesPanels.customCommitInstructions')}</div>
+          <div className="s28-card-title s28-mb-1">{t('s24i.codingAndDevicesPanels.customCommitInstructions')}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
             Sent to the agent with every turn and used when it writes commit messages
           </div>
@@ -215,7 +215,7 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="settings-page-worktrees">
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.worktrees')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.worktrees')}</h1>
 
       <div style={cardStyle}>
         <SettingRow
@@ -277,7 +277,7 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
           {!snapshot || activeRecords.length + backupRecords.length === 0 ? (
             <div
               data-testid="worktrees-empty"
-              style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12.5 }}
+              className="s28-settings-empty"
             >
               {t('s22a.worktrees.settings.empty')}
             </div>
@@ -300,8 +300,8 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
                   }
                   desc={
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <code style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>{rec.path}</code>
-                      <span style={{ fontSize: 11.5 }}>
+                      <code className="s28-mono-path">{rec.path}</code>
+                      <span className="s28-path-meta">
                         {rec.taskId ? t('s22a.worktrees.settings.taskLinked', { id: rec.taskId }) : t('s22a.worktrees.settings.noTask')} ·{' '}
                         {t('s22a.worktrees.settings.created', { time: new Date(rec.createdAt).toLocaleString() })}
                       </span>
@@ -347,8 +347,8 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
                   }
                   desc={
                     <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <code style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>{rec.path}</code>
-                      <span style={{ fontSize: 11.5, wordBreak: 'break-all' }}>
+                      <code className="s28-mono-path">{rec.path}</code>
+                      <span className="s28-path-meta s28-path-meta--wrap">
                         {rec.backupRef}
                         {rec.patchPath ? ` · ${rec.patchPath}` : ''}
                       </span>
@@ -404,7 +404,7 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
                 desc={item.path}
                 last={idx === scan.worktrees.length - 1}
               >
-                <code style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                <code className="s28-mono-muted">
                   {item.head || 'HEAD'}
                 </code>
               </SettingRow>
@@ -434,7 +434,7 @@ export const WorkspaceIndexSettingsPanel: React.FC<SettingsPanelProps> = ({ sett
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.workspaceIndex')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.workspaceIndex')}</h1>
 
       <div style={cardStyle}>
         <SettingRow
@@ -518,12 +518,12 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="settings-page-codeSecurity">
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.codeSecurity')}</h1>
+          <h1 className="s28-settings-h1">{t('settings.pages.codeSecurity')}</h1>
           <button type="button" className="qv-btn qv-btn-accent" disabled={scanning} onClick={() => void handleScan()}>
             <ShieldCheck size={14} /> {scanning ? t('s24i.misc.scanning') : t('s24i.misc.runScan')}
           </button>
         </div>
-        <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
+        <p className="s28-page-subtitle">
           Qoder embeds security into your development workflow with three-tier progressive scanning and automatic fixes.
         </p>
       </div>
@@ -584,7 +584,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
                 <SettingRow
                   key={`${f.file}:${f.line}:${f.rule}:${idx}`}
                   title={`${f.rule} (${f.file}:${f.line})`}
-                  desc={<code style={{ fontSize: 11.5 }}>{f.preview}</code>}
+                  desc={<code className="s28-inline-code">{f.preview}</code>}
                   last={idx === scan.securityFindings.length - 1}
                 >
                   <span

@@ -136,7 +136,7 @@ export const DesktopPetSettingsPanel: React.FC<{
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.desktopPet')}</h1>
+        <h1 className="s28-settings-h1">{t('settings.pages.desktopPet')}</h1>
         <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
           Qoduck, the desktop companion, floats above your windows and shows what your tasks are doing.
         </p>
@@ -154,8 +154,8 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <img src={qoduckIcon} alt="Qoduck" data-testid="pet-settings-preview" style={{ width: 28, height: 28, objectFit: 'contain' }} />
               )}
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.showFloatingPet')}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div className="s28-card-title">{t('s24i.desktopPetSettingsPanel.showFloatingPet')}</div>
+                <div className="s28-card-desc">
                   Show a transparent always-on-top pet on your desktop and drag it into place.
                 </div>
               </div>
@@ -175,8 +175,8 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <PawPrint size={14} />
               </span>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s22d.petdex.appearance')}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div className="s28-card-title">{t('s22d.petdex.appearance')}</div>
+                <div className="s28-card-desc">
                   {installedPets.length > 0 ? `${installedPets.length} Petdex + Qoduck` : 'Qoduck'}
                 </div>
               </div>
@@ -201,14 +201,14 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <Sliders size={14} />
               </span>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.petSize')}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div className="s28-card-title">{t('s24i.desktopPetSettingsPanel.petSize')}</div>
+                <div className="s28-card-desc">
                   Scale floating companion sprite (50% – 150%)
                 </div>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', width: 42, textAlign: 'right' }}>
+              <span className="s28-size-readout">
                 {dp.sizePercent}%
               </span>
               <input
@@ -237,14 +237,14 @@ export const DesktopPetSettingsPanel: React.FC<{
                 <MessageSquare size={14} />
               </span>
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s24i.desktopPetSettingsPanel.chatBubbleWidth')}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div className="s28-card-title">{t('s24i.desktopPetSettingsPanel.chatBubbleWidth')}</div>
+                <div className="s28-card-desc">
                   Adjust width of activity and response bubbles near the pet.
                 </div>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', width: 52, textAlign: 'right' }}>
+              <span className="s28-size-readout s28-size-readout--wide">
                 {dp.activityWidth} px
               </span>
               <input
@@ -272,8 +272,8 @@ export const DesktopPetSettingsPanel: React.FC<{
         <div style={cardStyle}>
           <div style={{ ...rowStyle, alignItems: 'flex-start' }}>
             <div>
-              <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('s22d.petdex.installed')}</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2, maxWidth: 560 }}>{t('s22d.petdex.description')}</div>
+              <div className="s28-card-title">{t('s22d.petdex.installed')}</div>
+              <div className="s28-card-desc s28-desc-narrow">{t('s22d.petdex.description')}</div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <button
@@ -303,24 +303,12 @@ export const DesktopPetSettingsPanel: React.FC<{
             </div>
           </div>
           {error && (
-            <div
-              data-testid="petdex-error"
-              role="alert"
-              style={{
-                margin: '0 16px 12px',
-                padding: '8px 10px',
-                borderRadius: 8,
-                border: '1px solid var(--danger)',
-                background: 'var(--danger-dim, rgba(255,77,79,0.12))',
-                color: 'var(--danger-soft)',
-                fontSize: 12.5,
-              }}
-            >
+            <div data-testid="petdex-error" role="alert" className="s28-inline-error s28-inline-error--inset">
               {t('s22d.petdex.invalid', { error })}
             </div>
           )}
           {installedPets.length === 0 ? (
-            <div style={{ padding: '4px 16px 16px', fontSize: 12.5, color: 'var(--text-muted)' }} data-testid="petdex-empty">
+            <div className="s28-empty-row" data-testid="petdex-empty">
               {t('s22d.petdex.empty')}
             </div>
           ) : (
@@ -345,7 +333,7 @@ export const DesktopPetSettingsPanel: React.FC<{
                   >
                     <PetdexThumb petId={pet.id} alt={t('s22d.petdex.thumbAlt', { name: pet.name })} />
                     <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{pet.name}</div>
+                      <div className="s28-card-title">{pet.name}</div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {t('s22d.petdex.version', { version: pet.version ?? 1 })}
                         {' · '}

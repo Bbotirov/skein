@@ -27,7 +27,7 @@ export function ArchivedSettingsPanel() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-archived">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.archived')}</h1>
+        <h1 className="s28-settings-h1">{t('settings.pages.archived')}</h1>
         {all.length > 0 && (
           <button
             type="button"
