@@ -816,10 +816,15 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
               className="pv-tab"
               onClick={() => activate(tab.grant.grantId)}
               onKeyDown={(e) => {
-                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
                 const i = tabs.indexOf(tab);
-                const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-                activate(next.grant.grantId);
+                const targetIndex =
+                  e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? tabs.length - 1
+                      : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+                activate(tabs[targetIndex].grant.grantId);
                 e.preventDefault();
               }}
               onAuxClick={(e) => e.button === 1 && closeTab(tab.grant.grantId)}
