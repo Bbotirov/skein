@@ -133,12 +133,12 @@ export const NewTaskView: React.FC = () => {
           activeDays += 1;
         }
         const level = count === 0 ? 0 : count === 1 ? 1 : count <= 2 ? 2 : count <= 4 ? 3 : 4;
-        col.push({ key, count, level, title: dayFmt.format(cur) + ' · ' + count });
+        col.push({ key, count, level, title: t('s28.newTask.activityCell', { date: dayFmt.format(cur), count }) });
       }
       cols.push(col);
     }
     return { cols, total, activeDays };
-  }, [dailyCounts, i18n.language]);
+  }, [dailyCounts, i18n.language, t]);
 
   const shortcutHint = (id: string): string => {
     const def = DEFAULT_SHORTCUTS.find((item) => item.id === id);
@@ -208,7 +208,7 @@ export const NewTaskView: React.FC = () => {
         <div className="s28-home-scroll">
           <div className="s28-home-inner">
             <header className="s28-home-hero">
-              <img src={qoduckSticker} alt="Qoduck" className="s28-home-duck" />
+              <img src={qoduckSticker} alt={t('s28.newTask.duckAlt')} className="s28-home-duck" />
               <h1 className="s28-home-title">{t('home.beyondCoding')}</h1>
               <div className="s28-home-subtitle">
                 <span>{t('home.whatCanBuild')}</span>
@@ -328,7 +328,7 @@ export const NewTaskView: React.FC = () => {
                         setMoreOpen(false);
                         void (entry.action === 'open-ui'
                           ? window.qoder.plugins.openUi(plugin).then((r) => {
-                              if (!r.ok) pushToast(r.error ?? 'Cannot open plugin UI', 'error');
+                              if (!r.ok) pushToast(r.error ?? t('s28.plugin.openUiError'), 'error');
                             })
                           : startPluginPromptTask(entry.prompt ?? '').catch((err) =>
                               pushToast(err instanceof Error ? err.message : String(err), 'error'),

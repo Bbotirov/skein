@@ -5,6 +5,7 @@ import { HOME_AGENTS, HOME_TEAMS, plainName, type HomeSelection } from '../../sh
 import type { LocalSubagentProfile } from '../../shared/subagents';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
+import { Menu, MenuItem } from './ui/Menu';
 
 /** "Skein" dropdown in the New Task headline: pick an example agent, a project profile or an agent team. */
 export function HomeAgentSelector() {
@@ -15,7 +16,7 @@ export function HomeAgentSelector() {
   const cwd = useSessionStore((s) => s.workspaces.find((w) => w.id === s.activeWorkspaceId)?.path);
   const [open, setOpen] = useState(false);
   const [profiles, setProfiles] = useState<LocalSubagentProfile[]>([]);
-  const wrapRef = useRef<HTMLSpanElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -23,18 +24,6 @@ export function HomeAgentSelector() {
       .listLocal(cwd)
       .then(setProfiles)
       .catch(() => setProfiles([]));
-    const down = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('mousedown', down);
-    window.addEventListener('keydown', key);
-    return () => {
-      window.removeEventListener('mousedown', down);
-      window.removeEventListener('keydown', key);
-    };
   }, [open, cwd]);
 
   const pick = (sel: HomeSelection | null) => {
@@ -47,8 +36,9 @@ export function HomeAgentSelector() {
   const label = selection ? plainName(selection.name) : t('home.roleDefault');
 
   return (
-    <span ref={wrapRef} style={{ position: 'relative', display: 'inline-flex' }}>
+    <span className="home-agent-wrap">
       <button
+        ref={triggerRef}
         type="button"
         className="home-agent-trigger"
         data-testid="home-agent-selector"
@@ -57,18 +47,34 @@ export function HomeAgentSelector() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {selection?.kind === 'team' ? <Users size={14} /> : selection ? <Bot size={14} /> : <Sparkles size={14} />}
-        <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
-        <ChevronDown size={13} />
+        {selection?.kind === 'team' ? <Users size={14} aria-hidden="true" /> : selection ? <Bot size={14} aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
+        <span className="home-agent-trigger-label">{label}</span>
+        <ChevronDown size={13} aria-hidden="true" />
       </button>
       {open && (
-        <div className="menu-popup home-agent-menu" role="menu" data-testid="home-agent-menu">
-          <button type="button" role="menuitemradio" aria-checked={!selection} className="menu-item" data-testid="home-agent-skein" onClick={() => pick(null)}>
+        <Menu
+          open
+          onClose={() => setOpen(false)}
+          label={t('home.roleDefault')}
+          anchorRef={triggerRef}
+          returnFocusRef={triggerRef}
+          className="home-agent-menu"
+          data-testid="home-agent-menu"
+        >
+          <button
+            type="button"
+            role="menuitemradio"
+            tabIndex={-1}
+            aria-checked={!selection}
+            className="menu-item"
+            data-testid="home-agent-skein"
+            onClick={() => pick(null)}
+          >
             <span className="menu-item-left">
-              <Sparkles size={14} />
+              <Sparkles size={14} aria-hidden="true" />
               <span>{t('home.roleDefault')}</span>
             </span>
-            {!selection && <Check size={13} />}
+            {!selection && <Check size={13} aria-hidden="true" />}
           </button>
           <div className="home-agent-section">{t('homeAgents.agents')}</div>
           {HOME_AGENTS.map((a) => (
@@ -76,20 +82,21 @@ export function HomeAgentSelector() {
               key={a.id}
               type="button"
               role="menuitemradio"
+              tabIndex={-1}
               aria-checked={isSel('agent', a.id)}
               className="menu-item"
               data-testid="home-agent-option"
               data-agent-id={a.id}
               onClick={() => pick({ kind: 'agent', id: a.id, name: a.name, instructions: a.instructions })}
             >
-              <span className="menu-item-left" style={{ alignItems: 'flex-start' }}>
-                <Bot size={14} style={{ marginTop: 2 }} />
-                <span style={{ display: 'flex', flexDirection: 'column' }}>
+              <span className="menu-item-left home-agent-item-left">
+                <Bot size={14} className="home-agent-item-icon" aria-hidden="true" />
+                <span className="home-agent-item-content">
                   <span>{a.name}</span>
                   <span className="home-agent-desc">{a.description}</span>
                 </span>
               </span>
-              {isSel('agent', a.id) && <Check size={13} />}
+              {isSel('agent', a.id) && <Check size={13} aria-hidden="true" />}
             </button>
           ))}
           {profiles.map((p) => (
@@ -97,6 +104,7 @@ export function HomeAgentSelector() {
               key={p.file}
               type="button"
               role="menuitemradio"
+              tabIndex={-1}
               aria-checked={isSel('agent', `profile:${p.name}`)}
               className="menu-item"
               data-testid="home-agent-profile"
@@ -111,54 +119,50 @@ export function HomeAgentSelector() {
                 })
               }
             >
-              <span className="menu-item-left" style={{ alignItems: 'flex-start' }}>
-                <FileText size={14} style={{ marginTop: 2 }} />
-                <span style={{ display: 'flex', flexDirection: 'column' }}>
+              <span className="menu-item-left home-agent-item-left">
+                <FileText size={14} className="home-agent-item-icon" aria-hidden="true" />
+                <span className="home-agent-item-content">
                   <span>{p.name}</span>
                   <span className="home-agent-desc">{p.description || `${p.origin} · ${t('homeAgents.readOnly')}`}</span>
                 </span>
               </span>
-              {isSel('agent', `profile:${p.name}`) && <Check size={13} />}
+              {isSel('agent', `profile:${p.name}`) && <Check size={13} aria-hidden="true" />}
             </button>
           ))}
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item"
+          <MenuItem
+            icon={<Settings2 size={14} aria-hidden="true" />}
             data-testid="home-agent-customize"
-            onClick={() => {
+            onSelect={() => {
               setOpen(false);
               navigate('extensions', { extensionsTab: 'agents' });
             }}
           >
-            <span className="menu-item-left">
-              <Settings2 size={14} />
-              <span>{t('homeAgents.customize')}</span>
-            </span>
-          </button>
+            {t('homeAgents.customize')}
+          </MenuItem>
           <div className="home-agent-section">{t('homeAgents.teams')}</div>
           {HOME_TEAMS.map((team) => (
             <button
               key={team.id}
               type="button"
               role="menuitemradio"
+              tabIndex={-1}
               aria-checked={isSel('team', team.id)}
               className="menu-item"
               data-testid="home-team-option"
               data-team-id={team.id}
               onClick={() => pick({ kind: 'team', id: team.id, name: team.name })}
             >
-              <span className="menu-item-left" style={{ alignItems: 'flex-start' }}>
-                <Users size={14} style={{ marginTop: 2 }} />
-                <span style={{ display: 'flex', flexDirection: 'column' }}>
+              <span className="menu-item-left home-agent-item-left">
+                <Users size={14} className="home-agent-item-icon" aria-hidden="true" />
+                <span className="home-agent-item-content">
                   <span>{team.name}</span>
                   <span className="home-agent-desc">{team.description}</span>
                 </span>
               </span>
-              {isSel('team', team.id) && <Check size={13} />}
+              {isSel('team', team.id) && <Check size={13} aria-hidden="true" />}
             </button>
           ))}
-        </div>
+        </Menu>
       )}
     </span>
   );
