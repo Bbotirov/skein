@@ -130,10 +130,10 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
     const appDataDir = appInfoDataDir;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.general.title')}</h1>
+        <h1 className="s28-settings-h1">{t('settings.general.title')}</h1>
 
         <div>
-          <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('settings.general.notifications')}</div>
+          <div className="s28-section-heading">{t('settings.general.notifications')}</div>
           <div style={cardStyle}>
             <SettingRow
               icon={<Bell size={14} />}
@@ -199,7 +199,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
         </div>
 
         <div>
-          <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('settings.general.privacy')}</div>
+          <div className="s28-section-heading">{t('settings.general.privacy')}</div>
           <div style={cardStyle}>
             <SettingRow
               icon={<Shield size={14} />}
@@ -215,7 +215,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
         </div>
 
         <div>
-          <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('settings.general.localData')}</div>
+          <div className="s28-section-heading">{t('settings.general.localData')}</div>
           <div style={cardStyle}>
             <SettingRow
               icon={<FolderOpen size={14} />}
@@ -388,7 +388,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-models">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.models.title')}</h1>
+            <h1 className="s28-settings-h1">{t('settings.models.title')}</h1>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
               {t('settings.models.subtitle')}
             </p>
@@ -436,7 +436,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                         </span>
                       )}
                       {keyBadge ? (
-                        <code style={{ fontSize: 11.5, color: 'var(--text-muted)', background: 'var(--bg-app)', padding: '1px 6px', borderRadius: 5 }}>
+                        <code className="s28-inline-code">
                           {keyBadge}
                         </code>
                       ) : (
@@ -515,7 +515,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-profile">
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.profile')}</h1>
+        <h1 className="s28-settings-h1">{t('settings.pages.profile')}</h1>
 
         <div
           style={{

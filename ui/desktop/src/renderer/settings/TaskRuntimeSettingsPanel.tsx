@@ -61,7 +61,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="settings-page-taskRuntime">
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.taskRuntime')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.taskRuntime')}</h1>
 
       {/* 1. Main composer */}
       <div>
@@ -266,7 +266,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
             />
           </SettingRow>
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 6 }}>{t('s22a.sideTasks.ttlHint')}</div>
+        <div className="s28-settings-hint">{t('s22a.sideTasks.ttlHint')}</div>
       </div>
 
       {/* 5. Skill evolution suggestions (S22c-K) */}

@@ -5,7 +5,7 @@ import { Archive, Bell, Keyboard, RotateCcw, Search, Trash2 } from 'lucide-react
 import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
-import { cardStyle, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
+import { cardStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 
 export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, update }) => {
   const { t } = useTranslation();
@@ -19,11 +19,11 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
   const archivedCount = tasks.filter((x) => x.archived).length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.myAttention')}</h1>
+    <div className="s28-settings-page">
+      <h1 className="s28-settings-h1">{t('settings.pages.myAttention')}</h1>
 
       <div>
-        <div style={sectionTitleStyle}>Attention filters &amp; notifications</div>
+        <div className="s28-section-heading">{t('s28.attentionSettings.filtersTitle')}</div>
         <div style={cardStyle}>
           <SettingRow title={t('s24i.voiceAndAttentionPanels.enableMyAttention')} desc={t('s24i.voiceAndAttentionPanels.collectTasksAwaitingUserDecisions')}>
             <Toggle checked={ma.enabled} onChange={(v) => void update({ myAttention: { enabled: v } })} />
@@ -50,14 +50,14 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
       </div>
 
       <div>
-        <div style={sectionTitleStyle}>{t('s24i.voiceAndAttentionPanels.localHistory')}</div>
+        <div className="s28-section-heading">{t('s24i.voiceAndAttentionPanels.localHistory')}</div>
         <div style={cardStyle}>
           <SettingRow
             title={t('s24i.voiceAndAttentionPanels.sessionStorageOverview')}
-            desc={`Active sessions: ${activeCount} • Archived sessions: ${archivedCount}`}
+            desc={t('s28.attentionSettings.sessionOverview', { active: activeCount, archived: archivedCount })}
           >
             <button type="button" className="qv-btn" onClick={() => setSettingsTab('archived')}>
-              <Archive size={14} /> View archived ({archivedCount})
+              <Archive size={14} aria-hidden="true" /> {t('s28.attentionSettings.viewArchived', { count: archivedCount })}
             </button>
           </SettingRow>
           <SettingRow
@@ -75,15 +75,15 @@ export const MyAttentionSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                 pushToast(t('s24.confirm.archivedCleared'), 'info');
               }}
             >
-              <Trash2 size={14} /> {t('common.clearAll')}
+              <Trash2 size={14} aria-hidden="true" /> {t('common.clearAll')}
             </button>
           </SettingRow>
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-muted)' }}>
-        <Bell size={13} />
-        <span>Attention signals stay local — no cloud push relay is active.</span>
+      <div className="s28-settings-note">
+        <Bell size={13} aria-hidden="true" />
+        <span>{t('s28.attentionSettings.localNote')}</span>
       </div>
     </div>
   );
@@ -179,7 +179,7 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
     }
     const combo = formatShortcutFromEvent(e);
     if (!combo) {
-      setConflictError('Include Ctrl, Alt, or Shift (or use F1–F12). Press Esc to cancel.');
+      setConflictError(t('s28.shortcuts.needsModifier'));
       return;
     }
     const conflicting = DEFAULT_SHORTCUTS.find((other) => {
@@ -188,7 +188,12 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
       return otherCombo.toLowerCase() === combo.toLowerCase();
     });
     if (conflicting) {
-      setConflictError(`Conflict: ${combo} is already assigned to "${conflicting.label}"`);
+      setConflictError(
+        t('s28.shortcuts.conflict', {
+          combo,
+          label: t(`s28.shortcuts.labels.${conflicting.id}`, { defaultValue: conflicting.label }),
+        }),
+      );
       return;
     }
 
@@ -199,9 +204,9 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.keyboardShortcuts')}</h1>
+    <div className="s28-settings-page" data-testid="shortcuts-panel">
+      <div className="s28-settings-head">
+        <h1 className="s28-settings-h1">{t('s28.shortcuts.title')}</h1>
         {Object.keys(overrides).length > 0 && (
           <button
             type="button"
@@ -215,25 +220,17 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
               pushToast(t('s24i.misc.shortcutsReset'), 'info');
             }}
           >
-            <RotateCcw size={13} /> Reset all
+            <RotateCcw size={13} aria-hidden="true" /> {t('s28.shortcuts.resetAll')}
           </button>
         )}
       </div>
 
-      <div style={{ position: 'relative' }}>
-        <Search
-          size={14}
-          style={{
-            position: 'absolute',
-            left: 11,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            color: 'var(--text-muted)',
-          }}
-        />
+      <div className="s28-search-wrap">
+        <Search size={14} className="s28-search-icon" aria-hidden="true" />
         <input
-          className="qv-input"
-          style={{ width: '100%', paddingLeft: 32 }}
+          className="qv-input s28-search-input"
+          data-testid="shortcuts-panel-search"
+          aria-label={t('s24i.voiceAndAttentionPanels.searchShortcutsByCommandOr')}
           placeholder={t('s24i.voiceAndAttentionPanels.searchShortcutsByCommandOr')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -241,34 +238,25 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
       </div>
 
       {conflictError && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderRadius: 10,
-            border: '1px solid rgba(248, 113, 113, 0.45)',
-            background: 'rgba(248, 113, 113, 0.1)',
-            color: 'var(--danger-soft)',
-            fontSize: 12.5,
-          }}
-        >
+        <div className="s28-shortcut-conflict" role="alert">
           {conflictError}
         </div>
       )}
 
       <div style={cardStyle}>
         {filtered.length === 0 ? (
-          <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-            No matching keyboard shortcuts
-          </div>
+          <div className="s28-settings-empty">{t('s28.shortcuts.noMatches')}</div>
         ) : (
           filtered.map((item, idx) => {
             const activeCombo = overrides[item.id] || item.defaultCombo;
             const isCustomized = activeCombo !== item.defaultCombo;
             const isRecording = recordingId === item.id;
+            const label = t(`s28.shortcuts.labels.${item.id}`, { defaultValue: item.label });
             return (
               <SettingRow
                 key={item.id}
-                title={item.label}
+                testId={`shortcut-row-${item.id}`}
+                title={label}
                 desc={item.category}
                 last={idx === filtered.length - 1}
               >
@@ -276,49 +264,39 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
                   <button
                     type="button"
                     autoFocus
-                    className="qv-btn qv-btn-accent"
+                    className="qv-btn qv-btn-accent s28-shortcut-btn"
+                    data-testid={`shortcut-record-${item.id}`}
                     onKeyDown={(e) => handleRecordKey(e, item)}
                     onBlur={() => setRecordingId(null)}
                   >
-                    <Keyboard size={13} /> Press shortcut keys… (Esc)
+                    <Keyboard size={13} aria-hidden="true" /> {t('s28.shortcuts.recordingPrompt')}
                   </button>
                 ) : (
                   <>
-                    <code
-                      style={{
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        background: 'var(--bg-app)',
-                        border: isCustomized
-                          ? '1px solid var(--accent)'
-                          : '1px solid var(--border-default)',
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: 12,
-                      }}
-                    >
+                    <code className="s28-shortcut-code" data-customized={isCustomized ? 'true' : undefined}>
                       {activeCombo}
                     </code>
                     {item.editable && (
                       <button
                         type="button"
-                        className="qv-btn"
-                        style={{ height: 26, fontSize: 11.5 }}
+                        className="qv-btn s28-shortcut-btn"
+                        data-testid={`shortcut-record-${item.id}`}
                         onClick={() => {
                           setConflictError(null);
                           setRecordingId(item.id);
                         }}
                       >
-                        Edit
+                        {t('s28.shortcuts.edit')}
                       </button>
                     )}
                     {item.editable && isCustomized && (
                       <button
                         type="button"
-                        className="qv-btn"
-                        style={{ height: 26, fontSize: 11.5 }}
+                        className="qv-btn s28-shortcut-btn"
+                        data-testid={`shortcut-reset-${item.id}`}
                         onClick={() => void update({ shortcuts: { [item.id]: item.defaultCombo } })}
                       >
-                        Reset
+                        {t('s28.shortcuts.reset')}
                       </button>
                     )}
                   </>
