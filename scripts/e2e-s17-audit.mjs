@@ -886,7 +886,7 @@ async function main() {
       // The crawl picks the other option of "On window close" (Minimize to tray); Close must quit, so restore the default.
       await page.evaluate(() => window.qoder.settings.update({ general: { tray: { onWindowClose: 'quit' } } }));
       const closed = new Promise((resolve) => inst.electronApp.once('close', () => resolve(true)));
-      await page.locator('.titlebar .window-controls button[aria-label="Close"]').click();
+      await page.locator('.titlebar .window-controls button[aria-label="Close"], .titlebar .window-controls button[aria-label="Close window"]').click();
       const ok = await Promise.race([closed, sleep(15000).then(() => false)]);
       let gooseGone = false;
       if (ok) gooseGone = await poll(() => getNewGoosePids(baselinePids).length === 0, { timeoutMs: 10000, intervalMs: 200, label: 'goose.exe gone after Close' }).then(() => true, () => false);

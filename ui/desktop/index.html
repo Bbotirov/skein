@@ -151,7 +151,14 @@
     <script>
       (function () {
         var el = document.getElementById('qoder-boot-status');
-        if (el && /^ru\b/i.test(navigator.language || '')) el.textContent = 'Загрузка…';
+        var lang = '';
+        try {
+          lang = localStorage.getItem('skein.ui.language') || '';
+        } catch (e) {
+          lang = '';
+        }
+        if (!lang) lang = navigator.language || '';
+        if (el && /^ru\b/i.test(lang)) el.textContent = 'Загрузка…';
       })();
     </script>
     <div id="root"></div>

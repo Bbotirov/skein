@@ -1555,12 +1555,26 @@ export const App: React.FC = () => {
     };
 
     let slowHintTimer: ReturnType<typeof setTimeout> | null = null;
-    const isRuLocale = typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language || '');
+    const readStoredLanguage = (): string | null => {
+      try {
+        return localStorage.getItem('skein.ui.language');
+      } catch {
+        return null;
+      }
+    };
+    const storedLanguage = readStoredLanguage();
+    const bootLanguage =
+      storedLanguage === 'ru' || storedLanguage === 'en'
+        ? storedLanguage
+        : typeof navigator !== 'undefined' && /^ru\b/i.test(navigator.language || '')
+          ? 'ru'
+          : 'en';
+    const bootT = i18n.getFixedT(bootLanguage);
 
     const boot = async () => {
       const bootStatusEl = document.getElementById('qoder-boot-status');
       if (bootStatusEl) {
-        bootStatusEl.textContent = isRuLocale ? 'Загрузка…' : 'Loading…';
+        bootStatusEl.textContent = bootT('s28.boot.loading');
       }
 
       cleanup = await initSettings();
@@ -1578,9 +1592,7 @@ export const App: React.FC = () => {
           const slowEl = document.getElementById('qoder-boot-slow');
           if (splashEl) splashEl.setAttribute('data-slow', 'true');
           if (slowEl) {
-            slowEl.textContent = isRuLocale
-              ? 'Загрузка занимает дольше обычного…'
-              : 'Still loading…';
+            slowEl.textContent = bootT('s28.boot.slow');
             slowEl.removeAttribute('hidden');
           }
         }, 3500);
@@ -1719,7 +1731,7 @@ export const App: React.FC = () => {
           if (!activeTaskId) return;
           const res = await window.qoder.sessions.exportHistory(activeTaskId, 'markdown');
           if (res.saved && res.path) {
-            pushToast(`Exported session to ${res.path}`, 'success');
+            pushToast(i18n.t('s28.toast.exportedSession', { path: res.path }), 'success');
           }
         }}
         onNotify={(msg) => pushToast(msg)}

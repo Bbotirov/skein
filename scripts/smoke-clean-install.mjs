@@ -177,7 +177,7 @@ async function connectApp(port, { label = 'main window' } = {}) {
 }
 
 async function closeApp(inst) {
-  await inst.page.locator('.titlebar .window-controls button[aria-label="Close"]').click().catch(() => undefined);
+  await inst.page.locator('.titlebar .window-controls button[aria-label="Close"], .titlebar .window-controls button[aria-label="Close window"]').click().catch(() => undefined);
   await poll(() => userOwnedAppProcesses().length === 0, { timeoutMs: 25000, intervalMs: 300, label: 'test-user Skein/goose processes gone after Close' });
   await inst.browser.close().catch(() => undefined);
 }

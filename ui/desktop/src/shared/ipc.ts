@@ -400,6 +400,7 @@ export const IPC_CHANNELS = {
 
   APP_GET_INFO: 'app:get-info',
   APP_OPEN_DATA_DIR: 'app:open-data-dir',
+  EDIT_PASTE_MATCH_STYLE: 'edit:pasteAndMatchStyle',
   APP_OPEN_EXTERNAL: 'app:open-external',
   APP_SHOW_IN_FOLDER: 'app:show-in-folder',
   APP_GET_LAUNCH_CONTEXT: 'app:get-launch-context',
@@ -1020,8 +1021,13 @@ export interface McpAppApi {
   ) => Promise<{ ok: boolean; result?: unknown; code?: string; error?: string }>;
 }
 
+export interface EditApi {
+  pasteAndMatchStyle: () => void;
+}
+
 export interface QoderApi {
   media: MediaApi;
+  edit: EditApi;
   window: WindowControlApi;
   settings: SettingsApi;
   workspace: WorkspaceApi;

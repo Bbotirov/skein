@@ -10,6 +10,22 @@ export const s28En = {
   },
   toast: {
     more: 'More',
+    exportedSession: 'Session exported to {{path}}',
+  },
+  boot: {
+    loading: 'Loading…',
+    slow: 'Still loading…',
+  },
+  menu: {
+    exportSession: 'Export conversation (Markdown)',
+    back: 'Back to menu',
+  },
+  a11y: {
+    appMenu: 'Application menu',
+    minimize: 'Minimize',
+    maximize: 'Maximize',
+    restore: 'Restore',
+    closeWindow: 'Close window',
   },
   newTask: {
     activityTitle: '52-week activity',
@@ -32,6 +48,22 @@ export const s28Ru = {
   },
   toast: {
     more: 'Ещё',
+    exportedSession: 'Сессия экспортирована в {{path}}',
+  },
+  boot: {
+    loading: 'Загрузка…',
+    slow: 'Загрузка занимает дольше обычного…',
+  },
+  menu: {
+    exportSession: 'Экспорт диалога (Markdown)',
+    back: 'Назад к меню',
+  },
+  a11y: {
+    appMenu: 'Меню приложения',
+    minimize: 'Свернуть',
+    maximize: 'Развернуть',
+    restore: 'Восстановить',
+    closeWindow: 'Закрыть окно',
   },
   newTask: {
     activityTitle: 'Активность за 52 недели',

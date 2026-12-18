@@ -7,6 +7,11 @@ const FOCUSABLE =
 /** Stack of open modals: only the top one handles Esc and Tab. */
 const stack: string[] = [];
 
+/** True while any Modal/ModalShell/Sheet layer is mounted (global shortcuts pause behind it). */
+export function hasOpenModalLayer(): boolean {
+  return stack.length > 0;
+}
+
 export function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest('[inert]') && el.offsetParent !== null);
 }

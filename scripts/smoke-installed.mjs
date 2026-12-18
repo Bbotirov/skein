@@ -153,7 +153,7 @@ async function launch(exe = EXE) {
 
 async function quit(inst) {
   // The title-bar Close button is how a user leaves Skein; it must end Skein.exe and goose.exe.
-  await inst.page.locator('.titlebar .window-controls button[aria-label="Close"]').click().catch(() => undefined);
+  await inst.page.locator('.titlebar .window-controls button[aria-label="Close"], .titlebar .window-controls button[aria-label="Close window"]').click().catch(() => undefined);
   await poll(() => skeinProcesses().length === 0, { timeoutMs: 20000, label: 'Skein.exe and goose.exe gone after Close' });
   await inst.browser.close().catch(() => undefined);
 }

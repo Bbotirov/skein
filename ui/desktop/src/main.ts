@@ -2695,6 +2695,8 @@ async function appMain() {
   });
 
   // Handler for getting app version
+  ipcMain.on('edit:pasteAndMatchStyle', (e) => e.sender.pasteAndMatchStyle());
+
   ipcMain.on('get-app-version', (event) => {
     event.returnValue = app.getVersion();
   });

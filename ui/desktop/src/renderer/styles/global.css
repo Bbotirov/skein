@@ -6368,3 +6368,5 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .actions-form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .actions-dialog-actions { display: flex; justify-content: space-between; margin-top: var(--space-3); }
 .radial-backdrop { position: fixed; inset: 0; z-index: var(--z-radial); background: var(--scrim); }
+.titlebar-right { display: flex; align-items: center; gap: 6px; }
+.titlebar-menu { max-height: calc(100vh - 48px); overflow-y: auto; }

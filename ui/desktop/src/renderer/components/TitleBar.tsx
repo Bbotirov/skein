@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, Menu, Minus, PanelLeft, Square, Copy, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Menu as MenuIcon, Minus, PanelLeft, Square, Copy, X } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { DEFAULT_SHORTCUTS } from '../settings/VoiceAndAttentionPanels';
+import { Menu, MenuItem } from './ui/Menu';
 import { TitleBarStatusPill } from './TitleBarStatusPill';
 import { NotificationCenter } from './NotificationCenter';
 
 type MenuKey = 'file' | 'edit' | 'view' | 'help' | null;
+
+const SHORTCUT_DEFAULTS = new Map(DEFAULT_SHORTCUTS.map((d) => [d.id, d.defaultCombo]));
 
 export interface TitleBarProps {
   canGoBack?: boolean;
@@ -39,11 +44,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 }) => {
   const { t } = useTranslation();
   const windowWidth = useAppStore((s) => s.windowWidth);
+  const shortcutOverrides = useSettingsStore((s) => s.settings.shortcuts ?? {});
   const compactMenu = windowWidth < 760;
   const [openMenu, setOpenMenu] = useState<MenuKey | 'compact'>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 80, top: 36 });
   const [isMaximized, setIsMaximized] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void window.qoder.window.isMaximized().then(setIsMaximized).catch(() => undefined);
@@ -53,25 +60,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     return unsub;
   }, []);
 
-  useEffect(() => {
-    if (!openMenu) return;
-    const handleDown = (e: MouseEvent) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
-    };
-    window.addEventListener('mousedown', handleDown);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('mousedown', handleDown);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [openMenu]);
+  const shortcutFor = (id: string, fallback: string): string => {
+    return shortcutOverrides[id] || SHORTCUT_DEFAULTS.get(id) || fallback;
+  };
 
   const toggleMenu = (key: Exclude<MenuKey, null> | 'compact', el: HTMLButtonElement) => {
+    triggerRef.current = el;
     if (openMenu === key) {
       setOpenMenu(null);
       return;
@@ -90,6 +84,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }
   };
 
+  const pasteAndMatchStyle = () => {
+    setOpenMenu(null);
+    window.qoder.edit.pasteAndMatchStyle();
+  };
+
+  const closeMenu = () => setOpenMenu(null);
+
   return (
     <header
       className="titlebar"
@@ -106,7 +107,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           aria-label={t('nav.collapseSidebar')}
           onClick={onToggleSidebar}
         >
-          <PanelLeft size={15} />
+          <PanelLeft size={15} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -116,7 +117,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           disabled={!canGoBack}
           onClick={onBack}
         >
-          <ArrowLeft size={15} />
+          <ArrowLeft size={15} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -126,16 +127,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           disabled={!canGoForward}
           onClick={onForward}
         >
-          <ArrowRight size={15} />
+          <ArrowRight size={15} aria-hidden="true" />
         </button>
 
         {!hideMenuBar && !compactMenu && (
-          <nav className="menubar" aria-label="Application menu">
+          <nav className="menubar" aria-label={t('s28.a11y.appMenu')}>
             {(['file', 'edit', 'view', 'help'] as const).map((key) => (
               <button
                 key={key}
                 type="button"
                 className="menubar-btn"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === key}
                 data-open={openMenu === key}
                 onClick={(e) => toggleMenu(key, e.currentTarget)}
               >
@@ -147,32 +150,48 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
         {!hideMenuBar && compactMenu && (
           <button
+            ref={triggerRef}
             type="button"
             className="titlebar-icon-btn"
             data-testid="titlebar-compact-menu"
             data-open={openMenu === 'compact'}
-            title={t('s21_2.snap.appMenu')}
-            aria-label={t('s21_2.snap.appMenu')}
+            title={t('s28.a11y.appMenu')}
+            aria-label={t('s28.a11y.appMenu')}
             aria-haspopup="menu"
             aria-expanded={openMenu === 'compact'}
             onClick={(e) => toggleMenu('compact', e.currentTarget)}
           >
-            <Menu size={15} />
+            <MenuIcon size={15} aria-hidden="true" />
           </button>
         )}
 
         {!hideMenuBar && openMenu && (
-          <div
-            className="menu-popup"
-            style={{ left: menuPos.left, top: menuPos.top, maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}
-            role="menu"
+          <Menu
+            key={openMenu}
+            open
+            onClose={closeMenu}
+            label={t('s28.a11y.appMenu')}
+            anchorRef={menuContainerRef}
+            returnFocusRef={triggerRef}
+            className="titlebar-menu"
+            style={{ left: menuPos.left, top: menuPos.top }}
           >
+            {compactMenu && openMenu !== 'compact' && (
+              <>
+                <MenuItem data-testid="titlebar-compact-back" icon={<ArrowLeft size={14} aria-hidden="true" />} onSelect={() => setOpenMenu('compact')}>
+                  {t('s28.menu.back')}
+                </MenuItem>
+                <div className="menu-separator" role="separator" />
+              </>
+            )}
             {openMenu === 'compact' && (
               <>
                 {(['file', 'edit', 'view', 'help'] as const).map((key) => (
                   <button
                     key={key}
                     type="button"
+                    role="menuitem"
+                    tabIndex={-1}
                     className="menu-item"
                     data-testid={`titlebar-compact-${key}`}
                     onClick={() => setOpenMenu(key)}
@@ -185,196 +204,149 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             )}
             {openMenu === 'file' && (
               <>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                <MenuItem
+                  shortcut={shortcutFor('task.new', 'Ctrl+N')}
+                  onSelect={() => {
                     setOpenMenu(null);
                     onNewTask?.();
                   }}
                 >
-                  <span>{t('menu.newTask')}</span>
-                  <span className="menu-shortcut">Ctrl+N</span>
-                </button>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('menu.newTask')}
+                </MenuItem>
+                <MenuItem
+                  shortcut={shortcutFor('nav.settings', 'Ctrl+,')}
+                  onSelect={() => {
                     setOpenMenu(null);
                     onOpenSettings?.();
                   }}
                 >
-                  <span>{t('menu.settings')}</span>
-                  <span className="menu-shortcut">Ctrl+,</span>
-                </button>
+                  {t('menu.settings')}
+                </MenuItem>
                 {canExportSession && (
-                  <button
-                    type="button"
-                    className="menu-item"
-                    onClick={() => {
+                  <MenuItem
+                    onSelect={() => {
                       setOpenMenu(null);
                       onExportMarkdown?.();
                     }}
                   >
-                    <span>Export conversation (Markdown)</span>
-                  </button>
+                    {t('s28.menu.exportSession')}
+                  </MenuItem>
                 )}
-                <div className="menu-separator" />
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                <div className="menu-separator" role="separator" />
+                <MenuItem
+                  shortcut={shortcutFor('system.close', 'Ctrl+W')}
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.close();
                   }}
                 >
-                  <span>{t('menu.closeWindow')}</span>
-                  <span className="menu-shortcut">Ctrl+W</span>
-                </button>
+                  {t('menu.closeWindow')}
+                </MenuItem>
               </>
             )}
 
             {openMenu === 'edit' && (
               <>
-                <button type="button" className="menu-item" onClick={() => execEdit('undo')}>
-                  <span>{t('menu.undo')}</span>
-                  <span className="menu-shortcut">Ctrl+Z</span>
-                </button>
-                <button type="button" className="menu-item" onClick={() => execEdit('redo')}>
-                  <span>{t('menu.redo')}</span>
-                  <span className="menu-shortcut">Ctrl+Y</span>
-                </button>
-                <div className="menu-separator" />
-                <button type="button" className="menu-item" onClick={() => execEdit('cut')}>
-                  <span>{t('menu.cut')}</span>
-                  <span className="menu-shortcut">Ctrl+X</span>
-                </button>
-                <button type="button" className="menu-item" onClick={() => execEdit('copy')}>
-                  <span>{t('menu.copy')}</span>
-                  <span className="menu-shortcut">Ctrl+C</span>
-                </button>
-                <button type="button" className="menu-item" onClick={() => execEdit('paste')}>
-                  <span>{t('menu.paste')}</span>
-                  <span className="menu-shortcut">Ctrl+V</span>
-                </button>
-                <button type="button" className="menu-item" onClick={() => execEdit('paste')}>
-                  <span>{t('menu.pasteAndMatchStyle')}</span>
-                  <span className="menu-shortcut">Ctrl+Shift+V</span>
-                </button>
-                <button type="button" className="menu-item" onClick={() => execEdit('delete')}>
-                  <span>{t('menu.delete')}</span>
-                </button>
-                <div className="menu-separator" />
-                <button type="button" className="menu-item" onClick={() => execEdit('selectAll')}>
-                  <span>{t('menu.selectAll')}</span>
-                  <span className="menu-shortcut">Ctrl+A</span>
-                </button>
+                <MenuItem shortcut="Ctrl+Z" onSelect={() => execEdit('undo')}>{t('menu.undo')}</MenuItem>
+                <MenuItem shortcut="Ctrl+Y" onSelect={() => execEdit('redo')}>{t('menu.redo')}</MenuItem>
+                <div className="menu-separator" role="separator" />
+                <MenuItem shortcut="Ctrl+X" onSelect={() => execEdit('cut')}>{t('menu.cut')}</MenuItem>
+                <MenuItem shortcut="Ctrl+C" onSelect={() => execEdit('copy')}>{t('menu.copy')}</MenuItem>
+                <MenuItem shortcut="Ctrl+V" onSelect={() => execEdit('paste')}>{t('menu.paste')}</MenuItem>
+                <MenuItem shortcut="Ctrl+Shift+V" onSelect={pasteAndMatchStyle}>{t('menu.pasteAndMatchStyle')}</MenuItem>
+                <MenuItem onSelect={() => execEdit('delete')}>{t('menu.delete')}</MenuItem>
+                <div className="menu-separator" role="separator" />
+                <MenuItem shortcut="Ctrl+A" onSelect={() => execEdit('selectAll')}>{t('menu.selectAll')}</MenuItem>
               </>
             )}
 
             {openMenu === 'view' && (
               <>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                <MenuItem
+                  shortcut="Ctrl+R"
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.reload();
                   }}
                 >
-                  <span>{t('menu.reload')}</span>
-                  <span className="menu-shortcut">Ctrl+R</span>
-                </button>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('menu.reload')}
+                </MenuItem>
+                <MenuItem
+                  shortcut="Ctrl+Shift+R"
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.forceReload();
                   }}
                 >
-                  <span>{t('menu.forceReload')}</span>
-                  <span className="menu-shortcut">Ctrl+Shift+R</span>
-                </button>
-                <div className="menu-separator" />
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('menu.forceReload')}
+                </MenuItem>
+                <div className="menu-separator" role="separator" />
+                <MenuItem
+                  shortcut="Ctrl+0"
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.setZoom('reset');
                   }}
                 >
-                  <span>{t('menu.actualSize')}</span>
-                  <span className="menu-shortcut">Ctrl+0</span>
-                </button>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('menu.actualSize')}
+                </MenuItem>
+                <MenuItem
+                  shortcut="Ctrl+="
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.setZoom('in');
                   }}
                 >
-                  <span>{t('menu.zoomIn')}</span>
-                  <span className="menu-shortcut">Ctrl+=</span>
-                </button>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('menu.zoomIn')}
+                </MenuItem>
+                <MenuItem
+                  shortcut="Ctrl+-"
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.setZoom('out');
                   }}
                 >
-                  <span>{t('menu.zoomOut')}</span>
-                  <span className="menu-shortcut">Ctrl+-</span>
-                </button>
-                <div className="menu-separator" />
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('menu.zoomOut')}
+                </MenuItem>
+                <div className="menu-separator" role="separator" />
+                <MenuItem
+                  shortcut="F11"
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.window.toggleFullscreen();
                   }}
                 >
-                  <span>{t('menu.toggleFullScreen')}</span>
-                  <span className="menu-shortcut">F11</span>
-                </button>
+                  {t('menu.toggleFullScreen')}
+                </MenuItem>
               </>
             )}
 
             {openMenu === 'help' && (
               <>
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                <MenuItem
+                  onSelect={() => {
                     setOpenMenu(null);
                     void window.qoder.app.openDataDir();
                   }}
                 >
-                  <span>{t('settings.general.openFolder')}</span>
-                </button>
-                <div className="menu-separator" />
-                <button
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
+                  {t('settings.general.openFolder')}
+                </MenuItem>
+                <div className="menu-separator" role="separator" />
+                <MenuItem
+                  onSelect={() => {
                     setOpenMenu(null);
                     onOpenAbout?.();
                   }}
                 >
-                  <span>{t('menu.about')}</span>
-                </button>
+                  {t('menu.about')}
+                </MenuItem>
               </>
             )}
-          </div>
+          </Menu>
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div className="titlebar-right">
         <TitleBarStatusPill />
         <NotificationCenter />
         {rightSlot && <div className="titlebar-interactive">{rightSlot}</div>}
@@ -382,26 +354,29 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <button
             type="button"
             className="window-ctrl-btn"
-            aria-label="Minimize"
+            aria-label={t('s28.a11y.minimize')}
+            title={t('s28.a11y.minimize')}
             onClick={() => void window.qoder.window.minimize()}
           >
-            <Minus size={14} />
+            <Minus size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="window-ctrl-btn"
-            aria-label={isMaximized ? 'Restore' : 'Maximize'}
+            aria-label={isMaximized ? t('s28.a11y.restore') : t('s28.a11y.maximize')}
+            title={isMaximized ? t('s28.a11y.restore') : t('s28.a11y.maximize')}
             onClick={() => void window.qoder.window.toggleMaximize()}
           >
-            {isMaximized ? <Copy size={12} /> : <Square size={12} />}
+            {isMaximized ? <Copy size={12} aria-hidden="true" /> : <Square size={12} aria-hidden="true" />}
           </button>
           <button
             type="button"
             className="window-ctrl-btn close"
-            aria-label="Close"
+            aria-label={t('s28.a11y.closeWindow')}
+            title={t('s28.a11y.closeWindow')}
             onClick={() => void window.qoder.window.close()}
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
       </div>

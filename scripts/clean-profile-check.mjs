@@ -237,7 +237,7 @@ async function main() {
     step('mock model deleted');
     assert.deepEqual(errors, [], `no console errors: ${errors.join('\n')}`);
 
-    await page.locator('.titlebar .window-controls button[aria-label="Close"]').click().catch(() => undefined);
+    await page.locator('.titlebar .window-controls button[aria-label="Close"], .titlebar .window-controls button[aria-label="Close window"]').click().catch(() => undefined);
     await poll(() => skeinPids().length === 0, { timeoutMs: 20000, label: 'Skein.exe and goose.exe gone' });
     await browser.close().catch(() => undefined);
     browser = null;

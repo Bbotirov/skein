@@ -37,6 +37,11 @@ function applyAppearanceToDom(settings: AppSettings): void {
   }
   // S24-J: screen readers and spellcheck follow the UI language.
   document.documentElement.lang = language;
+  try {
+    localStorage.setItem('skein.ui.language', language);
+  } catch {
+    // Storage can be unavailable in restricted renderers; boot falls back to navigator.language.
+  }
 }
 
 export const useSettingsStore = create<SettingsState>((set, get) => {

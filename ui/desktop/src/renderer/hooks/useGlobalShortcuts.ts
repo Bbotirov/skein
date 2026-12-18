@@ -5,8 +5,9 @@ import { isTaskBusy, useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { usePreviewStore } from '../store/previewStore';
 import { useBrowserStore } from '../store/browserStore';
+import { hasOpenModalLayer } from '../components/ui/Modal';
 
-function isEditableTarget(target: EventTarget | null): boolean {
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest('.xterm')) return true;
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
@@ -56,6 +57,29 @@ export function useGlobalShortcuts(): void {
         const activeCombo = overrides[id] || SHORTCUT_DEFAULTS.get(id) || fallback;
         return eventMatchesCombo(e, activeCombo);
       };
+
+      // Behind a Modal/Sheet only the explicit exceptions still fire (Esc belongs to the layer).
+      if (hasOpenModalLayer()) {
+        if (matches('task.stop', 'Ctrl+Shift+X')) {
+          const taskId = session.activeTaskId;
+          const task = taskId ? session.tasks.find((t) => t.id === taskId) : undefined;
+          if (taskId && task && isTaskBusy(task)) {
+            e.preventDefault();
+            session.stopTask(taskId);
+          }
+          return;
+        }
+        if (matches('system.close', 'Ctrl+W')) {
+          e.preventDefault();
+          void window.qoder.window.close();
+          return;
+        }
+        if (e.key === 'F11') {
+          e.preventDefault();
+          void window.qoder.window.toggleFullscreen();
+        }
+        return;
+      }
 
       if (e.key === 'Escape' && !e.defaultPrevented && store.openModal === 'none' && store.activeView === 'chat') {
         const taskId = session.activeTaskId;
@@ -159,6 +183,7 @@ export function useGlobalShortcuts(): void {
         return;
       }
       if (matches('tools.preview', 'Ctrl+Shift+V')) {
+        if (isEditableTarget(e.target)) return;
         e.preventDefault();
         if (store.activeView === 'settings') return;
         const preview = usePreviewStore.getState();
@@ -215,10 +240,12 @@ export function useGlobalShortcuts(): void {
       const combo = overrides['nav.palette'] || SHORTCUT_DEFAULTS.get('nav.palette') || 'Ctrl+K';
       const inTerminal = e.target instanceof Element && Boolean(e.target.closest('.xterm'));
       if (!eventMatchesCombo(e, 'Ctrl+Shift+P') && !(eventMatchesCombo(e, combo) && !inTerminal)) return;
+      const store = useAppStore.getState();
+      const paletteOpen = store.openModal === 'commandPalette';
+      if (!paletteOpen && (hasOpenModalLayer() || store.openModal !== 'none')) return;
       e.preventDefault();
       e.stopPropagation();
-      const store = useAppStore.getState();
-      store.setOpenModal(store.openModal === 'commandPalette' ? 'none' : 'commandPalette');
+      store.setOpenModal(paletteOpen ? 'none' : 'commandPalette');
     };
     window.addEventListener('keydown', onPaletteKey, true);
     window.addEventListener('keydown', onKeyDown);

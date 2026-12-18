@@ -409,6 +409,9 @@ function subscribeQoder<T>(channel: string, cb: (payload: T) => void): () => voi
 }
 
 const qoderAPI: QoderApi = {
+  edit: {
+    pasteAndMatchStyle: () => ipcRenderer.send(IPC_CHANNELS.EDIT_PASTE_MATCH_STYLE),
+  },
   media: {
     fetchImage: (url) => ipcRenderer.invoke(IPC_CHANNELS.MEDIA_FETCH_IMAGE, url),
     readGenerated: (file) => ipcRenderer.invoke(IPC_CHANNELS.MEDIA_READ_GENERATED, file),
