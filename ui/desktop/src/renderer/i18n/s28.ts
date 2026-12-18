@@ -7,6 +7,8 @@ export const s28En = {
     errorSave: 'Couldn’t save',
     errorHint: 'Check the connection and try again',
     dismiss: 'Dismiss',
+    collapseAll: 'Collapse all',
+    expandAll: 'Expand all',
   },
   toast: {
     more: 'More',
@@ -78,6 +80,16 @@ export const s28En = {
     ready: 'Ready',
     diagnostics: 'Diagnostics',
   },
+  terminal: {
+    resize: 'Resize terminal',
+  },
+  dock: {
+    overview: 'Task overview',
+    resize: 'Resize dock',
+    emptySources: 'No sources yet',
+    emptyWeb: 'No web pages read yet',
+    closeLogs: 'Close process logs',
+  },
   palette: {
     loadingSources: 'Loading sources…',
   },
@@ -91,6 +103,8 @@ export const s28Ru = {
     errorSave: 'Не удалось сохранить',
     errorHint: 'Проверьте подключение и попробуйте снова',
     dismiss: 'Скрыть',
+    collapseAll: 'Свернуть всё',
+    expandAll: 'Развернуть всё',
   },
   toast: {
     more: 'Ещё',
@@ -161,6 +175,16 @@ export const s28Ru = {
   status: {
     ready: 'Готов',
     diagnostics: 'Диагностика',
+  },
+  terminal: {
+    resize: 'Изменить высоту терминала',
+  },
+  dock: {
+    overview: 'Обзор задачи',
+    resize: 'Изменить ширину дока',
+    emptySources: 'Пока нет источников',
+    emptyWeb: 'Пока нет прочитанных страниц',
+    closeLogs: 'Закрыть журнал процессов',
   },
   palette: {
     loadingSources: 'Загрузка источников…',

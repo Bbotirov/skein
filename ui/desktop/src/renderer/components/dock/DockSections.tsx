@@ -8,6 +8,7 @@ import { formatGoalProgress, type TaskGoal } from '../../../shared/goal';
 import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
 import { isPreviewable } from '../../../shared/filePreview';
 import { FileMoreButton, FileTypeTile } from '../files/FileCard';
+import { EmptyState } from '../ui/EmptyState';
 import { fileSurfaceProps, usePreviewStore } from '../../store/previewStore';
 import { useAppStore } from '../../store/appStore';
 import { useSessionStore } from '../../store/sessionStore';
@@ -47,20 +48,22 @@ type HeaderProps = {
   collapsed: boolean;
   onToggle: () => void;
   testId?: string;
+  controlsId?: string;
 };
 
-export function DockSectionHeader({ title, count, collapsed, onToggle, testId }: HeaderProps) {
+export function DockSectionHeader({ title, count, collapsed, onToggle, testId, controlsId }: HeaderProps) {
   return (
     <button
       type="button"
+      className="dock-section-header s28-group-title"
       onClick={onToggle}
       aria-expanded={!collapsed}
+      aria-controls={controlsId}
       data-testid={testId}
-      style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 4, textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
     >
-      {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+      {collapsed ? <ChevronRight size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       <span>{title}</span>
-      {count !== undefined && <span style={{ color: 'var(--text-faint)' }}>({count})</span>}
+      {count !== undefined && <span className="dock-section-count">({count})</span>}
     </button>
   );
 }
@@ -110,8 +113,10 @@ export function RecapSection({ recap, goal, collapsed, onToggle }: SectionProps 
   const summary = recapSummaryLines(recap);
   return (
     <section data-testid="right-dock-recap" data-recap-source={recap.source}>
-      <DockSectionHeader title={t('dock.recap')} collapsed={collapsed} onToggle={onToggle} />
-      {!collapsed && <RecapCard recap={recap} goal={goal} summary={summary} />}
+      <DockSectionHeader title={t('dock.recap')} collapsed={collapsed} onToggle={onToggle} controlsId="dock-recap-body" />
+      <div id="dock-recap-body" hidden={collapsed}>
+        <RecapCard recap={recap} goal={goal} summary={summary} />
+      </div>
     </section>
   );
 }
@@ -155,9 +160,8 @@ export function SkillsMcpSection({
   const availableMcp = connected.filter((s) => !usedNames.has(`mcp:${s.name.toLowerCase()}`));
   return (
     <section data-testid="right-dock-skills-mcp">
-      <DockSectionHeader title={t('dock.skillsAndMcp')} collapsed={collapsed} onToggle={onToggle} />
-      {!collapsed && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <DockSectionHeader title={t('dock.skillsAndMcp')} collapsed={collapsed} onToggle={onToggle} controlsId="dock-skills-body" />
+      <div id="dock-skills-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {used.length > 0 && (
             <>
               <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('dock.usedInTask')}</div>
@@ -190,8 +194,7 @@ export function SkillsMcpSection({
           {used.length === 0 && availableSkills.length === 0 && availableMcp.length === 0 && (
             <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noSkillsOrMcp')}</div>
           )}
-        </div>
-      )}
+      </div>
     </section>
   );
 }
@@ -284,12 +287,11 @@ export function WebReadingSection({ messages, collapsed, onToggle }: SectionProp
   const pages = useMemo(() => collectWebPages(messages), [messages]);
   const groups = useMemo(() => groupPagesByDomain(pages), [pages]);
   const [closedDomains, setClosedDomains] = useState<Record<string, boolean>>({});
-  if (pages.length === 0) return null;
   return (
     <section data-testid="right-dock-web-reading">
-      <DockSectionHeader title={t('dock.webReading')} count={pages.length} collapsed={collapsed} onToggle={onToggle} />
-      {!collapsed && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <DockSectionHeader title={t('dock.webReading')} count={pages.length} collapsed={collapsed} onToggle={onToggle} controlsId="dock-web-body" />
+      <div id="dock-web-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {groups.length === 0 && <EmptyState compact title={t('s28.dock.emptyWeb')} />}
           {groups.map((g) => (
             <div key={g.domain} data-testid="right-dock-web-domain" data-domain={g.domain} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               <button
@@ -319,8 +321,7 @@ export function WebReadingSection({ messages, collapsed, onToggle }: SectionProp
                 ))}
             </div>
           ))}
-        </div>
-      )}
+      </div>
     </section>
   );
 }
@@ -380,22 +381,23 @@ function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; te
 export function SourcesSection({ messages, cwd, collapsed, onToggle }: SectionProps & { messages: TranscriptMessage[]; cwd?: string }) {
   const { t } = useTranslation();
   const files = useMemo(() => collectFileSources(messages, cwd), [messages, cwd]);
-  if (files.length === 0) return null;
   return (
     <section data-testid="right-dock-sources">
-      <DockSectionHeader title={t('dock.source')} count={files.length} collapsed={collapsed} onToggle={onToggle} />
-      {!collapsed && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {files.map((f) => (
+      <DockSectionHeader title={t('dock.source')} count={files.length} collapsed={collapsed} onToggle={onToggle} controlsId="dock-sources-body" />
+      <div id="dock-sources-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {files.length === 0 ? (
+          <EmptyState compact title={t('s28.dock.emptySources')} />
+        ) : (
+          files.map((f) => (
             <FileRow
               key={f.path}
               file={f}
               testId="right-dock-source-item"
               icon={<FileTypeTile name={f.name} size={20} />}
             />
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
     </section>
   );
 }
@@ -449,7 +451,7 @@ export function ArtifactsSection({
     <section data-testid="right-dock-artifacts">
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <DockSectionHeader title={t('dock.artifact')} count={files.length || undefined} collapsed={collapsed} onToggle={onToggle} />
+          <DockSectionHeader title={t('dock.artifact')} count={files.length || undefined} collapsed={collapsed} onToggle={onToggle} controlsId="dock-artifacts-body" />
         </div>
         {taskId && (
           <button
@@ -476,18 +478,19 @@ export function ArtifactsSection({
           </button>
         )}
       </div>
-      {!collapsed && files.length === 0 && (
-        <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }} data-testid="artifacts-empty">
-          {t('dock.noArtifacts')}
-        </div>
-      )}
-      {!collapsed && files.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {files.map((f) => (
-            <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileTypeTile name={f.name} size={20} />} />
-          ))}
-        </div>
-      )}
+      <div id="dock-artifacts-body" hidden={collapsed}>
+        {files.length === 0 ? (
+          <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }} data-testid="artifacts-empty">
+            {t('dock.noArtifacts')}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {files.map((f) => (
+              <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileTypeTile name={f.name} size={20} />} />
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

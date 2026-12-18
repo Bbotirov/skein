@@ -12,6 +12,8 @@ import {
   X,
   PanelRight,
   MessageSquareText,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from 'lucide-react';
 import { usePreviewStore } from '../store/previewStore';
 import { useBrowserStore } from '../store/browserStore';
@@ -47,6 +49,17 @@ import { recapSummaryLines, type TaskRecap } from '../../shared/recap';
 import type { TaskGoal } from '../../shared/goal';
 
 const EMPTY_MESSAGES: TranscriptMessage[] = [];
+const DOCK_COLLAPSED_KEY = 'skein.ui.dock.collapsed';
+const DOCK_SECTION_KEYS = ['recap', 'processes', 'subagents', 'sideTasks', 'todos', 'skills', 'artifact', 'web', 'source'];
+function readDockCollapsed(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(DOCK_COLLAPSED_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
@@ -230,7 +243,14 @@ export const RightDock: React.FC = () => {
   const subagentTools = activeMessages ? collectSubagentTools(activeMessages) : [];
   const subagentColors = activeMessages ? subagentColorsForMessages(activeMessages) : new Map<string, SubagentColor>();
 
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readDockCollapsed);
+  useEffect(() => {
+    try {
+      localStorage.setItem(DOCK_COLLAPSED_KEY, JSON.stringify(collapsed));
+    } catch {
+      // storage unavailable: keep the in-memory state
+    }
+  }, [collapsed]);
   const [dockSubFilter, setDockSubFilter] = useState('');
   const [skillNames, setSkillNames] = useState<string[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerStatus[]>([]);
@@ -325,6 +345,13 @@ export const RightDock: React.FC = () => {
   const toggleSection = (key: string) => {
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+  const setAllCollapsed = (value: boolean) => {
+    setCollapsed((prev) => {
+      const next: Record<string, boolean> = { ...prev };
+      for (const key of DOCK_SECTION_KEYS) next[key] = value;
+      return next;
+    });
+  };
 
   const expandedProcess = taskProcesses.find((p) => p.id === expandedProcessId);
   const durationOf = (p: (typeof backgroundProcesses)[number]) =>
@@ -346,6 +373,7 @@ export const RightDock: React.FC = () => {
     ? {
         'data-drawer': 'true',
         role: 'dialog',
+        'aria-modal': true,
         'aria-label': t('s25.dock.drawer'),
       }
     : {};
@@ -404,10 +432,11 @@ export const RightDock: React.FC = () => {
           <button
             type="button"
             className="titlebar-icon-btn"
-            aria-label="Close process logs"
+            aria-label={t('s28.dock.closeLogs')}
+            title={t('s28.dock.closeLogs')}
             onClick={() => setExpandedProcessId(null)}
           >
-            <X size={15} />
+            <X size={15} aria-hidden="true" />
           </button>
         </div>
 
@@ -511,11 +540,55 @@ export const RightDock: React.FC = () => {
           data-testid="right-dock-resize"
           role="separator"
           aria-orientation="vertical"
-          aria-label={t('s26.dock.resizeLabel')}
+          tabIndex={0}
+          aria-label={t('s28.dock.resize')}
+          aria-valuemin={260}
+          aria-valuemax={560}
+          aria-valuenow={rightDockWidth}
           onPointerDown={startDockResize}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              setRightDockWidth(rightDockWidth + 16);
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              setRightDockWidth(rightDockWidth - 16);
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              setRightDockWidth(260);
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              setRightDockWidth(560);
+            }
+          }}
         />
       )}
       {drawerClose}
+      <div className="dock-header">
+        <span className="s28-group-title">{t('s28.dock.overview')}</span>
+        <div className="dock-header-actions">
+          <button
+            type="button"
+            className="titlebar-icon-btn dock-header-btn"
+            data-testid="dock-collapse-all"
+            aria-label={t('s28.common.collapseAll')}
+            title={t('s28.common.collapseAll')}
+            onClick={() => setAllCollapsed(true)}
+          >
+            <ChevronsDownUp size={13} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="titlebar-icon-btn dock-header-btn"
+            data-testid="dock-expand-all"
+            aria-label={t('s28.common.expandAll')}
+            title={t('s28.common.expandAll')}
+            onClick={() => setAllCollapsed(false)}
+          >
+            <ChevronsUpDown size={13} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
       {recapShown && recap && (
         <RecapSection recap={recap} goal={goal} collapsed={Boolean(collapsed.recap)} onToggle={() => toggleSection('recap')} />
       )}
@@ -527,12 +600,14 @@ export const RightDock: React.FC = () => {
       <section>
         <button
           type="button"
+          className="dock-section-toggle"
+          aria-expanded={!collapsed.processes}
+          aria-controls="dock-processes-body"
           onClick={() => toggleSection('processes')}
-          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
         >
           <span>{t('dock.backgroundProcesses')}</span>
         </button>
-        {!collapsed.processes && (
+        <div id="dock-processes-body" hidden={Boolean(collapsed.processes)} className="dock-section-body">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {taskProcesses.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noProcesses')}</div>
@@ -540,74 +615,46 @@ export const RightDock: React.FC = () => {
               taskProcesses.map((proc) => (
                 <div
                   key={proc.id}
+                  className="process-item-row"
                   data-testid="process-item"
                   data-process-id={proc.id}
                   data-status={proc.status}
                   title={`${proc.command}\n${statusLabel(proc.status)} · ${durationOf(proc)}`}
-                  onClick={() => setExpandedProcessId(proc.id)}
-                  style={{
-                    height: 30,
-                    padding: '0 8px',
-                    borderRadius: 8,
-                    background: 'var(--bg-raised)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    cursor: 'pointer',
-                  }}
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    <Terminal size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                    <span
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-secondary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {proc.command}
-                    </span>
-                  </span>
-                  <span style={{ fontSize: 11, color: 'var(--text-faint)', flexShrink: 0 }}>{durationOf(proc)}</span>
+                  <button
+                    type="button"
+                    className="process-item-main"
+                    onClick={() => setExpandedProcessId(proc.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setExpandedProcessId(proc.id);
+                      }
+                    }}
+                  >
+                    <Terminal size={13} className="process-item-icon" aria-hidden="true" />
+                    <span className="process-item-command">{proc.command}</span>
+                    <span className="process-item-duration">{durationOf(proc)}</span>
+                  </button>
                   {proc.status === 'running' ? (
                     <button
                       type="button"
+                      className="process-item-stop"
                       title={t('dock.killProcess')}
                       aria-label={t('dock.killProcess')}
                       data-testid={`process-stop-${proc.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        stopProcess(proc.id, proc.command);
-                      }}
-                      style={{ color: 'var(--danger-soft)', display: 'grid', placeItems: 'center', flexShrink: 0 }}
+                      onClick={() => stopProcess(proc.id, proc.command)}
                     >
-                      <CircleX size={13} />
+                      <CircleX size={13} aria-hidden="true" />
                     </button>
                   ) : (
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 9999,
-                        background:
-                          proc.status === 'failed'
-                            ? 'var(--danger)'
-                            : proc.status === 'cancelled'
-                              ? 'var(--text-faint)'
-                              : 'var(--ok)',
-                        flexShrink: 0,
-                      }}
-                    />
+                    <span className="process-item-dot" data-status={proc.status} aria-hidden="true" />
                   )}
                 </div>
               ))
             )}
           </div>
-        )}
+        </div>
       </section>
       )}
 
@@ -627,13 +674,15 @@ export const RightDock: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
             <button
               type="button"
+              className="dock-section-toggle"
+              aria-expanded={!collapsed.subagents}
+              aria-controls="dock-subagents-body"
               onClick={() => toggleSection('subagents')}
-              style={{ textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}
             >
               <span>{t('subagents.section')} ({subagentTools.length})</span>
             </button>
           </div>
-          {!collapsed.subagents && (
+          <div id="dock-subagents-body" hidden={Boolean(collapsed.subagents)} className="dock-section-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <input
                 type="search"
@@ -730,7 +779,7 @@ export const RightDock: React.FC = () => {
                 );
               })}
             </div>
-          )}
+          </div>
         </section>
         );
       })()}
@@ -743,6 +792,7 @@ export const RightDock: React.FC = () => {
               type="button"
               data-testid="dock-side-tasks-toggle"
               aria-expanded={!collapsed.sideTasks}
+              aria-controls="dock-side-tasks-body"
               onClick={() => toggleSection('sideTasks')}
               style={{ textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
             >
@@ -774,7 +824,7 @@ export const RightDock: React.FC = () => {
               </button>
             </span>
           </div>
-          {!collapsed.sideTasks && (
+          <div id="dock-side-tasks-body" hidden={Boolean(collapsed.sideTasks)} className="dock-section-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {sideTasks.length === 0 ? (
                 <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('s22a.sideTasks.dockEmpty')}</div>
@@ -882,7 +932,7 @@ export const RightDock: React.FC = () => {
                 })
               )}
             </div>
-          )}
+          </div>
         </section>
       )}
 
@@ -891,12 +941,14 @@ export const RightDock: React.FC = () => {
         <section data-testid="right-dock-todo-panel">
           <button
             type="button"
+            className="dock-section-toggle"
+            aria-expanded={!collapsed.todos}
+            aria-controls="dock-todos-body"
             onClick={() => toggleSection('todos')}
-            style={{ width: '100%', textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 6 }}
           >
             <span>{t('dock.planTitle')} ({activeTodos.filter((x) => x.status === 'completed').length}/{activeTodos.length})</span>
           </button>
-          {!collapsed.todos && (
+          <div id="dock-todos-body" hidden={Boolean(collapsed.todos)} className="dock-section-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {activeTodos.map((item) => (
                 <div
@@ -934,7 +986,7 @@ export const RightDock: React.FC = () => {
                 </div>
               ))}
             </div>
-          )}
+          </div>
         </section>
       )}
 
