@@ -82,6 +82,7 @@ export const CommandPalette: React.FC = () => {
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [sourcesLoading, setSourcesLoading] = useState(true);
   const [sources, setSources] = useState<{
     skills: SkillDescriptor[];
     agents: LocalSubagentProfile[];
@@ -98,6 +99,7 @@ export const CommandPalette: React.FC = () => {
     setQuery('');
     setIndex(0);
     setRecentIds(loadPaletteRecents());
+    setSourcesLoading(true);
     let cancelled = false;
 
     const loadInitialFiles = async (): Promise<{ root: string; files: WorkspaceFileEntry[] }> => {
@@ -139,6 +141,7 @@ export const CommandPalette: React.FC = () => {
           fileRoot: fileRes.root,
           files: fileRes.files,
         });
+        setSourcesLoading(false);
       }
     });
     return () => {
@@ -380,13 +383,20 @@ export const CommandPalette: React.FC = () => {
     item.run();
   };
 
+  const listboxId = 'command-palette-listbox';
+  const activeOptionId = visible[index] ? `palette-opt-${index}` : undefined;
   let lastGroup: string | null = null;
   return (
     <ModalShell className="modal-card palette-card" testId="command-palette" label={t('palette.placeholder')} onClose={() => setOpenModal('none')}>
         <div className="palette-input-row">
-          <Command size={15} style={{ color: 'var(--text-muted)' }} />
+          <Command size={15} className="palette-input-icon" aria-hidden="true" />
           <input
             autoFocus
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
             data-testid="command-palette-input"
             className="palette-input"
             placeholder={t('palette.placeholder')}
@@ -406,17 +416,23 @@ export const CommandPalette: React.FC = () => {
             }}
           />
         </div>
-        <div className="palette-list" ref={listRef} role="listbox">
+        <div className="palette-list" ref={listRef} id={listboxId} role="listbox" aria-label={t('palette.placeholder')}>
+          {sourcesLoading && (
+            <div className="palette-loading" data-testid="palette-loading" role="status">
+              {t('s28.palette.loadingSources')}
+            </div>
+          )}
           {visible.length === 0 && <div className="palette-empty">{t('palette.empty')}</div>}
           {visible.map((item, idx) => {
             const header = item.group !== lastGroup ? t(`palette.groups.${item.group}`) : null;
             lastGroup = item.group;
             return (
               <React.Fragment key={item.id}>
-                {header && <div className="palette-group" data-testid={`palette-group-${item.group}`}>{header}</div>}
+                {header && <div className="palette-group" role="group" aria-label={header} data-testid={`palette-group-${item.group}`}>{header}</div>}
                 <button
                   type="button"
                   role="option"
+                  id={`palette-opt-${idx}`}
                   aria-selected={idx === index}
                   aria-disabled={Boolean(item.disabledReason)}
                   className="palette-item"

@@ -104,20 +104,20 @@ type ShellProps = {
   dismissOnBackdrop?: boolean;
   /** S28: sheet/drawer surfaces share this shell at the drawer layer; modals stay at the modal layer. */
   layer?: 'modal' | 'drawer';
-};
+} & { [key: `data-${string}`]: string | undefined };
 
 /**
  * S25-J: the same behaviour as Modal for surfaces that keep their own card layout (palette, model dialogs, share,
  * ask-user, file-access risk): portal, role=dialog + aria-modal, focus trap, Esc, inert root, focus return.
  */
-export function ModalShell({ open = true, onClose, label, children, role = 'dialog', testId, className = 'modal-card', style, backdropStyle, initialFocusRef, cardRef, dismissOnBackdrop = true, layer = 'modal' }: ShellProps) {
+export function ModalShell({ open = true, onClose, label, children, role = 'dialog', testId, className = 'modal-card', style, backdropStyle, initialFocusRef, cardRef, dismissOnBackdrop = true, layer = 'modal', ...rest }: ShellProps) {
   const ownRef = useRef<HTMLDivElement>(null);
   const ref = cardRef ?? ownRef;
   useModalBehavior(open, ref, onClose, initialFocusRef);
   if (!open) return null;
   return createPortal(
     <div className="modal-backdrop" data-layer={layer} style={backdropStyle} onMouseDown={(e) => dismissOnBackdrop && e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className={className} role={role} aria-modal="true" aria-label={label} tabIndex={-1} data-testid={testId} style={style}>
+      <div ref={ref} className={className} role={role} aria-modal="true" aria-label={label} tabIndex={-1} data-testid={testId} style={style} {...rest}>
         {children}
       </div>
     </div>,

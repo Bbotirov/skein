@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -72,6 +72,8 @@ export const RadialQuickMenu: React.FC = () => {
   const { t } = useTranslation();
   const [menu, setMenu] = useState<RadialState | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const tasks = useSessionStore((s) => s.tasks);
@@ -96,6 +98,7 @@ export const RadialQuickMenu: React.FC = () => {
     };
 
     const openAt = (x: number, y: number, target: EventTarget | null) => {
+      openerRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       const ctx = buildContextFromElement(target);
       const items = getQuickActionsForContext(ctx);
       if (items.length === 0) return;
@@ -133,6 +136,11 @@ export const RadialQuickMenu: React.FC = () => {
       openAt(e.clientX, e.clientY, e.target);
     };
 
+    const focusNode = (idx: number) => {
+      const nodes = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+      nodes?.[idx]?.focus();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (menu) {
         if (e.key === 'Escape') {
@@ -142,12 +150,23 @@ export const RadialQuickMenu: React.FC = () => {
         }
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
           e.preventDefault();
-          setActiveIndex((idx) => (idx + 1) % menu.items.length);
+          const next = (activeIndex + 1) % menu.items.length;
+          setActiveIndex(next);
+          focusNode(next);
           return;
         }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
           e.preventDefault();
-          setActiveIndex((idx) => (idx - 1 + menu.items.length) % menu.items.length);
+          const prev = (activeIndex - 1 + menu.items.length) % menu.items.length;
+          setActiveIndex(prev);
+          focusNode(prev);
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const next = (activeIndex + (e.shiftKey ? -1 : 1) + menu.items.length) % menu.items.length;
+          setActiveIndex(next);
+          focusNode(next);
           return;
         }
         if (e.key === 'Enter') {
@@ -188,6 +207,21 @@ export const RadialQuickMenu: React.FC = () => {
     };
   }, [menu, activeIndex, activeTaskId, tasks, workspaces, activeWorkspaceId, openModal]);
 
+  useEffect(() => {
+    if (!menu) return undefined;
+    const menuEl = menuRef.current;
+    const timer = window.setTimeout(() => {
+      menuEl?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      const active = document.activeElement;
+      if (!active || active === document.body || (menuEl && menuEl.contains(active))) {
+        openerRef.current?.focus();
+      }
+    };
+  }, [menu]);
+
   if (!menu) return null;
 
   const activeItem = menu.items[activeIndex] ?? menu.items[0];
@@ -197,11 +231,12 @@ export const RadialQuickMenu: React.FC = () => {
   return createPortal(
     <div
       data-testid="radial-menu-backdrop"
-      style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0, 0, 0, 0.24)' }}
+      className="radial-backdrop"
       onMouseDown={() => setMenu(null)}
       onContextMenu={(e) => e.preventDefault()}
     >
       <div
+        ref={menuRef}
         role="menu"
         aria-label={t('s26.radial.ariaLabel')}
         data-testid="radial-menu"

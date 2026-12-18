@@ -16,6 +16,9 @@ export const s28En = {
     activitySummary: '{{count}} tasks · {{days}} active days',
     activityToggle: 'Show or hide calendar',
   },
+  palette: {
+    loadingSources: 'Loading sources…',
+  },
 };
 
 export const s28Ru = {
@@ -34,5 +37,8 @@ export const s28Ru = {
     activityTitle: 'Активность за 52 недели',
     activitySummary: '{{count}} задач · {{days}} активных дней',
     activityToggle: 'Показать или скрыть календарь',
+  },
+  palette: {
+    loadingSources: 'Загрузка источников…',
   },
 };

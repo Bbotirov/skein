@@ -13,6 +13,8 @@ import type { WorkspacePreview } from '../../shared/workspaceTools';
 import type { WebSearchTestResult } from '../../shared/webSearch';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
+import { ModalShell } from './ui/Modal';
+import { ErrorState } from './ui/ErrorState';
 
 type Tab = 'all' | 'messages' | 'files' | 'web';
 type Scope = 'task' | 'all';
@@ -106,6 +108,8 @@ export const GlobalSearch: React.FC = () => {
   const [index, setIndex] = useState(0);
   const [previewHit, setPreviewHit] = useState<FileSearchHit | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -119,23 +123,29 @@ export const GlobalSearch: React.FC = () => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
+    setError(null);
     const timer = setTimeout(() => {
       void window.qoder.sessions
         .globalSearch({ query, cwd, sessionId: scope === 'task' ? activeTaskId : null })
         .then((res) => {
           if (cancelled) return;
           setResult(res);
+          setError(null);
           setIndex(0);
           setPreviewHit(null);
         })
-        .catch(() => !cancelled && setResult(EMPTY))
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setResult(EMPTY);
+          setError(err instanceof Error ? err.message : String(err));
+        })
         .finally(() => !cancelled && setLoading(false));
     }, query ? 180 : 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, query, cwd, scope, activeTaskId]);
+  }, [open, query, cwd, scope, activeTaskId, reloadNonce]);
 
   useEffect(() => {
     if (!open || tab !== 'web') return;
@@ -201,18 +211,30 @@ export const GlobalSearch: React.FC = () => {
   const sectionLabel = (kind: GlobalSearchHit['kind']) =>
     kind === 'task' ? t('search.recent') : kind === 'message' ? t('search.messages') : t('search.files');
 
+  const TABS: Tab[] = ['all', 'messages', 'files', 'web'];
+  const moveTab = (delta: number) => {
+    const next = TABS[(TABS.indexOf(tab) + delta + TABS.length) % TABS.length];
+    setTab(next);
+  };
+  const listboxId = 'global-search-listbox';
+
   return (
-    <div className="modal-backdrop" onClick={() => setOpenModal('none')}>
-      <div
-        className="modal-card search-card"
-        data-testid="global-search"
-        data-has-preview={previewHit ? 'true' : 'false'}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalShell
+      className="modal-card search-card"
+      data-testid="global-search"
+      label={t('search.placeholder')}
+      onClose={() => setOpenModal('none')}
+      data-has-preview={previewHit ? 'true' : 'false'}
+    >
         <div className="search-input-row">
-          <Search size={16} style={{ color: 'var(--text-muted)' }} />
+          <Search size={16} className="search-input-icon" aria-hidden="true" />
           <input
             autoFocus
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={items[index] ? `global-search-opt-${index}` : undefined}
             data-testid="global-search-input"
             className="palette-input"
             placeholder={t('search.placeholder')}
@@ -231,12 +253,13 @@ export const GlobalSearch: React.FC = () => {
               }
             }}
           />
-          <div className="search-segment" role="group">
+          <div className="search-segment" role="group" aria-label={t('search.placeholder')}>
             {(['task', 'all'] as const).map((s) => (
               <button
                 key={s}
                 type="button"
                 className="search-segment-btn"
+                aria-pressed={scope === s}
                 data-testid={`global-search-scope-${s}`}
                 data-active={scope === s}
                 disabled={s === 'task' && !activeTaskId}
@@ -248,9 +271,34 @@ export const GlobalSearch: React.FC = () => {
             ))}
           </div>
         </div>
-        <div className="search-tabs">
-          {(['all', 'messages', 'files', 'web'] as const).map((x) => (
-            <button key={x} type="button" className="search-tab" data-testid={`global-search-tab-${x}`} data-active={tab === x} onClick={() => setTab(x)}>
+        <div className="search-tabs" role="tablist" aria-label={t('search.placeholder')}>
+          {TABS.map((x) => (
+            <button
+              key={x}
+              type="button"
+              role="tab"
+              aria-selected={tab === x}
+              tabIndex={tab === x ? 0 : -1}
+              className="search-tab"
+              data-testid={`global-search-tab-${x}`}
+              data-active={tab === x}
+              onClick={() => setTab(x)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  moveTab(1);
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  moveTab(-1);
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  setTab(TABS[0]);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  setTab(TABS[TABS.length - 1]);
+                }
+              }}
+            >
               {x === 'all'
                 ? t('search.tabAll')
                 : x === 'messages'
@@ -263,12 +311,12 @@ export const GlobalSearch: React.FC = () => {
           {tab !== 'web' && tab !== 'messages' && (
             <input
               type="text"
-              className="qv-input"
+              className="qv-input search-ext-filter"
+              aria-label={t('s26.search.extPlaceholder')}
               data-testid="global-search-ext-filter"
               placeholder={t('s26.search.extPlaceholder')}
               value={extFilter}
               onChange={(e) => setExtFilter(e.target.value)}
-              style={{ height: 24, width: 88, fontSize: 11, marginLeft: 4 }}
             />
           )}
           {result.truncated && tab !== 'web' && (
@@ -290,44 +338,30 @@ export const GlobalSearch: React.FC = () => {
                     : ''}
           </span>
         </div>
-        <div className="search-body">
-          <div className="search-list" ref={listRef}>
+        <div className="search-body" role="tabpanel">
+          <div className="search-list" ref={listRef} id={tab === 'web' ? undefined : listboxId} role={tab === 'web' || error ? undefined : 'listbox'}>
             {tab === 'web' ? (
-              <div data-testid="global-search-web-pane" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div data-testid="global-search-web-pane" className="search-web-pane">
                 {!query.trim() ? (
                   <div className="palette-empty">{t('s26.search.webPrompt')}</div>
                 ) : webLoading ? (
                   <div className="palette-empty">{t('s26.search.webSearching')}</div>
                 ) : webResult?.ok ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <div className="search-web-result">
+                    <div className="search-web-summary">
                       {t('s26.search.webSummary', {
                         engine: webResult.engine ?? 'web',
                         count: webResult.count,
                         ms: webResult.ms,
                       })}
                     </div>
-                    <pre
-                      data-testid="global-search-web-sample"
-                      style={{
-                        margin: 0,
-                        padding: 10,
-                        borderRadius: 8,
-                        background: 'var(--bg-raised)',
-                        border: '1px solid var(--border-subtle)',
-                        fontSize: 12,
-                        whiteSpace: 'pre-wrap',
-                        color: 'var(--text-secondary)',
-                        maxHeight: 240,
-                        overflowY: 'auto',
-                      }}
-                    >
+                    <pre data-testid="global-search-web-sample" className="search-web-sample">
                       {webResult.sample}
                     </pre>
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-                    <div className="palette-empty" style={{ padding: 0, textAlign: 'left' }}>
+                  <div className="search-web-unavailable">
+                    <div className="palette-empty search-web-unavailable-text">
                       {webResult?.sample || t('s26.search.webUnavailable')}
                     </div>
                     <button
@@ -343,6 +377,17 @@ export const GlobalSearch: React.FC = () => {
                   </div>
                 )}
               </div>
+            ) : error ? (
+              <ErrorState
+                variant="action"
+                className="search-error"
+                description={t('s28.common.errorHint')}
+                detail={error}
+                onRetry={() => {
+                  setError(null);
+                  setReloadNonce((n) => n + 1);
+                }}
+              />
             ) : (
               <>
             {items.length === 0 && !loading && <div className="palette-empty">{t('search.empty')}</div>}
@@ -351,9 +396,12 @@ export const GlobalSearch: React.FC = () => {
               lastKind = hit.kind;
               return (
                 <React.Fragment key={`${hit.kind}:${hit.id}`}>
-                  {header && <div className="palette-group">{header}</div>}
+                  {header && <div className="palette-group" role="group" aria-label={header}>{header}</div>}
                   <button
                     type="button"
+                    role="option"
+                    id={`global-search-opt-${idx}`}
+                    aria-selected={idx === index}
                     className="search-hit"
                     data-testid="global-search-hit"
                     data-kind={hit.kind}
@@ -396,7 +444,6 @@ export const GlobalSearch: React.FC = () => {
           </div>
           {tab !== 'web' && previewHit && cwd && <FilePreview cwd={cwd} hit={previewHit} query={query.trim()} />}
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };
