@@ -20,7 +20,7 @@ const card = {
 } as const;
 
 function RunStatus({ status }: { status: HookRunRecord['status'] }) {
-  if (status === 'blocked') return <Ban size={12} style={{ color: 'var(--warning, #c9a227)', flexShrink: 0 }} />;
+  if (status === 'blocked') return <Ban size={12} style={{ color: 'var(--warn)', flexShrink: 0 }} />;
   if (status === 'fail') return <XCircle size={12} style={{ color: 'var(--danger)', flexShrink: 0 }} />;
   return <CheckCircle2 size={12} style={{ color: 'var(--ok)', flexShrink: 0 }} />;
 }
@@ -43,8 +43,8 @@ function PluginCard({ plugin, onToggle }: { plugin: HookPluginInfo; onToggle: (v
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <Webhook size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{plugin.name}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <div className="s28-card-title">{plugin.name}</div>
+          <div className="s28-settings-hint">
             {scope} · {t('hooks.runs', { count: plugin.runCount })}
             {plugin.lastRun ? ` · ${plugin.lastRun.event} ${formatHookDuration(plugin.lastRun.durationMs)} ${plugin.lastRun.status}` : ''}
           </div>
@@ -56,7 +56,7 @@ function PluginCard({ plugin, onToggle }: { plugin: HookPluginInfo; onToggle: (v
         ) : null}
       </div>
       {plugin.status !== 'ok' && (
-        <div data-testid="hooks-plugin-problem" style={{ fontSize: 12, color: plugin.status === 'invalid' ? 'var(--danger-soft)' : 'var(--warning, #c9a227)', display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div data-testid="hooks-plugin-problem" style={{ fontSize: 12, color: plugin.status === 'invalid' ? 'var(--danger-soft)' : 'var(--warn)', display: 'flex', gap: 6, alignItems: 'center' }}>
           <AlertTriangle size={12} /> {plugin.statusDetail}
         </div>
       )}
@@ -103,7 +103,7 @@ export function HooksOverview({ activeCwd, recentLimit = 12 }: { activeCwd?: str
   return (
     <div data-testid="hooks-overview" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {!snapshot.available && (
-        <div data-testid="hooks-unavailable" style={{ ...card, color: 'var(--warning, #c9a227)', flexDirection: 'row', alignItems: 'center', fontSize: 12.5 }}>
+        <div data-testid="hooks-unavailable" style={{ ...card, color: 'var(--warn)', flexDirection: 'row', alignItems: 'center', fontSize: 12.5 }}>
           <AlertTriangle size={14} /> {t('hooks.unavailable')}: {snapshot.unavailableReason}
         </div>
       )}

@@ -15,8 +15,8 @@ import { DEFAULT_CONTEXT_WINDOW } from '../../../shared/models';
 import { ContextWindowField } from './ContextWindowField';
 import { Select } from '../ui/Select';
 
-const labelStyle: React.CSSProperties = { fontSize: 12.5, fontWeight: 500 };
-const hintStyle: React.CSSProperties = { fontSize: 11.5, color: 'var(--text-muted)' };
+const labelStyle: React.CSSProperties = { fontWeight: 500 };
+const hintStyle: React.CSSProperties = { fontSize: 12, color: 'var(--text-muted)' };
 
 /**
  * Add model = Base URL + API key. Connect lists {base}/models; the user picks one and saves.
@@ -385,14 +385,13 @@ export const AddModelModal: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={labelStyle}>{t('settings.models.model')}</span>
-                <button type="button" style={{ fontSize: 12, color: 'var(--accent)' }} onClick={() => setManual(true)}>
+                <button type="button" className="s28-link-btn" onClick={() => setManual(true)}>
                   {t('settings.models.enterManually')}
                 </button>
               </div>
               {models.length > 8 && (
                 <input
-                  className="qv-input"
-                  style={{ height: 28, fontSize: 12 }}
+                  className="qv-input s28-filter-input"
                   aria-label={t('settings.models.filterModels')}
                   placeholder={t('settings.models.filterModels')}
                   value={filter}

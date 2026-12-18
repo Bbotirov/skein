@@ -7482,4 +7482,14 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   border-radius: var(--radius-xs);
 }
 
+/* S28 W18: models/memory/hooks/agent helpers */
+.s28-card-title { font-size: var(--text-md); font-weight: 500; color: var(--text-primary); }
+.s28-card-desc { font-size: var(--text-sm); color: var(--text-muted); margin-top: 2px; }
+.s28-empty-row { padding: var(--space-4) 18px; font-size: var(--text-sm); color: var(--text-muted); }
+.s28-mono-textarea { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.5; }
+.s28-inline-meta { font-size: var(--text-sm); color: var(--text-secondary); }
+.s28-inline-meta-muted { font-size: var(--text-xs); color: var(--text-muted); }
+.s28-link-btn { font-size: var(--text-sm); color: var(--accent-text); }
+.s28-filter-input { height: 28px; font-size: var(--text-sm); }
+
 

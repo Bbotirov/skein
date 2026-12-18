@@ -147,13 +147,13 @@ export const MemoryAndRulesPanel: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.memory')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.memory')}</h1>
 
       <div style={cardStyle}>
         <div style={rowStyle}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('memoryUi.globalTitle')}</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+            <div className="s28-card-title">{t('memoryUi.globalTitle')}</div>
+            <div className="s28-card-desc">
               {t('memoryUi.globalDesc')}
             </div>
           </div>
@@ -161,8 +161,8 @@ export const MemoryAndRulesPanel: React.FC<{
         </div>
         <div style={rowStyle}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('memoryUi.projectTitle')}</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+            <div className="s28-card-title">{t('memoryUi.projectTitle')}</div>
+            <div className="s28-card-desc">
               {t('memoryUi.projectDesc')}
             </div>
           </div>
@@ -173,8 +173,8 @@ export const MemoryAndRulesPanel: React.FC<{
         </div>
         <div style={lastRowStyle}>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 500 }}>{t('memoryUi.backupTitle')}</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+            <div className="s28-card-title">{t('memoryUi.backupTitle')}</div>
+            <div className="s28-card-desc">
               {t('memoryUi.backupDesc')}
             </div>
           </div>
@@ -333,7 +333,7 @@ export const MemoryAndRulesPanel: React.FC<{
         )}
 
         {memories.length === 0 ? (
-          <div style={{ padding: '16px 18px', fontSize: 12.5, color: 'var(--text-faint)' }}>
+          <div className="s28-empty-row">
             {t('memoryUi.empty')}
           </div>
         ) : (
@@ -353,7 +353,7 @@ export const MemoryAndRulesPanel: React.FC<{
               >
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 500 }}>{m.title}</span>
+                    <span className="s28-card-title">{m.title}</span>
                     <span className="qv-badge-beta">{m.scope === 'global' ? t('memoryUi.scopeGlobal') : t('memoryUi.scopeProject')}</span>
                     <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{m.category}</span>
                     {m.source && (() => {
@@ -454,9 +454,8 @@ export const MemoryAndRulesPanel: React.FC<{
         <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <textarea
             data-testid="rules-global-textarea"
-            className="qv-textarea"
+            className="qv-textarea s28-mono-textarea"
             rows={4}
-            style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}
             placeholder={t('memoryUi.rulesPlaceholder')}
             value={globalRulesDraft}
             onChange={(e) => setGlobalRulesDraft(e.target.value)}
@@ -474,7 +473,7 @@ export const MemoryAndRulesPanel: React.FC<{
           >
             <div>
               <div style={{ fontSize: 13, fontWeight: 600 }}>{t('memoryUi.projectRulesTitle')}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              <div className="s28-settings-hint">
                 {effectiveCwd
                   ? t('memoryUi.activeWorkspaceRules', { path: `${effectiveCwd}/AGENTS.md` })
                   : t('memoryUi.projectRulesNoWorkspace')}
@@ -495,9 +494,8 @@ export const MemoryAndRulesPanel: React.FC<{
 
           <textarea
             data-testid="rules-project-textarea"
-            className="qv-textarea"
+            className="qv-textarea s28-mono-textarea"
             rows={4}
-            style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, lineHeight: 1.5 }}
             disabled={!effectiveCwd}
             placeholder={t('memoryUi.projectRulesPlaceholder')}
             value={projectRulesDraft}
@@ -775,7 +773,7 @@ export const AgentsSettingsPanel: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-agent">
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.agent')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.agent')}</h1>
 
       <div style={cardStyle} data-testid="agent-engine-card">
         <SettingRow
@@ -783,7 +781,7 @@ export const AgentsSettingsPanel: React.FC = () => {
           title={t('settings.agent.engineTitle')}
           desc={t('settings.agent.engineDesc')}
         >
-          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{t('settings.agent.engineGoose')}</span>
+          <span className="s28-inline-meta">{t('settings.agent.engineGoose')}</span>
         </SettingRow>
         <SettingRow
           title={t('settings.agent.runtimeTitle')}
@@ -832,7 +830,7 @@ export const AgentsSettingsPanel: React.FC = () => {
           last={!showForm && (!profiles || profiles.length === 0) && Boolean(activeCwd)}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{profiles?.length ?? 0}</span>
+            <span className="s28-inline-meta-muted">{profiles?.length ?? 0}</span>
             <button
               type="button"
               data-testid="local-subagent-new-btn"
@@ -849,7 +847,7 @@ export const AgentsSettingsPanel: React.FC = () => {
         </SettingRow>
 
         {!activeCwd && (
-          <div data-testid="local-subagents-no-workspace" style={{ ...lastRowStyle, fontSize: 12.5, color: 'var(--text-muted)' }}>
+          <div data-testid="local-subagents-no-workspace" className="s28-empty-row" style={lastRowStyle}>
             {t('subagents.localNoWorkspace')}
           </div>
         )}
@@ -938,7 +936,7 @@ export const AgentsSettingsPanel: React.FC = () => {
         )}
 
         {activeCwd && profiles && profiles.length === 0 && !showForm && (
-          <div data-testid="local-subagents-empty" style={{ ...lastRowStyle, fontSize: 12.5, color: 'var(--text-muted)' }}>
+          <div data-testid="local-subagents-empty" className="s28-empty-row" style={lastRowStyle}>
             {t('subagents.localEmpty')}
           </div>
         )}

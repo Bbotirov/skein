@@ -39,7 +39,7 @@ export const ManageModelsModal: React.FC = () => {
         name: cm.label || cm.model,
         providerId: cm.providerId,
         providerName: prov ? hostOf(prov.baseUrl) || prov.label || cm.providerId : cm.providerId,
-        providerColor: '#73CD94',
+        providerColor: 'var(--ok)',
         isDefault: false,
         rateLabel: 'BYOK',
         maxContextWindow: normalizeContextWindow(cm.contextWindow),
@@ -181,7 +181,7 @@ export const ManageModelsModal: React.FC = () => {
                 {t('s24.models.defaultModelLabel')}
               </label>
               {settings.model.customModels.length === 0 ? (
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('s24.models.defaultEngine')}</div>
+                <div className="s28-settings-hint">{t('s24.models.defaultEngine')}</div>
               ) : (
                 <Select
                   id="manage-models-default-select"
