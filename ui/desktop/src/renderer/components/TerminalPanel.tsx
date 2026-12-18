@@ -349,20 +349,76 @@ export function TerminalPanel({ cwd }: Props) {
       style={{ height: minimized ? undefined : height }}
       aria-label={t('tools.terminal')}
     >
-      {!minimized && <div className="terminal-resizer" data-testid="terminal-resizer" onPointerDown={startResize} />}
+      {!minimized && (
+        <div
+          className="terminal-resizer"
+          data-testid="terminal-resizer"
+          role="separator"
+          aria-orientation="horizontal"
+          tabIndex={0}
+          aria-label={t('s28.terminal.resize')}
+          aria-valuemin={120}
+          aria-valuemax={720}
+          aria-valuenow={Math.round(height)}
+          onPointerDown={startResize}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setHeight(Math.min(720, height + 24));
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setHeight(Math.max(120, height - 24));
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              setHeight(120);
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              setHeight(720);
+            }
+          }}
+        />
+      )}
       <div className="terminal-bar">
-        <div className="terminal-tabs" role="tablist">
+        <div
+          className="terminal-tabs"
+          role="tablist"
+          aria-label={t('tools.terminal')}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+            if (tabs.length === 0) return;
+            const currentIndex = Math.max(0, tabs.findIndex((x) => x.id === active?.id));
+            const nextIndex =
+              e.key === 'Home'
+                ? 0
+                : e.key === 'End'
+                  ? tabs.length - 1
+                  : (currentIndex + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+            e.preventDefault();
+            useTerminalStore.getState().setActive(tabs[nextIndex].id);
+            requestAnimationFrame(() => {
+              e.currentTarget.querySelectorAll<HTMLElement>('[data-testid="terminal-tab"]')[nextIndex]?.focus();
+            });
+          }}
+        >
           {tabs.map((tab) => (
-            <div key={tab.id} className="terminal-tab" data-active={tab.id === active?.id} data-testid="terminal-tab" role="tab" aria-selected={tab.id === active?.id}>
+            <div
+              key={tab.id}
+              className="terminal-tab"
+              data-active={tab.id === active?.id}
+              data-testid="terminal-tab"
+              role="tab"
+              aria-selected={tab.id === active?.id}
+              tabIndex={tab.id === active?.id ? 0 : -1}
+            >
               <button type="button" className="terminal-tab-label" title={`${tab.shell} · ${tab.cwd}`} onClick={() => { useTerminalStore.getState().setActive(tab.id); if (minimized) setPanel('open'); }}>
-                <SquareTerminal size={13} />
+                <SquareTerminal size={13} aria-hidden="true" />
                 <span>{tab.title}</span>
                 {tab.profile && tab.profile !== 'default' && <span className="terminal-profile-badge">{tab.profile}</span>}
                 {!tab.pty && <span className="terminal-limited">{t('tools.limitedTerminal')}</span>}
                 {tab.exitCode !== undefined && <span className="terminal-limited">exit {tab.exitCode}</span>}
               </button>
               <button type="button" className="terminal-tab-close" aria-label={t('tools.killTerminal')} title={t('tools.killTerminal')} data-testid="terminal-tab-kill" onClick={() => void killTab(tab.id)}>
-                <X size={11} />
+                <X size={11} aria-hidden="true" />
               </button>
             </div>
           ))}
@@ -415,7 +471,7 @@ export function TerminalPanel({ cwd }: Props) {
             <History size={13} />
           </button>
           {historyOpen && (
-            <div className="menu-popup terminal-history-popover" data-testid="terminal-history-popover">
+            <div className="menu-popup terminal-history-popover" role="menu" aria-label={t('s26.terminal.history')} data-testid="terminal-history-popover">
               <div className="terminal-history-head">
                 <span>{t('s26.terminal.history')}</span>
                 {history.length > 0 && (
@@ -439,6 +495,7 @@ export function TerminalPanel({ cwd }: Props) {
                     key={cmd}
                     type="button"
                     className="menu-item terminal-history-item"
+                    role="menuitem"
                     onClick={() => replayHistory(cmd)}
                   >
                     <code>{cmd}</code>

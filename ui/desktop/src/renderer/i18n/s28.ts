@@ -83,6 +83,11 @@ export const s28En = {
   terminal: {
     resize: 'Resize terminal',
   },
+  settings: {
+    searchLabel: 'Search settings',
+    noResults: 'Nothing found. Try another search.',
+    navLabel: 'Settings sections',
+  },
   dock: {
     overview: 'Task overview',
     resize: 'Resize dock',
@@ -178,6 +183,11 @@ export const s28Ru = {
   },
   terminal: {
     resize: 'Изменить высоту терминала',
+  },
+  settings: {
+    searchLabel: 'Поиск по настройкам',
+    noResults: 'Ничего не найдено. Попробуйте другой запрос.',
+    navLabel: 'Разделы настроек',
   },
   dock: {
     overview: 'Обзор задачи',
