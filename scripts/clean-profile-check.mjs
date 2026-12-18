@@ -225,7 +225,7 @@ async function main() {
     if (await back.isVisible().catch(() => false)) await back.click();
     await page.locator('aside button', { hasText: 'New Task' }).click();
     await page.locator('[data-testid="composer-drop-zone"] textarea').fill('Say S19_CLEAN_OK');
-    await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+    await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
     await poll(async () => (await page.locator('.main-surface').getByText('S19_CLEAN_OK the task ran').count()) > 0, { timeoutMs: 60000, label: 'mock reply' });
     assert.equal(await page.locator('[data-testid^="sidebar-task-"]').count(), 1, 'one task in the sidebar');
     await page.screenshot({ path: path.join(SHOTS, 'S19-05-clean-profile-task.png') });

@@ -539,7 +539,7 @@ async function sendPromptFromComposer(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.waitFor({ state: 'visible', timeout: 10000 });
   await ta.fill(text);
-  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])');
   await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
   // The composer keeps a draft per task: if the active task changes between fill and click, the typed
   // text stays with the previous task and Send is disabled. Fail with that reason instead of a click timeout.

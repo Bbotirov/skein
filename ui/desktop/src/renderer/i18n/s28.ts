@@ -52,6 +52,23 @@ export const s28En = {
   plugin: {
     openUiError: 'Couldn’t open plugin UI',
   },
+  composer: {
+    addMenuTitle: 'Add',
+    modeMenuTitle: 'Mode',
+    contextMenuTitle: 'Context & history',
+    workspacePicker: 'Choose workspace',
+    noWorkspace: 'No workspace',
+    addWorkspace: 'Add workspace…',
+    sendAria: 'Send message',
+    permissionAria: 'Access mode: {{mode}}',
+    effortAria: 'Model effort: {{effort}}',
+    modelAria: 'Model: {{model}}',
+    metricsDetails: 'Token speed details',
+  },
+  context: {
+    usageAria: 'Context usage {{percent}}%',
+    scrollBottom: 'Scroll to bottom',
+  },
   palette: {
     loadingSources: 'Loading sources…',
   },
@@ -109,6 +126,23 @@ export const s28Ru = {
   },
   plugin: {
     openUiError: 'Не удалось открыть интерфейс плагина',
+  },
+  composer: {
+    addMenuTitle: 'Добавить',
+    modeMenuTitle: 'Режим работы',
+    contextMenuTitle: 'Контекст и история',
+    workspacePicker: 'Выбрать воркспейс',
+    noWorkspace: 'Без воркспейса',
+    addWorkspace: 'Добавить воркспейс…',
+    sendAria: 'Отправить сообщение',
+    permissionAria: 'Режим доступа: {{mode}}',
+    effortAria: 'Усилие модели: {{effort}}',
+    modelAria: 'Модель: {{model}}',
+    metricsDetails: 'Подробнее о скорости и токенах',
+  },
+  context: {
+    usageAria: 'Использование контекста {{percent}}%',
+    scrollBottom: 'Прокрутить вниз',
   },
   palette: {
     loadingSources: 'Загрузка источников…',

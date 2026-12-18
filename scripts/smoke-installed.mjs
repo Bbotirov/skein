@@ -433,7 +433,7 @@ async function runSmoke() {
       const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
       await ta.fill('Reply with exactly this word and nothing else: SKEINSMOKEOK');
       const tTask = Date.now();
-      await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+      await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
       await poll(async () => (await page.locator('.main-surface').getByText('SKEINSMOKEOK').count()) > 1, { timeoutMs: 120000, intervalMs: 300, label: 'live model reply' });
       row.taskReplyMs = Date.now() - tTask;
       const models = await page.evaluate(() => window.qoder.models.list());

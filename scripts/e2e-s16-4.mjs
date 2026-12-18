@@ -452,7 +452,7 @@ async function sendPromptFromComposer(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.waitFor({ state: 'visible', timeout: 10000 });
   await ta.fill(text);
-  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])');
   await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
   await sendBtn.click();
 }
@@ -1451,7 +1451,7 @@ async function scenarioSettingsTruth(ctx) {
   await page.locator('[data-testid="command-palette-item"][data-id="cmd:new-task"]').click();
   await page.locator('aside button', { hasText: 'New Task' }).waitFor({ state: 'visible', timeout: 5000 });
   await startNewMockTask(page);
-  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Composer options"]').click();
+  await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Composer options"], [aria-label="Add"])').click();
   await page.locator('.menu-popup').first().waitFor({ state: 'visible', timeout: 3000 });
   assert.equal(await page.locator('.menu-popup').getByText('Add AppShot').count(), 1, 'Add AppShot is a working composer menu item (S22a)');
   await page.keyboard.press('Escape');

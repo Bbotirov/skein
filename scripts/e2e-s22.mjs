@@ -338,7 +338,7 @@ async function sendPrompt(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.waitFor({ state: 'visible', timeout: 10000 });
   await ta.fill(text);
-  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+  await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
 }
 
 async function waitTurnIdle(page, timeoutMs = 45000) {
@@ -447,7 +447,7 @@ async function scenarioWorktrees(mock) {
     await page.locator('[data-testid="composer-worktree-name"]').fill('broken');
     await page.locator('[data-testid="composer-drop-zone"] textarea').fill('S22_WT_FAILED_DRAFT');
     fs.renameSync(path.join(fx.repo, '.git'), path.join(fx.repo, '.git-off'));
-    await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+    await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
     await poll(async () => (await page.locator('[data-testid="toast-item"][data-tone="error"]').count()) > 0, { timeoutMs: 15000, label: 'worktree error toast' });
     const errorToast = await page.locator('[data-testid="toast-item"][data-tone="error"]').last().innerText();
     assert.match(errorToast, /git|Worktree/i);
@@ -459,7 +459,7 @@ async function scenarioWorktrees(mock) {
     // Real creation on send.
     await page.locator('[data-testid="composer-worktree-name"]').fill('demo');
     await page.locator('[data-testid="composer-drop-zone"] textarea').fill('S22_WORKTREE_TASK_ONE');
-    await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+    await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
     await page.locator('[data-testid="task-worktree-chip"]').waitFor({ state: 'visible', timeout: 20000 });
     await poll(async () => (await page.locator('main').innerText()).includes('S22_WORKTREE_REPLY_ONE'), { timeoutMs: 60000, label: 'mock reply for worktree task' });
     await waitTurnIdle(page);
@@ -515,7 +515,7 @@ async function scenarioWorktrees(mock) {
     await poll(async () => !(await wtBtn.isDisabled()), { label: 'worktree mode enabled again' });
     await wtBtn.click();
     await page.locator('[data-testid="composer-drop-zone"] textarea').fill('S22_WORKTREE_TASK_TWO');
-    await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+    await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
     await poll(async () => (await page.locator('main').innerText()).includes('S22_WORKTREE_REPLY_TWO'), { timeoutMs: 60000, label: 'second worktree task reply' });
     await waitTurnIdle(page);
     const taskB = await page.evaluate(() => window.__skeinTest.getActiveTaskId());
@@ -927,7 +927,7 @@ async function sessionText(page, id) {
 async function sendInComposer(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.fill(text);
-  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+  await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
 }
 
 async function scenarioSideTasks(mock) {

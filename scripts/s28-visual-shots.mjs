@@ -267,7 +267,7 @@ async function sendDemoPrompt(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea').first();
   await ta.waitFor({ state: 'visible', timeout: 5000 });
   await ta.fill(text);
-  const send = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').first();
+  const send = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').first();
   await send.waitFor({ state: 'visible', timeout: 5000 });
   await send.click();
   await page.locator('[data-testid="chat-drop-zone"]').waitFor({ state: 'visible', timeout: 10000 });

@@ -452,7 +452,7 @@ async function sendPromptFromComposer(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.waitFor({ state: 'visible', timeout: 10000 });
   await ta.fill(text);
-  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])');
   await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
   await poll(
     async () => {
@@ -795,7 +795,7 @@ function screens(ctx) {
     { name: 'TitleBar', scope: '.titlebar', setup: (p) => goHome(p) },
     { name: 'Chat (task with tool call)', scope: '.main-surface', setup: (p) => openSeedTask(p, ctx) },
     { name: 'TitleBar (in task)', scope: '.titlebar', setup: (p) => openSeedTask(p, ctx) },
-    { name: 'Composer "+" menu', scope: '.menu-popup', setup: async (p) => { await openSeedTask(p, ctx); await p.locator('[data-testid="composer-drop-zone"] button[aria-label="Composer options"]').click(); } },
+    { name: 'Composer "+" menu', scope: '.menu-popup', setup: async (p) => { await openSeedTask(p, ctx); await p.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Composer options"], [aria-label="Add"])').click(); } },
     { name: 'Composer permissions menu', scope: '.menu-popup', setup: async (p) => { await openSeedTask(p, ctx); await p.locator('[data-testid="composer-permission-btn"]').click(); } },
     { name: 'Composer model menu', scope: '.menu-popup', setup: async (p) => { await openSeedTask(p, ctx); await p.locator('[data-testid="composer-model-btn"]').click(); } },
     { name: 'Composer effort menu', scope: '[data-testid="composer-effort-menu"]', setup: async (p) => { await openSeedTask(p, ctx); const b = p.locator('[data-testid="composer-effort-btn"]'); if (await b.count()) await b.click(); } },

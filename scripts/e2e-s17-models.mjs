@@ -178,7 +178,7 @@ async function launch() {
 async function sendAndExpect(page, prompt, expected) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.fill(prompt);
-  const send = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  const send = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])');
   await poll(() => send.isEnabled(), { timeoutMs: 5000, label: 'Send enabled' });
   await send.click();
   await poll(async () => (await page.locator('.main-surface').innerText()).includes(expected), { timeoutMs: 45000, label: `reply "${expected}"` });
@@ -228,7 +228,7 @@ async function main() {
     assert.equal(await page.locator('[data-testid="composer-model-btn"]').count(), 0, 'no model picker on a clean install');
     await page.locator('[data-testid="composer-add-model"]').waitFor({ state: 'visible', timeout: 5000 });
     await page.locator('[data-testid="composer-drop-zone"] textarea').fill('hello');
-    assert.equal(await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').isEnabled(), false, 'Send disabled without a model');
+    assert.equal(await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').isEnabled(), false, 'Send disabled without a model');
     const list0 = await page.evaluate(() => window.qoder.models.list());
     assert.equal(list0.providers.length, 0);
     assert.equal(list0.models.length, 0);

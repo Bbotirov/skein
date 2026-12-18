@@ -451,7 +451,7 @@ async function sendPromptFromComposer(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
   await ta.waitFor({ state: 'visible', timeout: 10000 });
   await ta.fill(text);
-  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]');
+  const sendBtn = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])');
   await sendBtn.waitFor({ state: 'visible', timeout: 5000 });
   await sendBtn.click();
 }
@@ -865,7 +865,7 @@ async function scenarioCreatePlugin(ctx) {
   await shot(page, 'S16-33-04-create-plugin-chat.png');
   ctx.shots.push('S16-33-04-create-plugin-chat.png');
 
-  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Send"]').click();
+  await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
   await waitTurnIdle(page);
   assert.ok(ctx.mock.stats.createPromptSeen, 'the command reached the model after Send');
   const after = await poll(async () => {

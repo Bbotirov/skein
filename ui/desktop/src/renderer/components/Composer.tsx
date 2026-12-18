@@ -42,6 +42,7 @@ import {
   saveCustomSnippet,
   type PromptSnippet,
 } from '../../shared/promptSnippets';
+import { Menu, MenuItem } from './ui/Menu';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import type { LocalSubagentProfile } from '../../shared/subagents';
@@ -49,7 +50,7 @@ import {
   DND_MIME_ATTACHMENT_ID,
   hasExternalFileTransfer,
 } from '../../shared/dnd';
-import { EFFORT_LABELS, type ModelDescriptor } from '../../shared/models';
+import type { ModelDescriptor } from '../../shared/models';
 import { hostOf } from '../../shared/modelEndpoint';
 import { extractAtFileQuery, insertAtFileSelection } from '../../shared/atFile';
 import type { WorkspaceFileEntry } from '../../shared/workspaceTools';
@@ -172,7 +173,10 @@ export const Composer: React.FC<ComposerProps> = ({
   const [openMenu, setOpenMenu] = useState<'plus' | 'permissions' | 'model' | 'effort' | 'context' | null>(null);
   const [plusMenuStyle, setPlusMenuStyle] = useState<React.CSSProperties>({});
   const [fallbackCfg, setFallbackCfg] = useState<ModelFallbackConfig>(() => loadFallbackConfig());
-  const [plusSubmenu, setPlusSubmenu] = useState<'history' | 'plugin' | 'skill' | 'snippets' | null>(null);
+  const [plusSubmenu, setPlusSubmenu] = useState<'plugin' | 'skill' | 'snippets' | null>(null);
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [workspaceMenuStyle, setWorkspaceMenuStyle] = useState<React.CSSProperties>({});
+  const workspaceBtnRef = useRef<HTMLButtonElement>(null);
   const [historyFilter, setHistoryFilter] = useState('');
   const [skillFilter, setSkillFilter] = useState('');
   const [skillIndex, setSkillIndex] = useState(0);
@@ -329,6 +333,23 @@ export const Composer: React.FC<ComposerProps> = ({
       : allowedEfforts[0] ?? 'medium';
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+  const effortLabel = (eff: string): string => t(`composer.effort${eff.charAt(0).toUpperCase()}${eff.slice(1)}`);
+  const openWorkspacePicker = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (workspaceMenuOpen) {
+      setWorkspaceMenuOpen(false);
+      return;
+    }
+    setOpenMenu(null);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const openUp = window.innerHeight - rect.bottom < 280;
+    setWorkspaceMenuStyle({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 260)),
+      top: openUp ? undefined : rect.bottom + 4,
+      bottom: openUp ? window.innerHeight - rect.top + 4 : undefined,
+      minWidth: 240,
+    });
+    setWorkspaceMenuOpen(true);
+  };
   const slashCwd = activeTask?.cwd || activeWorkspace?.path;
 
   const slashToken = slashDismissed ? null : slashTokenAt(text, caret);
@@ -966,7 +987,10 @@ export const Composer: React.FC<ComposerProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
             <button
               type="button"
-              aria-label="Composer options"
+              aria-label={t('s28.composer.addMenuTitle')}
+              title={t('s28.composer.addMenuTitle')}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'plus'}
               data-testid="composer-plus-btn"
               onClick={(e) => {
                 setPlusSubmenu(null);
@@ -1044,6 +1068,9 @@ export const Composer: React.FC<ComposerProps> = ({
               <button
                 type="button"
                 data-testid="composer-permission-btn"
+                aria-label={t('s28.composer.permissionAria', { mode: t(`composer.${effectivePermission}`) })}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'permissions'}
                 onClick={() => setOpenMenu(openMenu === 'permissions' ? null : 'permissions')}
                 style={{
                   height: 26,
@@ -1072,6 +1099,9 @@ export const Composer: React.FC<ComposerProps> = ({
               <button
                 type="button"
                 data-testid="composer-model-btn"
+                aria-label={t('s28.composer.modelAria', { model: activeModel.name })}
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'model'}
                 onClick={() => setOpenMenu(openMenu === 'model' ? null : 'model')}
                 style={{
                   height: 26,
@@ -1098,6 +1128,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 <button
                   type="button"
                   data-testid="composer-add-model"
+                  aria-label={t('composer.addModel')}
                   onClick={() => setOpenModal('addModel')}
                   style={{
                     height: 26,
@@ -1120,6 +1151,9 @@ export const Composer: React.FC<ComposerProps> = ({
                 <button
                   type="button"
                   data-testid="composer-effort-btn"
+                  aria-label={t('s28.composer.effortAria', { effort: effortLabel(effectiveEffort) })}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu === 'effort'}
                   onClick={() => setOpenMenu(openMenu === 'effort' ? null : 'effort')}
                   style={{
                     height: 26,
@@ -1132,8 +1166,8 @@ export const Composer: React.FC<ComposerProps> = ({
                     color: 'var(--text-muted)',
                   }}
                 >
-                  <span>{EFFORT_LABELS[effectiveEffort]}</span>
-                  <ChevronDown size={12} />
+                  <span>{effortLabel(effectiveEffort)}</span>
+                  <ChevronDown size={12} aria-hidden="true" />
                 </button>
               ) : (
                 <button
@@ -1175,7 +1209,7 @@ export const Composer: React.FC<ComposerProps> = ({
               type="button"
               data-testid={isStreaming && composerHasInput ? 'composer-queue-send' : undefined}
               data-policy={isStreaming && composerHasInput ? inputPolicy : undefined}
-              aria-label={isStreaming ? (composerHasInput ? t(`s25.composer.sendWhileRunning.${inputPolicy}`) : t('transcript.stop')) : 'Send'}
+              aria-label={isStreaming ? (composerHasInput ? t(`s25.composer.sendWhileRunning.${inputPolicy}`) : t('transcript.stop')) : t('s28.composer.sendAria')}
               title={!isStreaming && !hasModel ? t('composer.noModel') : undefined}
               disabled={isStreaming ? composerHasInput && inputPolicy === 'block' : !hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0)}
               onClick={() => handleSubmit()}
@@ -1226,57 +1260,104 @@ export const Composer: React.FC<ComposerProps> = ({
         {mode === 'new-task' ? (
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
             <button
+              ref={workspaceBtnRef}
               type="button"
-              onClick={() => {
-                if (workspaces.length === 0) {
-                  setOpenModal('newWorkspace');
-                } else {
-                  const idx = workspaces.findIndex((w) => w.id === activeWorkspaceId);
-                  const next = workspaces[(idx + 1) % (workspaces.length + 1)];
-                  setActiveWorkspaceId(next ? next.id : null);
-                }
-              }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-muted)', fontSize: 12 }}
+              className="composer-workspace-btn"
+              data-testid="composer-workspace-picker"
+              aria-haspopup="menu"
+              aria-expanded={workspaceMenuOpen}
+              aria-label={t('s28.composer.workspacePicker')}
+              title={t('s28.composer.workspacePicker')}
+              onClick={openWorkspacePicker}
             >
-              <Folder size={13} />
+              <Folder size={13} aria-hidden="true" />
               <span>{activeWorkspace ? activeWorkspace.name : t('composer.noWorkspaceSelected')}</span>
+              <ChevronDown size={12} aria-hidden="true" />
             </button>
+            {workspaceMenuOpen && (
+              <Menu
+                open
+                onClose={() => setWorkspaceMenuOpen(false)}
+                label={t('s28.composer.workspacePicker')}
+                anchorRef={workspaceBtnRef}
+                returnFocusRef={workspaceBtnRef}
+                className="composer-workspace-menu"
+                data-testid="composer-workspace-menu"
+                style={workspaceMenuStyle}
+              >
+                {workspaces.map((ws) => (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    role="menuitemradio"
+                    tabIndex={-1}
+                    aria-checked={activeWorkspaceId === ws.id}
+                    className="menu-item s28-menu-item"
+                    data-testid={`composer-workspace-option-${ws.id}`}
+                    onClick={() => {
+                      setActiveWorkspaceId(ws.id);
+                      setWorkspaceMenuOpen(false);
+                    }}
+                  >
+                    <span className="menu-item-icon s28-menu-icon" aria-hidden="true">
+                      <Folder size={14} />
+                    </span>
+                    <span className="s28-menu-label">{ws.name}</span>
+                    {activeWorkspaceId === ws.id && <Check size={14} aria-hidden="true" />}
+                  </button>
+                ))}
+                {workspaces.length > 0 && <div className="menu-separator" role="separator" />}
+                <MenuItem
+                  icon={<Plus size={14} aria-hidden="true" />}
+                  data-testid="composer-workspace-add"
+                  onSelect={() => {
+                    setWorkspaceMenuOpen(false);
+                    setOpenModal('newWorkspace');
+                  }}
+                >
+                  {t('s28.composer.addWorkspace')}
+                </MenuItem>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  tabIndex={-1}
+                  aria-checked={activeWorkspaceId === null}
+                  className="menu-item s28-menu-item"
+                  data-testid="composer-workspace-none"
+                  onClick={() => {
+                    setActiveWorkspaceId(null);
+                    setWorkspaceMenuOpen(false);
+                  }}
+                >
+                  <span className="menu-item-icon s28-menu-icon" aria-hidden="true">
+                    <Folder size={14} />
+                  </span>
+                  <span className="s28-menu-label">{t('s28.composer.noWorkspace')}</span>
+                  {activeWorkspaceId === null && <Check size={14} aria-hidden="true" />}
+                </button>
+              </Menu>
+            )}
             {onTaskModeChange && (
               <span
+                className="composer-task-mode"
                 data-testid="composer-task-mode"
                 role="group"
                 aria-label={t('s22a.worktrees.modeLabel')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: 2,
-                  borderRadius: 8,
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-raised)',
-                  gap: 2,
-                }}
               >
                 <button
                   type="button"
+                  className="composer-task-mode-btn"
                   data-testid="composer-task-mode-local"
                   aria-pressed={taskMode !== 'worktree'}
                   data-active={taskMode !== 'worktree' ? 'true' : 'false'}
                   title={t('s22a.worktrees.modeLocalHint')}
                   onClick={() => onTaskModeChange('local')}
-                  style={{
-                    height: 22,
-                    padding: '0 8px',
-                    borderRadius: 6,
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                    color: taskMode !== 'worktree' ? 'var(--text-primary)' : 'var(--text-muted)',
-                    background: taskMode !== 'worktree' ? 'var(--bg-active)' : 'transparent',
-                  }}
                 >
                   {t('s22a.worktrees.modeLocal')}
                 </button>
                 <button
                   type="button"
+                  className="composer-task-mode-btn composer-task-mode-btn--worktree"
                   data-testid="composer-task-mode-worktree"
                   aria-pressed={taskMode === 'worktree'}
                   data-active={taskMode === 'worktree' ? 'true' : 'false'}
@@ -1290,20 +1371,6 @@ export const Composer: React.FC<ComposerProps> = ({
                   }
                   onClick={() => {
                     if (worktreeEligible) onTaskModeChange('worktree');
-                  }}
-                  style={{
-                    height: 22,
-                    padding: '0 8px',
-                    borderRadius: 6,
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    color: taskMode === 'worktree' ? 'var(--accent)' : worktreeEligible ? 'var(--text-secondary)' : 'var(--text-faint)',
-                    background: taskMode === 'worktree' ? 'var(--accent-dim)' : 'transparent',
-                    opacity: worktreeEligible ? 1 : 0.6,
-                    cursor: worktreeEligible ? 'pointer' : 'not-allowed',
                   }}
                 >
                   <GitFork size={12} />
@@ -1406,9 +1473,14 @@ export const Composer: React.FC<ComposerProps> = ({
       {/* + Popover Menu (65-composer-plus-menu.png) */}
       {openMenu === 'plus' && (
         <div
-          className="menu-popup"
-          style={{ ...plusMenuStyle, minWidth: 200, maxWidth: 'calc(100vw - 24px)' }}
+          className="menu-popup composer-plus-menu"
+          role="menu"
+          aria-label={t('s28.composer.addMenuTitle')}
+          style={plusMenuStyle}
         >
+          <div className="s28-group-title composer-menu-group" role="presentation">
+            {t('s28.composer.addMenuTitle')}
+          </div>
           <button type="button" className="menu-item" data-testid="composer-plus-add-file" title={t('attachPlus.addFileAltHint')} onClick={(e) => void attachFromDialog('file', e.altKey)}>
             <span className="menu-item-left">
               <FileIcon size={14} />
@@ -1462,7 +1534,10 @@ export const Composer: React.FC<ComposerProps> = ({
               <span>{t('ppt.menu')}</span>
             </span>
           </button>
-          <div className="menu-separator" />
+          <div className="menu-separator" role="separator" />
+          <div className="s28-group-title composer-menu-group" role="presentation">
+            {t('s28.composer.modeMenuTitle')}
+          </div>
           <button
             type="button"
             className="menu-item"
@@ -1539,36 +1614,60 @@ export const Composer: React.FC<ComposerProps> = ({
             </button>
           )}
 
-          <div className="menu-separator" />
-
-          <button
-            type="button"
-            className="menu-item"
-            onMouseEnter={() => setPlusSubmenu('history')}
-            onClick={() => setPlusSubmenu('history')}
-          >
-            <span className="menu-item-left">
-              <History size={14} />
+          <div className="menu-separator" role="separator" />
+          <div className="s28-group-title composer-menu-group" role="presentation">
+            {t('s28.composer.contextMenuTitle')}
+          </div>
+          <div className="composer-history-inline">
+            <label className="composer-history-label">
+              <History size={13} aria-hidden="true" />
               <span>{t('composer.taskHistory')}</span>
-            </span>
-            <ChevronRight size={14} />
-          </button>
+            </label>
+            <input
+              className="qv-input composer-history-search"
+              aria-label={t('composer.searchTaskHistory')}
+              placeholder={t('composer.searchTaskHistory')}
+              value={historyFilter}
+              onChange={(e) => setHistoryFilter(e.target.value)}
+            />
+            {tasks
+              .filter((x) => !x.archived && x.title.toLowerCase().includes(historyFilter.toLowerCase()))
+              .slice(0, 5)
+              .map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="menu-item composer-history-item"
+                  onClick={() => {
+                    setActiveTaskId(item.id);
+                    navigate('chat', { taskId: item.id });
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="composer-history-title"># {item.title}</span>
+                </button>
+              ))}
+          </div>
           <button
             type="button"
             className="menu-item"
+            aria-haspopup="menu"
+            aria-expanded={plusSubmenu === 'plugin'}
             onMouseEnter={() => setPlusSubmenu('plugin')}
-            onClick={() => setPlusSubmenu('plugin')}
+            onClick={() => setPlusSubmenu(plusSubmenu === 'plugin' ? null : 'plugin')}
           >
             <span className="menu-item-left">
-              <Puzzle size={14} />
+              <Puzzle size={14} aria-hidden="true" />
               <span>{t('composer.plugin')}</span>
             </span>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="menu-item"
             data-testid="composer-plus-skill"
+            aria-haspopup="menu"
+            aria-expanded={plusSubmenu === 'skill'}
             onMouseEnter={() => {
               setSkillFilter('');
               setSkillIndex(0);
@@ -1577,19 +1676,21 @@ export const Composer: React.FC<ComposerProps> = ({
             onClick={() => {
               setSkillFilter('');
               setSkillIndex(0);
-              setPlusSubmenu('skill');
+              setPlusSubmenu(plusSubmenu === 'skill' ? null : 'skill');
             }}
           >
             <span className="menu-item-left">
-              <Sparkles size={14} />
+              <Sparkles size={14} aria-hidden="true" />
               <span>{t('composer.skill')}</span>
             </span>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="menu-item"
             data-testid="composer-plus-snippets"
+            aria-haspopup="menu"
+            aria-expanded={plusSubmenu === 'snippets'}
             onMouseEnter={() => {
               setSnippets(loadPromptSnippets());
               setSnippetFilter('');
@@ -1600,14 +1701,14 @@ export const Composer: React.FC<ComposerProps> = ({
               setSnippets(loadPromptSnippets());
               setSnippetFilter('');
               setShowNewSnippetForm(false);
-              setPlusSubmenu('snippets');
+              setPlusSubmenu(plusSubmenu === 'snippets' ? null : 'snippets');
             }}
           >
             <span className="menu-item-left">
-              <Bookmark size={14} />
+              <Bookmark size={14} aria-hidden="true" />
               <span>{t('s26.snippets.menuTitle')}</span>
             </span>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -1625,44 +1726,6 @@ export const Composer: React.FC<ComposerProps> = ({
               <span>{t('s26.sites.menuTitle')}</span>
             </span>
           </button>
-
-          {plusSubmenu === 'history' && (
-            <div
-              className="menu-popup"
-              style={
-                narrowComposer
-                  ? { position: 'absolute', left: 0, bottom: 'calc(100% + 6px)', width: 'min(280px, calc(100vw - 28px))' }
-                  : { position: 'absolute', left: '100%', bottom: 0, marginLeft: 6, width: 280 }
-              }
-            >
-              <input
-                className="qv-input"
-                style={{ width: '100%', marginBottom: 6 }}
-                placeholder={t('composer.searchTaskHistory')}
-                value={historyFilter}
-                onChange={(e) => setHistoryFilter(e.target.value)}
-              />
-              {tasks
-                .filter((x) => !x.archived && x.title.toLowerCase().includes(historyFilter.toLowerCase()))
-                .slice(0, 7)
-                .map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="menu-item"
-                    onClick={() => {
-                      setActiveTaskId(item.id);
-                      navigate('chat', { taskId: item.id });
-                      setOpenMenu(null);
-                    }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      # {item.title}
-                    </span>
-                  </button>
-                ))}
-            </div>
-          )}
 
           {plusSubmenu === 'plugin' && (
             <div
@@ -2195,8 +2258,8 @@ export const Composer: React.FC<ComposerProps> = ({
                 setOpenMenu(null);
               }}
             >
-              <span>{EFFORT_LABELS[eff]}</span>
-              {effectiveEffort === eff && <Check size={14} style={{ color: 'var(--accent)' }} />}
+              <span>{effortLabel(eff)}</span>
+              {effectiveEffort === eff && <Check size={14} className="composer-menu-check" aria-hidden="true" />}
             </button>
           ))}
         </div>
