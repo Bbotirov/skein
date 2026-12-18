@@ -299,7 +299,7 @@ export const OfficeView: React.FC<{
         <FileSpreadsheet size={32} />
         <span>{t('s22b.office.tooLarge', { size: formatFileSize(grant.size) })}</span>
         <button type="button" className="qv-btn" onClick={() => void runFileAction(grant.path, 'open', sessionId)}>
-          <ExternalLink size={13} /> {t('s22b.office.openExternally')}
+          <ExternalLink size={13} aria-hidden="true" /> {t('s22b.office.openExternally')}
         </button>
       </div>
     );
@@ -309,12 +309,12 @@ export const OfficeView: React.FC<{
     return (
       <div className="pv-notice pv-notice--error" data-testid="preview-office-error">
         <span>{t('s22b.office.loadFailed', { error: state.message })}</span>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="office-notice-actions">
           <button type="button" className="qv-btn" onClick={() => void reloadTab(grant.grantId)}>
-            <RotateCw size={12} /> {t('preview.reload')}
+            <RotateCw size={12} aria-hidden="true" /> {t('preview.reload')}
           </button>
           <button type="button" className="qv-btn" onClick={() => void runFileAction(grant.path, 'open', sessionId)}>
-            <ExternalLink size={12} /> {t('s22b.office.openExternally')}
+            <ExternalLink size={12} aria-hidden="true" /> {t('s22b.office.openExternally')}
           </button>
         </div>
       </div>

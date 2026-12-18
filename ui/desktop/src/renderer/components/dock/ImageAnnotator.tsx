@@ -122,17 +122,23 @@ function drawSingleAnnotation(ctx: CanvasRenderingContext2D, item: CanvasAnnotat
   ctx.restore();
 }
 
+function canvasToken(name: string, fallback: string): string {
+  if (typeof document === 'undefined') return fallback;
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
 function drawSelectionOverlay(ctx: CanvasRenderingContext2D, item: CanvasAnnotation): void {
   ctx.save();
   const b = getAnnotationBounds(item);
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = canvasToken('--info', 'skyblue');
   ctx.lineWidth = 1.5;
   ctx.setLineDash([5, 4]);
   ctx.strokeRect(b.x - 4, b.y - 4, b.width + 8, b.height + 8);
   ctx.setLineDash([]);
   for (const h of getResizeHandles(item)) {
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#0284c7';
+    ctx.fillStyle = 'white';
+    ctx.strokeStyle = canvasToken('--info', 'steelblue');
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
@@ -625,7 +631,7 @@ export const ImageAnnotator: React.FC<ImageAnnotatorProps> = ({ grant, sessionId
           disabled={imgState.status !== 'ready' || saving}
           onClick={() => void handleSave()}
         >
-          <Save size={13} />
+          <Save size={13} aria-hidden="true" />
           <span>{saving ? t('s22b.canvas.saving') : t('s22b.canvas.saveCopy')}</span>
         </button>
       </div>
@@ -643,7 +649,7 @@ export const ImageAnnotator: React.FC<ImageAnnotatorProps> = ({ grant, sessionId
             data-testid="canvas-stale-reload"
             onClick={() => void reloadTab(grant.grantId)}
           >
-            <RotateCw size={12} /> {t('s22b.canvas.reloadImage')}
+            <RotateCw size={12} aria-hidden="true" /> {t('s22b.canvas.reloadImage')}
           </button>
         </div>
       )}
@@ -656,7 +662,7 @@ export const ImageAnnotator: React.FC<ImageAnnotatorProps> = ({ grant, sessionId
           <div className="pv-notice pv-notice--error" data-testid="canvas-error">
             <span>{t('s22b.canvas.loadError')}</span>
             <button type="button" className="qv-btn" onClick={() => void reloadTab(grant.grantId)}>
-              <RotateCw size={13} /> {t('s22b.canvas.reloadImage')}
+              <RotateCw size={13} aria-hidden="true" /> {t('s22b.canvas.reloadImage')}
             </button>
           </div>
         )}
