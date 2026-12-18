@@ -183,3 +183,66 @@
 3. Chat: в эталоне одновременно показаны ApprovalBanner (раскрыт как единственный тяжёлый), PlanCard (drafting-строка), TodoPlanPanel, ChangesPanel и BackgroundTasksPill; SkillSuggestionCard подключён в тот же слот, но появляется только на завершённой задаче. Устраивает ли такая иерархия и высота транскрипта (165px при 768px окна)? В W10a компоненты получат полноценные compact/expand-состояния.
 4. Appearance: устраивает ли вид карточек палитр и то, что навигация настроек осталась до W16?
 5. Технические примечания: добавлен ключ `s28.toast.more` (EN/RU) для «Ещё» в Toasts (в таблице §4.8 ключ не был назван); в `App.tsx` добавлены только E2E-хуки `seedDailyCounts/seedVisualReference/seedQuietShell` под `isE2E` для temp-скриншотов; `s28-visual-shots.mjs` получил режимы `proto`/`smoke8`. Все старые testid/локаторы/i18n-ключи/шорткаты/IPC/темы сохранены (parity-check PASS).
+
+---
+
+## Ф7c — сегмент 2 (W3–W22), реализация · 2026-12-18
+
+**База:** `8f890e0` / `902c5c0` (W0–W2.5). **STOP-гейт:** Bbotirov 18.12 утвердил эталон W2.5; супервизор проверил 6 PNG, parity, typecheck, eslint, unit-тесты и build → получено **GO** на W3+. **Границы:** строго W3 → W22; W23–W27 не начинали; замороженные `docs/S28-UI-PLAN*.md` не изменялись; `git push` не выполнялся; все E2E/Electron-запуски — только temp `--user-data-dir` / `GOOSE_PATH_ROOT` с очисткой.
+
+### DoD сессии
+
+- [x] **W3–W19b:** последовательно реализованы все шаги W3…W19b, по одному логическому коммиту на W, parity-check PASS на каждом шаге.
+- [x] **Step 0:** прогнаны базовые E2E-сьюты; найден и исправлен отдельным коммитом `f811c84` баг composer plus-menu (меню уходило за пределы viewport); PATH-квирк Git Bash зафиксирован.
+- [x] **W20:** Automations / Extensions / My Attention / Plugins / MCP; R-15 (`nav.myAttention` и `settings.pages.myAttention` = Needs attention / Требует внимания), новые attention testid, EmptyState/LoadingState/ErrorState, i18n EN/RU, индекс поиска настроек перегенерирован.
+- [x] **W21:** RepoWiki — layout 3-pane/2-col, header/tabs 32, drawer'ы через Sheet (focus trap/Esc/backdrop), loading/error/retry, токены, `qv-btn`, Copy i18n/title, все `wiki-*` testid сохранены.
+- [x] **W22:** Pet CSS-токены + модалки/оверлеи (CoreModals/Checkpoints/AskUser/Share/Sites), локализация строк, EmptyState, focus/Esc radial, все контракты сохранены.
+- [x] **Финализация:** typecheck/eslint/parity/build/vitest — зелёные; целевые E2E W20–W22 и полные `e2e-s16-2` / `e2e-s16-4` — PASS; дерево чистое; W23+ не начат.
+
+### Что сделано по шагам
+
+| Шаг | Коммит | Основные изменения |
+|---|---|---|
+| Step 0 | `f811c84` | `Composer` plus-menu: позиционирование внутри viewport (anchored) — исправлен найденный E2E-баг; PATH-квирк: без `/usr/bin:/bin` в PATH падали `s16-4 plan-mode` и `s18 file-access`, с префиксом PATH оба прошли. |
+| W3 | `8d6ee3f` | `ModalShell`/`GlobalSearch`/`WorkspaceActions`/`Menu`/`Radial`/`CommandPalette`: combobox, aria tabs, фокус/Esc, `palette.loadingSources`. |
+| W4 | `6546762` | Titlebar Menu/i18n, IPC `edit:pasteAndMatchStyle` (shared/preload/main), modal shortcut guards, Ctrl+Shift+V в editable, boot splash i18n + localStorage языка, тесты шорткатов, titlebar Close селекторы. |
+| W5 | `b7aed11` | LeftRail/Sidebar: R-01 listitem+button+data-active, 44px, badge, checkbox/more siblings, Sheet drawer, keyboard resizer, EmptyState; тесты. |
+| W6 | `48f69f3` | TaskHeader groups/status/dblclick rename, TaskContextMenu/WorkspaceMenu на Menu primitive, StatusPill focus trap/Esc, Menu `anchorSelector`, i18n checkpoints/taskActions. |
+| W7 | `4f44887` | NewTask/Home i18n (activity cell, duck alt, plugin error), HomeAgentSelector на keyboard Menu. |
+| W8 | `7f132dd` | TranscriptView/UserMessage/TurnSummary/ToolGroup/SubagentCard tokenization + SelectionQuickActions keyboard/focus/CSS. |
+| W9a | `7af748e` | Composer: 3 плоские группы plus-меню, workspace picker на Menu (No workspace/Add workspace, новые testid), aria labels, effort через `t()`, E2E dual aria селекторы. |
+| W9b | `c2de0ac` | Composer toolbar 28px, сворачиваемые token metrics с persist + R-08 copy, ContextMeter/ContextPopover tokenized/keyboard. |
+| W10a | `fdaf2ca` | Attention-компоненты: токены, `aria-expanded`, Todo classes, Plan icons, Approval Esc только blur (не deny), обновлён `s24` тест. |
+| W10b | `28b07b8` | Chat EmptyState+CTA, StatusBar 26px с R-08 visually-hidden оригиналами + persisted diagnostics popover. |
+| W11 | `e8a82d5` | RightDock: persisted accordions, sticky overview header + collapse/expand all, DOM-preserving hidden тел, process rows keyboard, resizer separator keyboard, DockSections hidden bodies + EmptyState Sources/Web. |
+| W12 | `97f12ea` | Preview tabs 32px, close hit 24px, Home/End, CSS hit areas. |
+| W13 | `012a84e` | ImageAnnotator canvas colors через токены/keywords, OfficePreview actions class/aria-hidden. |
+| W14 | `afbc9f2` | SideTaskTabs keyboard/classes, Terminal tabs tabIndex/стрелки, resizer separator keyboard, history menu roles, i18n `terminal.resize`. |
+| W15 | `e6acb0d` | BrowserPanel: Home/End навигация по табам + aria labels. |
+| W16 | `9fbb332` | Settings: 5 групп, переиспользованы `settings.groups.*` (EN/RU Core/Tools/AI & extensions/Code & Git/Data), Back to app → последний активный экран/задача (`appStore lastActiveView/lastActiveTaskId`), Sheet nav drawer, search listbox/combobox keyboard, CSS classes, h1 без `!important`, правки backToApp helpers, RightDock Esc drawer fix. |
+| W17 | `f4c416d` | Shortcuts: i18n 23 labels + сообщения, testid `shortcuts-panel`/`shortcuts-panel-search`/`shortcut-row-*`/`shortcut-record-*`/`shortcut-reset-*`; MyAttention settings/attention i18n; page h1/section classes. |
+| W18 | `e3064dc` | Models/memory/hooks/agent settings: токены/классы, Hooks warning tokens, `providerColor` token. |
+| W19a | `172a448` | Proxy/diagnostics i18n; permissions/computer-use/browser/network — токенизированные заголовки/пустые состояния. |
+| W19b | `0a4f25e` | Git/worktrees/index/security/archived/pet settings: токены и классы. |
+| W20 | `7e0c367` | My Attention: полная локализация, новые testid (`attention-view`, `attention-tab-now/history`, `attention-item`, `attention-open`, `attention-search`, `attention-refresh`), `attention.title`, EmptyState с Qoduck 64, input 32px в toolbar, R-15 значения `nav.myAttention`/`settings.pages.myAttention`; Extensions: header/tabs 32/toolbar 28, LoadingState/EmptyState/ErrorState, i18n SKILL.md формы и кнопок; PluginsPanel: локализация, EmptyState; MCP: LoadingState/EmptyState; Automations: header/tabs 32, поиск, сортировка, EmptyState истории/списка, i18n; общий CSS W20; перегенерирован `settingsSearchIndex.json`. |
+| W21 | `14ad266` | RepoWiki: overview max-width 1120, header 52/tabs 32, 3-pane 232/1fr/180 (sidebar 220), фильтры 28, markdown max 720/table scroll/code 12, `qw-btn→qv-btn`, Copy i18n/title; tree/TOC drawers переведены на Sheet (portal, focus trap, inert, Esc, backdrop, возврат фокуса), добавлены loading/ErrorState+Retry, сохранены все `wiki-*` testid и `rw-drawer-close`; `Sheet` получил `customClose` и проброс `data-testid`. |
+| W22 | `e568b2f` | CoreModals: локализованы workspace/automation/about строки и aria, field helpers; Checkpoints/AskUser/Share/Sites — токены, EmptyState Sites, размеры кнопок, Share error/row токены; Radial: focus не перехватывается при mouse-open, сохранён focus для keyboard-open, E2E клик по пустой области обновлён; Pet CSS: статусные цвета/тень/ховер на токены; контракты/логика/testid сохранены. |
+
+**Консолидация истории:** коммиты W20–W22 и общий индекс пересобраны в чистую последовательность `7e0c367 → 14ad266 → e568b2f` (по 1 логическому коммиту на W); итоговый diff относительно `0a4f25e` побайтово совпал с проверенным состоянием (sha256 patch совпал).
+
+### Проверки (команды и итоги)
+
+- `node scripts/s28-parity-check.mjs` — **PASS** финально: **1190 testid**, 297 атрибутных селекторов, 258 текстовых локаторов, **2411 EN / 2455 RU** ключей (все базовые сохранены, новые — только `s28.*` EN+RU), 23 shortcuts, 296 `window.qoder.*`, 8 тем; style-gate: TSX hex **77** (baseline 96), дробные px TSX **5** (8), inline fontSize **333** (582); global.css hex **30** (35), дробные px **131** (138). Новые testid/ключи: `attention-*`, `skills-loading/empty`, `mcp-loading/empty`, `automations-*`, `wiki-loading/error`, `s28.extensions.*`, `s28.automations.*`, `s28.plugins.*`, `s28.modals.*`, `s28.wiki.loading`, `s28.attention.title`.
+- `pnpm run typecheck` (ui/desktop) — **0**; `pnpm exec eslint "src/**/*.{ts,tsx}" --max-warnings 0 --no-warn-ignored` — **0/0**; `node ui/desktop/scripts/build-all.mjs` — **exit 0**; `pnpm run test:run --maxWorkers=4` — **152 passed / 2 skipped (154 files), 1020 passed / 19 skipped (1039 tests)**; `node scripts/gen-settings-search-index.mjs` — 22 pages / 679 entries, `s25SettingsSearch.test.ts` зелёный.
+- **Step 0 E2E:** `e2e-s21` полный — PASS; `e2e-s16-4` полный (10 сценариев) — PASS; `e2e-s18` выявил attachments-plus фикс `f811c84`; после фикса целевые `share/actions/archive/recap` — PASS.
+- **W20 E2E:** `S24_ONLY="automation-runs,s26-e1-e2-tasks-snippets,s26-d2-d3-rules-skills"` — 3/3 PASS (+ Phase B/hygiene); `S16_3_ONLY="automations"` — PASS (+ Phase B); `e2e-s16-2` полный — **8/8 сценариев + restart persistence PASS** (включая ранее флейкавший scenario 1).
+- **W21 E2E:** `S22D_ONLY="m2"` — RepoWiki/Knowledge Cards полный сценарий + все скриншоты PASS, включая narrow drawers через Sheet и wide 3-col.
+- **W22 E2E:** `S18_ONLY="share,actions"` — PASS; `S18_ONLY="share,archive"` — PASS; `S18_ONLY="share,recap-visibility"` — PASS; `S24_ONLY="s26-e6-sites,radial-menu,pet-window,audit-regressions"` — 4/4 PASS; `S16_3_ONLY="checkpoints"` — PASS; `e2e-s16-4` полный — **10/10 сценариев + Phase B/hygiene PASS**.
+- **Ранее в сегменте:** W16 `s24` `j-p1-a11y/j-p1-settings/s26-f3-p2/detail-polish` PASS; W18 `s24` 6 сценариев PASS; W19a `s24` 3 сценария PASS; W19b `s24` `j-p1-settings/pet-window` и `s22` `worktrees` PASS.
+- **Чистота:** `git status` clean; временные `.tmp-e2e-*` удалены; пользовательские goose-каталоги не тронуты (проверки hygiene в сьютах); `git push` не выполнялся.
+
+### Открытые вопросы / примечания
+
+1. **`e2e-s17-models.mjs` (вне W20–W22, риск W18):** все 9 функциональных шагов PASS (clean install, validation, add, chat-through-proxy, restart, manual id, edit-key-scope, delete), но финальная проверка «0 page errors» падает на одном `pageerror: Error invoking remote method 'sessions:load': RequestError: Internal error`; воспроизведено дважды. Это не контракт UI и не блокирует W20–W22, но требует отдельного разбора (вероятный race загрузки сессий при перезапуске/удалении провайдера).
+2. **`e2e-s18` одиночные сценарии:** `S18_ONLY="archive"` и `S18_ONLY="recap-visibility"` падают без сценария `share`, потому что используют `ctx.shareTaskId`; с `S18_ONLY="share,archive"` и `S18_ONLY="share,recap-visibility"` оба PASS. Для CI запускать их вместе с `share`.
+3. **Следующий шаг:** W23+ не начат по указанию; сегмент 2 остановлен на W22 (зелёное чистое дерево).
