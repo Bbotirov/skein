@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Search,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
@@ -11,6 +10,9 @@ import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { HooksOverview, useHooksCounter } from '../components/HooksPanels';
 import { Toggle } from '../components/Toggle';
+import { EmptyState } from '../components/ui/EmptyState';
+import { LoadingState } from '../components/ui/LoadingState';
+import { ErrorState } from '../components/ui/ErrorState';
 import { PluginsPanel } from '../components/PluginsPanel';
 import { AgentsPanel } from '../components/AgentsPanel';
 import { startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
@@ -28,7 +30,6 @@ export const MyAttentionView: React.FC = () => {
   const refreshSessions = useSessionStore((s) => s.initFromMain);
 
   const [tab, setTab] = useState<'now' | 'history'>('now');
-  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
 
   const q = query.trim().toLowerCase();
@@ -42,72 +43,68 @@ export const MyAttentionView: React.FC = () => {
     (item) => !item.archived && (!q || item.title.toLowerCase().includes(q)),
   );
   const shownList = tab === 'now' ? attentionTasks : historyTasks;
+  const statusLabel = (status: string): string => {
+    if (status === 'waiting') return t('s28.attention.statusWaiting');
+    if (status === 'running') return t('s28.attention.statusRunning');
+    if (status === 'error') return t('s28.attention.statusError');
+    return t('s28.attention.statusIdle');
+  };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '14px 28px', overflowY: 'auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
-        {searchOpen && (
-          <input
-            className="qv-input"
-            style={{ width: 220, height: 28 }}
-            placeholder="Filter attention items..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        )}
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          aria-label="Search"
-          onClick={() => setSearchOpen((v) => !v)}
-        >
-          <Search size={15} />
-        </button>
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          aria-label="Filter"
-          onClick={() => navigate('settings', { settingsTab: 'myAttention' })}
-        >
-          <SlidersHorizontal size={15} />
-        </button>
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          aria-label="Refresh"
-          onClick={() => {
-            void refreshSessions();
-            pushToast('Attention queue refreshed', 'info');
-          }}
-        >
-          <RefreshCw size={15} />
-        </button>
-      </div>
-
-      <div style={{ maxWidth: 820, width: '100%', margin: '24px auto 0', display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>
-            {attentionTasks.length === 0
-              ? t('views.myAttentionEmpty')
-              : `${attentionTasks.length} task(s) waiting for your attention`}
-          </h1>
-          <div style={{ fontSize: 16, color: 'var(--text-muted)', marginTop: 4 }}>
-            {t('views.myAttentionHandled', { count: historyTasks.length })}
+    <div className="attention-view" data-testid="attention-view">
+      <div className="attention-inner">
+        <div className="attention-header">
+          <div className="attention-heading">
+            <h1 className="attention-title">{t('s28.attention.title', { count: attentionTasks.length })}</h1>
+            <div className="attention-subtitle">{t('views.myAttentionHandled', { count: historyTasks.length })}</div>
+          </div>
+          <div className="attention-toolbar">
+            <input
+              className="qv-input attention-search-input"
+              data-testid="attention-search"
+              aria-label={t('s28.attention.searchLabel')}
+              placeholder={t('s28.attention.searchPlaceholder')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <button
+              type="button"
+              className="titlebar-icon-btn"
+              data-testid="attention-filter"
+              aria-label={t('s28.attention.filterLabel')}
+              title={t('s28.attention.filterLabel')}
+              onClick={() => navigate('settings', { settingsTab: 'myAttention' })}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="titlebar-icon-btn"
+              data-testid="attention-refresh"
+              aria-label={t('s28.attention.refreshLabel')}
+              title={t('s28.attention.refreshLabel')}
+              onClick={() => {
+                void refreshSessions();
+                pushToast(t('s28.attention.refreshed'), 'info');
+              }}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+            </button>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 16 }}>
+        <div className="attention-tabs" role="tablist" aria-label={t('s28.attention.filterLabel')}>
           {(['now', 'history'] as const).map((k) => (
             <button
               key={k}
               type="button"
+              role="tab"
+              className="attention-tab"
+              data-testid={k === 'now' ? 'attention-tab-now' : 'attention-tab-history'}
+              aria-selected={tab === k}
               aria-pressed={tab === k}
+              data-active={tab === k ? 'true' : undefined}
               onClick={() => setTab(k)}
-              style={{
-                fontSize: 13.5,
-                fontWeight: tab === k ? 600 : 400,
-                color: tab === k ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
             >
               {t(k === 'now' ? 'views.tabNow' : 'views.tabHistory')} (
               {k === 'now' ? attentionTasks.length : historyTasks.length})
@@ -116,54 +113,44 @@ export const MyAttentionView: React.FC = () => {
         </div>
 
         {shownList.length === 0 ? (
-          <div style={{ minHeight: 280, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-            <img src={qoduck2} alt="Calm duck" style={{ width: 76, height: 76, opacity: 0.75 }} />
-            <div style={{ fontSize: 14, fontWeight: 500 }}>{t('views.myAttentionEmpty')}</div>
-            <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('views.myAttentionPresent')}</div>
-          </div>
+          <EmptyState
+            icon={<img src={qoduck2} alt={t('s28.attention.emptyAlt')} className="attention-empty-duck" />}
+            title={t('views.myAttentionEmpty')}
+            description={t('views.myAttentionPresent')}
+            testId="attention-empty"
+          />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="attention-list">
             {shownList.map((item) => {
               const approval = pendingApprovals[item.id];
               return (
-                <div
-                  key={item.id}
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: 12,
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-raised)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 14, fontWeight: 600 }}>{item.title}</span>
+                <div key={item.id} className="attention-item" data-testid="attention-item" data-task-id={item.id}>
+                  <div className="attention-item-main">
+                    <div className="attention-item-title-row">
+                      <span className="attention-item-title">{item.title}</span>
                       {approval ? (
-                        <span className="qv-badge-beta">Approval: {approval.toolName}</span>
+                        <span className="qv-badge-beta">
+                          {t('s28.attention.approvalBadge', { tool: approval.toolName })}
+                        </span>
                       ) : item.unread ? (
-                        <span className="qv-badge-beta">Unread</span>
-                      ) : (
-                        <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{item.status}</span>
-                      )}
+                        <span className="qv-badge-beta">{t('s28.attention.unreadBadge')}</span>
+                      ) : null}
+                      <span className="attention-status" data-status={item.status}>{statusLabel(item.status)}</span>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    <div className="attention-item-meta">
                       {approval?.summary || item.cwd || new Date(item.updatedAt).toLocaleString()}
                     </div>
                   </div>
                   <button
                     type="button"
-                    className="qv-btn qv-btn-accent"
-                    style={{ height: 28 }}
+                    className="qv-btn qv-btn-accent attention-open-btn"
+                    data-testid="attention-open"
                     onClick={() => {
                       setActiveTaskId(item.id);
                       navigate('chat', { taskId: item.id });
                     }}
                   >
-                    Open
+                    {t('s28.attention.open')}
                   </button>
                 </div>
               );
@@ -205,10 +192,19 @@ export const ExtensionsView: React.FC = () => {
   const [skillName, setSkillName] = useState('');
   const [skillDesc, setSkillDesc] = useState('');
   const [skillBody, setSkillBody] = useState('');
+  const [skillsLoading, setSkillsLoading] = useState(true);
 
   const reloadSkills = useCallback(async () => {
-    if (!window.qoder?.knowledge) return;
-    setRealSkills(await window.qoder.knowledge.listSkills(activeCwd));
+    if (!window.qoder?.knowledge) {
+      setSkillsLoading(false);
+      return;
+    }
+    setSkillsLoading(true);
+    try {
+      setRealSkills(await window.qoder.knowledge.listSkills(activeCwd));
+    } finally {
+      setSkillsLoading(false);
+    }
   }, [activeCwd]);
 
   useEffect(() => {
@@ -243,7 +239,7 @@ export const ExtensionsView: React.FC = () => {
     setSkillDesc('');
     setSkillBody('');
     setShowSkillForm(false);
-    pushToast('Saved SKILL.md', 'success');
+    pushToast(t('s28.extensions.skillSaved'), 'success');
     await reloadSkills();
   };
 
@@ -252,26 +248,32 @@ export const ExtensionsView: React.FC = () => {
     const res = await window.qoder.knowledge.importSkillsFolder(undefined, activeCwd);
     setRealSkills(res.skills);
     if (res.imported > 0) {
-      pushToast(`Imported ${res.imported} skill(s)`, 'success');
+      pushToast(t('s28.extensions.skillsImported', { count: res.imported }), 'success');
     }
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', padding: '14px 28px', overflowY: 'auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 18 }}>
+    <div className="extensions-view" data-testid="extensions-view">
+      <div className="s28-page-head">
+        <div>
+          <h1 className="s28-settings-h1">{t('s28.extensions.title')}</h1>
+          <p className="s28-page-subtitle">{t('s28.extensions.subtitle')}</p>
+        </div>
+      </div>
+
+      <div className="extensions-header-row">
+        <div className="extensions-tabs" role="tablist" aria-label={t('s28.extensions.title')}>
           {(['connectors', 'skills', 'agents', 'plugins', 'hooks'] as const).map((k) => (
             <button
               key={k}
               type="button"
+              role="tab"
+              className="extensions-tab"
               data-testid={`extensions-tab-${k}`}
+              aria-selected={tab === k}
               aria-pressed={tab === k}
+              data-active={tab === k ? 'true' : 'false'}
               onClick={() => setTab(k)}
-              style={{
-                fontSize: 14,
-                fontWeight: tab === k ? 600 : 400,
-                color: tab === k ? 'var(--text-primary)' : 'var(--text-muted)',
-              }}
             >
               {k === 'connectors'
                 ? t('views.extensionsConnectors')
@@ -286,50 +288,47 @@ export const ExtensionsView: React.FC = () => {
           ))}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="extensions-toolbar">
           {tab === 'skills' && (
             <>
               <input
                 data-testid="skills-search-input"
-                className="qv-input"
-                style={{ width: 220 }}
+                className="qv-input extensions-search-input"
+                aria-label={t('views.extensionsSearch')}
                 placeholder={t('views.extensionsSearch')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <span className="qv-btn" style={{ height: 32 }}>
+              <span className="qv-btn s28-btn-sm">
                 {enabledCount} / {realSkills.length}
               </span>
               <button
                 type="button"
                 data-testid="skills-import-btn"
-                className="qv-btn"
-                style={{ height: 32 }}
+                className="qv-btn s28-btn-sm"
                 onClick={() => void handleImportFolder()}
               >
-                Import folder
+                {t('s28.extensions.importFolder')}
               </button>
               <button
                 type="button"
                 data-testid="skills-open-dir-btn"
-                className="qv-btn"
-                style={{ height: 32 }}
+                className="qv-btn s28-btn-sm"
                 onClick={() => void window.qoder.knowledge.openSkillsDir()}
               >
-                Open folder
+                {t('s28.extensions.openFolder')}
               </button>
             </>
           )}
           {tab === 'hooks' && (
             <>
-              <span className="qv-btn" data-testid="hooks-counter" style={{ height: 32 }}>
+              <span className="qv-btn s28-btn-sm" data-testid="hooks-counter">
                 {hooksCounter}
               </span>
               <button
                 type="button"
                 data-testid="hooks-open-settings"
-                className="qv-btn qv-btn-accent"
-                style={{ height: 32 }}
+                className="qv-btn qv-btn-accent s28-btn-sm"
                 onClick={() => navigate('settings', { settingsTab: 'hooks' })}
               >
                 {t('hooks.openSettings')}
@@ -338,20 +337,19 @@ export const ExtensionsView: React.FC = () => {
           )}
           {tab === 'plugins' && (
             <>
-              <span className="qv-btn" data-testid="plugins-counter" style={{ height: 32 }}>
+              <span className="qv-btn s28-btn-sm" data-testid="plugins-counter">
                 {pluginsSnapshot ? `${pluginsSnapshot.plugins.filter((p) => p.enabled).length} / ${pluginsSnapshot.plugins.length}` : '…'}
               </span>
-              <button type="button" className="qv-btn" data-testid="plugins-refresh" style={{ height: 32 }} onClick={() => void plugins.reload()}>
+              <button type="button" className="qv-btn s28-btn-sm" data-testid="plugins-refresh" onClick={() => void plugins.reload()}>
                 {t('tools.refresh')}
               </button>
-              <button type="button" className="qv-btn" data-testid="plugins-open-dir" style={{ height: 32 }} onClick={() => void window.qoder.plugins.openDir()}>
-                Open folder
+              <button type="button" className="qv-btn s28-btn-sm" data-testid="plugins-open-dir" onClick={() => void window.qoder.plugins.openDir()}>
+                {t('s28.extensions.openFolder')}
               </button>
               <button
                 type="button"
-                className="qv-btn qv-btn-accent"
+                className="qv-btn qv-btn-accent s28-btn-sm"
                 data-testid="plugins-create-btn"
-                style={{ height: 32 }}
                 onClick={() => void startCreatePluginTask().catch((err) => pushToast(String(err), 'error'))}
               >
                 {t('tools.createPlugin')}
@@ -362,8 +360,7 @@ export const ExtensionsView: React.FC = () => {
           <button
             type="button"
             data-testid={tab === 'skills' ? 'skills-create-btn' : 'connectors-add-btn'}
-            className="qv-btn qv-btn-accent"
-            style={{ height: 32 }}
+            className="qv-btn qv-btn-accent s28-btn-sm"
             onClick={() => {
               if (tab === 'skills') {
                 setShowSkillForm((v) => !v);
@@ -392,19 +389,21 @@ export const ExtensionsView: React.FC = () => {
               gap: 10,
             }}
           >
-            <div style={{ fontSize: 14, fontWeight: 600 }}>Create SKILL.md</div>
+            <div className="s28-section-title">{t('s28.extensions.createSkill')}</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 className="qv-input"
                 style={{ flex: 1 }}
-                placeholder="Skill name (e.g. code-audit)"
+                aria-label={t('s28.extensions.skillNamePlaceholder')}
+                placeholder={t('s28.extensions.skillNamePlaceholder')}
                 value={skillName}
                 onChange={(e) => setSkillName(e.target.value)}
               />
               <input
                 className="qv-input"
                 style={{ flex: 2 }}
-                placeholder="Description (when should the agent use this skill?)"
+                aria-label={t('s28.extensions.skillDescPlaceholder')}
+                placeholder={t('s28.extensions.skillDescPlaceholder')}
                 value={skillDesc}
                 onChange={(e) => setSkillDesc(e.target.value)}
               />
@@ -412,40 +411,40 @@ export const ExtensionsView: React.FC = () => {
             <textarea
               className="qv-textarea"
               rows={4}
-              placeholder="Markdown instructions for SKILL.md body..."
+              aria-label={t('s28.extensions.skillBodyPlaceholder')}
+              placeholder={t('s28.extensions.skillBodyPlaceholder')}
               value={skillBody}
               onChange={(e) => setSkillBody(e.target.value)}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="qv-btn" onClick={() => setShowSkillForm(false)}>
-                Cancel
+              <button type="button" className="qv-btn s28-btn-sm" onClick={() => setShowSkillForm(false)}>
+                {t('common.cancel')}
               </button>
-              <button type="submit" className="qv-btn qv-btn-primary">
-                Save SKILL.md
+              <button type="submit" className="qv-btn qv-btn-primary s28-btn-sm">
+                {t('s28.extensions.saveSkill')}
               </button>
             </div>
           </form>
         )}
 
-        <div
-          style={{
-            padding: '16px 20px',
-            borderRadius: 12,
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-raised)',
-          }}
-        >
-          <div style={{ fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={17} style={{ color: 'var(--accent)' }} />
+        <div className="extensions-banner">
+          <div className="extensions-banner-title">
+            <Sparkles size={17} style={{ color: 'var(--accent)' }} aria-hidden="true" />
             <span>{t('views.extensionsBannerTitle')}</span>
           </div>
-          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('views.extensionsBannerSub')}</div>
+          <div className="extensions-banner-sub">{t('views.extensionsBannerSub')}</div>
         </div>
 
         {tab === 'agents' ? (
           <AgentsPanel activeCwd={activeCwd} />
         ) : tab === 'plugins' ? (
-          <PluginsPanel snapshot={pluginsSnapshot} error={plugins.error} onChanged={setPluginsOverride} />
+          !pluginsSnapshot && !plugins.error ? (
+            <LoadingState label={t('s28.extensions.loadingPlugins')} skeletonLines={3} testId="plugins-loading" />
+          ) : plugins.error && !pluginsSnapshot ? (
+            <ErrorState variant="load" detail={plugins.error} onRetry={() => void plugins.reload()} testId="plugins-error" />
+          ) : (
+            <PluginsPanel snapshot={pluginsSnapshot} error={plugins.error} onChanged={setPluginsOverride} />
+          )
         ) : tab === 'hooks' ? (
           <HooksOverview activeCwd={activeCwd} />
         ) : tab === 'connectors' ? (
@@ -457,14 +456,14 @@ export const ExtensionsView: React.FC = () => {
           />
         ) : (
           <>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div className="extensions-packs" role="group" aria-label={t('views.extensionsSearch')}>
               {packs.map((pk) => (
                 <button
                   key={pk}
                   type="button"
                   data-testid={`skills-pack-${pk}`}
-                  className={packFilter === pk ? 'qv-btn qv-btn-accent' : 'qv-btn'}
-                  style={{ height: 26, fontSize: 12 }}
+                  className={packFilter === pk ? 'qv-btn qv-btn-accent s28-btn-sm' : 'qv-btn s28-btn-sm'}
+                  aria-pressed={packFilter === pk}
                   onClick={() => setPackFilter(pk)}
                 >
                   {pk}
@@ -473,109 +472,73 @@ export const ExtensionsView: React.FC = () => {
             </div>
 
             {selectedSkill && (
-              <div
-                data-testid="skill-preview-card"
-                style={{
-                  padding: 14,
-                  borderRadius: 10,
-                  background: 'var(--bg-raised)',
-                  border: '1px solid var(--border-default)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                }}
-              >
+              <div className="extensions-skill-preview" data-testid="skill-preview-card">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
-                    <span style={{ fontWeight: 600, fontSize: 13.5 }}>{selectedSkill.name}</span>{' '}
+                    <span className="extensions-skill-title">{selectedSkill.name}</span>{' '}
                     <span className="qv-badge-beta">{selectedSkill.pack}</span>
                   </div>
-                  <button type="button" className="qv-btn" onClick={() => setSelectedSkill(null)}>
-                    Close
+                  <button type="button" className="qv-btn s28-btn-sm" onClick={() => setSelectedSkill(null)}>
+                    {t('common.close')}
                   </button>
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
-                  {selectedSkill.skillMdPath}
-                </div>
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 10,
-                    borderRadius: 8,
-                    background: 'var(--bg-code)',
-                    fontSize: 12,
-                    maxHeight: 220,
-                    overflow: 'auto',
-                    whiteSpace: 'pre-wrap',
-                  }}
-                >
-                  {selectedSkill.body}
-                </pre>
+                <div className="extensions-skill-path">{selectedSkill.skillMdPath}</div>
+                <pre className="extensions-skill-body">{selectedSkill.body}</pre>
               </div>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-              {filteredSkills.map((sk) => (
-                <div
-                  key={`${sk.source}:${sk.slug}`}
-                  data-testid={`skill-card-${sk.slug}`}
-                  style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    background: 'var(--bg-raised)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    opacity: sk.enabled ? 1 : 0.65,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedSkill(sk)}
-                        style={{
-                          fontSize: 13.5,
-                          fontWeight: 600,
-                          textAlign: 'left',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {sk.name}
-                      </button>
-                      <Toggle
-                        checked={sk.enabled}
-                        onChange={async (v) => {
-                          const updated = await window.qoder.knowledge.setSkillEnabled(sk.slug, v, activeCwd);
-                          setRealSkills(updated);
-                        }}
-                      />
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                      <span className="qv-badge-beta">{sk.pack}</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{sk.source}</span>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        marginTop: 6,
-                        display: '-webkit-box',
-                        WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {sk.description}
+            {skillsLoading ? (
+              <LoadingState label={t('s28.extensions.loadingSkills')} skeletonLines={3} testId="skills-loading" />
+            ) : filteredSkills.length === 0 ? (
+              <EmptyState
+                icon={<Sparkles size={20} />}
+                title={query.trim() ? t('s28.extensions.noSkillsMatchTitle') : t('s28.extensions.noSkillsTitle')}
+                description={query.trim() ? t('s28.extensions.noSkillsMatchHint') : t('s28.extensions.noSkillsHint')}
+                action={
+                  !query.trim() ? (
+                    <button type="button" className="qv-btn qv-btn-accent s28-btn-sm" onClick={() => setShowSkillForm(true)}>
+                      {t('s28.extensions.skillsEmptyCta')}
+                    </button>
+                  ) : undefined
+                }
+                testId="skills-empty"
+              />
+            ) : (
+              <div className="extensions-skill-grid">
+                {filteredSkills.map((sk) => (
+                  <div
+                    key={`${sk.source}:${sk.slug}`}
+                    data-testid={`skill-card-${sk.slug}`}
+                    className="extensions-skill-card"
+                    data-enabled={sk.enabled ? 'true' : 'false'}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="extensions-skill-title"
+                          onClick={() => setSelectedSkill(sk)}
+                        >
+                          {sk.name}
+                        </button>
+                        <Toggle
+                          checked={sk.enabled}
+                          onChange={async (v) => {
+                            const updated = await window.qoder.knowledge.setSkillEnabled(sk.slug, v, activeCwd);
+                            setRealSkills(updated);
+                          }}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                        <span className="qv-badge-beta">{sk.pack}</span>
+                        <span className="extensions-skill-source">{sk.source}</span>
+                      </div>
+                      <div className="extensions-skill-desc">{sk.description}</div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>

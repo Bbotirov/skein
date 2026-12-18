@@ -19,6 +19,8 @@ import { Toggle } from '../components/Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { Select } from '../components/ui/Select';
+import { EmptyState } from '../components/ui/EmptyState';
+import { LoadingState } from '../components/ui/LoadingState';
 
 export const AutomationsView: React.FC = () => {
   const { t } = useTranslation();
@@ -40,6 +42,8 @@ export const AutomationsView: React.FC = () => {
   });
   const [tab, setTab] = useState<'automations' | 'templates' | 'history'>('automations');
   const [sortBy, setSortBy] = useState<'newest' | 'name'>('newest');
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
   const [runningId, setRunningId] = useState<string | null>(null);
   const prevHistoryLenRef = useRef<number | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -58,10 +62,18 @@ export const AutomationsView: React.FC = () => {
   };
 
   const reload = async (): Promise<void> => {
-    if (!window.qoder?.automations) return;
-    const next = await window.qoder.automations.list();
-    setSnapshot(next);
-    prevHistoryLenRef.current = next.history.length;
+    if (!window.qoder?.automations) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const next = await window.qoder.automations.list();
+      setSnapshot(next);
+      prevHistoryLenRef.current = next.history.length;
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -77,12 +89,15 @@ export const AutomationsView: React.FC = () => {
   }, []);
 
   const visibleAutomations = useMemo(() => {
-    const base = snapshot.automations;
+    const q = query.trim().toLowerCase();
+    const base = q
+      ? snapshot.automations.filter((a) => `${a.name} ${a.prompt}`.toLowerCase().includes(q))
+      : snapshot.automations;
     if (sortBy === 'name') {
       return [...base].sort((a, b) => a.name.localeCompare(b.name));
     }
     return base;
-  }, [snapshot.automations, sortBy]);
+  }, [snapshot.automations, sortBy, query]);
 
   const handleRunNow = async (id: string): Promise<void> => {
     if (!window.qoder?.automations) return;
@@ -91,11 +106,11 @@ export const AutomationsView: React.FC = () => {
       const res = await window.qoder.automations.runNow(id);
       if (res.ok && res.sessionId) {
         await syncTaskList();
-        pushToast('Automation executed cleanly', 'success');
+        pushToast(t('s28.automations.executedCleanly'), 'success');
       } else if (/cancel/i.test(res.error ?? '')) {
         pushToast(t('s25.automations.cancelledToast'), 'info');
       } else {
-        pushToast(`Automation run finished: ${res.error || 'failed'}`, 'error');
+        pushToast(t('s28.automations.runFinished', { error: res.error || t('s28.automations.runFailed') }), 'error');
       }
     } finally {
       setRunningId(null);
@@ -119,64 +134,55 @@ export const AutomationsView: React.FC = () => {
       enabled: true,
     });
     setTab('automations');
-    pushToast(`Created automation "${tpl.name}"`, 'success');
+    pushToast(t('s28.automations.createdToast', { name: tpl.name }), 'success');
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 28px 32px' }} data-testid="automations-view">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginBottom: 18 }}>
-        <button
-          type="button"
-          className="titlebar-icon-btn"
-          title="Refresh"
-          onClick={() => {
-            void reload();
-            pushToast('Automations refreshed', 'info');
-          }}
-        >
-          <RefreshCw size={15} />
-        </button>
-        <button type="button" className="qv-btn" onClick={() => navigate('new-task')}>
-          {t('views.createWithQoder')}
-        </button>
-        <button
-          type="button"
-          className="qv-btn qv-btn-accent"
-          onClick={() => setOpenModal('createAutomation')}
-        >
-          {t('views.newAutomation')}
-        </button>
-      </div>
-
-      <div style={{ maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('views.automationsTitle')}</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
-            {t('views.automationsSubtitle')}
-          </p>
+    <div className="automations-view" data-testid="automations-view">
+      <div className="automations-inner">
+        <div className="automations-header">
+          <div>
+            <h1 className="s28-settings-h1">{t('views.automationsTitle')}</h1>
+            <p className="s28-page-subtitle">{t('views.automationsSubtitle')}</p>
+          </div>
+          <div className="automations-header-actions">
+            <button
+              type="button"
+              className="titlebar-icon-btn"
+              data-testid="automations-refresh"
+              aria-label={t('s28.automations.refreshTitle')}
+              title={t('s28.automations.refreshTitle')}
+              onClick={() => {
+                void reload();
+                pushToast(t('s28.automations.refreshed'), 'info');
+              }}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+            </button>
+            <button type="button" className="qv-btn s28-btn-sm" onClick={() => navigate('new-task')}>
+              {t('views.createWithQoder')}
+            </button>
+            <button
+              type="button"
+              className="qv-btn qv-btn-accent s28-btn-sm"
+              data-testid="automations-create"
+              onClick={() => setOpenModal('createAutomation')}
+            >
+              {t('views.newAutomation')}
+            </button>
+          </div>
         </div>
 
         {/* Keep awake banner */}
-        <div
-          style={{
-            borderRadius: 10,
-            background: 'var(--info-dim)',
-            border: '1px solid rgba(94, 188, 255, 0.28)',
-            padding: '10px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--info)' }}>
-            <Info size={15} style={{ flexShrink: 0 }} />
+        <div className="automations-keepawake">
+          <div className="automations-keepawake-text">
+            <Info size={15} aria-hidden="true" />
             <span>
               <strong>{t('views.keepDeviceAwake')}</strong>{' '}
-              <span style={{ opacity: 0.9 }}>{t('views.keepDeviceAwakeDesc')}</span>
+              <span className="automations-keepawake-desc">{t('views.keepDeviceAwakeDesc')}</span>
               {snapshot.keepAwakeActive && (
                 <span data-testid="automations-keep-awake-active" style={{ marginLeft: 6, fontWeight: 600 }}>
-                  · active
+                  · {t('s28.automations.active')}
                 </span>
               )}
             </span>
@@ -192,8 +198,8 @@ export const AutomationsView: React.FC = () => {
         </div>
 
         {/* Tabs + Filters */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <div className="automations-tabs-row">
+          <div className="automations-tabs" role="tablist" aria-label={t('views.automationsTitle')}>
             {(
               [
                 ['automations', `${t('views.tabAutomations')} (${snapshot.automations.length})`],
@@ -204,36 +210,40 @@ export const AutomationsView: React.FC = () => {
               <button
                 key={id}
                 type="button"
+                role="tab"
+                className="automations-tab"
                 data-testid={`automations-tab-${id}`}
+                aria-selected={tab === id}
                 aria-pressed={tab === id}
+                data-active={tab === id ? 'true' : 'false'}
                 onClick={() => setTab(id)}
-                style={{
-                  fontSize: 13.5,
-                  fontWeight: tab === id ? 600 : 400,
-                  color: tab === id ? 'var(--text-primary)' : 'var(--text-muted)',
-                  paddingBottom: 4,
-                  borderBottom: 'none',
-                }}
               >
                 {label}
               </button>
             ))}
           </div>
 
-          {/* Sorting applies to the automations list only, and only matters with two or more. */}
           {tab === 'automations' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="automations-filters">
+              <input
+                className="qv-input automations-search-input"
+                data-testid="automations-search"
+                aria-label={t('s28.automations.searchLabel')}
+                placeholder={t('s28.automations.searchPlaceholder')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
               <Select
                 className="qv-select"
-                style={{ height: 28, fontSize: 12 }}
+                style={{ height: 32 }}
                 value={sortBy}
-                aria-label="Sort automations"
+                aria-label={t('s28.automations.sortLabel')}
                 disabled={snapshot.automations.length < 2}
-                title={snapshot.automations.length < 2 ? 'Nothing to sort yet' : undefined}
+                title={snapshot.automations.length < 2 ? t('s28.automations.sortHint') : undefined}
                 onChange={(e) => setSortBy(e.target.value as 'newest' | 'name')}
               >
                 <option value="newest">{t('views.newestFirst')}</option>
-                <option value="name">Name (A–Z)</option>
+                <option value="name">{t('s28.automations.nameAZ')}</option>
               </Select>
             </div>
           )}
@@ -270,7 +280,7 @@ export const AutomationsView: React.FC = () => {
                     style={{ height: 28 }}
                     onClick={() => void handleUseTemplate(tpl.id)}
                   >
-                    Use template
+                    {t('s28.automations.useTemplate')}
                   </button>
                 </div>
               </div>
@@ -280,9 +290,12 @@ export const AutomationsView: React.FC = () => {
 
         {tab === 'history' && (
           snapshot.history.length === 0 ? (
-            <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-              No scheduled or manual automation runs recorded yet.
-            </div>
+            <EmptyState
+              icon={<Clock size={20} />}
+              title={t('s28.automations.historyEmptyTitle')}
+              description={t('s28.automations.historyEmptyHint')}
+              testId="automations-history-empty"
+            />
           ) : (
             <div
               style={{
@@ -330,11 +343,10 @@ export const AutomationsView: React.FC = () => {
                   {item.sessionId && (
                     <button
                       type="button"
-                      className="qv-btn"
-                      style={{ height: 28, fontSize: 12 }}
+                      className="qv-btn s28-btn-sm"
                       onClick={() => openTask(item.sessionId)}
                     >
-                      <ExternalLink size={12} /> Open session
+                      <ExternalLink size={12} aria-hidden="true" /> {t('s28.automations.openSession')}
                     </button>
                   )}
                 </div>
@@ -344,35 +356,22 @@ export const AutomationsView: React.FC = () => {
         )}
 
         {tab === 'automations' && (
-          visibleAutomations.length === 0 ? (
-            <div
-              style={{
-                minHeight: 260,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                textAlign: 'center',
-                gap: 8,
-              }}
-            >
-              <div
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 11,
-                  border: '1px solid var(--border-default)',
-                  background: 'var(--bg-raised)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <CalendarDays size={20} />
-              </div>
-              <div style={{ fontSize: 15, fontWeight: 600 }}>{t('views.noAutomationsYet')}</div>
-              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{t('views.noAutomationsHint')}</div>
-            </div>
+          loading && snapshot.automations.length === 0 ? (
+            <LoadingState label={t('views.automationsTitle')} skeletonLines={3} testId="automations-loading" />
+          ) : visibleAutomations.length === 0 ? (
+            <EmptyState
+              icon={<CalendarDays size={20} />}
+              title={query.trim() ? t('s28.automations.searchEmptyTitle') : t('views.noAutomationsYet')}
+              description={query.trim() ? t('s28.automations.searchEmptyHint') : t('views.noAutomationsHint')}
+              action={
+                !query.trim() ? (
+                  <button type="button" className="qv-btn qv-btn-accent s28-btn-sm" onClick={() => setOpenModal('createAutomation')}>
+                    {t('views.newAutomation')}
+                  </button>
+                ) : undefined
+              }
+              testId="automations-empty"
+            />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {visibleAutomations.map((auto) => {
@@ -424,9 +423,10 @@ export const AutomationsView: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {auto.scheduleLabel} · {auto.timezone} · Model: {auto.modelId} · Runs: {auto.runCount}
-                      {auto.nextRunAt ? ` · Next: ${new Date(auto.nextRunAt).toLocaleString()}` : ''}
+                    <div className="automations-card-meta">
+                      {auto.scheduleLabel} · {auto.timezone} · {t('s28.automations.model', { model: auto.modelId })} ·{' '}
+                      {t('s28.automations.runs', { count: auto.runCount })}
+                      {auto.nextRunAt ? ` · ${t('s28.automations.nextRun', { date: new Date(auto.nextRunAt).toLocaleString() })}` : ''}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
@@ -438,21 +438,19 @@ export const AutomationsView: React.FC = () => {
                     {auto.mergedSessionId && (
                       <button
                         type="button"
-                        className="qv-btn"
-                        style={{ height: 28, fontSize: 12 }}
+                        className="qv-btn s28-btn-sm"
                         onClick={() => {
                           setActiveTaskId(auto.mergedSessionId);
                           navigate('chat', { taskId: auto.mergedSessionId });
                         }}
                       >
-                        Session
+                        {t('s28.automations.session')}
                       </button>
                     )}
                     {liveRun?.sessionId && (
                       <button
                         type="button"
-                        className="qv-btn"
-                        style={{ height: 28, fontSize: 12 }}
+                        className="qv-btn s28-btn-sm"
                         data-testid={`automation-open-run-${auto.id}`}
                         onClick={() => openTask(liveRun.sessionId)}
                       >
@@ -462,8 +460,7 @@ export const AutomationsView: React.FC = () => {
                     {liveRun && (
                       <button
                         type="button"
-                        className="qv-btn"
-                        style={{ height: 28, fontSize: 12, color: 'var(--danger-soft)' }}
+                        className="qv-btn s28-btn-sm automations-danger-btn"
                         data-testid={`automation-cancel-${auto.id}`}
                         onClick={() => void window.qoder?.automations?.cancel(auto.id)}
                       >
@@ -482,13 +479,12 @@ export const AutomationsView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className="qv-btn"
-                      style={{ height: 28 }}
+                      className="qv-btn s28-btn-sm"
                       data-testid={`automation-run-now-${auto.id}`}
                       disabled={runningId === auto.id || Boolean(liveRun)}
                       onClick={() => void handleRunNow(auto.id)}
                     >
-                      <Play size={13} /> {runningId === auto.id || liveRun ? 'Running…' : 'Run now'}
+                      <Play size={13} aria-hidden="true" /> {runningId === auto.id || liveRun ? t('s28.automations.running') : t('s28.automations.runNow')}
                     </button>
                     <Toggle
                       checked={auto.enabled}
@@ -501,7 +497,7 @@ export const AutomationsView: React.FC = () => {
                     <button
                       type="button"
                       className="titlebar-icon-btn"
-                      aria-label={`Delete ${auto.name}`}
+                      aria-label={t('s28.automations.deleteAria', { name: auto.name })}
                       data-testid={`automation-delete-${auto.id}`}
                       onClick={async () => {
                         if (await confirmDialog({ title: t('s24.confirm.deleteAutomationTitle', { name: auto.name }), body: t('s24.confirm.deleteAutomationBody'), confirmLabel: t('s24.confirm.actionDelete'), danger: true })) {

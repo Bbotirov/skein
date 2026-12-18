@@ -365,6 +365,8 @@
       "s25.mcp.saveChanges",
       "s25.mcp.unhealthy",
       "s25.mcp.updated",
+      "s28.extensions.connectorsHint",
+      "s28.extensions.loadingConnectors",
       "settings.pages.extensionManagement"
     ],
     "keys": []
@@ -437,7 +439,14 @@
       "s24i.misc.shortcutSet",
       "s24i.misc.shortcutsReset",
       "s24i.voiceAndAttentionPanels.searchShortcutsByCommandOr",
-      "settings.pages.keyboardShortcuts"
+      "s28.shortcuts.conflict",
+      "s28.shortcuts.edit",
+      "s28.shortcuts.needsModifier",
+      "s28.shortcuts.noMatches",
+      "s28.shortcuts.recordingPrompt",
+      "s28.shortcuts.reset",
+      "s28.shortcuts.resetAll",
+      "s28.shortcuts.title"
     ],
     "keys": []
   },
@@ -530,6 +539,10 @@
       "s24i.voiceAndAttentionPanels.sessionStorageOverview",
       "s24i.voiceAndAttentionPanels.showUnreadBadge",
       "s24i.voiceAndAttentionPanels.trackBackgroundCompletionsAndAgent",
+      "s28.attentionSettings.filtersTitle",
+      "s28.attentionSettings.localNote",
+      "s28.attentionSettings.sessionOverview",
+      "s28.attentionSettings.viewArchived",
       "settings.pages.myAttention"
     ],
     "keys": [
@@ -570,6 +583,14 @@
       "s25.webSearch.testOk",
       "s25.webSearch.testing",
       "s25.webSearch.title",
+      "s28.network.diagnosticsDone",
+      "s28.network.diagnosticsFailed",
+      "s28.network.manualProxy",
+      "s28.network.offDirect",
+      "s28.network.proxyMode",
+      "s28.network.proxyUrlDesc",
+      "s28.network.proxyUrlTitle",
+      "s28.network.systemProxy",
       "settings.images.auto",
       "settings.images.baseUrl",
       "settings.images.baseUrlDesc",

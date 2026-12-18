@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { AlertTriangle, FolderOpen, MonitorUp, Puzzle, Trash2 } from 'lucide-react';
 import type { PluginInfo, PluginsSnapshot } from '../../shared/plugins';
 import { pluginMcpCommandAllowed } from '../../shared/plugins';
@@ -6,6 +8,7 @@ import { useAppStore } from '../store/appStore';
 import { useMcpAppStore } from '../store/mcpAppStore';
 import { confirmDialog } from './ui/ConfirmDialog';
 import { Toggle } from './Toggle';
+import { EmptyState } from './ui/EmptyState';
 
 type Props = {
   snapshot: PluginsSnapshot | null;
@@ -13,12 +16,12 @@ type Props = {
   onChanged: (next: PluginsSnapshot) => void;
 };
 
-function chips(p: PluginInfo): string[] {
+function chips(p: PluginInfo, t: TFunction): string[] {
   const out: string[] = [];
-  if (p.skills.length) out.push(`${p.skills.length} skill${p.skills.length > 1 ? 's' : ''}`);
+  if (p.skills.length) out.push(t('s28.plugins.skillCount', { count: p.skills.length }));
   if (p.hasMcp) out.push('MCP');
-  if (p.commands.length) out.push(`${p.commands.length} command${p.commands.length > 1 ? 's' : ''}`);
-  if (p.hasHooks) out.push(p.hooksActive ? 'hooks · active' : 'hooks');
+  if (p.commands.length) out.push(t('s28.plugins.commandCount', { count: p.commands.length }));
+  if (p.hasHooks) out.push(p.hooksActive ? t('s28.plugins.hooksActive') : t('s28.plugins.hooksLabel'));
   if (p.hasUi) out.push('UI');
   return out;
 }
@@ -55,6 +58,7 @@ async function confirmPlugin(p: PluginInfo, action: 'register' | 'enable'): Prom
 }
 
 export function PluginsPanel({ snapshot, error, onChanged }: Props) {
+  const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -71,23 +75,20 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
     }
   };
 
-  if (error) return <div style={{ color: 'var(--danger-soft)', fontSize: 13 }}>{error}</div>;
+  if (error) return <div role="alert" className="plugins-error">{error}</div>;
   if (!snapshot) return null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="plugins-panel">
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-        Local plugins in <code>{snapshot.pluginsDir}</code>. Registry: <code>installed_plugins.json</code>; on/off: <code>enabledPlugins</code> in{' '}
-        <code>{snapshot.settingsPath}</code>.
+      <div className="plugins-note">
+        {t('s28.plugins.localPluginsIn')} <code>{snapshot.pluginsDir}</code>. {t('s28.plugins.registryFile')} <code>installed_plugins.json</code>;{' '}
+        {t('s28.plugins.enabledPluginsIn')} <code>enabledPlugins</code> in <code>{snapshot.settingsPath}</code>.
         {!snapshot.hooksSupported && snapshot.hooksUnsupportedReason && <> {snapshot.hooksUnsupportedReason}</>}
       </div>
 
       {snapshot.plugins.length === 0 && (
-        <div
-          data-testid="plugins-empty"
-          style={{ padding: 24, borderRadius: 12, border: '1px dashed var(--border-strong)', color: 'var(--text-muted)', fontSize: 13, textAlign: 'center' }}
-        >
-          No plugins yet. Create plugin opens a new task that builds one in the plugins folder.
+        <div data-testid="plugins-empty">
+          <EmptyState title={t('s28.plugins.noPluginsYet')} />
         </div>
       )}
 
@@ -118,15 +119,15 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{p.id}</span>
                   {p.manifest && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>v{p.manifest.version}</span>}
-                  {!p.registered && <span className="files-badge">not registered</span>}
+                  {!p.registered && <span className="files-badge">{t('s28.plugins.notRegistered')}</span>}
                   {p.needsApproval && (
                     <span className="files-badge" data-testid={`plugin-needs-approval-${p.id}`} style={{ color: 'var(--accent)' }}>
-                      needs approval
+                      {t('s28.plugins.needsApproval')}
                     </span>
                   )}
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {p.manifest?.description ?? 'Manifest has errors'}
+                  {p.manifest?.description ?? t('s28.plugins.manifestErrors')}
                 </div>
               </div>
               {p.hasUi && p.valid && (
@@ -139,21 +140,21 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                       data-testid={`plugin-open-app-${p.id}`}
                       onClick={() => useMcpAppStore.getState().openPluginApp(p.id)}
                     >
-                      <MonitorUp size={13} /> MCP App
+                      <MonitorUp size={13} aria-hidden="true" /> {t('s28.plugins.mcpApp')}
                     </button>
                   )}
                   <button type="button" className="qv-btn" style={{ height: 30 }} data-testid={`plugin-open-ui-${p.id}`} onClick={() => void run(p.id, async () => {
                     const r = await window.qoder.plugins.openUi(p.id);
-                    if (!r.ok) throw new Error(r.error ?? 'Cannot open UI');
+                    if (!r.ok) throw new Error(r.error ?? t('s28.plugins.openUiError'));
                   })}>
-                    <MonitorUp size={13} /> Open UI
+                    <MonitorUp size={13} aria-hidden="true" /> {t('s28.plugins.openUi')}
                   </button>
                 </>
               )}
-              <button type="button" className="qv-btn" style={{ height: 30 }} title="Open folder" aria-label={`Open folder of ${p.id}`} data-testid={`plugin-open-dir-${p.id}`} onClick={() => void window.qoder.plugins.openDir(p.id)}>
+              <button type="button" className="qv-btn" style={{ height: 30 }} title={t('s28.plugins.openFolder')} aria-label={t('s28.plugins.openFolderAria', { id: p.id })} data-testid={`plugin-open-dir-${p.id}`} onClick={() => void window.qoder.plugins.openDir(p.id)}>
                 <FolderOpen size={13} />
               </button>
-              <button type="button" className="qv-btn" style={{ height: 30 }} title="Delete plugin" aria-label={`Delete ${p.id}`} data-testid={`plugin-remove-${p.id}`} onClick={() => setConfirmRemove(p.id)}>
+              <button type="button" className="qv-btn" style={{ height: 30 }} title={t('s28.plugins.deletePlugin')} aria-label={t('s28.plugins.deleteAria', { id: p.id })} data-testid={`plugin-remove-${p.id}`} onClick={() => setConfirmRemove(p.id)}>
                 <Trash2 size={13} />
               </button>
               {p.needsApproval && (
@@ -165,7 +166,7 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                   disabled={busy === p.id}
                   onClick={() => void run(p.id, async () => ((await confirmPlugin(p, 'enable')) ? window.qoder.plugins.setEnabled(p.id, true) : undefined))}
                 >
-                  Review &amp; approve
+                  {t('s28.plugins.reviewApprove')}
                 </button>
               )}
               {p.registered ? (
@@ -175,19 +176,19 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                   onChange={(v: boolean) =>
                     void run(p.id, async () => (v && !(await confirmPlugin(p, 'enable')) ? undefined : window.qoder.plugins.setEnabled(p.id, v)))
                   }
-                  ariaLabel={`Enable ${p.id}`}
+                  ariaLabel={t('s28.plugins.registerToggleAria', { id: p.id })}
                   testId={`plugin-toggle-${p.id}`}
                 />
               ) : (
                 <button type="button" className="qv-btn qv-btn-accent" style={{ height: 30 }} data-testid={`plugin-register-${p.id}`} disabled={busy === p.id} onClick={() => void run(p.id, async () => ((await confirmPlugin(p, 'register')) ? window.qoder.plugins.register(p.id) : undefined))}>
-                  Register
+                  {t('s28.plugins.register')}
                 </button>
               )}
             </div>
 
-            {chips(p).length > 0 && (
+            {chips(p, t).length > 0 && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingLeft: 46 }}>
-                {chips(p).map((c) => (
+                {chips(p, t).map((c) => (
                   <span key={c} className="files-badge">{c}</span>
                 ))}
               </div>
@@ -206,10 +207,10 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
 
             {confirmRemove === p.id && (
               <div role="alertdialog" data-testid={`plugin-remove-confirm-${p.id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, paddingLeft: 46, fontSize: 12.5 }}>
-                <span style={{ flex: 1 }}>Delete {p.id}? Its folder goes to the Recycle Bin and it leaves the registry.</span>
-                <button type="button" className="qv-btn" onClick={() => setConfirmRemove(null)}>Cancel</button>
+                <span style={{ flex: 1 }}>{t('s28.plugins.removeConfirm', { id: p.id })}</span>
+                <button type="button" className="qv-btn" onClick={() => setConfirmRemove(null)}>{t('common.cancel')}</button>
                 <button type="button" className="qv-btn qv-btn-accent" data-testid={`plugin-remove-yes-${p.id}`} onClick={() => { setConfirmRemove(null); void run(p.id, () => window.qoder.plugins.remove(p.id)); }}>
-                  Delete
+                  {t('s28.plugins.deleteAction')}
                 </button>
               </div>
             )}

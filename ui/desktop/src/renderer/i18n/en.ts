@@ -39,7 +39,7 @@ export const en = {
     workspaces: 'Workspaces',
     recentTasks: 'Recent tasks',
     home: 'Home',
-    myAttention: 'My Attention',
+    myAttention: 'Needs attention',
     extensions: 'Extensions',
     repoWiki: 'Repo Wiki',
     knowledgeBase: 'Knowledge base',
@@ -736,7 +736,7 @@ export const en = {
     pages: {
       profile: 'Profile',
       general: 'General',
-      myAttention: 'My Attention',
+      myAttention: 'Needs attention',
       keyboardShortcuts: 'Keyboard shortcuts',
       appearance: 'Appearance',
       voice: 'Voice',

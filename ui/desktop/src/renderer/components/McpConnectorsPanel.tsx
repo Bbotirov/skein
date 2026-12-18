@@ -8,6 +8,8 @@ import { Toggle } from './Toggle';
 import { useAppStore } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { Select } from './ui/Select';
+import { EmptyState } from './ui/EmptyState';
+import { LoadingState } from './ui/LoadingState';
 
 export interface McpConnectorsPanelProps {
   activeCwd?: string;
@@ -25,6 +27,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const [servers, setServers] = useState<McpServerStatus[]>([]);
+  const [loading, setLoading] = useState(true);
   const [internalShowAdd, setInternalShowAdd] = useState(false);
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
   const [tokenEditingFor, setTokenEditingFor] = useState<string | null>(null);
@@ -115,8 +118,16 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   };
 
   const refresh = useCallback(async () => {
-    if (!window.qoder?.mcp) return;
-    setServers(await window.qoder.mcp.list(activeCwd));
+    if (!window.qoder?.mcp) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      setServers(await window.qoder.mcp.list(activeCwd));
+    } finally {
+      setLoading(false);
+    }
   }, [activeCwd]);
 
   useEffect(() => {
@@ -215,7 +226,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {showHeaderBar && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+          <div className="s28-section-title">
             {t('mcpUi.configuredTitle', { count: servers.length })}
           </div>
           <button
@@ -437,19 +448,15 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
         </form>
       )}
 
-      {servers.length === 0 ? (
-        <div
-          style={{
-            padding: 18,
-            borderRadius: 12,
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-raised)',
-            fontSize: 12.5,
-            color: 'var(--text-faint)',
-          }}
-        >
-          {t('mcpUi.empty')}
-        </div>
+      {loading && servers.length === 0 ? (
+        <LoadingState label={t('s28.extensions.loadingConnectors')} skeletonLines={3} testId="mcp-loading" />
+      ) : servers.length === 0 ? (
+        <EmptyState
+          icon={<Globe size={20} />}
+          title={t('mcpUi.empty')}
+          description={t('s28.extensions.connectorsHint')}
+          testId="mcp-empty"
+        />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {servers.map((srv) => (

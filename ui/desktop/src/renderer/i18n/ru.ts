@@ -39,7 +39,7 @@ export const ru = {
     workspaces: 'Воркспейсы',
     recentTasks: 'Недавние задачи',
     home: 'Главная',
-    myAttention: 'Внимание',
+    myAttention: 'Требует внимания',
     extensions: 'Расширения',
     repoWiki: 'Repo Wiki',
     knowledgeBase: 'База знаний',
@@ -744,7 +744,7 @@ export const ru = {
     pages: {
       profile: 'Профиль',
       general: 'Общие',
-      myAttention: 'Внимание',
+      myAttention: 'Требует внимания',
       keyboardShortcuts: 'Горячие клавиши',
       appearance: 'Внешний вид',
       voice: 'Голос',
