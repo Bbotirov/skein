@@ -83,6 +83,11 @@ export const s28En = {
   terminal: {
     resize: 'Resize terminal',
   },
+  wiki: {
+    copyPage: 'Copy page',
+    cardPin: 'Pin card',
+    loading: 'Loading Repo Wiki…',
+  },
   extensions: {
     title: 'Extensions',
     subtitle: 'Manage connectors, skills, agents, plugins and hooks in one place',
@@ -329,6 +334,11 @@ export const s28Ru = {
   },
   terminal: {
     resize: 'Изменить высоту терминала',
+  },
+  wiki: {
+    copyPage: 'Копировать страницу',
+    cardPin: 'Закрепить карточку',
+    loading: 'Загрузка Repo Wiki…',
   },
   extensions: {
     title: 'Расширения',

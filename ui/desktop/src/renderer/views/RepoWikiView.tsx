@@ -34,6 +34,9 @@ import type {
 import { useAppStore } from '../store/appStore';
 import { Toggle } from '../components/Toggle';
 import { Select } from '../components/ui/Select';
+import { Sheet } from '../components/ui/Sheet';
+import { LoadingState } from '../components/ui/LoadingState';
+import { ErrorState } from '../components/ui/ErrorState';
 
 const EMPTY_SNAPSHOT: RepoWikiSnapshot = { repos: [], generation: null, settings: { useCardsAsSources: true } };
 
@@ -203,6 +206,9 @@ export const RepoWikiView: React.FC = () => {
   const [activeToc, setActiveToc] = useState<string | null>(null);
   const [treeDrawer, setTreeDrawer] = useState(false);
   const [tocDrawer, setTocDrawer] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [stateTick, setStateTick] = useState(0);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [models, setModels] = useState<Array<{ id: string; label: string }>>([]);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -210,13 +216,24 @@ export const RepoWikiView: React.FC = () => {
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setLoadError(null);
     void window.qoder.repoWiki
       .state()
       .then((s) => {
         if (alive) setSnapshot(s);
       })
-      .catch(() => undefined);
-    const off = window.qoder.repoWiki.onChanged((s) => setSnapshot(s));
+      .catch((err) => {
+        if (alive) setLoadError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    const off = window.qoder.repoWiki.onChanged((s) => {
+      setSnapshot(s);
+      setLoading(false);
+      setLoadError(null);
+    });
     void window.qoder.models
       .list()
       .then((res) => {
@@ -229,7 +246,7 @@ export const RepoWikiView: React.FC = () => {
       alive = false;
       off();
     };
-  }, []);
+  }, [stateTick]);
 
   const refresh = () => setRefreshTick((v) => v + 1);
   const repo = useMemo(() => snapshot.repos.find((r) => r.slug === selectedSlug) ?? details?.repo ?? null, [snapshot.repos, selectedSlug, details]);
@@ -688,6 +705,19 @@ export const RepoWikiView: React.FC = () => {
           )}
         </aside>
         <div className="rw-main rw-overview" data-testid="wiki-overview">
+          {loading || loadError ? (
+            loading ? (
+              <LoadingState label={t('s28.wiki.loading')} skeletonLines={3} testId="wiki-loading" />
+            ) : (
+              <ErrorState
+                variant="load"
+                detail={loadError ?? undefined}
+                onRetry={() => setStateTick((v) => v + 1)}
+                testId="wiki-error"
+              />
+            )
+          ) : (
+          <>
           <div className="rw-overview-top">
             <input
               className="rw-search-input rw-project-search"
@@ -800,6 +830,8 @@ export const RepoWikiView: React.FC = () => {
                 ))}
               </div>
             </>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -975,13 +1007,30 @@ export const RepoWikiView: React.FC = () => {
                   <span>{t('s22d.wiki.wikiTab')}</span>
                 </button>
                 {treeDrawer && (
-                  <>
-                    <div className="rw-drawer-backdrop" data-testid="wiki-drawer-backdrop" onClick={() => setTreeDrawer(false)} />
-                    <div className="rw-drawer rw-drawer-left" data-testid="wiki-tree-drawer">
-                      <button type="button" className="rw-drawer-close" data-testid="wiki-drawer-close" aria-label={t('s22d.wiki.closeDrawer')} onClick={() => setTreeDrawer(false)}><X size={14} /></button>
-                      {renderTree()}
-                    </div>
-                  </>
+                  <Sheet
+                    open
+                    onClose={() => setTreeDrawer(false)}
+                    side="left"
+                    width={320}
+                    label={t('s22d.wiki.wikiTab')}
+                    title={t('s22d.wiki.wikiTab')}
+                    data-testid="wiki-tree-drawer"
+                    customClose={(
+                      <button
+                        type="button"
+                        className="titlebar-icon-btn s28-sheet-close rw-drawer-close"
+                        data-testid="wiki-drawer-close"
+                        aria-label={t('s22d.wiki.closeDrawer')}
+                        title={t('s22d.wiki.closeDrawer')}
+                        onClick={() => setTreeDrawer(false)}
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  >
+                    <span hidden data-testid="wiki-drawer-backdrop" />
+                    {renderTree()}
+                  </Sheet>
                 )}
               </>
             ) : (
@@ -1008,7 +1057,7 @@ export const RepoWikiView: React.FC = () => {
                         <button type="button" data-testid="wiki-mode-reader" data-active={docMode === 'reader' ? 'true' : 'false'} title={t('s22d.wiki.readerMode')} aria-label={t('s22d.wiki.readerMode')} onClick={() => setDocMode('reader')}>Aa</button>
                         <button type="button" data-testid="wiki-mode-code" data-active={docMode === 'code' ? 'true' : 'false'} title={t('s22d.wiki.codeMode')} aria-label={t('s22d.wiki.codeMode')} onClick={() => setDocMode('code')}>{'</>'}</button>
                       </div>
-                      <button type="button" className="rw-icon-btn" data-testid="wiki-copy" title={t('s22d.wiki.copied')} aria-label="Copy page" onClick={() => void copyPage()}>
+                      <button type="button" className="rw-icon-btn" data-testid="wiki-copy" title={t('s28.wiki.copyPage')} aria-label={t('s28.wiki.copyPage')} onClick={() => void copyPage()}>
                         <Copy size={14} />
                       </button>
                       <button type="button" className="rw-icon-btn" data-testid="wiki-export" title={t('s22d.wiki.exportMd')} aria-label={t('s22d.wiki.exportMd')} onClick={() => void exportPage()}>
@@ -1072,13 +1121,28 @@ export const RepoWikiView: React.FC = () => {
 
             {narrow ? (
               tocDrawer && (
-                <>
-                  <div className="rw-drawer-backdrop" onClick={() => setTocDrawer(false)} />
-                  <div className="rw-drawer rw-drawer-right" data-testid="wiki-toc-drawer">
-                    <button type="button" className="rw-drawer-close" aria-label={t('s22d.wiki.closeDrawer')} onClick={() => setTocDrawer(false)}><X size={14} /></button>
-                    {renderToc()}
-                  </div>
-                </>
+                <Sheet
+                  open
+                  onClose={() => setTocDrawer(false)}
+                  side="right"
+                  width={280}
+                  label={t('s22d.wiki.onThisPage')}
+                  title={t('s22d.wiki.onThisPage')}
+                  data-testid="wiki-toc-drawer"
+                  customClose={(
+                    <button
+                      type="button"
+                      className="titlebar-icon-btn s28-sheet-close rw-drawer-close"
+                      aria-label={t('s22d.wiki.closeDrawer')}
+                      title={t('s22d.wiki.closeDrawer')}
+                      onClick={() => setTocDrawer(false)}
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                >
+                  {renderToc()}
+                </Sheet>
               )
             ) : (
               renderToc()
@@ -1189,7 +1253,7 @@ export const RepoWikiView: React.FC = () => {
                     <span className="rw-version-chip" data-testid="wiki-card-version">v{selectedCard.version}</span>
                     <span className="rw-history-time">{formatTime(selectedCard.updatedAt)}</span>
                     <span className="rw-spacer" />
-                    <button type="button" className="qw-btn rw-icon-btn" data-testid="wiki-card-detail-pin" title={selectedCard.pinned ? t('s22d.wiki.unpin') : t('s22d.wiki.pin')} aria-label={selectedCard.pinned ? t('s22d.wiki.unpin') : t('s22d.wiki.pin')} onClick={() => void togglePinCard(selectedCard.id)}>
+                    <button type="button" className="qv-btn rw-icon-btn" data-testid="wiki-card-detail-pin" title={selectedCard.pinned ? t('s22d.wiki.unpin') : t('s22d.wiki.pin')} aria-label={selectedCard.pinned ? t('s22d.wiki.unpin') : t('s22d.wiki.pin')} onClick={() => void togglePinCard(selectedCard.id)}>
                       <Pin size={13} className={selectedCard.pinned ? 'rw-pin-on' : undefined} />
                     </button>
                   </div>
