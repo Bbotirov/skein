@@ -819,9 +819,11 @@ async function scenarioAgentPowerAsk(ctx) {
   assert.ok((await page.locator('[data-risk="destructive"]').count()) > 0, 'destructive risk line');
   await shot(page, 'S24-24-destructive-confirm.png');
   ctx.shots.push('S24-24-destructive-confirm.png');
-  // Esc on the banner denies (audit regression: Esc handled by the banner itself).
+  // S28: Esc never approves or rejects an approval; it only drops focus. Deny is explicit.
   await banner(page).focus();
   await page.keyboard.press('Escape');
+  assert.equal(await banner(page).isVisible(), true, 'Esc leaves the destructive approval pending');
+  await page.locator('[data-testid="approval-deny"]').click();
   await banner(page).waitFor({ state: 'detached', timeout: 10000 });
   await waitForText(page, 'S24_DESTRUCT_DONE', 30000);
   await waitTurnIdle(page);

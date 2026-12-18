@@ -156,60 +156,48 @@ export const SkillSuggestionCard: React.FC<{ task: TaskItem }> = ({ task }) => {
       data-testid="skill-suggestion-card"
       data-session-id={task.id}
       data-fingerprint={suggestion.fingerprint}
-      style={{
-        marginBottom: 10,
-        padding: '12px 14px',
-        borderRadius: 12,
-        border: '1px solid var(--accent-border)',
-        background: 'var(--bg-raised)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-      }}
+      className="skill-suggestion-card"
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+      <div className="skill-suggestion-head">
         <span className="settings-icon-box" aria-hidden="true">
-          <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+          <Sparkles size={14} className="skill-suggestion-icon" aria-hidden="true" />
         </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t('s22d.skillEvolution.title')}</div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>{t('s22d.skillEvolution.subtitle')}</div>
+        <div className="skill-suggestion-copy">
+          <div className="skill-suggestion-title">{t('s22d.skillEvolution.title')}</div>
+          <div className="skill-suggestion-subtitle">{t('s22d.skillEvolution.subtitle')}</div>
         </div>
-        <span style={{ fontSize: 11.5, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>
+        <span className="skill-suggestion-signals">
           {suggestion.signals.toolCalls} tools · {suggestion.signals.uniqueTools} unique
         </span>
       </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div className="skill-suggestion-fields">
         <input
-          className="qv-input"
+          className="qv-input skill-suggestion-input skill-suggestion-input--name"
           data-testid="skill-suggestion-name"
           aria-label={t('s22d.skillEvolution.name')}
           placeholder={t('s22d.skillEvolution.name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          style={{ flex: '1 1 200px', height: 30, fontSize: 12.5 }}
         />
         <input
-          className="qv-input"
+          className="qv-input skill-suggestion-input skill-suggestion-input--desc"
           data-testid="skill-suggestion-description"
           aria-label={t('s22d.skillEvolution.description')}
           placeholder={t('s22d.skillEvolution.description')}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          style={{ flex: '2 1 320px', height: 30, fontSize: 12.5 }}
         />
       </div>
       <textarea
-        className="qv-input"
+        className="qv-input skill-suggestion-body"
         data-testid="skill-suggestion-body"
         aria-label={t('s22d.skillEvolution.steps')}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         rows={7}
         spellCheck={false}
-        style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, lineHeight: 1.45, resize: 'vertical', minHeight: 110 }}
       />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div className="skill-suggestion-actions">
         <button
           type="button"
           className="qv-btn qv-btn-primary"
@@ -217,18 +205,18 @@ export const SkillSuggestionCard: React.FC<{ task: TaskItem }> = ({ task }) => {
           disabled={busy || !name.trim() || !description.trim() || !body.trim()}
           onClick={() => void handleCreate()}
         >
-          <Wand2 size={13} />
+          <Wand2 size={13} aria-hidden="true" />
           <span>{t('s22d.skillEvolution.create')}</span>
         </button>
         <button type="button" className="qv-btn" data-testid="skill-suggestion-dismiss" onClick={handleDismiss}>
-          <X size={13} />
+          <X size={13} aria-hidden="true" />
           <span>{t('s22d.skillEvolution.dismiss')}</span>
         </button>
         <button type="button" className="qv-btn" data-testid="skill-suggestion-never" onClick={() => void handleNever()}>
           <span>{t('s22d.skillEvolution.never')}</span>
         </button>
-        <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{t('s22d.skillEvolution.suggestionReady')}</span>
+        <span className="skill-suggestion-spacer" />
+        <span className="skill-suggestion-ready">{t('s22d.skillEvolution.suggestionReady')}</span>
       </div>
     </div>
   );

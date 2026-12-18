@@ -48,13 +48,20 @@ export const ChangesPanel: React.FC<ChangesPanelProps> = ({ taskId, busy }) => {
   return (
     <div className="changes-panel" data-testid="changes-panel" data-open={review.open ? 'true' : 'false'}>
       <div className="changes-bar">
-        <button type="button" className="changes-toggle" data-testid="changes-toggle" onClick={() => setOpen(taskId, !review.open)}>
-          <FileDiff size={13} />
+        <button
+          type="button"
+          className="changes-toggle"
+          data-testid="changes-toggle"
+          aria-expanded={review.open}
+          aria-controls={`changes-body-${taskId}`}
+          onClick={() => setOpen(taskId, !review.open)}
+        >
+          <FileDiff size={13} aria-hidden="true" />
           <span data-testid="changes-count">{t('changes.title', { count: files.length })}</span>
           <span className="changes-plus">+{totals.add}</span>
           <span className="changes-minus">−{totals.del}</span>
           {pending.length < files.length && <span className="changes-reviewed">{t('changes.reviewedCount', { count: files.length - pending.length })}</span>}
-          {review.open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+          {review.open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronUp size={13} aria-hidden="true" />}
         </button>
         <div className="changes-bar-actions">
           <button type="button" className="qv-btn" data-testid="changes-accept-all" disabled={pending.length === 0} onClick={() => acceptAll(taskId)}>
@@ -66,7 +73,7 @@ export const ChangesPanel: React.FC<ChangesPanelProps> = ({ taskId, busy }) => {
         </div>
       </div>
       {review.open && (
-        <div className="changes-body">
+        <div className="changes-body" id={`changes-body-${taskId}`}>
           <ul className="changes-list" data-testid="changes-list">
             {files.map((f) => {
               const reviewed = review.reviewed.includes(f.path);
@@ -93,12 +100,12 @@ export const ChangesPanel: React.FC<ChangesPanelProps> = ({ taskId, busy }) => {
                   </button>
                   {reviewed ? (
                     <span className="changes-file-ok" data-testid="changes-file-reviewed" title={t('changes.reviewed')}>
-                      <Check size={12} />
+                      <Check size={12} aria-hidden="true" />
                     </span>
                   ) : (
                     <span className="changes-file-actions">
                       <button type="button" data-testid="changes-file-accept" aria-label={t('changes.accept')} title={t('changes.accept')} onClick={() => accept(taskId, f.path)}>
-                        <Check size={12} />
+                        <Check size={12} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -108,7 +115,7 @@ export const ChangesPanel: React.FC<ChangesPanelProps> = ({ taskId, busy }) => {
                         disabled={disabled}
                         onClick={() => void reject(taskId, f.path)}
                       >
-                        <RotateCcw size={12} />
+                        <RotateCcw size={12} aria-hidden="true" />
                       </button>
                     </span>
                   )}

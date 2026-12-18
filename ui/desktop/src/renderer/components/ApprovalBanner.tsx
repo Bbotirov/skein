@@ -61,10 +61,11 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
   const isWrite = /write|edit|create|patch|replace|insert|delete|remove|move|rename/i.test(approval.toolName);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Esc never approves or rejects; it only drops focus from the banner (S28 R-03/R6).
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      void respondApproval(taskId, approval.approvalId, rejectDecision);
+      ref.current?.blur();
     }
   };
 
@@ -186,7 +187,6 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
         >
           <X size={13} aria-hidden="true" />
           <span>{t('s24.approval.deny')}</span>
-          <kbd className="qv-kbd">Esc</kbd>
         </button>
 
         {canRejectAlways && (

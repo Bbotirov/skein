@@ -37,10 +37,10 @@ export const PlanCard: React.FC<PlanCardProps> = ({ taskId }) => {
   if (plan.status === 'discarded' || plan.status === 'approved') {
     return (
       <div className="plan-card plan-card-compact" data-testid="plan-card" data-status={plan.status}>
-        {plan.status === 'approved' ? <Check size={13} style={{ color: 'var(--ok)' }} /> : <X size={13} />}
+        {plan.status === 'approved' ? <Check size={13} className="plan-card-icon-ok" aria-hidden="true" /> : <X size={13} aria-hidden="true" />}
         <span>{plan.status === 'approved' ? `${t('planCard.approvedTitle')} · ${t('planCard.approvedNote')}` : t('planCard.discarded')}</span>
         <button type="button" className="plan-card-close" data-testid="plan-card-close" aria-label={t('planCard.close')} onClick={() => dismissPlan(taskId)}>
-          <X size={12} />
+          <X size={12} aria-hidden="true" />
         </button>
       </div>
     );
@@ -48,9 +48,9 @@ export const PlanCard: React.FC<PlanCardProps> = ({ taskId }) => {
 
   const rejected = plan.status === 'rejected';
   return (
-    <div className="plan-card" data-testid="plan-card" data-status={plan.status} role="dialog" aria-label={t('planCard.readyTitle')}>
+    <div className="plan-card" data-testid="plan-card" data-status={plan.status} role="dialog" aria-label={rejected ? t('planCard.rejectedTitle') : t('planCard.readyTitle')}>
       <div className="plan-card-head">
-        <ListTodo size={14} style={{ color: 'var(--info)' }} />
+        <ListTodo size={14} className="plan-card-icon-info" aria-hidden="true" />
         <span className="plan-card-title">{rejected ? t('planCard.rejectedTitle') : t('planCard.readyTitle')}</span>
         {plan.blockedTools.length > 0 && (
           <span className="plan-card-blocked" data-testid="plan-card-blocked">
@@ -115,7 +115,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({ taskId }) => {
             })();
           }}
         >
-          <Target size={13} /> {t('s24.goal.executePlan')}
+          <Target size={13} aria-hidden="true" /> {t('s24.goal.executePlan')}
         </button>
         <button
           type="button"
@@ -124,7 +124,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({ taskId }) => {
           disabled={busy}
           onClick={() => void approvePlan(taskId)}
         >
-          <Check size={13} /> {t('planCard.approve')}
+          <Check size={13} aria-hidden="true" /> {t('planCard.approve')}
         </button>
       </div>
     </div>
