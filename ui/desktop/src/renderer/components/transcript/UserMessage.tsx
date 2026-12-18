@@ -76,9 +76,9 @@ export const UserMessage: React.FC<UserMessageProps> = ({ text, attachments, ses
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+    <div className="user-msg">
       {attachments && attachments.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end', alignItems: 'flex-start' }}>
+        <div className="user-msg-attachments">
           {attachments.map((att, idx) =>
             att.kind === 'image' && (att.previewUrl || att.path) ? (
               <UserImageAttachment
@@ -119,22 +119,7 @@ export const UserMessage: React.FC<UserMessageProps> = ({ text, attachments, ses
         </div>
       )}
 
-      {text && (
-        <div
-          style={{
-            maxWidth: '72%',
-            padding: '9px 14px',
-            borderRadius: 12,
-            background: 'var(--user-bubble-bg)',
-            border: 'none',
-            color: 'var(--text-primary)',
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          }}
-        >
-          {text}
-        </div>
-      )}
+      {text && <div className="user-msg-bubble">{text}</div>}
     </div>
   );
 };

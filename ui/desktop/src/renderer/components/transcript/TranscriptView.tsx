@@ -200,28 +200,11 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
     };
 
     return (
-      <div
-        ref={parentRef}
-        onScroll={handleScroll}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: 'auto',
-          padding: '14px var(--chat-pad-x, 24px) 18px',
-        }}
-      >
+      <div ref={parentRef} className="transcript-scroll" tabIndex={-1} onScroll={handleScroll}>
         <div
           ref={innerRef}
-          className="selectable-text"
-          style={{
-            maxWidth: layoutWideSplit ? '100%' : 'var(--content-max-width)',
-            margin: '0 auto',
-            position: 'relative',
-            height: `${virtualizer.getTotalSize()}px`,
-            fontFamily: 'var(--font-active)',
-            fontSize: 'var(--chat-font-size)',
-            lineHeight: 'var(--chat-line-height)',
-          }}
+          className={layoutWideSplit ? 'selectable-text transcript-inner transcript-inner--wide' : 'selectable-text transcript-inner'}
+          style={{ height: `${virtualizer.getTotalSize()}px` }}
         >
           {virtualizer.getVirtualItems().map((virtualRow) => {
             const msg = messages[virtualRow.index];
@@ -232,7 +215,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                 data-testid="transcript-message"
                 data-role={msg.role}
                 data-search-hit={flashId === msg.id ? 'true' : undefined}
-                className={flashing && flashId === msg.id ? 'search-flash' : undefined}
+                className={flashing && flashId === msg.id ? 'transcript-msg search-flash' : 'transcript-msg'}
                 ref={virtualizer.measureElement}
                 onContextMenu={(e) => {
                   if (!sessionId || msg.status === 'streaming') return;
@@ -245,14 +228,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                     top: Math.min(e.clientY, window.innerHeight - 100),
                   });
                 }}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  transform: `translateY(${virtualRow.start}px)`,
-                  paddingBottom: 16,
-                }}
+                style={{ transform: `translateY(${virtualRow.start}px)` }}
               >
                 {msg.role === 'user' ? (
                   <UserMessage
@@ -261,7 +237,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                     sessionId={sessionId}
                   />
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="transcript-assistant">
                     {msg.blocks.map((block, bIdx) => {
                       if (block.type === 'thinking') {
                         return (
@@ -294,7 +270,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                           );
                         }
                         return (
-                          <div key={block.id} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <div key={block.id} className="transcript-assistant">
                             {otherTools.length > 0 && (
                               <ToolGroup
                                 status={otherTools.some((x) => x.status === 'running') ? 'running' : 'done'}
@@ -307,7 +283,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                                 busy={turnBusy}
                               />
                             )}
-                            <div data-testid="subagents-inline" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <div data-testid="subagents-inline" className="transcript-subagents">
                               {subagentTools.map((tool) => (
                                 <SubagentCard
                                   key={tool.id}
@@ -327,16 +303,9 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                           <div
                             key={`${msg.id}-nt-${bIdx}`}
                             data-testid={`notice-${block.kind}`}
+                            data-kind={block.kind}
                             role="status"
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              fontSize: 12,
-                              color: 'var(--text-muted)',
-                              padding: '4px 10px',
-                              borderLeft: `2px solid ${block.kind === 'retry' ? 'var(--warning, #c9a227)' : 'var(--border-strong, #555)'}`,
-                            }}
+                            className="transcript-notice"
                           >
                             {block.text}
                           </div>
@@ -383,15 +352,14 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                       />
                     )}
                     {msg.status === 'aborted' && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                      <div className="transcript-aborted">
                         <span>{t('s24i.misc.generationStopped')}</span>
                         {sessionId && (
                           <button
                             type="button"
-                            className="qv-btn"
+                            className="qv-btn transcript-resume-btn"
                             data-testid="turn-resume-btn"
                             disabled={turnBusy}
-                            style={{ height: 24, padding: '0 8px', fontSize: 11.5, fontStyle: 'normal' }}
                             onClick={resumeStoppedTurn}
                           >
                             {t('s26.recovery.resume')}
@@ -400,15 +368,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
                       </div>
                     )}
                     {msg.status === 'error' && msg.errorMessage && (
-                      <div
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: 8,
-                          background: 'var(--danger-dim)',
-                          color: 'var(--danger-soft)',
-                          fontSize: 12.5,
-                        }}
-                      >
+                      <div className="transcript-turn-error" role="alert">
                         {msg.errorMessage}
                       </div>
                     )}

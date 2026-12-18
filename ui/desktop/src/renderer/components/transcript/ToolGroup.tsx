@@ -20,7 +20,7 @@ function toolFiles(tool: ToolCallItem): string[] {
 }
 
 const ToolFileChips: React.FC<{ files: string[] }> = ({ files }) => (
-  <div data-testid="tool-files" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 22 }}>
+  <div data-testid="tool-files" className="tool-files-row">
     {files.map((f) => (
       <FileCard key={f} variant="chip" testId="tool-file-chip" className="tool-file-chip" path={f} name={f.replace(/\\/g, '/').split('/').pop() || f} />
     ))}
@@ -112,32 +112,17 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
   const visibleTools = errorsOnly && failedCount > 0 ? tools.filter((x) => x.status === 'failed') : tools;
 
   return (
-    <div data-testid="tool-group" data-expanded={expanded} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+    <div data-testid="tool-group" data-expanded={expanded} className="tool-group">
+      <div className="tool-group-head">
         <button
           type="button"
+          className="tool-group-toggle"
+          data-failed={failedCount > 0 && status === 'done' ? 'true' : undefined}
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            width: 'fit-content',
-            fontSize: 13,
-            color: failedCount > 0 && status === 'done' ? 'var(--danger-soft)' : 'var(--text-muted)',
-          }}
         >
-          <span
-            style={{
-              width: 20,
-              height: 20,
-              borderRadius: 6,
-              border: '1px solid var(--border-default)',
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          <span className="tool-group-chevron">
+            {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
           </span>
           <span>{headerLabel}</span>
         </button>
@@ -145,17 +130,11 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
         {expanded && failedCount > 0 && (
           <button
             type="button"
+            className="tool-group-filter"
+            data-active={errorsOnly ? 'true' : undefined}
             data-testid="tool-filter-errors"
             aria-pressed={errorsOnly}
             onClick={() => setErrorsOnly((v) => !v)}
-            style={{
-              fontSize: 11,
-              padding: '2px 8px',
-              borderRadius: 9999,
-              border: `1px solid ${errorsOnly ? 'var(--danger)' : 'var(--border-subtle)'}`,
-              background: errorsOnly ? 'var(--danger-dim)' : 'var(--bg-raised)',
-              color: errorsOnly ? 'var(--danger-soft)' : 'var(--text-muted)',
-            }}
           >
             {t('transcript.errorsOnly')} ({failedCount})
           </button>
@@ -163,16 +142,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
       </div>
 
       {expanded && visibleTools.length > 0 && (
-        <div
-          style={{
-            marginLeft: 10,
-            paddingLeft: 14,
-            borderLeft: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
-        >
+        <div className="tool-group-list">
           {visibleTools.map((tool) => {
             const detailOpen =
               Boolean(expandedToolIds[tool.id]) ||
@@ -182,68 +152,39 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
             const badgeRaw = tool.subagent?.source || tool.subagent?.model || tool.model || turnModel;
 
             return (
-              <div key={tool.id} data-testid="tool-call-row" data-status={tool.status} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div key={tool.id} data-testid="tool-call-row" data-status={tool.status} className="tool-call-row">
                 <button
                   type="button"
+                  className="tool-call-toggle"
                   data-testid="tool-detail-toggle"
                   aria-expanded={detailOpen}
                   onClick={() => toggleToolDetail(tool.id)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    fontSize: 12.5,
-                    color: 'var(--text-secondary)',
-                    textAlign: 'left',
-                  }}
                 >
                   {tool.status === 'done' ? (
-                    <CheckCircle2 size={14} style={{ color: 'var(--ok)', flexShrink: 0 }} />
+                    <CheckCircle2 size={14} className="tool-status-icon" data-status="done" aria-hidden="true" />
                   ) : tool.status === 'failed' ? (
-                    <XCircle size={14} style={{ color: 'var(--danger)', flexShrink: 0 }} />
+                    <XCircle size={14} className="tool-status-icon" data-status="failed" aria-hidden="true" />
                   ) : tool.status === 'aborted' ? (
-                    <CircleSlash size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                    <CircleSlash size={14} className="tool-status-icon" data-status="aborted" aria-hidden="true" />
                   ) : (
-                    <Loader2 size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <Loader2 size={14} className="tool-status-icon" data-status="running" aria-hidden="true" />
                   )}
-                  <span style={{ fontWeight: 500, color: 'var(--text-primary)', flexShrink: 0 }}>
-                    {t('s24i.misc.runTool', { name: tool.name })}
-                  </span>
-                  <span
-                    style={{
-                      color: tool.status === 'failed' ? 'var(--danger-soft)' : 'var(--text-muted)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      minWidth: 0,
-                    }}
-                  >
+                  <span className="tool-call-name">{t('s24i.misc.runTool', { name: tool.name })}</span>
+                  <span className="tool-call-summary" data-failed={tool.status === 'failed' ? 'true' : undefined}>
                     {tool.summary}
                   </span>
                   {badgeRaw && (
                     <span
                       data-testid="tool-call-badge"
+                      className="tool-call-badge"
                       title={badgeRaw}
-                      style={{
-                        fontSize: 10.5,
-                        padding: '1px 6px',
-                        borderRadius: 9999,
-                        border: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-raised)',
-                        color: 'var(--text-muted)',
-                        maxWidth: 140,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                        marginLeft: tool.durationMs === undefined ? 'auto' : 0,
-                      }}
+                      data-auto-margin={tool.durationMs === undefined ? 'true' : undefined}
                     >
                       {shortBadgeLabel(badgeRaw)}
                     </span>
                   )}
                   {tool.durationMs !== undefined && (
-                    <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: badgeRaw ? 4 : 'auto', flexShrink: 0 }}>
+                    <span className="tool-call-duration" data-after-badge={badgeRaw ? 'true' : undefined}>
                       {tool.durationMs}ms
                     </span>
                   )}
@@ -251,109 +192,49 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
 
                 {toolFiles(tool).length > 0 && <ToolFileChips files={toolFiles(tool)} />}
                 {detailOpen && (tool.output || tool.error || tool.diff || tool.input || tool.images?.length) && (
-                  <div
-                    style={{
-                      marginLeft: 22,
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      background: 'var(--bg-raised)',
-                      border: tool.status === 'failed' ? '1px solid var(--danger-dim)' : '1px solid var(--border-subtle)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: 11.5,
-                      lineHeight: 1.5,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                  <div className="tool-detail-panel" data-failed={tool.status === 'failed' ? 'true' : undefined}>
+                    <div className="tool-detail-actions">
                       {tool.status === 'failed' && onRetryTool && (
                         <button
                           type="button"
+                          className="qv-btn tool-detail-action tool-detail-action--danger"
                           data-testid="tool-retry-btn"
                           disabled={busy}
                           aria-label={t('s26.recovery.retryTool')}
                           title={busy ? t('taskActions.stopFirst') : t('s26.recovery.retryTool')}
                           onClick={() => onRetryTool(tool)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '2px 7px',
-                            borderRadius: 6,
-                            border: '1px solid var(--danger)',
-                            background: 'var(--bg-panel)',
-                            color: 'var(--danger-soft)',
-                            fontSize: 10.5,
-                            fontFamily: 'var(--font-sans)',
-                            cursor: busy ? 'not-allowed' : 'pointer',
-                            opacity: busy ? 0.5 : 1,
-                          }}
                         >
-                          <RotateCcw size={11} />
+                          <RotateCcw size={11} aria-hidden="true" />
                           <span>{t('s26.recovery.retryTool')}</span>
                         </button>
                       )}
                       <button
                         type="button"
+                        className="qv-btn tool-detail-action"
+                        data-copied={copiedToolId === tool.id ? 'true' : undefined}
                         data-testid="tool-copy-btn"
                         aria-label={copiedToolId === tool.id ? t('transcript.copied') : t('transcript.copyDetail')}
                         title={copiedToolId === tool.id ? t('transcript.copied') : t('transcript.copyDetail')}
                         onClick={() => copyToolDetail(tool)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          padding: '2px 6px',
-                          borderRadius: 6,
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-panel)',
-                          color: copiedToolId === tool.id ? 'var(--ok)' : 'var(--text-muted)',
-                          fontSize: 10.5,
-                          fontFamily: 'var(--font-sans)',
-                        }}
                       >
-                        {copiedToolId === tool.id ? <Check size={11} /> : <Copy size={11} />}
+                        {copiedToolId === tool.id ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
                         <span>{copiedToolId === tool.id ? t('transcript.copied') : t('transcript.copyCode')}</span>
                       </button>
                     </div>
                     {tool.input && <JsonViewer value={tool.input} testId="tool-input-json" />}
-                    {tool.output && (
-                      <div style={{ color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
-                        {stripImagesMarker(tool.output)}
-                      </div>
-                    )}
-                    {tool.error && (
-                      <div style={{ color: 'var(--danger-soft)', whiteSpace: 'pre-wrap' }}>
-                        {tool.error}
-                      </div>
-                    )}
+                    {tool.output && <div className="tool-detail-output">{stripImagesMarker(tool.output)}</div>}
+                    {tool.error && <div className="tool-detail-error">{tool.error}</div>}
                     {tool.images && tool.images.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
+                      <div className="tool-detail-images">
                         {tool.images.map((img, i) => (
-                          <div
-                            key={`${tool.id}-img-${i}`}
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 4,
-                              maxWidth: 360,
-                            }}
-                          >
+                          <div key={`${tool.id}-img-${i}`} className="tool-detail-image-wrap">
                             <img
                               src={img.url}
                               alt={img.label || 'Computer Use screenshot'}
-                              style={{
-                                maxWidth: '100%',
-                                maxHeight: 220,
-                                borderRadius: 8,
-                                border: '1px solid var(--border-default)',
-                                objectFit: 'contain',
-                                background: '#0c0d0b',
-                              }}
+                              className="tool-detail-image"
                             />
                             {(img.width || img.height) && (
-                              <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                              <span className="tool-detail-image-meta">
                                 {img.width ?? '?'}×{img.height ?? '?'} px
                               </span>
                             )}
@@ -365,37 +246,24 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                       const diff = tool.diff;
                       const hunks = computeDiffHunks(diff.before, diff.after);
                       return (
-                        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <span style={{ color: 'var(--text-muted)' }}>{diff.filePath}</span>
+                        <div className="tool-diff">
+                          <div className="tool-diff-head">
+                            <span className="tool-diff-path">{diff.filePath}</span>
                             {onExplainDiff && (
                               <button
                                 type="button"
+                                className="qv-btn tool-detail-action tool-detail-action--accent"
                                 data-testid="diff-explain-btn"
                                 disabled={busy}
                                 onClick={() => onExplainDiff(diff)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  padding: '2px 7px',
-                                  borderRadius: 6,
-                                  border: '1px solid var(--border-subtle)',
-                                  background: 'var(--bg-panel)',
-                                  color: 'var(--accent)',
-                                  fontSize: 10.5,
-                                  fontFamily: 'var(--font-sans)',
-                                  cursor: busy ? 'not-allowed' : 'pointer',
-                                  opacity: busy ? 0.5 : 1,
-                                }}
                               >
-                                <Sparkles size={11} />
+                                <Sparkles size={11} aria-hidden="true" />
                                 <span>{t('s26.diff.explainBtn')}</span>
                               </button>
                             )}
                           </div>
                           {hunks.length === 0 ? (
-                            <div style={{ color: 'var(--text-faint)' }}>(no line delta)</div>
+                            <div className="tool-diff-empty">(no line delta)</div>
                           ) : (
                             hunks.map((hunk) => {
                               const key = `${tool.id}:${hunk.id}`;
@@ -419,13 +287,15 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                                     gap: 2,
                                   }}
                                 >
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 2 }}>
-                                    <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                                  <div className="tool-diff-hunk-head">
+                                    <span className="tool-diff-hunk-meta">
                                       @@ -{hunk.startBefore} +{hunk.startAfter}
                                     </span>
                                     <div style={{ display: 'flex', gap: 4 }}>
                                       <button
                                         type="button"
+                                        className="tool-diff-btn tool-diff-btn--accept"
+                                        data-active={decision === 'accepted' ? 'true' : undefined}
                                         data-testid="diff-hunk-accept"
                                         aria-pressed={decision === 'accepted'}
                                         onClick={() =>
@@ -434,20 +304,13 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                                             [key]: prev[key] === 'accepted' ? 'rejected' : 'accepted',
                                           }))
                                         }
-                                        style={{
-                                          padding: '1px 6px',
-                                          borderRadius: 5,
-                                          border: '1px solid var(--ok)',
-                                          background: decision === 'accepted' ? 'var(--ok-dim)' : 'transparent',
-                                          color: 'var(--ok)',
-                                          fontSize: 10,
-                                          fontFamily: 'var(--font-sans)',
-                                        }}
                                       >
                                         {t('s26.diff.accept')}
                                       </button>
                                       <button
                                         type="button"
+                                        className="tool-diff-btn tool-diff-btn--reject"
+                                        data-active={decision === 'rejected' ? 'true' : undefined}
                                         data-testid="diff-hunk-reject"
                                         aria-pressed={decision === 'rejected'}
                                         onClick={() =>
@@ -456,15 +319,6 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                                             [key]: 'rejected',
                                           }))
                                         }
-                                        style={{
-                                          padding: '1px 6px',
-                                          borderRadius: 5,
-                                          border: '1px solid var(--danger)',
-                                          background: decision === 'rejected' ? 'var(--danger-dim)' : 'transparent',
-                                          color: 'var(--danger-soft)',
-                                          fontSize: 10,
-                                          fontFamily: 'var(--font-sans)',
-                                        }}
                                       >
                                         {t('s26.diff.reject')}
                                       </button>

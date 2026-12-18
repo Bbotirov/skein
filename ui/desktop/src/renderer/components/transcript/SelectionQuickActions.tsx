@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Quote, Sparkles } from 'lucide-react';
 import { useAppStore } from '../../store/appStore';
@@ -24,6 +24,7 @@ export const SelectionQuickActions: React.FC<SelectionQuickActionsProps> = ({
   const pushToast = useAppStore((s) => s.pushToast);
   const sendMessageToTask = useSessionStore((s) => s.sendMessageToTask);
   const [sel, setSel] = useState<SelectionState | null>(null);
+  const barRef = useRef<HTMLDivElement>(null);
 
   const readSelection = useCallback(() => {
     const container = containerRef.current;
@@ -112,14 +113,39 @@ export const SelectionQuickActions: React.FC<SelectionQuickActionsProps> = ({
     clearSelection();
   };
 
+  const onBarKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      clearSelection();
+      containerRef.current?.focus();
+      return;
+    }
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+    const buttons = Array.from(barRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+    if (buttons.length === 0) return;
+    e.preventDefault();
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? buttons.length - 1
+          : (at + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
+
   return (
     <div
+      ref={barRef}
       className="qv-selection-bar"
       data-testid="selection-quick-actions"
       role="toolbar"
       aria-label={t('s26.selection.toolbarLabel')}
+      aria-orientation="horizontal"
       style={{ left: sel.left, top: sel.top }}
       onMouseDown={(e) => e.preventDefault()}
+      onKeyDown={onBarKeyDown}
     >
       <button type="button" data-testid="selection-action-copy" onClick={() => void handleCopy()}>
         <Copy size={12} aria-hidden="true" />

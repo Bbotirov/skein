@@ -68,18 +68,7 @@ export const TurnSummary: React.FC<{ message: TranscriptMessage }> = ({ message 
   if (parts.length === 0 && !actualModelId) return null;
 
   return (
-    <div
-      data-testid="turn-summary"
-      style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 8,
-        fontSize: 11.5,
-        color: 'var(--text-faint)',
-        paddingTop: 2,
-      }}
-    >
+    <div data-testid="turn-summary" className="turn-summary">
       {actualModelId && (
         <span className="qv-turn-model-actual" data-testid="actual-model-indicator">
           {t('s26.fallback.actualModel', { model: actualModelId })}

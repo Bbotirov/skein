@@ -224,128 +224,110 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
       data-phase={view.phase}
       data-subagent-color={color}
       data-subagent-gradient={`${color} ${gradientTo}`}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 6,
-        paddingLeft: 10,
-        borderLeft: '3px solid transparent',
-        borderImage: `${subagentGradient({ hex: color, to: gradientTo }, 'to bottom')} 1`,
-      }}
+      className="subagent-card"
+      style={{ borderImage: `${subagentGradient({ hex: color, to: gradientTo }, 'to bottom')} 1` }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      <div className="subagent-card-head">
         <button
           type="button"
+          className="subagent-card-toggle"
           onClick={() => setExpanded((v) => !v)}
           aria-label={expanded ? t('subagents.collapse') : t('subagents.expand')}
           aria-expanded={expanded}
           data-testid="subagent-card-toggle"
-          style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1, textAlign: 'left', fontSize: 13 }}
         >
           <span
             aria-hidden
             data-testid="subagent-identity"
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: 9999,
-              flexShrink: 0,
-              display: 'grid',
-              placeItems: 'center',
-              background: subagentGradient({ hex: color, to: gradientTo }),
-              boxShadow: `0 0 0 1px rgba(255, 255, 255, 0.08) inset`,
-            }}
+            className="subagent-identity"
+            style={{ background: subagentGradient({ hex: color, to: gradientTo }) }}
           >
-            {view.status === 'running' && <Loader2 size={11} className="qv-spin" style={{ color: 'rgba(16, 17, 14, 0.75)' }} />}
+            {view.status === 'running' && <Loader2 size={11} className="qv-spin subagent-identity-spin" />}
           </span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)', minWidth: 0 }}>
+          <span className="subagent-card-title">
             {name}
             {title ? ` · ${title}` : ''}
           </span>
-          <span style={{ flexShrink: 0, whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
+          <span className="subagent-status-wrap">
             {'· '}
-            <span data-testid="subagent-status-text" style={{ color: view.status === 'failed' ? 'var(--danger-soft)' : 'var(--text-primary)' }}>
+            <span data-testid="subagent-status-text" className="subagent-status-text" data-failed={view.status === 'failed' ? 'true' : undefined}>
               {statusText}
             </span>
           </span>
-          {expanded ? <ChevronDown size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} /> : <ChevronRight size={13} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />}
+          {expanded ? <ChevronDown size={13} className="subagent-card-chevron" aria-hidden="true" /> : <ChevronRight size={13} className="subagent-card-chevron" aria-hidden="true" />}
         </button>
         {view.status === 'running' ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          <div className="subagent-actions">
             {subId && (
               <button
                 type="button"
-                className="qv-btn"
+                className="qv-btn subagent-action-btn"
                 data-testid="subagent-open-window-btn"
                 title={t('s26.subagentWindow.openInWindow')}
                 aria-label={t('s26.subagentWindow.openInWindow')}
                 onClick={() => void window.qoder?.subagents?.openWindow?.(parentSessionId, subId, title || name)}
-                style={{ height: 24, padding: '0 7px' }}
               >
-                <ExternalLink size={12} />
+                <ExternalLink size={12} aria-hidden="true" />
               </button>
             )}
             <button
               type="button"
-              className="qv-btn"
+              className="qv-btn subagent-action-btn subagent-action-btn--danger"
               data-testid="subagent-stop"
               onClick={() => void stop()}
               title={t('subagents.stop')}
-              style={{ height: 24, padding: '0 8px', display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--danger-soft)', fontSize: 12, flexShrink: 0 }}
+              aria-label={t('subagents.stop')}
             >
-              <Square size={10} fill="currentColor" />
+              <Square size={10} fill="currentColor" aria-hidden="true" />
               {t('subagents.stop')}
             </button>
           </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          <div className="subagent-actions">
             {subId && (
               <button
                 type="button"
-                className="qv-btn"
+                className="qv-btn subagent-action-btn"
                 data-testid="subagent-open-window-btn"
                 title={t('s26.subagentWindow.openInWindow')}
                 aria-label={t('s26.subagentWindow.openInWindow')}
                 onClick={() => void window.qoder?.subagents?.openWindow?.(parentSessionId, subId, title || name)}
-                style={{ height: 24, padding: '0 7px' }}
               >
-                <ExternalLink size={12} />
+                <ExternalLink size={12} aria-hidden="true" />
               </button>
             )}
             <button
               type="button"
-              className="qv-btn"
+              className="qv-btn subagent-action-btn"
               data-testid="subagent-export-btn"
               title={t('subagents.exportTranscript')}
               aria-label={t('subagents.exportTranscript')}
               onClick={exportTranscript}
-              style={{ height: 24, padding: '0 7px' }}
             >
-              <Download size={12} />
+              <Download size={12} aria-hidden="true" />
             </button>
             <button
               type="button"
-              className="qv-btn"
+              className="qv-btn subagent-action-btn subagent-action-btn--muted"
               data-testid="subagent-clear-btn"
               title={t('subagents.clearSubagent')}
               aria-label={t('subagents.clearSubagent')}
               onClick={clearCard}
-              style={{ height: 24, padding: '0 7px', color: 'var(--text-muted)' }}
             >
-              <Trash2 size={12} />
+              <Trash2 size={12} aria-hidden="true" />
             </button>
           </div>
         )}
       </div>
 
-      <div data-testid="subagent-meta" style={{ marginLeft: 26, fontSize: 11.5, color: 'var(--text-faint)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div data-testid="subagent-meta" className="subagent-meta">
         <span>{tool.subagent?.source ? t('subagents.sourceLocal') : t('subagents.adHoc')}</span>
-        <span style={{ display: 'inline-flex', gap: 4 }}>
+        <span className="subagent-meta-item">
           ·{' '}
           <SubagentModelBadge parentSessionId={parentSessionId} actual={activity?.model} declared={tool.subagent?.model} history={entry?.modelHistory} />
         </span>
         <span data-testid="subagent-tool-count">· {t('subagents.toolCalls', { count: toolCalls })}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span className="subagent-meta-item">
           · <StatusIcon status={view.status} /> {t(`subagents.badge${view.status[0].toUpperCase()}${view.status.slice(1)}`)}
         </span>
       </div>
@@ -353,23 +335,16 @@ export function SubagentCard({ parentSessionId, tool, fallbackStartedAt, color =
       {expanded && (
         <div
           data-testid="subagent-transcript"
-          style={{
-            marginLeft: 8,
-            paddingLeft: 18,
-            borderLeft: `1px solid ${colorWithAlpha(color, 0.35)}`,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 7,
-          }}
+          className="subagent-transcript"
+          style={{ borderLeft: `1px solid ${colorWithAlpha(color, 0.35)}` }}
         >
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('subagents.processed')}</div>
+          <div className="subagent-transcript-note">{t('subagents.processed')}</div>
           {win.hasEarlier && (
             <button
               type="button"
-              className="qv-link"
+              className="qv-link subagent-load-earlier"
               data-testid="subagent-load-earlier"
               onClick={() => setWindowState({ start: Math.max(0, win.start - 8), end: win.end })}
-              style={{ fontSize: 12, color: 'var(--accent)', textAlign: 'left', width: 'fit-content' }}
             >
               {t('subagents.loadEarlier')}
             </button>
