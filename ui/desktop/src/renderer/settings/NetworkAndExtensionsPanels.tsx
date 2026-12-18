@@ -57,9 +57,12 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
       const res = await window.qoder.settings.runNetworkDiagnostics();
       setChecks(res);
       const passed = res.filter((c) => c.ok).length;
-      pushToast(`Network diagnostics finished (${passed}/${res.length} passed)`, passed === res.length ? 'success' : 'info');
+      pushToast(
+        t('s28.network.diagnosticsDone', { passed, total: res.length }),
+        passed === res.length ? 'success' : 'info',
+      );
     } catch (err) {
-      pushToast(`Diagnostics failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      pushToast(t('s28.network.diagnosticsFailed', { error: err instanceof Error ? err.message : String(err) }), 'error');
     } finally {
       setRunning(false);
     }
@@ -67,13 +70,13 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.network')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.network')}</h1>
 
       <div>
         <div style={sectionTitleStyle}>{t('s25.proxy.title')}</div>
         <div style={cardStyle}>
           <SettingRow
-            title="Proxy mode"
+            title={t('s28.network.proxyMode')}
             desc={t('s25.proxy.modeDesc')}
           >
             <Select
@@ -82,15 +85,15 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
               value={proxy.mode}
               onChange={(e) => void update({ network: { proxy: { mode: e.target.value } } })}
             >
-              <option value="system">System proxy</option>
-              <option value="manual">Manual proxy</option>
-              <option value="off">Off (Direct)</option>
+              <option value="system">{t('s28.network.systemProxy')}</option>
+              <option value="manual">{t('s28.network.manualProxy')}</option>
+              <option value="off">{t('s28.network.offDirect')}</option>
             </Select>
           </SettingRow>
 
           <SettingRow
-            title="Proxy server URL"
-            desc="HTTP or SOCKS5 endpoint, e.g. http://127.0.0.1:7890"
+            title={t('s28.network.proxyUrlTitle')}
+            desc={t('s28.network.proxyUrlDesc')}
             last
           >
             <input
@@ -284,7 +287,7 @@ export const ExtensionManagementPanel: React.FC<
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.extensionManagement')}</h1>
+      <h1 className="s28-settings-h1">{t('settings.pages.extensionManagement')}</h1>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 6 }}>

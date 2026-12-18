@@ -152,7 +152,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
         <div style={{ ...cardStyle, padding: 'var(--space-3) var(--space-4)' }}>
           <p style={{ margin: '0 0 var(--space-3)', fontSize: 12, color: 'var(--text-muted)' }}>{t('s24.permissions.policiesDesc')}</p>
           {policyEntries.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }} data-testid="permissions-policies-empty">
+            <div className="s28-empty-row" data-testid="permissions-policies-empty">
               {t('s24.permissions.policiesEmpty')}
             </div>
           ) : (

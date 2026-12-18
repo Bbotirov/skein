@@ -125,7 +125,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('s24i.computerUseSettingsPanel.computerUse')}</h1>
+        <h1 className="s28-settings-h1">{t('s24i.computerUseSettingsPanel.computerUse')}</h1>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
           Manage computer use capabilities available to local Agents, including browser connections.
         </div>
@@ -133,7 +133,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
 
       {/* Browser section */}
       <div>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('s24i.computerUseSettingsPanel.browser')}</div>
+        <div className="s28-section-heading">{t('s24i.computerUseSettingsPanel.browser')}</div>
         <div style={cardStyle}>
           <div style={lastRowStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -153,7 +153,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 <Globe size={16} />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>Google Chrome</div>
+                <div className="s28-card-title">Google Chrome</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span>
                     {runtimeStatus && !runtimeStatus.browserConnectorConfigured
@@ -186,7 +186,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
 
       {/* AppShot section (S22a-B) */}
       <div>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('s22a.appshot.sectionTitle')}</div>
+        <div className="s28-section-heading">{t('s22a.appshot.sectionTitle')}</div>
         <div style={cardStyle} data-testid="appshot-settings-section">
           <div style={rowStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -206,7 +206,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                 <Camera size={16} />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>{t('s22a.appshot.shortcutLabel')}</div>
+                <div className="s28-card-title">{t('s22a.appshot.shortcutLabel')}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{t('s22a.appshot.shortcutDesc')}</div>
               </div>
             </div>
@@ -260,7 +260,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                   {appshotStatusText}
                 </span>
               </div>
-              <div data-testid="appshot-status-detail" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4, wordBreak: 'break-word' }}>
+              <div data-testid="appshot-status-detail" className="s28-settings-hint">
                 {runtimeStatus?.appshotReason || t('s22a.appshot.subtitle')}
               </div>
             </div>
@@ -285,11 +285,11 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
 
       {/* Computer Use section */}
       <div>
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>{t('s24i.computerUseSettingsPanel.computerUse2')}</div>
+        <div className="s28-section-heading">{t('s24i.computerUseSettingsPanel.computerUse2')}</div>
         <div style={cardStyle}>
           <div style={rowStyle}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)' }}>{t('s24i.computerUseSettingsPanel.enableComputerUse')}</div>
+              <div className="s28-card-title">{t('s24i.computerUseSettingsPanel.enableComputerUse')}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                 Allow Qoder to inspect and operate desktop apps via PrintWindow/WGC, UI Automation, and SendInput.
               </div>
@@ -331,7 +331,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                     <ShieldCheck size={11} /> Deny-list &amp; Always-Confirm active
                   </span>
                 </div>
-                <div data-testid="cu-helper-detail" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div data-testid="cu-helper-detail" className="s28-settings-hint">
                   {pingResult || runtimeStatus?.helperPath || 'resources/computer-use/computer-use-helper.exe'}
                 </div>
               </div>

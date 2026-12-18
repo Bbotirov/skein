@@ -7492,4 +7492,24 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .s28-link-btn { font-size: var(--text-sm); color: var(--accent-text); }
 .s28-filter-input { height: 28px; font-size: var(--text-sm); }
 
+/* S28 W19a/W19b: settings helpers for network, permissions, coding, pet */
+.s28-mb-1 { margin-bottom: 4px; }
+.s28-mono-path { font-size: var(--text-xs); font-family: var(--font-mono); word-break: break-all; }
+.s28-path-meta { font-size: var(--text-xs); word-break: break-all; }
+.s28-path-meta--wrap { word-break: break-all; }
+.s28-mono-muted { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
+.s28-page-subtitle { margin: 6px 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.s28-size-readout { font-size: var(--text-sm); color: var(--text-secondary); width: 42px; text-align: right; }
+.s28-size-readout--wide { width: 52px; }
+.s28-desc-narrow { max-width: 560px; }
+.s28-inline-error {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger);
+  background: var(--danger-dim);
+  color: var(--danger-text);
+  font-size: var(--text-sm);
+}
+.s28-inline-error--inset { margin: 0 16px 12px; }
+
 

@@ -38,7 +38,7 @@ export const BuiltInBrowserSettingsPanel: React.FC<BuiltInBrowserSettingsPanelPr
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="settings-builtin-browser-page">
       <div>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600 }}>{t('settings.pages.builtInBrowser')}</h1>
+        <h1 className="s28-settings-h1">{t('settings.pages.builtInBrowser')}</h1>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
           {t('browser.settings.subtitle')}
         </div>

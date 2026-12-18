@@ -83,6 +83,16 @@ export const s28En = {
   terminal: {
     resize: 'Resize terminal',
   },
+  network: {
+    proxyMode: 'Proxy mode',
+    proxyUrlTitle: 'Proxy server URL',
+    proxyUrlDesc: 'HTTP or SOCKS5 endpoint, e.g. http://127.0.0.1:7890',
+    systemProxy: 'System proxy',
+    manualProxy: 'Manual proxy',
+    offDirect: 'Off (Direct)',
+    diagnosticsDone: 'Network diagnostics finished ({{passed}}/{{total}} passed)',
+    diagnosticsFailed: 'Diagnostics failed: {{error}}',
+  },
   attentionSettings: {
     filtersTitle: 'Attention filters & notifications',
     sessionOverview: 'Active sessions: {{active}} • Archived sessions: {{archived}}',
@@ -224,6 +234,16 @@ export const s28Ru = {
   },
   terminal: {
     resize: 'Изменить высоту терминала',
+  },
+  network: {
+    proxyMode: 'Режим прокси',
+    proxyUrlTitle: 'Адрес прокси-сервера',
+    proxyUrlDesc: 'HTTP- или SOCKS5-адрес, например http://127.0.0.1:7890',
+    systemProxy: 'Системный прокси',
+    manualProxy: 'Ручной прокси',
+    offDirect: 'Выкл (напрямую)',
+    diagnosticsDone: 'Диагностика сети завершена ({{passed}}/{{total}} успешно)',
+    diagnosticsFailed: 'Ошибка диагностики: {{error}}',
   },
   attentionSettings: {
     filtersTitle: 'Фильтры внимания и уведомления',

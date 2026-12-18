@@ -140,7 +140,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
             <Globe size={17} />
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t('s23.connector.enable')}</div>
+            <div className="s28-card-title">{t('s23.connector.enable')}</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{t('s23.connector.enableDesc')}</div>
           </div>
           <Toggle
@@ -354,7 +354,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
                     <span>{instance.displayName || instance.browserType}</span>
                     {instance.active ? <span style={pill('var(--ok)')}>{t('s23.connector.active')}</span> : null}
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                  <div className="s28-settings-hint">
                     {instance.browserType} · v{instance.extensionVersion} · {instance.id.slice(0, 18)} · {t('s23.connector.connectedSince', { time: timeText(instance.connectedAt) })}
                   </div>
                 </div>
