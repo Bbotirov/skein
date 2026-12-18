@@ -43,6 +43,7 @@ import {
   type PromptSnippet,
 } from '../../shared/promptSnippets';
 import { Menu, MenuItem } from './ui/Menu';
+import { computeTaskTokenMetrics, formatTokenCount, formatTokPerSec } from '../../shared/tokenSpeed';
 import type { MessageAttachment } from '../../shared/chat';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import type { LocalSubagentProfile } from '../../shared/subagents';
@@ -175,6 +176,13 @@ export const Composer: React.FC<ComposerProps> = ({
   const [fallbackCfg, setFallbackCfg] = useState<ModelFallbackConfig>(() => loadFallbackConfig());
   const [plusSubmenu, setPlusSubmenu] = useState<'plugin' | 'skill' | 'snippets' | null>(null);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [metricsCollapsed, setMetricsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('skein.ui.composer.tokenMetricsCollapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [workspaceMenuStyle, setWorkspaceMenuStyle] = useState<React.CSSProperties>({});
   const workspaceBtnRef = useRef<HTMLButtonElement>(null);
   const [historyFilter, setHistoryFilter] = useState('');
@@ -334,6 +342,17 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
   const effortLabel = (eff: string): string => t(`composer.effort${eff.charAt(0).toUpperCase()}${eff.slice(1)}`);
+  const toggleMetricsCollapsed = () => {
+    setMetricsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('skein.ui.composer.tokenMetricsCollapsed', next ? '1' : '0');
+      } catch {
+        // storage unavailable: keep the in-memory state
+      }
+      return next;
+    });
+  };
   const openWorkspacePicker = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (workspaceMenuOpen) {
       setWorkspaceMenuOpen(false);
@@ -982,9 +1001,9 @@ export const Composer: React.FC<ComposerProps> = ({
           }}
         />
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+        <div className="composer-toolbar">
           {/* Left controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
+          <div className="composer-toolbar-left">
             <button
               type="button"
               aria-label={t('s28.composer.addMenuTitle')}
@@ -1010,18 +1029,10 @@ export const Composer: React.FC<ComposerProps> = ({
                 });
                 setOpenMenu('plus');
               }}
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: 9999,
-                border: '1px solid var(--border-default)',
-                background: openMenu === 'plus' ? 'var(--bg-active)' : 'var(--bg-raised)',
-                color: 'var(--text-secondary)',
-                display: 'grid',
-                placeItems: 'center',
-              }}
+              className="composer-tool-btn"
+              data-open={openMenu === 'plus' ? 'true' : undefined}
             >
-              {openMenu === 'plus' ? <X size={14} /> : <Plus size={14} />}
+              {openMenu === 'plus' ? <X size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
             </button>
 
             <button
@@ -1029,40 +1040,22 @@ export const Composer: React.FC<ComposerProps> = ({
               title={t('composer.attachFiles')}
               aria-label={t('composer.attachFiles')}
               onClick={() => fileInputRef.current?.click()}
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: 7,
-                display: 'grid',
-                placeItems: 'center',
-                color: 'var(--text-muted)',
-              }}
+              className="composer-tool-btn composer-tool-btn--plain"
             >
-              <Paperclip size={14} />
+              <Paperclip size={14} aria-hidden="true" />
             </button>
 
             {permissionLocked ? (
               <span
+                className="composer-chip-btn composer-chip-btn--permission composer-chip-btn--accent"
                 data-testid="composer-permission-locked"
                 data-mode={effectivePermission}
+                data-narrow={narrowComposer ? 'true' : undefined}
+                style={{ color: permColor }}
                 title={t('s22a.sideTasks.permissionLocked')}
-                style={{
-                  height: 26,
-                  padding: '0 8px',
-                  borderRadius: 7,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: 12.5,
-                  color: permColor,
-                  maxWidth: narrowComposer ? 148 : 240,
-                  minWidth: 0,
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-raised)',
-                }}
               >
                 {permIcon}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`composer.${effectivePermission}`)}</span>
+                <span className="composer-chip-label">{t(`composer.${effectivePermission}`)}</span>
               </span>
             ) : (
               <button
@@ -1072,29 +1065,20 @@ export const Composer: React.FC<ComposerProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={openMenu === 'permissions'}
                 onClick={() => setOpenMenu(openMenu === 'permissions' ? null : 'permissions')}
-                style={{
-                  height: 26,
-                  padding: '0 8px',
-                  borderRadius: 7,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: 12.5,
-                  color: permColor,
-                  maxWidth: narrowComposer ? 148 : 240,
-                  minWidth: 0,
-                }}
+                className="composer-chip-btn composer-chip-btn--permission"
+                data-narrow={narrowComposer ? 'true' : undefined}
+                style={{ color: permColor }}
               >
                 {permIcon}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`composer.${effectivePermission}`)}</span>
-                <ChevronDown size={12} style={{ flexShrink: 0 }} />
+                <span className="composer-chip-label">{t(`composer.${effectivePermission}`)}</span>
+                <ChevronDown size={12} style={{ flexShrink: 0 }} aria-hidden="true" />
               </button>
             )}
           </div>
 
           {/* Right controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, marginLeft: 'auto' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+          <div className="composer-toolbar-right">
+            <div className="composer-toolbar-pair">
               {activeModel ? (
               <button
                 type="button"
@@ -1103,18 +1087,8 @@ export const Composer: React.FC<ComposerProps> = ({
                 aria-haspopup="menu"
                 aria-expanded={openMenu === 'model'}
                 onClick={() => setOpenMenu(openMenu === 'model' ? null : 'model')}
-                style={{
-                  height: 26,
-                  padding: '0 6px',
-                  borderRadius: 6,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 12.5,
-                  color: 'var(--text-secondary)',
-                  maxWidth: narrowComposer ? 150 : 240,
-                  minWidth: 0,
-                }}
+                className="composer-chip-btn composer-chip-btn--model"
+                data-narrow={narrowComposer ? 'true' : undefined}
               >
                 <ModelBrandIcon
                   id={activeModel.id}
@@ -1122,7 +1096,7 @@ export const Composer: React.FC<ComposerProps> = ({
                   color={activeModel.providerColor}
                   size={14}
                 />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeModel.name}</span>
+                <span className="composer-chip-label">{activeModel.name}</span>
               </button>
               ) : (
                 <button
@@ -1130,19 +1104,9 @@ export const Composer: React.FC<ComposerProps> = ({
                   data-testid="composer-add-model"
                   aria-label={t('composer.addModel')}
                   onClick={() => setOpenModal('addModel')}
-                  style={{
-                    height: 26,
-                    padding: '0 8px',
-                    borderRadius: 6,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 12.5,
-                    color: 'var(--accent)',
-                    border: '1px solid var(--accent-border)',
-                  }}
+                  className="composer-chip-btn composer-chip-btn--accent"
                 >
-                  <Plus size={13} />
+                  <Plus size={13} aria-hidden="true" />
                   <span>{t('composer.addModel')}</span>
                 </button>
               )}
@@ -1155,16 +1119,7 @@ export const Composer: React.FC<ComposerProps> = ({
                   aria-haspopup="menu"
                   aria-expanded={openMenu === 'effort'}
                   onClick={() => setOpenMenu(openMenu === 'effort' ? null : 'effort')}
-                  style={{
-                    height: 26,
-                    padding: '0 6px',
-                    borderRadius: 6,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 12.5,
-                    color: 'var(--text-muted)',
-                  }}
+                  className="composer-chip-btn composer-chip-btn--effort"
                 >
                   <span>{effortLabel(effectiveEffort)}</span>
                   <ChevronDown size={12} aria-hidden="true" />
@@ -1175,18 +1130,7 @@ export const Composer: React.FC<ComposerProps> = ({
                   disabled
                   data-testid="effort-unavailable"
                   title={t('composer.effortUnavailableHint')}
-                  style={{
-                    height: 26,
-                    padding: '0 6px',
-                    borderRadius: 6,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 12,
-                    color: 'var(--text-faint)',
-                    opacity: 0.7,
-                    cursor: 'not-allowed',
-                  }}
+                  className="composer-chip-btn composer-chip-btn--unavailable"
                 >
                   <span>{t('composer.effortUnavailable')}</span>
                 </button>
@@ -1200,9 +1144,9 @@ export const Composer: React.FC<ComposerProps> = ({
                 aria-label={t('transcript.stop')}
                 title={t('transcript.stop')}
                 onClick={() => onStop?.()}
-                style={{ width: 30, height: 30, borderRadius: 9, border: '1px solid var(--border-strong)', color: 'var(--text-secondary)', display: 'grid', placeItems: 'center' }}
+                className="composer-send-btn composer-send-btn--stop"
               >
-                <Square size={11} fill="currentColor" />
+                <Square size={11} fill="currentColor" aria-hidden="true" />
               </button>
             )}
             <button
@@ -1213,20 +1157,7 @@ export const Composer: React.FC<ComposerProps> = ({
               title={!isStreaming && !hasModel ? t('composer.noModel') : undefined}
               disabled={isStreaming ? composerHasInput && inputPolicy === 'block' : !hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0)}
               onClick={() => handleSubmit()}
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 9,
-                background: 'var(--accent)',
-                color: 'var(--on-accent)',
-                display: 'grid',
-                placeItems: 'center',
-                opacity: !isStreaming && (!hasModel || (text.trim().length === 0 && allAttachments.length === 0)) ? 0.45 : 1,
-                cursor:
-                  !isStreaming && text.trim().length === 0 && allAttachments.length === 0
-                    ? 'default'
-                    : 'pointer',
-              }}
+              className="composer-send-btn"
             >
               {isStreaming && composerHasInput ? (
                 <ListPlus size={15} strokeWidth={2.2} />
@@ -1241,22 +1172,7 @@ export const Composer: React.FC<ComposerProps> = ({
       </div>
 
       {/* Footer line under composer */}
-      <div
-        className="composer-footer-line"
-        style={{
-          marginTop: 6,
-          padding: '0 4px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          rowGap: 4,
-          gap: 8,
-          minWidth: 0,
-          fontSize: 12,
-          color: 'var(--text-muted)',
-        }}
-      >
+      <div className="composer-footer-line">
         {mode === 'new-task' ? (
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
             <button
@@ -1379,10 +1295,7 @@ export const Composer: React.FC<ComposerProps> = ({
               </span>
             )}
             {onTaskModeChange && !worktreeChecking && !worktreeEligible && (
-              <span
-                data-testid="composer-worktree-reason"
-                style={{ fontSize: 11.5, color: 'var(--text-faint)', minWidth: 0 }}
-              >
+              <span data-testid="composer-worktree-reason" className="composer-worktree-reason">
                 {worktreeReason || t('s22a.worktrees.worktreeHint')}
               </span>
             )}
@@ -1393,24 +1306,55 @@ export const Composer: React.FC<ComposerProps> = ({
               <Laptop size={13} />
               <span>{t('composer.localExecution')}</span>
             </span>
-            <ComposerTokenMetrics
-              messages={activeTask?.messages ?? []}
-              isStreaming={isStreaming}
-            />
+            <span className="composer-metrics-wrap">
+              <span className="composer-metrics-original" hidden={metricsCollapsed || undefined}>
+                <ComposerTokenMetrics
+                  messages={activeTask?.messages ?? []}
+                  isStreaming={isStreaming}
+                />
+              </span>
+              <button
+                type="button"
+                className="composer-metrics-toggle"
+                data-testid="composer-token-metrics-toggle"
+                aria-expanded={!metricsCollapsed}
+                aria-controls="composer-token-metrics-popover"
+                aria-label={t('s28.composer.metricsDetails')}
+                title={t('s28.composer.metricsDetails')}
+                onClick={toggleMetricsCollapsed}
+              >
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+              {metricsCollapsed && (() => {
+                const m = computeTaskTokenMetrics(activeTask?.messages ?? [], Date.now());
+                return (
+                  <span
+                    id="composer-token-metrics-popover"
+                    className="menu-popup composer-metrics-popover"
+                    role="status"
+                    data-testid="composer-token-metrics-copy"
+                  >
+                    {t('composer.tokenMetrics.inputSpeed')} {formatTokPerSec(m.inputTokPerSec)} {t('composer.tokenMetrics.tokPerSec')} ·{' '}
+                    {t('composer.tokenMetrics.outputSpeed')} {formatTokPerSec(m.outputTokPerSec)} {t('composer.tokenMetrics.tokPerSec')} ·{' '}
+                    {t('composer.tokenMetrics.outputTotal')} {formatTokenCount(m.totalOutputTokens)}
+                  </span>
+                );
+              })()}
+            </span>
           </div>
         )}
 
         {mode === 'chat' && queuedCount > 0 && (
-          <span data-testid="composer-queue" role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', marginRight: 12, position: 'relative' }}>
+          <span data-testid="composer-queue" className="composer-queue" role="status">
             {queuedPrompts && onRemoveQueued ? (
               <button
                 type="button"
+                className="composer-queue-toggle"
                 data-testid="composer-queue-toggle"
                 aria-expanded={queueListOpen}
                 onClick={() => setQueueListOpen((v) => !v)}
-                style={{ color: 'var(--text-secondary)', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}
               >
-                <ListPlus size={12} />
+                <ListPlus size={12} aria-hidden="true" />
                 {t('s25.composer.queued', { count: queuedCount })}
               </button>
             ) : (
@@ -1433,14 +1377,14 @@ export const Composer: React.FC<ComposerProps> = ({
                         if (queuedPrompts.length <= 1) setQueueListOpen(false);
                       }}
                     >
-                      <X size={12} />
+                      <X size={12} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
               </div>
             )}
             {onClearQueue && (
-              <button type="button" data-testid="composer-queue-clear" onClick={onClearQueue} style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+              <button type="button" className="composer-queue-clear" data-testid="composer-queue-clear" onClick={onClearQueue}>
                 {t('s25.composer.clearQueue')}
               </button>
             )}

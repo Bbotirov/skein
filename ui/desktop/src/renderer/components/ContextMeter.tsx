@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { ArrowDown } from 'lucide-react';
 
 export interface ContextMeterProps {
@@ -17,56 +18,38 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
   onOpen,
   isOpen = false,
 }) => {
+  const { t } = useTranslation();
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const usageLabel = t('s28.context.usageAria', { percent: clamped });
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+    <div className="context-meter-wrap">
       <button
         type="button"
+        className="context-meter-btn"
         data-testid="context-meter"
         data-percent={clamped}
-        aria-label={`Context usage ${clamped}%`}
+        data-open={isOpen ? 'true' : undefined}
+        aria-label={usageLabel}
         aria-expanded={isOpen}
-        title={`Context usage ${clamped}%`}
+        title={usageLabel}
         disabled={!onOpen}
         onClick={onOpen}
-        style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 4px', borderRadius: 6, background: isOpen ? 'var(--bg-active)' : 'transparent', cursor: onOpen ? 'pointer' : 'default' }}
       >
-      <div
-        style={{
-          width: 56,
-          height: 5,
-          borderRadius: 2,
-          overflow: 'hidden',
-          position: 'relative',
-          backgroundImage:
-            'repeating-linear-gradient(-45deg, rgba(137, 135, 122, 0.28) 0 2px, transparent 2px 4px)',
-          backgroundColor: 'var(--bg-raised)',
-        }}
-      >
-        <div
-          style={{
-            width: `${clamped}%`,
-            height: '100%',
-            background: 'var(--accent)',
-            transition: 'width 160ms ease-out',
-          }}
-        />
-      </div>
-      <span style={{ fontSize: 11.5, color: 'var(--text-muted)', minWidth: 28, textAlign: 'right' }}>
-        {clamped}%
-      </span>
+        <span className="context-meter-track" aria-hidden="true">
+          <span className="context-meter-fill" style={{ width: `${clamped}%` }} />
+        </span>
+        <span className="context-meter-value">{clamped}%</span>
       </button>
       {showScrollButton && onScrollToBottom && (
         <button
           type="button"
-          className="titlebar-icon-btn"
-          style={{ width: 20, height: 20 }}
-          aria-label="Scroll to bottom"
-          title="Scroll to bottom"
+          className="titlebar-icon-btn context-scroll-btn"
+          aria-label={t('s28.context.scrollBottom')}
+          title={t('s28.context.scrollBottom')}
           onClick={onScrollToBottom}
         >
-          <ArrowDown size={12} />
+          <ArrowDown size={12} aria-hidden="true" />
         </button>
       )}
     </div>

@@ -32,14 +32,6 @@ interface Sources {
   servers: McpServerStatus[];
 }
 
-const ROW_COLORS: Record<ContextRowId, string> = {
-  systemPrompt: '#7CC4F2',
-  systemTools: '#B69CF5',
-  skills: '#F2C06B',
-  messages: '#73CD94',
-  other: '#89877A',
-};
-
 export function ContextPopover({ percent, windowTokens, messages, cwd, systemPrompt, isStreaming, onCompress, onClose }: Props) {
   const { t } = useTranslation();
   const [sources, setSources] = useState<Sources>({ rulesChars: 0, skills: [], servers: [] });
@@ -88,44 +80,45 @@ export function ContextPopover({ percent, windowTokens, messages, cwd, systemPro
       data-testid="context-popover"
       role="dialog"
       aria-label={t('contextPopover.title')}
-      className="menu-popup"
-      style={{ position: 'absolute', right: 10, bottom: 72, width: 'min(340px, calc(100vw - 24px))', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+      className="menu-popup context-popover"
     >
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 13.5, fontWeight: 600 }}>{t('contextPopover.title')}</span>
-        <span data-testid="context-popover-percent" style={{ fontSize: 13.5, fontWeight: 600 }}>
+      <div className="context-popover-head">
+        <span className="context-popover-title">{t('contextPopover.title')}</span>
+        <span data-testid="context-popover-percent" className="context-popover-title">
           {breakdown.percent}%
         </span>
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>{t('contextPopover.description')}</div>
-      <div
-        data-testid="context-popover-bar"
-        style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden', background: 'var(--bg-container)' }}
-      >
+      <div className="context-popover-desc">{t('contextPopover.description')}</div>
+      <div data-testid="context-popover-bar" className="context-popover-bar">
         {breakdown.rows.map((r) => (
-          <div key={r.id} style={{ width: `${Math.min(100, r.percent)}%`, background: ROW_COLORS[r.id] }} />
+          <div
+            key={r.id}
+            className="context-popover-seg"
+            data-row={r.id}
+            style={{ width: `${Math.min(100, r.percent)}%` }}
+          />
         ))}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+      <div className="context-popover-rows">
         {breakdown.rows.map((r) => (
-          <div key={r.id} data-testid="context-popover-row" data-row={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 2, background: ROW_COLORS[r.id], flexShrink: 0 }} />
-            <span style={{ flex: 1 }}>{label(r.id, r.count)}</span>
-            <span style={{ color: 'var(--text-faint)', fontSize: 11.5 }}>~{formatTokens(r.tokens)}</span>
-            <span style={{ minWidth: 42, textAlign: 'right', color: 'var(--text-muted)' }}>{r.percent}%</span>
+          <div key={r.id} data-testid="context-popover-row" data-row={r.id} className="context-popover-row">
+            <span className="context-popover-dot" data-row={r.id} aria-hidden="true" />
+            <span className="context-popover-row-label">{label(r.id, r.count)}</span>
+            <span className="context-popover-row-tokens">~{formatTokens(r.tokens)}</span>
+            <span className="context-popover-row-pct">{r.percent}%</span>
           </div>
         ))}
       </div>
-      <div data-testid="context-popover-window" data-window={windowTokens} style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+      <div data-testid="context-popover-window" data-window={windowTokens} className="context-popover-window">
         {formatTokensShort(windowTokens)} · {t('contextPopover.autoCompact', { tokens: formatTokensShort(autoCompactAt(windowTokens)) })}
       </div>
-      <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+      <div className="context-popover-footnote">
         {t('contextPopover.footnote', { used: formatTokens(breakdown.usedTokens), total: formatTokens(breakdown.windowTokens) })}
       </div>
       <button
         type="button"
         data-testid="context-popover-compress"
-        className="qv-btn"
+        className="qv-btn context-popover-compress"
         disabled={isStreaming || busy}
         title={isStreaming ? t('taskActions.stopFirst') : undefined}
         onClick={() => {
@@ -135,9 +128,8 @@ export function ContextPopover({ percent, windowTokens, messages, cwd, systemPro
             if (ok) onClose();
           });
         }}
-        style={{ width: '100%', justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 6 }}
       >
-        <Minimize2 size={14} />
+        <Minimize2 size={14} aria-hidden="true" />
         {isStreaming ? t('taskActions.stopFirst') : t('contextPopover.compress')}
       </button>
     </div>
