@@ -666,7 +666,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
               {downloads.length > 0 && <span className="br-downloads-dot" aria-hidden />}
             </button>
             {downloadsOpen && (
-              <div className="br-popover" role="menu" data-testid="browser-downloads-popover">
+              <div className="br-popover" role="menu" aria-label={t('browser.downloads')} data-testid="browser-downloads-popover">
                 <div className="br-popover-head">
                   <span>{t('browser.downloads')}</span>
                   <button
@@ -761,10 +761,15 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
                 className="pv-tab br-tab"
                 onClick={() => void switchTab(tab.id)}
                 onKeyDown={(e) => {
-                  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
                   const i = tabs.indexOf(tab);
-                  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-                  void switchTab(next.id);
+                  const targetIndex =
+                    e.key === 'Home'
+                      ? 0
+                      : e.key === 'End'
+                        ? tabs.length - 1
+                        : (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+                  void switchTab(tabs[targetIndex].id);
                   e.preventDefault();
                 }}
                 onAuxClick={(e) => {
@@ -788,7 +793,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
                     void closeTab(tab.id);
                   }}
                 >
-                  <X size={12} />
+                  <X size={12} aria-hidden="true" />
                 </button>
               </div>
             );
@@ -984,7 +989,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
                   data-testid="browser-retry"
                   onClick={() => void reload(activeTab.id)}
                 >
-                  <RotateCw size={13} />
+                  <RotateCw size={13} aria-hidden="true" />
                   <span>{t('browser.reload')}</span>
                 </button>
               }
