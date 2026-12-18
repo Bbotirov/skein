@@ -1,13 +1,54 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, Download } from 'lucide-react';
+import { Activity, Download, Stethoscope } from 'lucide-react';
 import { buildRedactedDebugBundle } from '../../shared/diagnosticsBundle';
 import { useAppStore } from '../store/appStore';
 import type { TaskItem } from '../store/sessionStore';
 
+const DIAG_PREF_KEY = 'skein.ui.statusBar.diagnosticsOpen';
+
 export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
   const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
+  const [diagOpen, setDiagOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DIAG_PREF_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!diagOpen) return undefined;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setDiagOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setDiagOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [diagOpen]);
+
+  const toggleDiagnostics = () => {
+    setDiagOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(DIAG_PREF_KEY, next ? '1' : '0');
+      } catch {
+        // storage unavailable: keep the in-memory state
+      }
+      return next;
+    });
+  };
 
   const stats = useMemo(() => {
     let totalTokens = 0;
@@ -78,64 +119,94 @@ export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
     pushToast(t('s26.diagnostics.exportedToast'), 'success');
   };
 
+  const ttfbText = t('s26.diagnostics.ttfb', {
+    value: stats.lastTtfbMs !== undefined ? `${stats.lastTtfbMs}ms` : '—',
+  });
+  const tokensText = t('s26.diagnostics.tokens', { count: stats.totalTokens.toLocaleString() });
+  const latencyText = t('s26.diagnostics.toolLatency', {
+    value: stats.avgToolLatencyMs !== undefined ? `${stats.avgToolLatencyMs}ms` : '—',
+  });
+  const contextText = t('s26.diagnostics.context', { pct: task.contextPercent });
+
   return (
-    <div
-      data-testid="status-bar"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-        flexWrap: 'wrap',
-        padding: '4px 10px',
-        marginTop: 6,
-        borderRadius: 7,
-        background: 'var(--bg-raised)',
-        border: '1px solid var(--border-subtle)',
-        fontSize: 11,
-        color: 'var(--text-muted)',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)', minWidth: 0 }}>
-          <Activity size={11} style={{ color: 'var(--ok)', flexShrink: 0 }} />
+    <div ref={wrapRef} data-testid="status-bar" className="status-bar">
+      <div className="status-bar-main">
+        <span className="status-bar-model-wrap">
+          <Activity size={11} className="status-bar-model-icon" aria-hidden="true" />
           <span
             data-testid="status-bar-model"
+            className="status-bar-model"
             title={task.modelId || t('s26.diagnostics.noModel')}
-            style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
           >
             {task.modelId || t('s26.diagnostics.noModel')}
           </span>
         </span>
-        <span data-testid="status-bar-ttfb">
-          {t('s26.diagnostics.ttfb', {
-            value: stats.lastTtfbMs !== undefined ? `${stats.lastTtfbMs}ms` : '—',
-          })}
+        <span data-testid="status-bar-context" className="status-bar-context">
+          {contextText}
         </span>
-        <span data-testid="status-bar-tokens">
-          {t('s26.diagnostics.tokens', { count: stats.totalTokens.toLocaleString() })}
+        <span data-testid="status-bar-ttfb" className="status-bar-secondary">
+          {ttfbText}
         </span>
-        <span data-testid="status-bar-context">
-          {t('s26.diagnostics.context', { pct: task.contextPercent })}
+        <span data-testid="status-bar-tokens" className="status-bar-secondary">
+          {tokensText}
         </span>
-        <span data-testid="status-bar-tool-latency">
-          {t('s26.diagnostics.toolLatency', {
-            value: stats.avgToolLatencyMs !== undefined ? `${stats.avgToolLatencyMs}ms` : '—',
-          })}
+        <span data-testid="status-bar-tool-latency" className="status-bar-secondary">
+          {latencyText}
         </span>
       </div>
 
-      <button
-        type="button"
-        data-testid="status-bar-debug-export"
-        className="qv-btn"
-        style={{ height: 22, padding: '0 8px', fontSize: 11 }}
-        title={t('s26.diagnostics.exportTitle')}
-        onClick={handleExportDebugBundle}
-      >
-        <Download size={11} />
-        <span>{t('s26.diagnostics.exportBtn')}</span>
-      </button>
+      <div className="status-bar-actions">
+        <button
+          type="button"
+          className="status-bar-diag-btn"
+          data-testid="status-bar-diagnostics"
+          aria-expanded={diagOpen}
+          aria-controls="status-bar-diag-popover"
+          aria-label={t('s28.status.diagnostics')}
+          title={t('s28.status.diagnostics')}
+          onClick={toggleDiagnostics}
+        >
+          <Stethoscope size={12} aria-hidden="true" />
+          <span className="status-bar-diag-label">{t('s28.status.diagnostics')}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="status-bar-debug-export"
+          className="qv-btn status-bar-export-btn"
+          title={t('s26.diagnostics.exportTitle')}
+          aria-label={t('s26.diagnostics.exportTitle')}
+          onClick={handleExportDebugBundle}
+        >
+          <Download size={11} aria-hidden="true" />
+          <span className="status-bar-export-label">{t('s26.diagnostics.exportBtn')}</span>
+        </button>
+      </div>
+
+      {diagOpen && (
+        <div
+          id="status-bar-diag-popover"
+          className="menu-popup status-bar-diag-pop"
+          role="dialog"
+          aria-label={t('s28.status.diagnostics')}
+          data-testid="status-bar-diagnostics-popover"
+        >
+          <div className="status-bar-diag-row">
+            <span className="status-bar-diag-val">{task.modelId || t('s26.diagnostics.noModel')}</span>
+          </div>
+          <div className="status-bar-diag-row">
+            <span className="status-bar-diag-val">{ttfbText}</span>
+          </div>
+          <div className="status-bar-diag-row">
+            <span className="status-bar-diag-val">{tokensText}</span>
+          </div>
+          <div className="status-bar-diag-row">
+            <span className="status-bar-diag-val">{latencyText}</span>
+          </div>
+          <div className="status-bar-diag-row">
+            <span className="status-bar-diag-val">{contextText}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

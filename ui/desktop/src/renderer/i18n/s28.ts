@@ -69,6 +69,15 @@ export const s28En = {
     usageAria: 'Context usage {{percent}}%',
     scrollBottom: 'Scroll to bottom',
   },
+  chat: {
+    emptyTitle: 'Start a new task',
+    emptyHint: 'Describe what to do or pick a task on the left',
+    emptyCta: 'New task',
+  },
+  status: {
+    ready: 'Ready',
+    diagnostics: 'Diagnostics',
+  },
   palette: {
     loadingSources: 'Loading sources…',
   },
@@ -143,6 +152,15 @@ export const s28Ru = {
   context: {
     usageAria: 'Использование контекста {{percent}}%',
     scrollBottom: 'Прокрутить вниз',
+  },
+  chat: {
+    emptyTitle: 'Начните новую задачу',
+    emptyHint: 'Опишите, что нужно сделать, или выберите задачу слева',
+    emptyCta: 'Новая задача',
+  },
+  status: {
+    ready: 'Готов',
+    diagnostics: 'Диагностика',
   },
   palette: {
     loadingSources: 'Загрузка источников…',

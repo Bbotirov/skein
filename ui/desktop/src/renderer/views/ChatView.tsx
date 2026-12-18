@@ -21,6 +21,7 @@ import { TodoPlanPanel } from '../components/TodoPlanPanel';
 import { PlanCard } from '../components/PlanCard';
 import { ChangesPanel } from '../components/ChangesPanel';
 import { LoadingState } from '../components/ui/LoadingState';
+import { EmptyState } from '../components/ui/EmptyState';
 import { TranscriptView, type TranscriptViewHandle } from '../components/transcript/TranscriptView';
 
 export const ChatView: React.FC = () => {
@@ -137,18 +138,11 @@ export const ChatView: React.FC = () => {
       <div
         data-testid="chat-drop-zone"
         data-drag-over={chatDragOver ? 'true' : 'false'}
-        className="qv-drop-zone"
+        className="qv-drop-zone chat-empty-view"
         onDragEnter={handleChatDragEnter}
         onDragOver={handleChatDragOver}
         onDragLeave={handleChatDragLeave}
         onDrop={(e) => void handleChatDrop(e)}
-        style={{
-          flex: 1,
-          position: 'relative',
-          display: 'grid',
-          placeItems: 'center',
-          color: 'var(--text-muted)',
-        }}
       >
         {!hydrated ? (
           <LoadingState
@@ -158,11 +152,19 @@ export const ChatView: React.FC = () => {
             skeletonLines={3}
           />
         ) : (
-          <span>{t('nav.noTasks')}</span>
+          <EmptyState
+            title={t('s28.chat.emptyTitle')}
+            description={t('s28.chat.emptyHint')}
+            action={
+              <button type="button" className="qv-btn qv-btn-primary" onClick={() => navigate('new-task')}>
+                {t('s28.chat.emptyCta')}
+              </button>
+            }
+          />
         )}
         {chatDragOver && (
           <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
-            <Upload size={22} style={{ color: 'var(--accent)' }} />
+            <Upload size={22} className="qv-drop-icon" aria-hidden="true" />
             <span>{t('composer.dropChatHint')}</span>
           </div>
         )}
@@ -173,7 +175,7 @@ export const ChatView: React.FC = () => {
   const canAddSideTask = countOpenableSideTasks(sideTasks, now) < SIDE_TASK_MAX;
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div className="chat-view-root">
       {task && !task.sideTask && openSideTabs.length > 0 && (
         <SideTaskTabs
           tabs={openSideTabs}
@@ -190,26 +192,19 @@ export const ChatView: React.FC = () => {
       )}
       <TaskHeader task={viewedTask} />
 
-      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <div className="chat-body-row">
+        <div className="chat-main-col">
           <div
             data-testid="chat-drop-zone"
             data-drag-over={chatDragOver ? 'true' : 'false'}
-            className="qv-drop-zone"
+            className="qv-drop-zone chat-drop-zone"
             onDragEnter={handleChatDragEnter}
             onDragOver={handleChatDragOver}
             onDragLeave={handleChatDragLeave}
             onDrop={(e) => void handleChatDrop(e)}
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              position: 'relative',
-            }}
           >
             {!viewedTask.loaded && viewedTask.messages.length === 0 ? (
-              <div style={{ flex: 1, display: 'grid', placeItems: 'center', padding: 24 }}>
+              <div className="chat-task-loading-wrap">
                 <LoadingState
                   testId="chat-task-loading"
                   label={t('s21_2.loading.conversation')}
@@ -228,7 +223,7 @@ export const ChatView: React.FC = () => {
             )}
             {chatDragOver && (
               <div data-testid="chat-drop-overlay" className="qv-drop-overlay">
-                <Upload size={22} style={{ color: 'var(--accent)' }} />
+                <Upload size={22} className="qv-drop-icon" aria-hidden="true" />
                 <span>{t('composer.dropChatHint')}</span>
               </div>
             )}
