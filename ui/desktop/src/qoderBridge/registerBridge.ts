@@ -5923,6 +5923,8 @@ class QoderBridgeRuntime {
     });
     ipcMain.handle(IPC_CHANNELS.BROWSER_CONNECTOR_OPEN_EXTENSIONS, async (_ev, browser?: 'chrome' | 'edge') => {
       try {
+        // S29: E2E must never launch the user's real Chrome/Edge profile; tests observe this no-op.
+        if (process.env.QODER_E2E === '1') return { ok: true };
         const exe = browser === 'edge' ? 'msedge' : 'chrome';
         spawnChild('cmd.exe', ['/c', 'start', '', exe, 'chrome://extensions/'], {
           detached: true,
