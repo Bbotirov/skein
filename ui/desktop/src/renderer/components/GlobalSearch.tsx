@@ -277,6 +277,8 @@ export const GlobalSearch: React.FC = () => {
               key={x}
               type="button"
               role="tab"
+              id={`global-search-tab-${x}`}
+              aria-controls="global-search-panel"
               aria-selected={tab === x}
               tabIndex={tab === x ? 0 : -1}
               className="search-tab"
@@ -338,7 +340,7 @@ export const GlobalSearch: React.FC = () => {
                     : ''}
           </span>
         </div>
-        <div className="search-body" role="tabpanel">
+        <div className="search-body" id="global-search-panel" role="tabpanel" aria-labelledby={`global-search-tab-${tab}`}>
           <div className="search-list" ref={listRef} id={tab === 'web' ? undefined : listboxId} role={tab === 'web' || error ? undefined : 'listbox'}>
             {tab === 'web' ? (
               <div data-testid="global-search-web-pane" className="search-web-pane">

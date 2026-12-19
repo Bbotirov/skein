@@ -77,6 +77,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --transition-fast: 0ms;
+    --transition-card: 0ms;
     --motion-fast: 0ms;
     --motion-base: 0ms;
     --motion-slow: 0ms;

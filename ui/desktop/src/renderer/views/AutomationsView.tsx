@@ -21,6 +21,7 @@ import { useSessionStore } from '../store/sessionStore';
 import { Select } from '../components/ui/Select';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingState } from '../components/ui/LoadingState';
+import { onTabListKeyDown } from '../components/ui/tabList';
 
 export const AutomationsView: React.FC = () => {
   const { t } = useTranslation();
@@ -199,7 +200,7 @@ export const AutomationsView: React.FC = () => {
 
         {/* Tabs + Filters */}
         <div className="automations-tabs-row">
-          <div className="automations-tabs" role="tablist" aria-label={t('views.automationsTitle')}>
+          <div className="automations-tabs" role="tablist" aria-label={t('views.automationsTitle')} onKeyDown={onTabListKeyDown}>
             {(
               [
                 ['automations', `${t('views.tabAutomations')} (${snapshot.automations.length})`],
@@ -211,6 +212,9 @@ export const AutomationsView: React.FC = () => {
                 key={id}
                 type="button"
                 role="tab"
+                id={`automations-tab-${id}`}
+                aria-controls={`automations-panel-${id}`}
+                tabIndex={tab === id ? 0 : -1}
                 className="automations-tab"
                 data-testid={`automations-tab-${id}`}
                 aria-selected={tab === id}
@@ -250,6 +254,7 @@ export const AutomationsView: React.FC = () => {
         </div>
 
         {/* Content */}
+        <div role="tabpanel" id={`automations-panel-${tab}`} aria-labelledby={`automations-tab-${tab}`}>
         {tab === 'templates' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
             {AUTOMATION_TEMPLATES.map((tpl) => (
@@ -514,6 +519,7 @@ export const AutomationsView: React.FC = () => {
             </div>
           )
         )}
+        </div>
       </div>
     </div>
   );

@@ -743,7 +743,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
 
       {/* Row 3: Tab strip */}
       <div className="br-tabs-row">
-        <div role="tablist" data-testid="browser-tabs" className="pv-tabs br-tabs">
+        <div role="tablist" aria-label={t('browser.title')} data-testid="browser-tabs" className="pv-tabs br-tabs">
           {tabs.map((tab) => {
             const selected = tab.id === activeTab?.id;
             const isTabBlank = tab.url === BROWSER_BLANK_URL;
@@ -752,6 +752,8 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
               <div
                 key={tab.id}
                 role="tab"
+                id={`browser-tab-${tab.id}`}
+                aria-controls="browser-tabpanel"
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
                 data-testid="browser-tab"
@@ -833,7 +835,14 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       )}
 
       {/* Native WebContentsView target area / New Tab Empty & Error fallbacks */}
-      <div ref={viewportRef} className="br-viewport" data-testid="browser-viewport">
+      <div
+        ref={viewportRef}
+        className="br-viewport"
+        data-testid="browser-viewport"
+        id="browser-tabpanel"
+        role="tabpanel"
+        aria-labelledby={activeTab ? `browser-tab-${activeTab.id}` : undefined}
+      >
         {isBlank ? (
           <div className="br-overlay-state br-newtab" data-testid="browser-empty">
             <div className="br-newtab-inner">

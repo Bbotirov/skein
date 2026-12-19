@@ -117,6 +117,7 @@ export const s28En = {
   status: {
     ready: 'Ready',
     diagnostics: 'Diagnostics',
+    landmark: 'Status bar',
   },
   terminal: {
     resize: 'Resize terminal',
@@ -435,6 +436,7 @@ export const s28Ru = {
   status: {
     ready: 'Готов',
     diagnostics: 'Диагностика',
+    landmark: 'Строка состояния',
   },
   terminal: {
     resize: 'Изменить высоту терминала',

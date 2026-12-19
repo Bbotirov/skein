@@ -13,6 +13,7 @@ import { Toggle } from '../components/Toggle';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingState } from '../components/ui/LoadingState';
 import { ErrorState } from '../components/ui/ErrorState';
+import { onTabListKeyDown } from '../components/ui/tabList';
 import { PluginsPanel } from '../components/PluginsPanel';
 import { AgentsPanel } from '../components/AgentsPanel';
 import { startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
@@ -93,12 +94,15 @@ export const MyAttentionView: React.FC = () => {
           </div>
         </div>
 
-        <div className="attention-tabs" role="tablist" aria-label={t('s28.attention.filterLabel')}>
+        <div className="attention-tabs" role="tablist" aria-label={t('s28.attention.filterLabel')} onKeyDown={onTabListKeyDown}>
           {(['now', 'history'] as const).map((k) => (
             <button
               key={k}
               type="button"
               role="tab"
+              id={`attention-tab-${k}`}
+              aria-controls="attention-panel"
+              tabIndex={tab === k ? 0 : -1}
               className="attention-tab"
               data-testid={k === 'now' ? 'attention-tab-now' : 'attention-tab-history'}
               aria-selected={tab === k}
@@ -112,6 +116,7 @@ export const MyAttentionView: React.FC = () => {
           ))}
         </div>
 
+        <div role="tabpanel" id="attention-panel" aria-labelledby={`attention-tab-${tab}`} className="attention-panel">
         {shownList.length === 0 ? (
           <EmptyState
             icon={<img src={qoduck2} alt={t('s28.attention.emptyAlt')} className="attention-empty-duck" />}
@@ -157,6 +162,7 @@ export const MyAttentionView: React.FC = () => {
             })}
           </div>
         )}
+        </div>
       </div>
     </div>
   );
@@ -262,12 +268,15 @@ export const ExtensionsView: React.FC = () => {
       </div>
 
       <div className="extensions-header-row">
-        <div className="extensions-tabs" role="tablist" aria-label={t('s28.extensions.title')}>
+        <div className="extensions-tabs" role="tablist" aria-label={t('s28.extensions.title')} onKeyDown={onTabListKeyDown}>
           {(['connectors', 'skills', 'agents', 'plugins', 'hooks'] as const).map((k) => (
             <button
               key={k}
               type="button"
               role="tab"
+              id={`extensions-tab-${k}`}
+              aria-controls={`extensions-panel-${k}`}
+              tabIndex={tab === k ? 0 : -1}
               className="extensions-tab"
               data-testid={`extensions-tab-${k}`}
               aria-selected={tab === k}
@@ -435,6 +444,7 @@ export const ExtensionsView: React.FC = () => {
           <div className="extensions-banner-sub">{t('views.extensionsBannerSub')}</div>
         </div>
 
+        <div role="tabpanel" id={`extensions-panel-${tab}`} aria-labelledby={`extensions-tab-${tab}`} className="extensions-panel">
         {tab === 'agents' ? (
           <AgentsPanel activeCwd={activeCwd} />
         ) : tab === 'plugins' ? (
@@ -541,6 +551,7 @@ export const ExtensionsView: React.FC = () => {
             )}
           </>
         )}
+        </div>
       </div>
     </div>
   );

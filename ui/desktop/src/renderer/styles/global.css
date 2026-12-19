@@ -184,7 +184,7 @@ a:hover {
   background: var(--bg-raised);
   box-shadow: var(--shadow-popover);
   z-index: var(--z-popover);
-  animation: pop-in 120ms ease-out;
+  animation: pop-in var(--motion-fast) ease-out;
 }
 
 .menu-item {
@@ -609,8 +609,8 @@ a:hover {
 
 .task-row-more {
   opacity: 0;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 5px;
   display: grid;
   place-items: center;
@@ -631,8 +631,8 @@ a:hover {
 
 /* Toggle Switch (Bee Yellow pill) */
 .qv-toggle {
-  width: 36px;
-  height: 20px;
+  width: 40px;
+  height: 24px;
   border-radius: 9999px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
@@ -649,8 +649,8 @@ a:hover {
 }
 
 .qv-toggle-thumb {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   background: var(--text-muted);
   transform: translateX(0);
@@ -658,7 +658,7 @@ a:hover {
 }
 
 .qv-toggle[data-checked='true'] .qv-toggle-thumb {
-  transform: translateX(16px);
+  transform: translateX(18px);
   background: var(--on-accent);
 }
 
@@ -990,7 +990,7 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-popover);
   z-index: var(--z-popover);
-  animation: pop-in 120ms ease-out;
+  animation: pop-in var(--motion-fast) ease-out;
 }
 
 .tools-card {
@@ -1380,8 +1380,8 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 }
 
 .terminal-tab-close {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   margin-right: 3px;
   display: grid;
   place-items: center;
@@ -1534,7 +1534,7 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .changes-badge-modified { background: color-mix(in srgb, var(--info) 22%, transparent); color: var(--info); }
 .changes-badge-deleted { background: color-mix(in srgb, var(--danger, #ef6b6b) 22%, transparent); color: var(--danger, #ef6b6b); }
 .changes-file-actions { display: inline-flex; gap: 2px; padding-right: 4px; }
-.changes-file-actions button { width: 22px; height: 22px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.changes-file-actions button { width: 24px; height: 24px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .changes-file-actions button:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
 .changes-file-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
 .changes-file-ok { color: var(--ok, #5fce8f); padding: 0 8px; display: inline-flex; }
@@ -1818,7 +1818,7 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   color: var(--text-muted);
   transition: background var(--transition-fast), color var(--transition-fast), opacity var(--transition-card);
 }
-.file-card--chip .file-card-btn { width: 20px; height: 20px; }
+.file-card--chip .file-card-btn { width: 24px; height: 24px; }
 .file-card-btn:hover { background: var(--bg-active); color: var(--text-primary); }
 .file-card-btn:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; opacity: 1; }
 .file-card-btn--reveal { opacity: 0; }
@@ -1892,8 +1892,8 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .pv-tab .file-tile { border-radius: 4px; }
 .pv-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-tab-close {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   display: inline-grid;
   place-items: center;
   border-radius: 5px;
@@ -3169,12 +3169,14 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
    Text fields keep their own border highlight and also get the ring.
    ========================================================= */
 :where(button, [role='button'], [role='menuitem'], [role='option'], [role='tab'], [role='switch'], [role='checkbox'], a[href], summary, select, [tabindex]:not([tabindex='-1'])):focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 :where(input, textarea, .qv-textarea, .palette-input):focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 /* Hidden "…" buttons in rows show up while the row has keyboard focus. */
 .qv-row-actions { opacity: 0; transition: opacity var(--motion-fast) var(--ease-out); }
@@ -3778,7 +3780,7 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .jv { position: relative; color: var(--text-muted); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; padding-right: 22px; }
 .jv-row { display: flex; align-items: flex-start; gap: 3px; min-width: 0; text-align: left; background: transparent; border: 0; color: inherit; font: inherit; padding-top: 0; padding-bottom: 0; }
 .jv-toggle { cursor: pointer; align-items: center; }
-.jv-toggle:focus-visible { outline: 1px solid var(--focus-ring-color); border-radius: 4px; }
+.jv-toggle:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 2px; }
 .jv-key { color: var(--text-secondary); white-space: nowrap; }
 .jv-str { color: var(--ok); word-break: break-word; }
 .jv-num { color: var(--accent-text); }
@@ -3796,7 +3798,7 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .composer-queue-item:hover { background: var(--bg-hover); }
 .composer-queue-index { color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 14px; }
 .composer-queue-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-queue-item button { color: var(--text-muted); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; }
+.composer-queue-item button { color: var(--text-muted); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 4px; }
 .composer-queue-item button:hover { color: var(--text-primary); background: var(--bg-hover); }
 
 /* S25 M-P1: titlebar status pill */
@@ -4883,8 +4885,8 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 9999px;
   display: grid;
   place-items: center;
@@ -7599,3 +7601,107 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 .s28-form-col { display: flex; flex-direction: column; gap: 12px; font-size: var(--text-sm); }
 
 
+
+/* =========================================================
+   S28 W25: reduced motion and shared panel/sr-only helpers.
+   With prefers-reduced-motion every transition/animation stops
+   (0ms, single iteration) and indicators become static marks.
+   ========================================================= */
+.attention-panel,
+.extensions-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .qv-loading-spin,
+  .matrix-dot,
+  .typing-dot,
+  .task-dot-cell,
+  .br-tab-spinner,
+  .br-progress-bar,
+  .br-pulse-dot,
+  .pv-skeleton,
+  .rw-spinner,
+  .qv-shimmer,
+  .record-pulse,
+  .qv-pet-spin,
+  .spin {
+    animation: none !important;
+  }
+  .matrix-dot,
+  .typing-dot,
+  .task-dot-cell,
+  .qv-loading-spin,
+  .br-tab-spinner,
+  .rw-spinner {
+    opacity: 0.85;
+  }
+  .pv-skeleton { background: var(--bg-raised); }
+  .br-progress-bar,
+  .rw-progress-fill,
+  .context-meter-fill { transition: none !important; }
+}
+
+/* S28 W25: reduced motion pass — every transition/animation stops (0ms, one iteration). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .task-dot-cell,
+  .qv-loading-spin,
+  .matrix-dot,
+  .qv-spin,
+  .spin,
+  .pv-skeleton,
+  .br-status-dot,
+  .br-progress-bar,
+  .qv-pet-spin,
+  .record-dot,
+  .rw-spinner,
+  .br-tab-spinner,
+  .pv-shimmer,
+  .qv-shimmer,
+  .qv-skeleton {
+    animation: none !important;
+  }
+  .task-dot-cell { opacity: 0.55; }
+  .task-dot-cell[data-cell='0'],
+  .task-dot-cell[data-cell='1'] { opacity: 0.95; }
+  .br-progress-bar { width: 40%; opacity: 0.8; }
+  .pv-skeleton,
+  .qv-skeleton { background: var(--bg-raised); }
+}
+.attention-panel,
+.extensions-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

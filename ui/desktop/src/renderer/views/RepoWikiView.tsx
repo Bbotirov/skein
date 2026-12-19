@@ -37,6 +37,7 @@ import { Select } from '../components/ui/Select';
 import { Sheet } from '../components/ui/Sheet';
 import { LoadingState } from '../components/ui/LoadingState';
 import { ErrorState } from '../components/ui/ErrorState';
+import { onTabListKeyDown } from '../components/ui/tabList';
 
 const EMPTY_SNAPSHOT: RepoWikiSnapshot = { repos: [], generation: null, settings: { useCardsAsSources: true } };
 
@@ -893,12 +894,15 @@ export const RepoWikiView: React.FC = () => {
             <ChevronRight size={13} />
             <span className="rw-crumb-current">{repo?.name ?? selectedSlug}</span>
           </div>
-          <div className="rw-tabs" role="tablist">
+          <div className="rw-tabs" role="tablist" aria-label={t('s22d.wiki.navTitle')} onKeyDown={onTabListKeyDown}>
             {(['overview', 'wiki', 'cards'] as const).map((id) => (
               <button
                 key={id}
                 type="button"
                 role="tab"
+                id={`wiki-tab-${id}`}
+                aria-controls={`wiki-panel-${id}`}
+                tabIndex={tab === id ? 0 : -1}
                 className="rw-tab"
                 aria-selected={tab === id}
                 data-active={tab === id ? 'true' : 'false'}
@@ -932,7 +936,7 @@ export const RepoWikiView: React.FC = () => {
         </div>
 
         {tab === 'overview' && repo && (
-          <div className="rw-overview rw-tab-panel" data-testid="wiki-tab-panel-overview">
+          <div className="rw-overview rw-tab-panel" id="wiki-panel-overview" role="tabpanel" aria-labelledby="wiki-tab-overview" data-testid="wiki-tab-panel-overview">
             {activeGeneration && (
               <div className="rw-generating-banner" data-testid="wiki-generating-banner">
                 <span className="rw-spinner" /> {t('s22d.wiki.generatingFor', { repo: repo.name })}
@@ -999,7 +1003,7 @@ export const RepoWikiView: React.FC = () => {
         )}
 
         {tab === 'wiki' && repo && (
-          <div className="rw-wiki-grid rw-tab-panel" data-testid="wiki-tab-panel-wiki">
+          <div className="rw-wiki-grid rw-tab-panel" id="wiki-panel-wiki" role="tabpanel" aria-labelledby="wiki-tab-wiki" data-testid="wiki-tab-panel-wiki">
             {narrow ? (
               <>
                 <button type="button" className="qv-btn rw-drawer-btn" data-testid="wiki-tree-toggle" onClick={() => setTreeDrawer(true)}>
@@ -1151,7 +1155,7 @@ export const RepoWikiView: React.FC = () => {
         )}
 
         {tab === 'cards' && repo && (
-          <div className="rw-cards-grid rw-tab-panel" data-testid="wiki-tab-panel-cards">
+          <div className="rw-cards-grid rw-tab-panel" id="wiki-panel-cards" role="tabpanel" aria-labelledby="wiki-tab-cards" data-testid="wiki-tab-panel-cards">
             <div className="rw-cards-list" data-testid="wiki-cards-list">
               <div className="rw-search-wrap">
                 <Search size={13} />

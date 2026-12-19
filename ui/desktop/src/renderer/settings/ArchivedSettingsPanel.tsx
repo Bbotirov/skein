@@ -6,6 +6,7 @@ import { archivedTasks } from '../../shared/archive';
 import { useSessionStore } from '../store/sessionStore';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, SettingRow } from './SettingsPrimitives';
+import { onTabListKeyDown } from '../components/ui/tabList';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -43,11 +44,12 @@ export function ArchivedSettingsPanel() {
           </button>
         )}
       </div>
-      <div role="tablist" style={{ display: 'flex', gap: 16, borderBottom: '1px solid var(--border-subtle)' }}>
-        <button type="button" role="tab" aria-selected data-testid="archived-tab-tasks" style={{ padding: '6px 2px', fontSize: 13, fontWeight: 600, borderBottom: '2px solid var(--accent)' }}>
+      <div role="tablist" aria-label={t('archive.tabTasks')} onKeyDown={onTabListKeyDown} style={{ display: 'flex', gap: 16, borderBottom: '1px solid var(--border-subtle)' }}>
+        <button type="button" role="tab" id="archived-tab-tasks" aria-controls="archived-tabpanel" aria-selected tabIndex={0} data-testid="archived-tab-tasks" style={{ padding: '6px 2px', fontSize: 13, fontWeight: 600, borderBottom: '2px solid var(--accent)' }}>
           {t('archive.tabTasks')} ({all.length})
         </button>
       </div>
+      <div role="tabpanel" id="archived-panel-tasks" aria-labelledby="archived-tab-tasks" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ position: 'relative' }}>
         <Search size={14} style={{ position: 'absolute', left: 10, top: 9, color: 'var(--text-faint)' }} />
         <input
@@ -89,6 +91,7 @@ export function ArchivedSettingsPanel() {
             </div>
           ))
         )}
+      </div>
       </div>
     </div>
   );

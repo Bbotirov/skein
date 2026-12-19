@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalShell } from '../ui/Modal';
+import { onTabListKeyDown } from '../ui/tabList';
 import { X, Info, Boxes, Plus, HelpCircle } from 'lucide-react';
 import { normalizeContextWindow, type ModelDescriptor } from '../../../shared/models';
 import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
@@ -139,12 +140,15 @@ export const ManageModelsModal: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{t('composer.manageModels')}</h2>
-            <div className="qv-tabs" role="tablist" aria-label={t('composer.manageModels')}>
+            <div className="qv-tabs" role="tablist" aria-label={t('composer.manageModels')} onKeyDown={onTabListKeyDown}>
               {(['default', 'custom'] as const).map((id) => (
                 <button
                   key={id}
                   type="button"
                   role="tab"
+                  id={`manage-models-tab-${id}`}
+                  aria-controls={`manage-models-panel-${id}`}
+                  tabIndex={tab === id ? 0 : -1}
                   aria-selected={tab === id}
                   className="qv-tab"
                   data-active={tab === id ? 'true' : 'false'}
@@ -164,6 +168,9 @@ export const ManageModelsModal: React.FC = () => {
 
         {/* Recessed Body */}
         <div
+          role="tabpanel"
+          id={`manage-models-panel-${tab}`}
+          aria-labelledby={`manage-models-tab-${tab}`}
           style={{
             flex: 1,
             minHeight: 0,

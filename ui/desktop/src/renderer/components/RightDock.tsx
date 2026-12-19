@@ -409,6 +409,7 @@ export const RightDock: React.FC = () => {
     return (
       <aside
         {...drawerProps}
+        aria-label={t('dock.backgroundProcesses')}
         style={{
           ...drawerStyle,
           width: 360,
@@ -521,6 +522,7 @@ export const RightDock: React.FC = () => {
       data-testid="right-dock"
       data-monitor-mode={taskRuntime.taskMonitor.mode}
       {...drawerProps}
+      aria-label={t('s28.dock.overview')}
       style={{
         position: drawer ? 'fixed' : 'relative',
         ...drawerStyle,

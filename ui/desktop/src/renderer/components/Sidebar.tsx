@@ -163,7 +163,7 @@ export const Sidebar: React.FC = () => {
   const sidebarAside = (
     <aside
       data-testid={showDrawerSidebar ? 'sidebar-drawer' : undefined}
-      aria-label={showDrawerSidebar ? t('s21_2.snap.sidebarDrawer') : undefined}
+      aria-label={t('s21_2.snap.sidebarDrawer')}
       className={showDrawerSidebar ? 'sidebar-drawer sidebar-drawer--sheet' : 'sidebar-pane'}
       data-drawer={showDrawerSidebar ? 'true' : undefined}
       style={showDrawerSidebar ? undefined : { width: leftSidebarWidth + 44 }}

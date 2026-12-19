@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, ExternalLink, FileSpreadsheet, Presentation, RotateCw, Search, Table2, FileText } from 'lucide-react';
 import type { PreviewGrant } from '../../../shared/filePreview';
@@ -11,6 +11,7 @@ import {
 import { runFileAction, usePreviewStore } from '../../store/previewStore';
 import { CodeBlock } from '../transcript/MarkdownContent';
 import { LoadingState } from '../ui/LoadingState';
+import { onTabListKeyDown } from '../ui/tabList';
 
 export type OfficePreviewState =
   | { status: 'loading' }
@@ -282,6 +283,7 @@ export const OfficeView: React.FC<{
   controls: OfficeViewControls;
 }> = ({ grant, sessionId, state, controls }) => {
   const { t } = useTranslation();
+  const sheetTabsId = useId();
   const reloadTab = usePreviewStore((s) => s.reloadTab);
 
   const docxNodes = useMemo(() => {
@@ -346,7 +348,7 @@ export const OfficeView: React.FC<{
     return (
       <div className="pv-office-sheet-wrap" data-testid="preview-xlsx">
         {sheets.length > 1 && (
-          <div className="pv-office-sheet-tabs" role="tablist" aria-label={t('s22b.office.sheets')}>
+          <div className="pv-office-sheet-tabs" role="tablist" aria-label={t('s22b.office.sheets')} onKeyDown={onTabListKeyDown}>
             {sheets.map((s, idx) => {
               const active = idx === controls.sheetIndex;
               return (
@@ -354,7 +356,10 @@ export const OfficeView: React.FC<{
                   key={`${s.name}-${idx}`}
                   type="button"
                   role="tab"
+                  id={`${sheetTabsId}-tab-${idx}`}
                   aria-selected={active}
+                  aria-controls={`${sheetTabsId}-panel`}
+                  tabIndex={active ? 0 : -1}
                   data-testid="preview-xlsx-sheet-tab"
                   data-sheet={s.name}
                   className={`pv-office-sheet-tab${active ? ' pv-office-sheet-tab--active' : ''}`}
@@ -374,7 +379,12 @@ export const OfficeView: React.FC<{
         {sheet.rows.length === 0 ? (
           <div className="pv-notice">{t('s22b.office.emptySheet')}</div>
         ) : (
-          <div className="pv-office-table-scroll selectable-text">
+          <div
+            className="pv-office-table-scroll selectable-text"
+            id={`${sheetTabsId}-panel`}
+            role="tabpanel"
+            aria-labelledby={`${sheetTabsId}-tab-${Math.min(controls.sheetIndex, sheets.length - 1)}`}
+          >
             <table className="pv-table" data-testid="preview-xlsx-table">
               <thead>
                 <tr>

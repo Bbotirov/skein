@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Puzzle, RotateCw, ShieldCheck, X } from 'lucide-react';
 import { useMcpAppStore } from '../../store/mcpAppStore';
 import { ModalShell } from '../ui/Modal';
+import { onTabListKeyDown } from '../ui/tabList';
 import { McpAppFrame } from './McpAppFrame';
 
 export const PluginAppModal: React.FC = () => {
@@ -72,14 +73,17 @@ export const PluginAppModal: React.FC = () => {
           </div>
           <div className="mcp-app-modal-actions">
             {data && data.resources.length > 1 && (
-              <div className="mcp-app-resource-tabs" role="tablist">
-                {data.resources.map((r) => {
+              <div className="mcp-app-resource-tabs" role="tablist" aria-label={t('s22b.mcpApp.title')} onKeyDown={onTabListKeyDown}>
+                {data.resources.map((r, idx) => {
                   const active = (resourceId ?? data.resources[0]?.id) === r.id;
                   return (
                     <button
                       key={r.id}
                       type="button"
                       role="tab"
+                      id={`mcp-app-tab-${idx}`}
+                      aria-controls="mcp-app-panel"
+                      tabIndex={active ? 0 : -1}
                       aria-selected={active}
                       className={`qv-btn ${active ? 'qv-btn-accent' : ''}`}
                       onClick={() => openPluginApp(pluginId, r.id)}
@@ -124,7 +128,12 @@ export const PluginAppModal: React.FC = () => {
           )}
         </div>
 
-        <div className="mcp-app-modal-body">
+        <div
+          className="mcp-app-modal-body"
+          id="mcp-app-panel"
+          role="tabpanel"
+          aria-labelledby={`mcp-app-tab-${data ? Math.max(0, data.resources.findIndex((r) => r.id === (resourceId ?? data.resources[0]?.id))) : 0}`}
+        >
           <McpAppFrame
             title={`${pluginId} — ${data?.title ?? t('s28.plugins.mcpApp')}`}
             srcDoc={data?.html ?? null}

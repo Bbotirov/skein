@@ -407,6 +407,8 @@ export function TerminalPanel({ cwd }: Props) {
               data-active={tab.id === active?.id}
               data-testid="terminal-tab"
               role="tab"
+              id={`terminal-tab-${tab.id}`}
+              aria-controls="terminal-tabpanel"
               aria-selected={tab.id === active?.id}
               tabIndex={tab.id === active?.id ? 0 : -1}
             >
@@ -527,7 +529,13 @@ export function TerminalPanel({ cwd }: Props) {
           </button>
         </div>
       </div>
-      <div className="terminal-body" style={{ display: minimized ? 'none' : 'block' }}>
+      <div
+        className="terminal-body"
+        id="terminal-tabpanel"
+        role="tabpanel"
+        aria-labelledby={active ? `terminal-tab-${active.id}` : undefined}
+        style={{ display: minimized ? 'none' : 'block' }}
+      >
         {tabs.map((tab) => (
           <XtermView key={tab.id} tab={tab} visible={!minimized && tab.id === active?.id} onCommandSubmitted={recordCommand} />
         ))}

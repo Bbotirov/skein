@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Plus,
@@ -156,6 +156,7 @@ export const Composer: React.FC<ComposerProps> = ({
   lockedPermissionMode,
 }) => {
   const { t } = useTranslation();
+  const sendHintId = useId();
   const inputPolicy = useSettingsStore((s) => s.settings.taskRuntime.inputWhileRunning);
   const [queueListOpen, setQueueListOpen] = useState(false);
   const [text, setText] = useState(() => (draftKey && composerDrafts.get(draftKey)) || '');
@@ -1154,6 +1155,7 @@ export const Composer: React.FC<ComposerProps> = ({
               data-testid={isStreaming && composerHasInput ? 'composer-queue-send' : undefined}
               data-policy={isStreaming && composerHasInput ? inputPolicy : undefined}
               aria-label={isStreaming ? (composerHasInput ? t(`s25.composer.sendWhileRunning.${inputPolicy}`) : t('transcript.stop')) : t('s28.composer.sendAria')}
+              aria-describedby={!isStreaming && !hasModel ? sendHintId : undefined}
               title={!isStreaming && !hasModel ? t('composer.noModel') : undefined}
               disabled={isStreaming ? composerHasInput && inputPolicy === 'block' : !hasModel || (text.trim().length === 0 && allAttachments.length === 0 && chips.length === 0)}
               onClick={() => handleSubmit()}
@@ -1167,6 +1169,9 @@ export const Composer: React.FC<ComposerProps> = ({
                 <ArrowUp size={15} strokeWidth={2.3} />
               )}
             </button>
+            {!isStreaming && !hasModel && (
+              <span id={sendHintId} className="sr-only">{t('composer.noModel')}</span>
+            )}
           </div>
         </div>
       </div>

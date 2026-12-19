@@ -129,7 +129,7 @@ export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
   const contextText = t('s26.diagnostics.context', { pct: task.contextPercent });
 
   return (
-    <div ref={wrapRef} data-testid="status-bar" className="status-bar">
+    <footer ref={wrapRef} data-testid="status-bar" className="status-bar" aria-label={t('s28.status.landmark')}>
       <div className="status-bar-main">
         <span className="status-bar-model-wrap">
           <Activity size={11} className="status-bar-model-icon" aria-hidden="true" />
@@ -207,6 +207,6 @@ export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
           </div>
         </div>
       )}
-    </div>
+    </footer>
   );
 };

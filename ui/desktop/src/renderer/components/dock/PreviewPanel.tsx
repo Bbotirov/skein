@@ -801,13 +801,15 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
       className={`pv-panel${floating ? ' pv-panel--floating' : ''}`}
       onKeyDown={onPanelKey}
     >
-      <div role="tablist" data-testid="preview-tabs" className="pv-tabs">
+      <div role="tablist" aria-label={t('preview.title')} data-testid="preview-tabs" className="pv-tabs">
         {tabs.map((tab) => {
           const on = tab.grant.grantId === g.grantId;
           return (
             <div
               key={tab.grant.grantId}
               role="tab"
+              id={`preview-tab-${tab.grant.grantId}`}
+              aria-controls="preview-tabpanel"
               aria-selected={on}
               tabIndex={on ? 0 : -1}
               data-testid="preview-tab"
@@ -895,7 +897,7 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
         </div>
       )}
 
-      <div className="pv-body">{body}</div>
+      <div className="pv-body" id="preview-tabpanel" role="tabpanel" aria-labelledby={`preview-tab-${g.grantId}`}>{body}</div>
 
       {moreOpen && (
         <OverflowMenu
