@@ -1537,7 +1537,9 @@ async function loadAgentConfigIntoForm() {
 async function saveAgentConfig() {
   const draft = readAgentDraft();
   setAgentStatus(t('agentSaving'), 'pending');
-  const res = await transport.request('panel/agent-config-save', draft).catch((err) => ({ ok: false, error: String(err) }));
+  const res = await transport
+    .request('panel/agent-config-save', { ...draft, profileId: S.activeProfileId || '' })
+    .catch((err) => ({ ok: false, error: String(err) }));
   if (res?.ok) {
     if (res.agent && typeof res.agent === 'object') S.agent = res.agent;
     if (Array.isArray(res.profiles)) S.agentProfiles = res.profiles;

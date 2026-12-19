@@ -1533,10 +1533,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return;
       }
       const name = String(msg.name || '').trim();
+      // S29-K7: an explicit empty profileId means "+ New profile"; only older callers omit it.
+      const targetProfileId =
+        msg.profileId !== undefined ? String(msg.profileId || '').trim() : state.activeAgentProfileId;
       const saved = upsertAgentProfile(
         state.agentProfiles.length ? state.agentProfiles : normalizeAgentProfiles(undefined, null),
         { ...candidate, ...(name ? { name } : {}) },
-        state.activeAgentProfileId,
+        targetProfileId,
       );
       state.agentProfiles = saved.profiles;
       state.activeAgentProfileId = saved.activeId;
