@@ -267,9 +267,30 @@ async function withRequestSignal(externalSignal, timeoutMs, fn) {
   }
 }
 
+function isOpenCodeGoBase(baseUrl) {
+  try {
+    const u = new URL(String(baseUrl || '').trim());
+    return u.hostname.toLowerCase() === 'opencode.ai' && /^\/inference\/go(\/|$)/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+let openCodeSessionId = '';
+function openCodeSession() {
+  if (!openCodeSessionId) {
+    const bytes = new Uint8Array(12);
+    if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    openCodeSessionId = `ses_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return openCodeSessionId;
+}
+
 function openAiHeaders(config) {
   const headers = { 'Content-Type': 'application/json' };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+  if (isOpenCodeGoBase(config.baseUrl)) headers['x-opencode-session'] = openCodeSession();
   return headers;
 }
 
