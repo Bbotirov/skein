@@ -86,7 +86,8 @@ describe('S23.2 extension key / packed CRX', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(RES, 'dist', 'manifest.json'), 'utf8')) as { key: string; version: string };
     const keyDer = Buffer.from(manifest.key, 'base64');
     expect(idFromManifestKey(manifest.key)).toBe(BROWSER_CONNECTOR_EXTENSION_ID);
-    expect(manifest.version).toBe('1.0.0');
+    const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../package.json'), 'utf8')) as { version: string };
+    expect(manifest.version).toBe(pkg.version);
     const header = crx.subarray(12, 12 + headerSize);
     const fields = parseProtobuf(header);
     const proofKeys = fields

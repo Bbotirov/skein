@@ -1146,7 +1146,7 @@ function applyLanguage() {
     closeBtn.setAttribute('aria-label', t('close'));
     closeBtn.setAttribute('title', t('close'));
   }
-  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.0.0';
+  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.1.0';
   $('aboutVersion').textContent = `Skein Browser Connector ${version}`;
   renderMode();
   renderAll();

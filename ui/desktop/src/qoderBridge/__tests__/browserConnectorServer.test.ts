@@ -573,7 +573,8 @@ describe('S23 BrowserConnectorServer', () => {
     expect(xml.status).toBe(200);
     expect(xml.text).toContain(`appid='${BROWSER_CONNECTOR_EXTENSION_ID}'`);
     expect(xml.text).toContain(`codebase='http://127.0.0.1:${install.updatePort}/extension/skein.crx'`);
-    expect(xml.text).toContain("version='1.0.0'");
+    const distManifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../resources/browser-companion/dist/manifest.json'), 'utf8')) as { version: string };
+    expect(xml.text).toContain("version='" + distManifest.version + "'");
     expect(fs.existsSync(path.join(h.dir, 'browser-connector', 'extension-update.json'))).toBe(true);
   });
 });
