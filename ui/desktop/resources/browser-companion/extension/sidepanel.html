@@ -177,6 +177,17 @@
             <h3 id="secAgent">Browser agent (standalone)</h3>
             <p class="fine-print" id="agentIntro">When Skein desktop is offline or the connector is off, the side panel works as an in-Chrome browser agent with your own API key. It can only read and act on web pages with your permission — no desktop, files or shell.</p>
             <div class="field">
+              <label for="agentProfileSelect" id="agentProfileSelectLabel">Model profile</label>
+              <div class="field-row">
+                <select id="agentProfileSelect" data-testid="agent-profile-select"></select>
+                <button id="agentProfileDelete" class="btn small" data-testid="agent-profile-delete" type="button">Delete</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="agentProfileName" id="agentProfileNameLabel">Profile name</label>
+              <input id="agentProfileName" data-testid="agent-profile-name" type="text" placeholder="My model" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="field">
               <label for="agentProvider" id="agentProviderLabel">Provider</label>
               <select id="agentProvider" data-testid="agent-provider">
                 <option value="openai">OpenAI-compatible</option>

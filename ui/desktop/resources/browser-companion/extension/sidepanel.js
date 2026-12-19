@@ -37,6 +37,13 @@ const I18N = {
     agentProviderAnthropic: 'Anthropic',
     agentBaseUrlLabel: 'Base URL',
     agentPresetsLabel: 'Presets',
+    agentProfilesLabel: 'Model profile',
+    agentProfileNameLabel: 'Profile name',
+    agentProfileNamePlaceholder: 'My model',
+    agentProfileNew: '+ New profile',
+    agentProfileDelete: 'Delete',
+    agentProfileDeleted: 'Profile deleted.',
+    agentProfileSelectFailed: 'Could not switch profile',
     agentPresetOpenai: 'OpenAI',
     agentPresetOpenrouter: 'OpenRouter',
     agentPresetDeepseek: 'DeepSeek',
@@ -193,6 +200,13 @@ const I18N = {
     agentProviderAnthropic: 'Anthropic',
     agentBaseUrlLabel: 'Базовый URL',
     agentPresetsLabel: 'Пресеты',
+    agentProfilesLabel: 'Профиль модели',
+    agentProfileNameLabel: 'Название профиля',
+    agentProfileNamePlaceholder: 'Моя модель',
+    agentProfileNew: '+ Новый профиль',
+    agentProfileDelete: 'Удалить',
+    agentProfileDeleted: 'Профиль удалён.',
+    agentProfileSelectFailed: 'Не удалось переключить профиль',
     agentPresetOpenai: 'OpenAI',
     agentPresetOpenrouter: 'OpenRouter',
     agentPresetDeepseek: 'DeepSeek',
@@ -348,6 +362,8 @@ const S = {
   paired: false,
   pairedAt: 0,
   agent: { configured: false, provider: 'openai', baseUrl: '', model: '', hasKey: false },
+  agentProfiles: [],
+  activeProfileId: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1095,6 +1111,11 @@ function applyLanguage() {
   $('secConnection').textContent = t('secConnection');
   $('secAgent').textContent = t('secAgent');
   $('agentIntro').textContent = t('agentIntro');
+  $('agentProfileSelectLabel').textContent = t('agentProfilesLabel');
+  $('agentProfileNameLabel').textContent = t('agentProfileNameLabel');
+  $('agentProfileName').placeholder = t('agentProfileNamePlaceholder');
+  $('agentProfileDelete').textContent = t('agentProfileDelete');
+  renderAgentProfiles();
   $('agentProviderLabel').textContent = t('agentProviderLabel');
   $('agentProvider').options[0].textContent = t('agentProviderOpenAI');
   $('agentProvider').options[1].textContent = t('agentProviderAnthropic');
@@ -1437,11 +1458,33 @@ function setAgentStatus(text, state = 'idle') {
 
 function readAgentDraft() {
   return {
+    name: $('agentProfileName').value.trim(),
     provider: $('agentProvider').value === 'anthropic' ? 'anthropic' : 'openai',
     baseUrl: $('agentBaseUrl').value.trim(),
     apiKey: $('agentApiKey').value.trim(),
     model: $('agentModel').value.trim(),
   };
+}
+
+function renderAgentProfiles() {
+  const select = $('agentProfileSelect');
+  if (!select) return;
+  const profiles = Array.isArray(S.agentProfiles) ? S.agentProfiles : [];
+  const active = S.activeProfileId || '';
+  select.innerHTML = '';
+  const fresh = document.createElement('option');
+  fresh.value = '';
+  fresh.textContent = t('agentProfileNew');
+  select.appendChild(fresh);
+  for (const profile of profiles) {
+    const opt = document.createElement('option');
+    opt.value = profile.id;
+    opt.textContent = profile.name || profile.model || profile.id;
+    select.appendChild(opt);
+  }
+  select.value = profiles.some((p) => p.id === active) ? active : '';
+  const del = $('agentProfileDelete');
+  if (del) del.disabled = !S.activeProfileId;
 }
 
 function renderAgentSettings() {
@@ -1462,15 +1505,30 @@ function renderAgentSettings() {
 
 async function loadAgentConfigIntoForm() {
   try {
-    const cfg = await transport.request('panel/agent-config-get');
-    if (!cfg || typeof cfg !== 'object' || typeof cfg.provider !== 'string') return;
-    $('agentProvider').value = cfg.provider === 'anthropic' ? 'anthropic' : 'openai';
-    $('agentBaseUrl').value = cfg.baseUrl || '';
-    $('agentApiKey').value = cfg.apiKey || '';
-    $('agentModel').value = cfg.model || '';
+    const profiles = await transport.request('panel/agent-profiles-get');
+    if (profiles?.ok) {
+      S.agentProfiles = Array.isArray(profiles.profiles) ? profiles.profiles : [];
+      S.activeProfileId = profiles.activeProfileId || '';
+      renderAgentProfiles();
+    }
   } catch {
     // background may be waking up
   }
+  try {
+    const cfg = await transport.request('panel/agent-config-get');
+    if (cfg && typeof cfg === 'object' && typeof cfg.provider === 'string') {
+      $('agentProvider').value = cfg.provider === 'anthropic' ? 'anthropic' : 'openai';
+      $('agentBaseUrl').value = cfg.baseUrl || '';
+      $('agentApiKey').value = cfg.apiKey || '';
+      $('agentModel').value = cfg.model || '';
+      const active = (S.agentProfiles || []).find((p) => p.id === (cfg.activeProfileId || S.activeProfileId));
+      $('agentProfileName').value = active?.name || '';
+      if (cfg.activeProfileId !== undefined) S.activeProfileId = cfg.activeProfileId || '';
+    }
+  } catch {
+    // background may be waking up
+  }
+  renderAgentProfiles();
   renderAgentSettings();
 }
 
@@ -1480,11 +1538,68 @@ async function saveAgentConfig() {
   const res = await transport.request('panel/agent-config-save', draft).catch((err) => ({ ok: false, error: String(err) }));
   if (res?.ok) {
     if (res.agent && typeof res.agent === 'object') S.agent = res.agent;
+    if (Array.isArray(res.profiles)) S.agentProfiles = res.profiles;
+    if (res.activeProfileId !== undefined) S.activeProfileId = res.activeProfileId || '';
+    const active = (S.agentProfiles || []).find((p) => p.id === S.activeProfileId);
+    if (active) $('agentProfileName').value = active.name || '';
+    renderAgentProfiles();
+    renderAgentSettings();
     setAgentStatus(t('agentSaved'), 'ok');
     renderAll();
   } else {
-    setAgentStatus(`${t('agentSaveFail')}${res?.error || ''}`, 'error');
+    setAgentStatus(`${t('agentFail')}${res?.error || ''}`, 'error');
   }
+}
+
+async function selectAgentProfile(profileId) {
+  if (!profileId) {
+    S.activeProfileId = '';
+    renderAgentProfiles();
+    return;
+  }
+  const res = await transport.request('panel/agent-profile-select', { profileId }).catch((err) => ({ ok: false, error: String(err) }));
+  if (!res?.ok) {
+    setAgentStatus(`${t('agentProfileSelectFailed')}: ${res?.error || ''}`, 'error');
+    await loadAgentConfigIntoForm();
+    return;
+  }
+  if (Array.isArray(res.profiles)) S.agentProfiles = res.profiles;
+  S.activeProfileId = res.activeProfileId || profileId;
+  if (res.agent && typeof res.agent === 'object') S.agent = res.agent;
+  const cfg = res.config || {};
+  $('agentProvider').value = cfg.provider === 'anthropic' ? 'anthropic' : 'openai';
+  $('agentBaseUrl').value = cfg.baseUrl || '';
+  $('agentApiKey').value = cfg.apiKey || '';
+  $('agentModel').value = cfg.model || '';
+  const active = (S.agentProfiles || []).find((p) => p.id === S.activeProfileId);
+  $('agentProfileName').value = active?.name || '';
+  renderAgentProfiles();
+  renderAgentSettings();
+  setAgentStatus(t('agentSaved'), 'ok');
+  renderAll();
+}
+
+async function deleteAgentProfile() {
+  if (!S.activeProfileId) return;
+  const res = await transport.request('panel/agent-profile-delete', { profileId: S.activeProfileId }).catch((err) => ({ ok: false, error: String(err) }));
+  if (!res?.ok) {
+    setAgentStatus(`${t('agentFail')}${res?.error || ''}`, 'error');
+    return;
+  }
+  if (Array.isArray(res.profiles)) S.agentProfiles = res.profiles;
+  S.activeProfileId = res.activeProfileId || '';
+  if (res.agent && typeof res.agent === 'object') S.agent = res.agent;
+  const cfg = res.config || {};
+  $('agentProvider').value = cfg.provider === 'anthropic' ? 'anthropic' : 'openai';
+  $('agentBaseUrl').value = cfg.baseUrl || '';
+  $('agentApiKey').value = cfg.apiKey || '';
+  $('agentModel').value = cfg.model || '';
+  const active = (S.agentProfiles || []).find((p) => p.id === S.activeProfileId);
+  $('agentProfileName').value = active?.name || '';
+  renderAgentProfiles();
+  renderAgentSettings();
+  setAgentStatus(t('agentProfileDeleted'), 'ok');
+  renderAll();
 }
 
 async function testAgentConnection() {
@@ -2084,6 +2199,8 @@ function wire() {
       $('agentBaseUrl').focus();
     }, 80);
   });
+  $('agentProfileSelect').addEventListener('change', (event) => void selectAgentProfile(event.target.value));
+  $('agentProfileDelete').addEventListener('click', () => void deleteAgentProfile());
   $('agentProvider').addEventListener('change', () => renderAgentSettings());
   $('agentBaseUrl').addEventListener('input', () => renderAgentSettings());
   for (const btn of document.querySelectorAll('[data-agent-preset]')) {

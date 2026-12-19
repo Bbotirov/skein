@@ -1,8 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AGENT_ACTIVE_PROFILE_KEY,
   AGENT_CONFIG_KEY,
+  AGENT_PROFILES_KEY,
+  DEFAULT_AGENT_PROFILES,
   DEFAULT_MAX_ITERATIONS,
+  agentProfileConfig,
   SYSTEM_PROMPT,
   anthropicMessagesUrl,
   buildContextBlock,
@@ -12,10 +16,12 @@ import {
   describeToolCall,
   formatToolResultForModel,
   listProviderModels,
+  normalizeAgentProfiles,
   openAiChatUrl,
   redactSecret,
   runAgentLoop,
   testProviderConnection,
+  upsertAgentProfile,
   validateAgentConfig,
 } from '../../../resources/browser-companion/extension/agentCore.mjs';
 import {
@@ -130,6 +136,36 @@ describe('agentCore config, prompts and helpers (S23.2)', () => {
     expect(validateAgentConfig(null).ok).toBe(false);
   });
 
+  it('S29-K7: ships the two requested profiles and migrates legacy skeinAgentConfig', () => {
+    expect(AGENT_PROFILES_KEY).toBe('skeinAgentProfiles');
+    expect(AGENT_ACTIVE_PROFILE_KEY).toBe('skeinAgentActiveProfileId');
+    expect(DEFAULT_AGENT_PROFILES.map((p) => [p.name, p.provider, p.baseUrl, p.model])).toEqual([
+      ['DeepSeek V4.1 Flash 1214', 'openai', 'https://opencode.ai/inference/go/openai/v1', 'deepseek-v4.1-flash'],
+      ['Nemotron 3.5 Super VL', 'openai', 'https://integrate.api.nvidia.com/v1', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
+    ]);
+    expect(DEFAULT_AGENT_PROFILES.every((p) => p.apiKey === '')).toBe(true);
+    const fresh = normalizeAgentProfiles(undefined, null);
+    expect(fresh.map((p) => p.id)).toEqual(['profile-deepseek-v4.1-flash', 'profile-nemotron-3.5-super-vl']);
+    const old = { provider: 'openai', baseUrl: 'https://example.test/v1/', model: 'legacy-model', apiKey: SECRET };
+    const migrated = normalizeAgentProfiles(undefined, old);
+    expect(migrated.map((p) => p.id)).toContain('profile-legacy');
+    expect(agentProfileConfig(migrated.find((p) => p.id === 'profile-legacy'))).toEqual({
+      provider: 'openai',
+      baseUrl: 'https://example.test/v1',
+      model: 'legacy-model',
+      apiKey: SECRET,
+    });
+    const stored = normalizeAgentProfiles([{ id: 'p1', name: 'Mine', ...CONFIG }], old);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].name).toBe('Mine');
+    const created = upsertAgentProfile(fresh, { ...CONFIG, name: 'Test profile' }, '');
+    expect(created.profiles).toHaveLength(3);
+    expect(created.profiles.find((p) => p.id === created.activeId)?.name).toBe('Test profile');
+    const updated = upsertAgentProfile(created.profiles, { ...CONFIG, model: 'mock-model-2' }, created.activeId);
+    expect(updated.profiles).toHaveLength(3);
+    expect(updated.profiles.find((p) => p.id === created.activeId)?.model).toBe('mock-model-2');
+  });
+
   it('builds provider URLs correctly', () => {
     expect(openAiChatUrl('http://127.0.0.1:9999/v1/')).toBe('http://127.0.0.1:9999/v1/chat/completions');
     expect(anthropicMessagesUrl('https://api.anthropic.com')).toBe('https://api.anthropic.com/v1/messages');
@@ -237,6 +273,31 @@ describe('agentCore OpenAI-compatible transport', () => {
     expect(deltas).toEqual(['Hel', 'lo']);
     expect(res.content).toBe('Hello');
     expect(res.toolCalls).toEqual([{ id: 'call_1', name: 'connector_snapshot', arguments: '{"mode":"full"}' }]);
+  });
+
+  it('S29-K7: sends a stable x-opencode-session header only for OpenCode Go endpoints', async () => {
+    const ocConfig = { provider: 'openai' as const, baseUrl: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4.1-flash', apiKey: SECRET };
+    const { fetchImpl, requests } = scriptedFetch([
+      () => streamResponse([`data: ${JSON.stringify({ choices: [{ delta: { content: 'A' } }] })}\n\ndata: [DONE]\n\n`]),
+      () => streamResponse([`data: ${JSON.stringify({ choices: [{ delta: { content: 'B' } }] })}\n\ndata: [DONE]\n\n`]),
+      () => streamResponse([`data: ${JSON.stringify({ choices: [{ delta: { content: 'C' } }] })}\n\ndata: [DONE]\n\n`]),
+    ]);
+    const call = (config: typeof CONFIG) =>
+      callOpenAiChat({
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        config,
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: openAiTools(),
+      });
+    await call(ocConfig);
+    await call(ocConfig);
+    await call(CONFIG);
+    const first = (requests[0].init.headers as Record<string, string>)['x-opencode-session'];
+    const second = (requests[1].init.headers as Record<string, string>)['x-opencode-session'];
+    const other = (requests[2].init.headers as Record<string, string>)['x-opencode-session'];
+    expect(first).toMatch(/^ses_[0-9a-f]{24}$/);
+    expect(second).toBe(first);
+    expect(other).toBeUndefined();
   });
 
   it('handles a plain JSON (non-stream) OpenAI-compatible response', async () => {

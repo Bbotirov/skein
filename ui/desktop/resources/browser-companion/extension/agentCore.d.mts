@@ -37,7 +37,15 @@ export interface ProviderOptions {
   timeoutMs?: number;
 }
 
+export interface AgentProfile extends Required<AgentConfig> {
+  id: string;
+  name: string;
+}
+
 export declare const AGENT_CONFIG_KEY: string;
+export declare const AGENT_PROFILES_KEY: string;
+export declare const AGENT_ACTIVE_PROFILE_KEY: string;
+export declare const DEFAULT_AGENT_PROFILES: ReadonlyArray<Readonly<AgentProfile>>;
 export declare const DEFAULT_MAX_ITERATIONS: number;
 export declare const DEFAULT_TIMEOUT_MS: number;
 export declare const DEFAULT_MAX_TOKENS: number;
@@ -50,6 +58,14 @@ export declare function isAbortLike(err: unknown, signal?: AbortSignal): boolean
 export declare function isLocalBaseUrl(baseUrl: string): boolean;
 export declare function normalizeAgentConfig(config: unknown): Required<AgentConfig>;
 export declare function validateAgentConfig(config: unknown): { ok: boolean; error?: string };
+export declare function normalizeAgentProfile(input: unknown, fallbackId?: string): AgentProfile;
+export declare function agentProfileConfig(profile: unknown): Required<AgentConfig>;
+export declare function normalizeAgentProfiles(rawProfiles: unknown, legacyConfig: unknown): AgentProfile[];
+export declare function upsertAgentProfile(
+  profiles: unknown,
+  draft: AgentConfig & { name?: string },
+  activeId?: string,
+): { profiles: AgentProfile[]; activeId: string; profile: AgentProfile };
 export declare function sanitizeErrorMessage(message: unknown, apiKey?: unknown): string;
 export declare function redactSecret(text: unknown, secret?: unknown): string;
 export declare function openAiChatUrl(baseUrl: string): string;

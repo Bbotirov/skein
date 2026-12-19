@@ -4,6 +4,26 @@
 import { anthropicTools, isStandaloneTool, openAiTools } from './agentTools.mjs';
 
 export const AGENT_CONFIG_KEY = 'skeinAgentConfig';
+export const AGENT_PROFILES_KEY = 'skeinAgentProfiles';
+export const AGENT_ACTIVE_PROFILE_KEY = 'skeinAgentActiveProfileId';
+export const DEFAULT_AGENT_PROFILES = Object.freeze([
+  Object.freeze({
+    id: 'profile-deepseek-v4.1-flash',
+    name: 'DeepSeek V4.1 Flash 1214',
+    provider: 'openai',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+    model: 'deepseek-v4.1-flash',
+    apiKey: '',
+  }),
+  Object.freeze({
+    id: 'profile-nemotron-3.5-super-vl',
+    name: 'Nemotron 3.5 Super VL',
+    provider: 'openai',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    apiKey: '',
+  }),
+]);
 export const DEFAULT_MAX_ITERATIONS = 24;
 export const DEFAULT_TIMEOUT_MS = 120000;
 export const DEFAULT_MAX_TOKENS = 4096;
@@ -95,6 +115,73 @@ export function validateAgentConfig(config) {
     return { ok: false, error: 'API key is required (only local OpenAI-compatible servers such as Ollama may leave it empty).' };
   }
   return { ok: true };
+}
+
+export function normalizeAgentProfile(input, fallbackId = '') {
+  const p = input && typeof input === 'object' ? input : {};
+  const cfg = normalizeAgentConfig(p);
+  return {
+    id: String(p.id || fallbackId || '').trim(),
+    name: String(p.name || '').trim() || cfg.model || 'Model profile',
+    ...cfg,
+  };
+}
+
+export function agentProfileConfig(profile) {
+  return normalizeAgentConfig(profile);
+}
+
+export function normalizeAgentProfiles(rawProfiles, legacyConfig) {
+  const supplied = Array.isArray(rawProfiles);
+  const seen = new Set();
+  const list = [];
+  if (supplied) {
+    rawProfiles.forEach((raw, index) => {
+      const profile = normalizeAgentProfile(raw, `profile-${index + 1}`);
+      if (!profile.id || seen.has(profile.id)) return;
+      seen.add(profile.id);
+      list.push(profile);
+    });
+  } else {
+    for (const preset of DEFAULT_AGENT_PROFILES) {
+      const profile = normalizeAgentProfile(preset);
+      seen.add(profile.id);
+      list.push(profile);
+    }
+  }
+  const legacy = normalizeAgentConfig(legacyConfig);
+  const hasLegacy = Boolean(legacyConfig && (legacy.baseUrl || legacy.model || legacy.apiKey));
+  if (!supplied && hasLegacy && !list.some((p) => p.id === 'profile-legacy')) {
+    list.push({ id: 'profile-legacy', name: 'Saved configuration', ...legacy });
+  }
+  return list;
+}
+
+export function upsertAgentProfile(profiles, draft, activeId = '') {
+  const list = Array.isArray(profiles) ? profiles.map((p) => normalizeAgentProfile(p)) : [];
+  const cfg = normalizeAgentConfig(draft);
+  const index = activeId ? list.findIndex((p) => p.id === activeId) : -1;
+  if (index >= 0) {
+    const prev = list[index];
+    const next = normalizeAgentProfile({
+      id: prev.id,
+      name: draft.name !== undefined ? draft.name : prev.name,
+      ...cfg,
+    });
+    list[index] = next;
+    return { profiles: list, activeId: next.id, profile: next };
+  }
+  const slug = cfg.model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || 'model';
+  let id = `profile-${slug}`;
+  let n = 2;
+  while (list.some((p) => p.id === id)) id = `profile-${slug}-${n++}`;
+  const created = normalizeAgentProfile({
+    id,
+    name: draft.name || `${cfg.provider === 'anthropic' ? 'Anthropic' : 'Custom'} · ${cfg.model}`,
+    ...cfg,
+  });
+  list.push(created);
+  return { profiles: list, activeId: created.id, profile: created };
 }
 
 export function sanitizeErrorMessage(message, apiKey) {

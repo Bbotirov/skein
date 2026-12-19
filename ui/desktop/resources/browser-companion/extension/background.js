@@ -33,11 +33,17 @@ import {
   selectStoredToken,
 } from './pairingCore.mjs';
 import {
+  AGENT_ACTIVE_PROFILE_KEY,
   AGENT_CONFIG_KEY,
+  AGENT_PROFILES_KEY,
+  agentProfileConfig,
   listProviderModels,
+  normalizeAgentConfig,
+  normalizeAgentProfiles,
   redactSecret,
   runAgentLoop,
   testProviderConnection,
+  upsertAgentProfile,
   validateAgentConfig,
 } from './agentCore.mjs';
 import { executeStandaloneTool } from './standalonePolicy.mjs';
@@ -89,6 +95,8 @@ const state = {
   standaloneSites: {},
   standaloneLog: [],
   agentConfig: null,
+  agentProfiles: [],
+  activeAgentProfileId: '',
   agentTurns: new Map(),
 };
 
@@ -593,19 +601,33 @@ function sanitizeStandaloneSites(raw) {
 
 async function loadStandaloneState() {
   try {
-    const data = await storageGet([AGENT_CONFIG_KEY, STANDALONE_SITES_KEY, STANDALONE_LOG_KEY]);
-    const rawCfg = data[AGENT_CONFIG_KEY];
-    if (rawCfg && typeof rawCfg === 'object') {
-      state.agentConfig = {
-        provider: rawCfg.provider === 'anthropic' ? 'anthropic' : 'openai',
-        baseUrl: String(rawCfg.baseUrl || ''),
-        model: String(rawCfg.model || ''),
-        apiKey: String(rawCfg.apiKey || ''),
-      };
+    const data = await storageGet([
+      AGENT_CONFIG_KEY,
+      AGENT_PROFILES_KEY,
+      AGENT_ACTIVE_PROFILE_KEY,
+      STANDALONE_SITES_KEY,
+      STANDALONE_LOG_KEY,
+    ]);
+    const rawCfg = data[AGENT_CONFIG_KEY] && typeof data[AGENT_CONFIG_KEY] === 'object' ? data[AGENT_CONFIG_KEY] : null;
+    state.agentProfiles = normalizeAgentProfiles(data[AGENT_PROFILES_KEY], rawCfg);
+    const storedActive = String(data[AGENT_ACTIVE_PROFILE_KEY] || '').trim();
+    let activeId = state.agentProfiles.some((p) => p.id === storedActive) ? storedActive : '';
+    if (!activeId && rawCfg && state.agentProfiles.some((p) => p.id === 'profile-legacy')) {
+      activeId = 'profile-legacy';
+    }
+    state.activeAgentProfileId = activeId;
+    if (activeId) {
+      const active = state.agentProfiles.find((p) => p.id === activeId);
+      state.agentConfig = active ? agentProfileConfig(active) : null;
+    } else if (rawCfg) {
+      state.agentConfig = normalizeAgentConfig(rawCfg);
     }
     state.standaloneSites = sanitizeStandaloneSites(data[STANDALONE_SITES_KEY]);
     state.standaloneLog = Array.isArray(data[STANDALONE_LOG_KEY]) ? data[STANDALONE_LOG_KEY].slice(-STANDALONE_LOG_MAX) : [];
   } catch {
+    state.agentProfiles = normalizeAgentProfiles(undefined, null);
+    state.activeAgentProfileId = '';
+    state.agentConfig = null;
     state.standaloneSites = {};
     state.standaloneLog = [];
   }
@@ -831,6 +853,10 @@ function connectNative() {
     }
   });
   state.port.onDisconnect.addListener(() => {
+    // S29-K6: read chrome.runtime.lastError so Chrome does not record an unchecked runtime error
+    // (e.g. native host not installed yet) on the extension's Errors button.
+    const lastError = chrome.runtime.lastError?.message || '';
+    if (lastError) state.lastError = lastError;
     state.nativeConnected = false;
     state.port = null;
     broadcast({ type: 'native-clients', clients: [] });
@@ -1469,7 +1495,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return false;
   }
   if (msg.type === 'panel/agent-config-get') {
-    const cfg = state.agentConfig || {};
+    const active = state.agentProfiles.find((p) => p.id === state.activeAgentProfileId);
+    const cfg = active ? agentProfileConfig(active) : state.agentConfig || {};
     sendResponse({
       provider: cfg.provider === 'anthropic' ? 'anthropic' : 'openai',
       baseUrl: cfg.baseUrl || '',
@@ -1477,6 +1504,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       apiKey: cfg.apiKey || '',
       hasKey: Boolean(cfg.apiKey),
       configured: agentPublic().configured,
+      activeProfileId: state.activeAgentProfileId,
+      profileName: active ? active.name : '',
+    });
+    return false;
+  }
+  if (msg.type === 'panel/agent-profiles-get') {
+    sendResponse({
+      ok: true,
+      profiles: state.agentProfiles,
+      activeProfileId: state.activeAgentProfileId,
+      config: state.agentConfig || {},
+      agent: agentPublic(),
     });
     return false;
   }
@@ -1493,15 +1532,88 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         sendResponse({ ok: false, error: valid.error });
         return;
       }
+      const name = String(msg.name || '').trim();
+      const saved = upsertAgentProfile(
+        state.agentProfiles.length ? state.agentProfiles : normalizeAgentProfiles(undefined, null),
+        { ...candidate, ...(name ? { name } : {}) },
+        state.activeAgentProfileId,
+      );
+      state.agentProfiles = saved.profiles;
+      state.activeAgentProfileId = saved.activeId;
       state.agentConfig = {
         provider: candidate.provider,
         baseUrl: candidate.baseUrl.replace(/\/+$/, ''),
         model: candidate.model,
         apiKey: candidate.apiKey,
       };
-      await storageSet({ [AGENT_CONFIG_KEY]: state.agentConfig });
+      await storageSet({
+        [AGENT_PROFILES_KEY]: state.agentProfiles,
+        [AGENT_ACTIVE_PROFILE_KEY]: state.activeAgentProfileId,
+        [AGENT_CONFIG_KEY]: state.agentConfig,
+      });
       broadcastState();
-      sendResponse({ ok: true, agent: agentPublic() });
+      sendResponse({
+        ok: true,
+        agent: agentPublic(),
+        profiles: state.agentProfiles,
+        activeProfileId: state.activeAgentProfileId,
+        config: state.agentConfig,
+      });
+    })().catch((err) => sendResponse({ ok: false, error: redactSecret(String(err), state.agentConfig?.apiKey || '') }));
+    return true;
+  }
+  if (msg.type === 'panel/agent-profile-select') {
+    (async () => {
+      const id = String(msg.profileId || '').trim();
+      const profile = state.agentProfiles.find((p) => p.id === id);
+      if (!profile) {
+        sendResponse({ ok: false, error: 'Profile not found.' });
+        return;
+      }
+      state.activeAgentProfileId = profile.id;
+      state.agentConfig = agentProfileConfig(profile);
+      await storageSet({
+        [AGENT_PROFILES_KEY]: state.agentProfiles,
+        [AGENT_ACTIVE_PROFILE_KEY]: state.activeAgentProfileId,
+        [AGENT_CONFIG_KEY]: state.agentConfig,
+      });
+      broadcastState();
+      sendResponse({
+        ok: true,
+        profiles: state.agentProfiles,
+        activeProfileId: state.activeAgentProfileId,
+        config: state.agentConfig,
+        agent: agentPublic(),
+      });
+    })().catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg.type === 'panel/agent-profile-delete') {
+    (async () => {
+      const id = String(msg.profileId || '').trim();
+      const next = state.agentProfiles.filter((p) => p.id !== id);
+      if (next.length === state.agentProfiles.length) {
+        sendResponse({ ok: false, error: 'Profile not found.' });
+        return;
+      }
+      state.agentProfiles = next;
+      if (state.activeAgentProfileId === id) {
+        state.activeAgentProfileId = next[0]?.id || '';
+        state.agentConfig = next[0] ? agentProfileConfig(next[0]) : null;
+      }
+      await storageSet({
+        [AGENT_PROFILES_KEY]: state.agentProfiles,
+        [AGENT_ACTIVE_PROFILE_KEY]: state.activeAgentProfileId,
+        [AGENT_CONFIG_KEY]: state.agentConfig,
+      });
+      broadcastState();
+      sendResponse({
+        ok: true,
+        profiles: state.agentProfiles,
+        activeProfileId: state.activeAgentProfileId,
+        config: state.agentConfig || {},
+        agent: agentPublic(),
+      });
     })().catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
