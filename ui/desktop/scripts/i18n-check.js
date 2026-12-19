@@ -1,3 +1,7 @@
+/**
+ * Legacy: validates the retired src/i18n/messages/en.json FormatJS catalog.
+ * Current UI strings live in src/renderer/i18n/*.ts and are checked by 'pnpm run i18n:check' (vitest).
+ */
 #!/usr/bin/env node
 /**
  * Cross-platform i18n check script.

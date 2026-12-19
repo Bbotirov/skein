@@ -1,3 +1,7 @@
+/**
+ * Legacy: validates the retired src/i18n/messages/*.json FormatJS catalogs.
+ * Current UI strings live in src/renderer/i18n/*.ts and are checked by 'pnpm run i18n:check' (vitest).
+ */
 #!/usr/bin/env node
 /**
  * Validate that translated locale catalogs mirror en.json and preserve ICU placeholders.
