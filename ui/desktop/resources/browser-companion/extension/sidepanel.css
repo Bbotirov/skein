@@ -1,4 +1,5 @@
 /* S23.1: Skein Browser Companion v2 — bee-dark palette, always dark. */
+/* sync with ui/desktop/src/renderer/styles/tokens.css bee-dark (see __tests__/s28ExtensionTokens.test.ts) */
 :root {
   color-scheme: dark;
   --bg: #10110e;
@@ -26,6 +27,7 @@
   --danger-dim: #4a1a1b;
   --warn: #ffd666;
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.58);
   --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --font-serif: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, Consolas, monospace;
@@ -54,6 +56,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hidden { display: none !important; }
 .spacer { flex: 1; }
+html.i18n-pending #app { visibility: hidden; }
 
 #app {
   position: relative;
@@ -141,7 +144,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 }
 .icon-btn:hover { color: var(--text); background: var(--surface-2); }
 .icon-btn:active { background: var(--surface-3); }
-.icon-btn.compact { width: 26px; height: 26px; }
+.icon-btn.compact { width: 28px; height: 28px; }
 
 /* ---------- Tab scope chips ---------- */
 .scope-tabs {
@@ -162,7 +165,7 @@ button:disabled { cursor: default; opacity: 0.4; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  height: 28px;
   padding: 0 3px 0 7px;
   border: 1px solid transparent;
   border-radius: var(--r-chip);
@@ -188,8 +191,8 @@ button:disabled { cursor: default; opacity: 0.4; }
 .scope-remove {
   display: inline-grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -302,7 +305,7 @@ button:disabled { cursor: default; opacity: 0.4; }
   gap: 4px;
   min-width: 0;
   flex: 1;
-  height: 26px;
+  height: 28px;
   padding: 0 5px 0 8px;
   border: 1px solid var(--accent-border);
   border-radius: var(--r-chip);
@@ -313,8 +316,11 @@ button:disabled { cursor: default; opacity: 0.4; }
 .selection-mark { color: var(--accent); font-family: var(--font-serif); font-size: 15px; line-height: 1; flex-shrink: 0; }
 .selection-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selection-clear {
-  width: 18px;
-  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -326,7 +332,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 }
 .selection-clear:hover { color: var(--text); background: var(--surface-3); }
 .ask-selection {
-  height: 26px;
+  height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-chip);
@@ -384,8 +390,8 @@ button:disabled { cursor: default; opacity: 0.4; }
 .task-card-stop {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   padding: 0;
   border: 1px solid var(--accent-border);
@@ -483,8 +489,8 @@ button:disabled { cursor: default; opacity: 0.4; }
 .tool-pill[data-status="aborted"] .tool-glyph { color: var(--muted); }
 .tool-pill[data-status="error"] .tool-glyph { color: var(--danger); }
 .tool-pill[data-status="error"] .tool-name { color: var(--danger); }
-.tool-name { color: var(--text-2); white-space: nowrap; }
-.tool-arg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.tool-name { min-width: 0; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-arg { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .spinner {
   width: 9px;
   height: 9px;
@@ -676,17 +682,27 @@ button:disabled { cursor: default; opacity: 0.4; }
 .send-btn.stop { background: transparent; border-color: var(--accent-border); color: var(--accent); }
 .send-btn.stop:hover { background: var(--accent-dim); }
 .composer-foot { display: flex; align-items: center; gap: 8px; padding: 6px 4px 0; color: var(--muted); font-size: 10.5px; }
-.link-btn { padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 10.5px; }
+.link-btn { min-height: 24px; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-size: 10.5px; }
 .link-btn:hover { color: var(--accent); }
 
 /* ---------- Sheets ---------- */
-.sheet {
+.sheet-backdrop {
   position: absolute;
   inset: 0;
+  z-index: 19;
+  background: var(--scrim);
+}
+.sheet {
+  position: absolute;
+  inset: 0 0 0 32px;
   z-index: 20;
   display: none;
   flex-direction: column;
   background: var(--surface-0);
+  border-left: 1px solid var(--border);
+  border-top-left-radius: var(--r-modal);
+  border-bottom-left-radius: var(--r-modal);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
 }
 .sheet.open { display: flex; animation: sheetIn 160ms ease-out; }
 @keyframes sheetIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
@@ -701,7 +717,7 @@ button:disabled { cursor: default; opacity: 0.4; }
   flex-shrink: 0;
 }
 .sheet-head-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.sheet-title { color: var(--text); font-size: 14px; font-weight: 600; }
+.sheet-title { color: var(--text); font-size: 15px; font-weight: 600; }
 .sheet-sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-body {
   flex: 1;
@@ -872,8 +888,8 @@ button:disabled { cursor: default; opacity: 0.4; }
 .chat-delete {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 7px;
@@ -883,7 +899,8 @@ button:disabled { cursor: default; opacity: 0.4; }
   flex-shrink: 0;
 }
 .chat-delete:hover { color: var(--danger); border-color: var(--danger-dim); background: rgba(74, 26, 27, 0.3); }
-.empty-list { padding: 18px 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.empty-list { padding: 18px 0; color: var(--muted); font-size: 12px; line-height: 1.55; text-align: center; }
+.empty-list-error { color: var(--danger); }
 
 /* ---------- Modal ---------- */
 .modal-root {
@@ -894,7 +911,7 @@ button:disabled { cursor: default; opacity: 0.4; }
   align-items: flex-end;
   justify-content: center;
   padding: 12px;
-  background: rgba(0, 0, 0, 0.58);
+  background: var(--scrim);
 }
 .modal-root.open { display: flex; animation: fadeIn 140ms ease-out; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -921,6 +938,8 @@ button:disabled { cursor: default; opacity: 0.4; }
   overflow-wrap: anywhere;
 }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.modal-hint { margin: 10px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.modal-hint:empty { display: none; }
 .modal-actions .btn[data-perm="deny"],
 .modal-actions .btn[data-confirm="0"] { border-color: transparent; color: var(--muted); }
 .modal-actions .btn[data-perm="deny"]:hover,
@@ -974,7 +993,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 .onboarding-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
 .preset-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .preset-label { color: var(--muted); font-size: 11.5px; margin-right: 2px; }
-.preset-btn { border: 1px solid var(--border-subtle); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
+.preset-btn { min-height: 24px; border: 1px solid var(--border-subtle); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 4px 9px; font-size: 11px; cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast); }
 .preset-btn:hover { border-color: var(--accent-border); color: var(--text); }
 .preset-btn.active, .preset-btn[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent-border); color: var(--accent); }
 .field-row { display: flex; gap: 8px; align-items: center; }

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Skein Browser Companion</title>
+    <script src="i18n-boot.js"></script>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
@@ -136,7 +137,9 @@
         </div>
       </div>
 
-      <section id="settingsSheet" class="sheet" data-testid="settings-sheet" aria-hidden="true">
+      <div id="sheetBackdrop" class="sheet-backdrop hidden" aria-hidden="true"></div>
+
+      <section id="settingsSheet" class="sheet" data-testid="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" aria-hidden="true">
         <div class="sheet-head">
           <span class="sheet-title" id="settingsTitle">Settings</span>
           <span class="spacer"></span>
@@ -157,11 +160,11 @@
             <div id="pairFields" data-testid="pair-fields">
               <div class="field" id="pairCodeField">
                 <label for="pairCode" id="pairCodeLabel">Pairing code from Skein → Settings → Computer use</label>
-                <input id="pairCode" data-testid="pair-code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" />
+                <input id="pairCode" data-testid="pair-code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" aria-describedby="pairCodeLabel" />
               </div>
               <div class="field" id="pairPortField">
                 <label for="pairPort" id="pairPortLabel">Loopback port (optional)</label>
-                <input id="pairPort" data-testid="pair-port" inputmode="numeric" placeholder="auto from native host" autocomplete="off" />
+                <input id="pairPort" data-testid="pair-port" inputmode="numeric" placeholder="auto from native host" autocomplete="off" aria-describedby="pairPortLabel" />
               </div>
             </div>
             <div class="button-row">
@@ -262,7 +265,7 @@
         </div>
       </section>
 
-      <section id="tabsSheet" class="sheet" data-testid="tabs-sheet" aria-hidden="true">
+      <section id="tabsSheet" class="sheet" data-testid="tabs-sheet" role="dialog" aria-modal="true" aria-labelledby="tabsTitle" aria-hidden="true">
         <div class="sheet-head">
           <div class="sheet-head-copy">
             <span class="sheet-title" id="tabsTitle">Open tabs</span>
@@ -276,7 +279,7 @@
         <div class="sheet-body" id="tabsList" data-testid="tabs-list"></div>
       </section>
 
-      <section id="logSheet" class="sheet" data-testid="log-sheet" aria-hidden="true">
+      <section id="logSheet" class="sheet" data-testid="log-sheet" role="dialog" aria-modal="true" aria-labelledby="logTitle" aria-hidden="true">
         <div class="sheet-head">
           <div class="sheet-head-copy">
             <span class="sheet-title" id="logTitle">Action Log</span>
@@ -290,7 +293,7 @@
         <div class="sheet-body" id="logList" data-testid="log-list"></div>
       </section>
 
-      <section id="chatsSheet" class="sheet" data-testid="chats-sheet" aria-hidden="true">
+      <section id="chatsSheet" class="sheet" data-testid="chats-sheet" role="dialog" aria-modal="true" aria-labelledby="chatsTitle" aria-hidden="true">
         <div class="sheet-head">
           <div class="sheet-head-copy">
             <span class="sheet-title" id="chatsTitle">Chat history</span>

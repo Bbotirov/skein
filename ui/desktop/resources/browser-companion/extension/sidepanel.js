@@ -20,6 +20,14 @@ const I18N = {
     pairedSub: 'Paired with Skein. No code needed after restarts.',
     onboardingAgent: 'Set up standalone agent',
     modelTitle: 'Model',
+    docTitle: 'Skein Browser Companion',
+    skeinDefault: 'Skein default',
+    standaloneModel: 'Standalone model',
+    untitled: 'Untitled',
+    browserTool: 'Browser tool',
+    tabsEmpty: 'No open tabs.',
+    permissionEscHint: 'Press Deny or choose another action to close this dialog.',
+    confirmEscHint: 'Press Cancel or choose another action to close this dialog.',
     standaloneModelTitle: 'Standalone model from Settings',
     agentStandaloneModelTitle: 'Standalone model from Settings',
     secAgent: 'Browser agent (standalone)',
@@ -168,6 +176,14 @@ const I18N = {
     pairedSub: 'Панель сопряжена со Skein. Код не понадобится после перезапусков.',
     onboardingAgent: 'Настроить автономного агента',
     modelTitle: 'Модель',
+    docTitle: 'Браузерный компаньон Skein',
+    skeinDefault: 'По умолчанию Skein',
+    standaloneModel: 'Модель автономного агента',
+    untitled: 'Без названия',
+    browserTool: 'Инструмент браузера',
+    tabsEmpty: 'Нет открытых вкладок.',
+    permissionEscHint: 'Нажмите «Запретить» или выберите другое действие, чтобы закрыть диалог.',
+    confirmEscHint: 'Нажмите «Отмена» или выберите другое действие, чтобы закрыть диалог.',
     standaloneModelTitle: 'Модель автономного агента из настроек',
     agentStandaloneModelTitle: 'Модель автономного агента из настроек',
     secAgent: 'Автономный агент (в Chrome)',
@@ -804,13 +820,14 @@ function renderModels() {
   const select = $('modelSelect');
   const current = S.modelId;
   select.innerHTML = '';
+  select.setAttribute('aria-label', t('modelTitle'));
   if (S.connection === 'connected') {
     select.disabled = false;
-    select.title = 'Model';
+    select.title = t('modelTitle');
     if (!S.models.length) {
       const opt = document.createElement('option');
       opt.value = '';
-      opt.textContent = 'Skein default';
+      opt.textContent = t('skeinDefault');
       select.appendChild(opt);
       return;
     }
@@ -828,9 +845,9 @@ function renderModels() {
   const opt = document.createElement('option');
   opt.value = '';
   if (standaloneReady()) {
-    opt.textContent = S.agent?.model || 'Standalone model';
+    opt.textContent = S.agent?.model || t('standaloneModel');
   } else {
-    opt.textContent = 'Skein default';
+    opt.textContent = t('skeinDefault');
   }
   select.appendChild(opt);
 }
@@ -874,7 +891,7 @@ function renderToolRows(tools) {
       const status = toolStatus(tool);
       const glyph = status === 'error' ? '✕' : status === 'ok' ? '✓' : status === 'stopped' ? '–' : '<span class="spinner" aria-hidden="true"></span>';
       const detail = tool.detail ? `<span class="tool-arg">· ${escapeHtml(tool.detail)}</span>` : '';
-      return `<div class="tool-pill" data-status="${status}" data-testid="tool-pill"><span class="tool-glyph" aria-hidden="true">${glyph}</span><span class="tool-name">${escapeHtml(tool.name || 'Browser tool')}</span>${detail}</div>`;
+      return `<div class="tool-pill" data-status="${status}" data-testid="tool-pill"><span class="tool-glyph" aria-hidden="true">${glyph}</span><span class="tool-name">${escapeHtml(tool.name || t('browserTool'))}</span>${detail}</div>`;
     })
     .join('');
 }
@@ -945,7 +962,7 @@ function renderScopeTabs() {
   row.classList.remove('hidden');
   const chips = tabs
     .map((tab) => {
-      const title = tab.title || tab.url || 'Untitled';
+      const title = tab.title || tab.url || t('untitled');
       const active = Boolean(tab.active);
       return `<div class="scope-chip${active ? ' active' : ''}" role="button" tabindex="0" data-testid="scope-tab-chip" data-tab-id="${tab.tabId}" data-active="${active}" aria-current="${active ? 'page' : 'false'}" title="${escapeHtml(title)}">${faviconHtml(tab.favIconUrl)}<span class="scope-chip-title">${escapeHtml(title)}</span><button type="button" class="scope-remove" data-scope-remove="${tab.tabId}" aria-label="${escapeHtml(t('scopeRemove'))}" title="${escapeHtml(t('scopeRemove'))}">×</button></div>`;
     })
@@ -1035,6 +1052,7 @@ function renderChats() {
 
 function applyLanguage() {
   document.documentElement.lang = currentLang();
+  document.title = t('docTitle');
   $('composer').placeholder = t('composer');
   $('composer').setAttribute('aria-label', t('composer'));
   $('sendBtn').setAttribute('aria-label', t('send'));
@@ -1055,6 +1073,8 @@ function applyLanguage() {
   $('tabsBtn').setAttribute('title', t('openTabs'));
   $('taskCardStop').setAttribute('aria-label', t('stop'));
   $('taskCardStop').setAttribute('title', t('stop'));
+  $('clearSelectionBtn').setAttribute('aria-label', t('clearSelection'));
+  $('clearSelectionBtn').setAttribute('title', t('clearSelection'));
   $('contextEyebrow').textContent = t('page');
   $('emptyState').querySelector('.empty-title').textContent = t('emptyTitle');
   $('emptyState').querySelector('.empty-desc').textContent = t('emptyDesc');
@@ -1130,6 +1150,7 @@ function applyLanguage() {
   $('aboutVersion').textContent = `Skein Browser Connector ${version}`;
   renderMode();
   renderAll();
+  document.documentElement.classList.remove('i18n-pending');
 }
 
 function renderMode() {
@@ -1361,6 +1382,40 @@ function applyScopeSnapshot(snapshot) {
 // ---------- Sheets, modal ----------
 
 const SHEETS = ['settingsSheet', 'tabsSheet', 'logSheet', 'chatsSheet'];
+const SHEET_TRIGGERS = { settingsSheet: 'settingsBtn', tabsSheet: 'tabsBtn', logSheet: 'logBtn', chatsSheet: 'chatsBtn' };
+let sheetReturnFocus = null;
+let modalReturnFocus = null;
+
+function focusableIn(root) {
+  return [...root.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(
+    (el) => el.getClientRects().length > 0,
+  );
+}
+
+function trapTab(event, root) {
+  const items = focusableIn(root);
+  if (!items.length) {
+    event.preventDefault();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey) {
+    if (document.activeElement === first || !root.contains(document.activeElement)) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (document.activeElement === last || !root.contains(document.activeElement)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function restoreModalFocus() {
+  const target = modalReturnFocus;
+  modalReturnFocus = null;
+  if (target && target.isConnected && typeof target.focus === 'function') target.focus();
+}
 
 // ---------- Standalone browser agent settings ----------
 
@@ -1377,6 +1432,7 @@ function setAgentStatus(text, state = 'idle') {
   if (!el) return;
   el.textContent = text || '';
   el.dataset.state = state;
+  el.setAttribute('aria-live', state === 'error' ? 'assertive' : 'polite');
 }
 
 function readAgentDraft() {
@@ -1472,13 +1528,26 @@ function closeModal() {
   S.confirm = null;
   S.permission = null;
   $('modal').innerHTML = '';
+  $('modal').removeAttribute('aria-labelledby');
+  $('modal').removeAttribute('aria-describedby');
   setTaskWaiting(false);
+  restoreModalFocus();
 }
 
 function openSheet(id) {
-  for (const sheet of SHEETS) $(sheet).classList.remove('open');
-  for (const sheet of SHEETS) $(sheet).setAttribute('aria-hidden', sheet === id ? 'false' : 'true');
-  $(id).classList.add('open');
+  if (!SHEETS.includes(id)) return;
+  if (!sheetReturnFocus) {
+    const fallback = $(SHEET_TRIGGERS[id]);
+    const active = document.activeElement;
+    sheetReturnFocus = active instanceof HTMLElement && active !== document.body && active.isConnected ? active : fallback;
+  }
+  for (const sheet of SHEETS) {
+    $(sheet).classList.remove('open');
+    $(sheet).setAttribute('aria-hidden', sheet === id ? 'false' : 'true');
+  }
+  const target = $(id);
+  target.classList.add('open');
+  $('sheetBackdrop').classList.remove('hidden');
   if (id === 'settingsSheet') {
     renderSites();
     renderScopeToggle();
@@ -1488,53 +1557,75 @@ function openSheet(id) {
   if (id === 'logSheet') renderLog();
   if (id === 'tabsSheet') void loadTabs();
   if (id === 'chatsSheet') renderChats();
+  const focusTarget = target.querySelector('[data-close]') || focusableIn(target)[0];
+  if (focusTarget) focusTarget.focus();
 }
+
 function closeSheets() {
+  const wasOpen = SHEETS.some((sheet) => $(sheet).classList.contains('open'));
   for (const sheet of SHEETS) {
     $(sheet).classList.remove('open');
     $(sheet).setAttribute('aria-hidden', 'true');
   }
+  $('sheetBackdrop').classList.add('hidden');
+  const target = sheetReturnFocus;
+  sheetReturnFocus = null;
+  if (wasOpen && target && target.isConnected && typeof target.focus === 'function') target.focus();
 }
 
 function showConfirm(request) {
   S.confirm = request;
   setTaskWaiting(true);
+  if (!modalReturnFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+    modalReturnFocus = document.activeElement;
+  }
   const root = $('modalRoot');
-  $('modal').innerHTML = `
-    <h2 data-testid="confirm-title">${escapeHtml(request.title)}</h2>
-    <p>${escapeHtml(request.description)}</p>
-    <p class="modal-origin">${escapeHtml(request.origin || '')}</p>
+  const modal = $('modal');
+  modal.setAttribute('aria-labelledby', 'confirm-title');
+  modal.setAttribute('aria-describedby', request.origin ? 'confirm-desc confirm-origin' : 'confirm-desc');
+  modal.innerHTML = `
+    <h2 id="confirm-title" data-testid="confirm-title">${escapeHtml(request.title)}</h2>
+    <p id="confirm-desc">${escapeHtml(request.description)}</p>
+    <p class="modal-origin" id="confirm-origin">${escapeHtml(request.origin || '')}</p>
     <div class="modal-actions">
       <button class="btn ghost" data-confirm="0" data-testid="confirm-cancel" type="button">${escapeHtml(request.cancelLabel || t('cancel'))}</button>
       <button class="btn primary" data-confirm="1" data-testid="confirm-allow" type="button">${escapeHtml(request.confirmLabel || t('allowOnce'))}</button>
-    </div>`;
+    </div>
+    <p class="modal-hint" id="confirm-hint" role="status" aria-live="assertive"></p>`;
   root.classList.add('open');
-  $('modal').querySelectorAll('[data-confirm]').forEach((btn) => {
+  modal.querySelectorAll('[data-confirm]').forEach((btn) => {
     btn.addEventListener('click', () => {
       transport.send({ type: 'panel/confirm', id: request.id, approved: btn.dataset.confirm === '1' });
-      root.classList.remove('open');
-      S.confirm = null;
-      setTaskWaiting(false);
+      closeModal();
     });
   });
+  const cancel = modal.querySelector('[data-testid="confirm-cancel"]');
+  if (cancel) cancel.focus();
 }
 
 function showPermission(request) {
   S.permission = request;
   setTaskWaiting(true);
+  if (!modalReturnFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+    modalReturnFocus = document.activeElement;
+  }
   const root = $('modalRoot');
-  $('modal').innerHTML = `
-    <h2 data-testid="permission-title">${escapeHtml(request.title)}</h2>
-    <p>${escapeHtml(request.description)}</p>
-    <p class="modal-origin">${escapeHtml(request.origin || '')}</p>
+  const modal = $('modal');
+  modal.setAttribute('aria-labelledby', 'permission-title');
+  modal.setAttribute('aria-describedby', request.origin ? 'permission-desc permission-origin' : 'permission-desc');
+  modal.innerHTML = `
+    <h2 id="permission-title" data-testid="permission-title">${escapeHtml(request.title)}</h2>
+    <p id="permission-desc">${escapeHtml(request.description)}</p>
+    <p class="modal-origin" id="permission-origin">${escapeHtml(request.origin || '')}</p>
     <div class="modal-actions">
       <button class="btn ghost" data-perm="deny" data-testid="permission-deny" type="button">${escapeHtml(request.denyLabel || t('deny'))}</button>
       <button class="btn" data-perm="readOnly" data-testid="permission-readonly" type="button">${escapeHtml(request.readOnlyLabel || t('readOnly'))}</button>
       <button class="btn" data-perm="always" data-testid="permission-always" type="button">${escapeHtml(request.allowAlwaysLabel || t('alwaysAllow'))}</button>
       <button class="btn primary" data-perm="once" data-testid="permission-allow" type="button">${escapeHtml(request.allowLabel || t('allowOnce'))}</button>
-    </div>`;
+    </div>
+    <p class="modal-hint" id="permission-hint" role="status" aria-live="assertive"></p>`;
   root.classList.add('open');
-  $('modal').querySelectorAll('[data-perm]').forEach((btn) => {
+  modal.querySelectorAll('[data-perm]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const kind = btn.dataset.perm;
       transport.send({
@@ -1544,11 +1635,11 @@ function showPermission(request) {
         always: kind === 'always',
         readOnly: kind === 'readOnly',
       });
-      root.classList.remove('open');
-      S.permission = null;
-      setTaskWaiting(false);
+      closeModal();
     });
   });
+  const deny = modal.querySelector('[data-testid="permission-deny"]');
+  if (deny) deny.focus();
 }
 
 async function refreshTab() {
@@ -1616,6 +1707,10 @@ async function loadTabs() {
   try {
     const tabs = await transport.request('panel/tabs');
     if (!Array.isArray(tabs)) throw new Error('No tabs');
+    if (!tabs.length) {
+      list.innerHTML = `<p class="empty-list">${escapeHtml(t('tabsEmpty'))}</p>`;
+      return;
+    }
     const scopeIds = new Set((S.scope || []).map((tab) => tab.tabId));
     list.innerHTML = tabs
       .map((tab) => {
@@ -1624,7 +1719,7 @@ async function loadTabs() {
           <button class="tab-open" data-open-tab="${tab.id}" type="button">
             ${faviconHtml(tab.favIconUrl, 'tab-favicon')}
             <span class="row-main">
-              <span class="row-title">${escapeHtml(tab.title || 'Untitled')}</span>
+              <span class="row-title">${escapeHtml(tab.title || t('untitled'))}</span>
               <span class="row-sub">${escapeHtml(tab.url)}</span>
             </span>
           </button>
@@ -1653,7 +1748,7 @@ async function loadTabs() {
       });
     }
   } catch (err) {
-    list.innerHTML = `<p class="empty-list" style="color:var(--danger)">${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`;
+    list.innerHTML = `<p class="empty-list empty-list-error">${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`;
   }
 }
 
@@ -2006,6 +2101,7 @@ function wire() {
   for (const close of document.querySelectorAll('[data-close]')) {
     close.addEventListener('click', closeSheets);
   }
+  $('sheetBackdrop').addEventListener('click', closeSheets);
   $('modelSelect').addEventListener('change', (event) => {
     S.modelId = event.target.value;
   });
@@ -2095,7 +2191,28 @@ function wire() {
     if (open) openChat(open.dataset.openChat);
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('modalRoot').classList.contains('open')) closeSheets();
+    const modalOpen = $('modalRoot').classList.contains('open');
+    if (modalOpen) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        const safe = $('modal').querySelector('[data-testid="permission-deny"], [data-testid="confirm-cancel"]');
+        const isPermission = Boolean($('modal').querySelector('[data-testid="permission-deny"]'));
+        const hint = isPermission ? $('permission-hint') : $('confirm-hint');
+        if (hint) hint.textContent = t(isPermission ? 'permissionEscHint' : 'confirmEscHint');
+        if (safe) safe.focus();
+        return;
+      }
+      if (event.key === 'Tab') trapTab(event, $('modal'));
+      return;
+    }
+    const openSheetId = SHEETS.find((sheet) => $(sheet).classList.contains('open'));
+    if (!openSheetId) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSheets();
+      return;
+    }
+    if (event.key === 'Tab') trapTab(event, $(openSheetId));
   });
 }
 
