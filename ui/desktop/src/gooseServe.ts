@@ -139,6 +139,18 @@ const TLS_FINGERPRINT_TIMEOUT_MS = 5000;
 /** How long cleanup waits for goose serve to exit before the forced tree kill. */
 export const CLEANUP_GRACE_MS = 2500;
 
+/**
+ * S29-K4: goose keeps a session (and its ~16 MCP server processes) resident until it is evicted.
+ * The default limit is 100 sessions; a long-lived app opened dozens of tasks and accumulated
+ * hundreds of MCP processes until new turns stalled. Keep only a few recent sessions alive.
+ */
+export const DEFAULT_MAX_ACTIVE_AGENTS = 8;
+export function gooseServeAgentLimit(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.GOOSE_MAX_ACTIVE_AGENTS?.trim();
+  if (raw && /^[1-9]d*$/.test(raw)) return raw;
+  return String(DEFAULT_MAX_ACTIVE_AGENTS);
+}
+
 const fetchStatus = async (
   statusUrl: string,
   readinessFetch: ReadinessFetch

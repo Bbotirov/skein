@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildLocalServeUrls, findGooseBinaryPath, startGooseServe } from './gooseServe';
+import { buildLocalServeUrls, findGooseBinaryPath, gooseServeAgentLimit, startGooseServe } from './gooseServe';
 import { getLoginShellPath } from './loginShellPath';
 
 const binaryName = process.platform === 'win32' ? 'goose.exe' : 'goose';
@@ -39,6 +39,15 @@ async function waitForFileLines(filePath: string): Promise<string[]> {
   }
   throw new Error(`Timed out waiting for ${filePath}`);
 }
+
+describe('gooseServeAgentLimit', () => {
+  it('S29-K4: caps goose resident sessions to avoid leaking MCP processes across many tasks', () => {
+    expect(gooseServeAgentLimit({})).toBe('8');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '4' })).toBe('4');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '0' })).toBe('8');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: 'abc' })).toBe('8');
+  });
+});
 
 describe('findGooseBinaryPath', () => {
   afterEach(() => {

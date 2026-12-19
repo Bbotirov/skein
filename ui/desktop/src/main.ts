@@ -31,7 +31,7 @@ import { execFileSync, spawn, execFile } from 'child_process';
 import { connectRemoteBackend } from './remoteBackends';
 import { installBackendCertificateVerifiers } from './backendCertificateVerifier';
 import { configureProxy } from './proxy';
-import { startGooseServe, findGooseBinaryPath, CLEANUP_GRACE_MS } from './gooseServe';
+import { startGooseServe, findGooseBinaryPath, CLEANUP_GRACE_MS, gooseServeAgentLimit } from './gooseServe';
 import { ensureIsolatedGooseProviders } from './qoderBridge/providerConfig';
 import {
   attachQoderBridgeWindow,
@@ -1225,6 +1225,7 @@ const createChat = async (
         ...secretEnvMap,
         ...bridgeRuntime.getProxyEnv(),
         ...bridgeRuntime.getTelemetryEnv(),
+        GOOSE_MAX_ACTIVE_AGENTS: gooseServeAgentLimit(),
         GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
         ...(appConfig.GOOSE_PATH_ROOT
           ? { GOOSE_DISABLE_KEYRING: process.env.GOOSE_DISABLE_KEYRING ?? '1' }
