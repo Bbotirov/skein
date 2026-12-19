@@ -44,6 +44,7 @@ const I18N = {
     agentProfileDelete: 'Delete',
     agentProfileDeleted: 'Profile deleted.',
     agentProfileSelectFailed: 'Could not switch profile',
+    agentProfileNeedsKey: 'Profile selected. Enter its API key and save.',
     agentPresetOpenai: 'OpenAI',
     agentPresetOpenrouter: 'OpenRouter',
     agentPresetDeepseek: 'DeepSeek',
@@ -207,6 +208,7 @@ const I18N = {
     agentProfileDelete: 'Удалить',
     agentProfileDeleted: 'Профиль удалён.',
     agentProfileSelectFailed: 'Не удалось переключить профиль',
+    agentProfileNeedsKey: 'Профиль выбран. Введите его API-ключ и сохраните.',
     agentPresetOpenai: 'OpenAI',
     agentPresetOpenrouter: 'OpenRouter',
     agentPresetDeepseek: 'DeepSeek',
@@ -1575,7 +1577,8 @@ async function selectAgentProfile(profileId) {
   $('agentProfileName').value = active?.name || '';
   renderAgentProfiles();
   renderAgentSettings();
-  setAgentStatus(t('agentSaved'), 'ok');
+  const configured = Boolean(res.agent?.configured);
+  setAgentStatus(configured ? t('agentSaved') : t('agentProfileNeedsKey'), configured ? 'ok' : 'idle');
   renderAll();
 }
 
