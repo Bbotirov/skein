@@ -2,7 +2,7 @@
 
 Личный настольный агент для Windows: интерфейс Skein поверх движка **goose** (Goose Desktop v1.62.0, `aaif-goose/goose`, Apache-2.0). Весь агентский цикл, сессии, подтверждения инструментов и MCP выполняет процесс `goose.exe` по протоколу ACP. Слой `ui/desktop/src/qoderBridge` переводит ACP в API `window.qoder` для React-интерфейса.
 
-Автор: **Bbotirov** (`Botirov Baxtiyor`). Сборка для себя, не для публикации.
+Автор: **Bbotirov**. Сборка для себя, не для публикации.
 
 ## Что умеет
 
