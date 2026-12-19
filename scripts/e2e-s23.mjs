@@ -586,15 +586,27 @@ async function runSettings() {
 
   // Native host registration round-trip in HKCU (Chrome + Edge), then restore the original state.
   const regKey = 'HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.skein.connector';
-  const regHas = () => {
+  const regKeyEdge = 'HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\com.skein.connector';
+  const regValue = (key) => {
     try {
-      execFileSync('reg.exe', ['query', regKey, '/ve'], { stdio: 'ignore', windowsHide: true });
-      return true;
+      const out = execFileSync('reg.exe', ['query', key, '/ve'], { encoding: 'utf8', windowsHide: true });
+      const m = out.match(/REG_SZ\s+(.+)\r?$/m);
+      return m ? m[1].trim() : null;
     } catch {
-      return false;
+      return null;
     }
   };
-  const hadHostBefore = regHas();
+  const regHas = () => regValue(regKey) !== null;
+  // S29: exact backup/restore of the pre-test HKCU values (a temp install path must never survive the test).
+  const restoreReg = (key, value) => {
+    if (value === null) {
+      execFileSync('reg.exe', ['delete', key, '/f'], { stdio: 'ignore', windowsHide: true });
+    } else {
+      execFileSync('reg.exe', ['add', key, '/ve', '/t', 'REG_SZ', '/d', value, '/f'], { stdio: 'ignore', windowsHide: true });
+    }
+  };
+  const chromeBefore = regValue(regKey);
+  const edgeBefore = regValue(regKeyEdge);
   try {
     await page.locator('[data-testid="connector-install-host"]').click();
     await poll(async () => (await page.locator('[data-testid="connector-status"]').getAttribute('data-installed')) === 'true', { timeoutMs: 15000, label: 'native host installed' });
@@ -608,7 +620,14 @@ async function runSettings() {
     await page.locator('[data-testid="connector-remove-host"]').click().catch(() => undefined);
     await poll(async () => (await page.locator('[data-testid="connector-status"]').getAttribute('data-installed')) === 'false', { timeoutMs: 15000, label: 'native host removed' });
     assert.equal(regHas(), false, 'registry key removed by Remove native host');
-    if (hadHostBefore) await page.locator('[data-testid="connector-install-host"]').click().catch(() => undefined);
+    try {
+      restoreReg(regKey, chromeBefore);
+      restoreReg(regKeyEdge, edgeBefore);
+    } catch {
+      // restore best-effort; values are verified below
+    }
+    assert.equal(regValue(regKey), chromeBefore, 'Chrome native host registry value restored exactly');
+    assert.equal(regValue(regKeyEdge), edgeBefore, 'Edge native host registry value restored exactly');
   }
 
   // Site permissions and Action Log render from real IPC state; seed via the same public API the panel uses.

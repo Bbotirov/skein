@@ -614,6 +614,14 @@ const MOCK_HANDLERS = {
   },
 };
 
+/** Controls that mutate the host (HKCU native host, real Chrome/Edge); covered by e2e-s23, never clicked by the audit. */
+const AUDIT_SYSTEM_SKIP_TESTIDS = new Set([
+  'connector-install-host',
+  'connector-remove-host',
+  'connector-open-chrome',
+  'connector-open-edge',
+]);
+
 async function stubMain(electronApp) {
   await electronApp.evaluate(({ dialog, shell, clipboard, Notification, BrowserWindow }) => {
     const calls = [];
@@ -859,6 +867,8 @@ async function main() {
         const row = { screen: screen.name, ...c };
         if (c.disabled) {
           row.outcome = 'disabled';
+        } else if (AUDIT_SYSTEM_SKIP_TESTIDS.has(c.testid)) {
+          row.outcome = 'system-skipped';
         } else if (isDestructive(c, screen)) {
           row.outcome = 'skipped-destructive';
         } else if (screen.scope === '.titlebar' && (c.label === 'Close' || c.label === 'Close window' || c.label === 'Close Window')) {
@@ -910,7 +920,7 @@ async function main() {
   }
   fs.writeFileSync(REPORT, `${JSON.stringify(results, null, 1)}\n`, 'utf8');
   const by = (o) => results.filter((r) => r.outcome === o).length;
-  log(`controls: ${results.filter((r) => r.outcome).length}; works ${by('works')}, NO-EFFECT ${by('NO-EFFECT')}, already-active ${by('already-active')}, single-option ${by('single-option')}, click-error ${by('click-error')}, unstable ${by('unstable')}, disabled ${by('disabled')}, destructive-skipped ${by('skipped-destructive')}`);
+  log(`controls: ${results.filter((r) => r.outcome).length}; works ${by('works')}, NO-EFFECT ${by('NO-EFFECT')}, already-active ${by('already-active')}, single-option ${by('single-option')}, click-error ${by('click-error')}, unstable ${by('unstable')}, disabled ${by('disabled')}, destructive-skipped ${by('skipped-destructive')}, system-skipped ${by('system-skipped')}`);
   for (const r of results.filter((x) => ['NO-EFFECT', 'click-error', 'unstable'].includes(x.outcome))) log(`  ${r.outcome}: [${r.screen}] ${r.label} ${r.testid ? `(${r.testid})` : ''} ${r.clickError ?? ''}`);
   if (!process.env.S17_KEEP_TMP) fs.rmSync(path.join(REPO_ROOT, '.tmp-e2e-s17-audit'), { recursive: true, force: true });
   log(`report: ${REPORT}`);
