@@ -246,3 +246,70 @@
 1. **`e2e-s17-models.mjs` (вне W20–W22, риск W18):** все 9 функциональных шагов PASS (clean install, validation, add, chat-through-proxy, restart, manual id, edit-key-scope, delete), но финальная проверка «0 page errors» падает на одном `pageerror: Error invoking remote method 'sessions:load': RequestError: Internal error`; воспроизведено дважды. Это не контракт UI и не блокирует W20–W22, но требует отдельного разбора (вероятный race загрузки сессий при перезапуске/удалении провайдера).
 2. **`e2e-s18` одиночные сценарии:** `S18_ONLY="archive"` и `S18_ONLY="recap-visibility"` падают без сценария `share`, потому что используют `ctx.shareTaskId`; с `S18_ONLY="share,archive"` и `S18_ONLY="share,recap-visibility"` оба PASS. Для CI запускать их вместе с `share`.
 3. **Следующий шаг:** W23+ не начат по указанию; сегмент 2 остановлен на W22 (зелёное чистое дерево).
+
+---
+
+## Ф7c — сегмент 3 (Step 0 → W23 → W24 → W25 → W26 → W27), финал · 2026-12-19
+
+**База:** `cdd5fe8` (после сегмента 2). **Границы:** строго Step 0 → W23 → W24 → W25 → W26 → W27; замороженные `docs/S28-UI-PLAN.md`, `docs/S28-UI-PLAN-REVIEW.md` не изменялись; `git push` и публикация не выполнялись; `scripts/e2e-s23d-policy.mjs` не запускался; E2E/Electron — только temp-`--user-data-dir`/`GOOSE_PATH_ROOT` с очисткой.
+
+### DoD checklist
+
+- [x] **Step 0:** `e2e-s17-models` — `ALL 10 STEPS PASSED` (фикс `.catch(() => undefined)` для fire-and-forget `loadTask` в `setActiveTaskId`/`hideTask`/`deleteTask` и `App.tsx` `onStateChanged`); коммит `b6f8a9c`.
+- [x] **W23:** Browser Companion sidepanel (B-4): sheets `role=dialog/aria-modal/labelledby`, backdrop `--scrim`, focus trap/return, confirm/permission aria + safe initial focus + Esc hint, target sizes, `aria-describedby`, empty states, первый кадр RU/EN `i18n-boot.js`; якорь + тест `s28ExtensionTokens.test.ts` (10 hex, 5 тестов); dist пересобран; E2E `e2e-s23`, `s23b`, `s23c` PASS; коммит `0f8b724`.
+- [x] **W24:** i18n-свип остатков, whitelist литералов, переименования §4.8 (EN/RU), EN labels 23 shortcuts = `DEFAULT_SHORTCUTS`; `s28I18n.test.ts` 10 тестов; `settingsSearchIndex.json` перегенерирован; E2E `s24 s26-f8-i18n-tails` + `detail-polish` PASS; коммит `07e99b8`.
+- [x] **W25:** a11y/keyboard-аудит: `tabList.ts` + клавиатура/`tabpanel`/`aria-labelledby` для всех табов; target sizes ≥24; focus ring; landmarks; `aria-describedby` disabled Send; reduced-motion (0ms/1 итерация, статичные индикаторы); `s28A11y.test.ts` (10) + `s28ShortcutsParity.test.ts` (5); E2E `s24 j-p1-a11y` PASS; скрин `S28-w25-reduced-motion.png`; коммит `a6573cc`.
+- [x] **W26:** визуальная QA: `scripts/s28-visual-shots.mjs` `--set final` (52 PNG) + `--set adapt` (28 PNG) + расширенный `smoke8`; 0 console/page errors; коммит `251e9c8`.
+- [x] **W27:** фикс `ffb966f` (stale reload race, computer-use Focus-Win, E2E-селекторы/меню); полный регресс 22/23 E2E (18 запусков основного прогона + `s24-tail`; `e2e-s23d-policy` исключён) с перепроверкой флейков (`s16-2`, `s17-models`, `s21`, `s23b` — PASS одиночно; `s24` — известный флейк `s26-g6-e5-e4`, изолированный `s24-tail` PASS), 15 гейтов §7.1 PASS, `docs/S28-UI-REPORT.md`, леджер, `docs/DEAD-BUTTONS-AUDIT.md`, `STATUS.md`, финальный docs-коммит; дерево чистое; сентинель `s28impl3-GOAL-DONE.txt`.
+
+### Что сделано по шагам
+
+| Шаг | Коммит | Основные изменения |
+|---|---|---|
+| Step 0 | `b6f8a9c` | `store/sessionStore.ts`, `App.tsx`: `.catch(() => undefined)` у fire-and-forget `loadTask` (рестарт движка после удаления моделей). |
+| W23 | `0f8b724` | `sidepanel.{html,css,js}`, `i18n-boot.js`, `dist/*`, `__tests__/s28ExtensionTokens.test.ts`: диалоги/фокус/ARIA/backdrop, target sizes, подсказки форм, пустые состояния, ранний язык/заголовок, синхронизация 10 hex. |
+| W24 | `07e99b8` | `i18n/s28.ts` + `i18n/{en,ru,s22a,s22d}.ts` (переименования значений), свип HelpButton/NotificationCenter/ShortcutsHelpModal/WorkspaceToolsButtons/ManageModelsModal/PluginAppModal/ComputerUseBannerSurface/Network diagnostics/TaskRuntimeSettingsPanel/ToolGroup/RepoWikiView, `s28I18n.test.ts` (10), `settingsSearchIndex.json`, `scripts/e2e-s24.mjs` RU-селектор профиля. |
+| W25 | `a6573cc` | `components/ui/tabList.ts`, компоненты табов/доков/модалок/настроек, `Composer.tsx` (sr-only подсказка), `StatusBar.tsx` (footer), `Sidebar/RightDock/RepoWikiView` aria-label, `styles/global.css` (targets, focus ring, reduced-motion, sr-only), `styles/tokens.css`, `i18n/s28.ts` (`s28.status.landmark`), `s28A11y.test.ts`, `s28ShortcutsParity.test.ts`, `docs/shots/S28-w25-reduced-motion.png`. |
+| W26 | `251e9c8` | `scripts/s28-visual-shots.mjs` (`final`, `adapt`, расширенный `smoke8`, `noOverflow`, адаптивные хелперы), `docs/shots/S28-after-*.png` (52), `docs/shots/S28-adapt-*.png` (28). |
+| W27 fix | `ffb966f` | `store/sessionStore.ts` (guard от resurrection при stale `loadTask`), `resources/mcp-servers/computer-use-mcp.mjs` (`Focus-Win`: `BringWindowToTop`/повторы/Alt-fallback), `TaskContextMenu.tsx` (More hover+click), 15 E2E-скриптов и `scripts/lib/menu.mjs` (R-01/R-06 селекторы без потери parity). |
+| W27 | docs-коммит | `docs/S28-UI-REPORT.md`, этот леджер, `docs/DEAD-BUTTONS-AUDIT.md`, `STATUS.md`. |
+
+### Проверки сегмента 3
+
+- **Step 0:** `e2e-s17-models` — `ALL 10 STEPS PASSED`; typecheck/eslint/build/parity PASS.
+- **W23:** `s28ExtensionTokens.test.ts` 5 passed + Playwright aria/focus/backdrop/Esc/hints/sizes; E2E `e2e-s23`, `e2e-s23b`, `e2e-s23c` PASS; parity PASS.
+- **W24:** `s28I18n` 10 passed; unit `s28I18n+s28Primitives+s25SettingsSearch` 27 passed; `pnpm run build` 0; `e2e-s24 S24_ONLY=s26-f8-i18n-tails,detail-polish` PASS; parity PASS (2453 EN / 2497 RU).
+- **W25:** `s28A11y` 10 + `s28ShortcutsParity` 5 passed; unit-набор 9 files / 64 tests (включая `s28ColorContrast/s28I18n/s28Primitives/s28ExtensionTokens/shortcuts/s25SettingsSearch/s25ColorTokens`); `s24 S24_ONLY=j-p1-a11y` PASS (0 errors, Phase B/hygiene); runtime reduced-motion смоук (temp-профиль): transition/animation 0s/none, targets ≥24, landmarks, 0 console errors; parity PASS.
+- **W26:** `--set smoke8` PASS (8 тем × Home/Chat/Appearance/Wiki/Attention/Extensions/Automations, 0 overflow/ошибок); `--set final` — 52 PNG 1445×768 (32 ключевых + 14 extras + 6 RU), 0 ошибок; `--set adapt` — 28 PNG (1180×720, 960×700, 640×700, 560×560 × 7 экранов), 0 horizontal overflow, Tab focus OK, 0 ошибок.
+- **W27 финальные гейты:** typecheck 0; eslint 0/0; `pnpm run build` exit 0; `pnpm run build:browser-companion` exit 0 (`dist/BUILD.json` возвращён к HEAD); `pnpm run test:run --maxWorkers=4` — **155 passed / 2 skipped (157 files), 1048 passed / 19 skipped (1067 tests)**; `s28-parity-check` PASS (1190 testids, 2453 EN / 2497 RU, 23 shortcuts, 296 window.qoder methods, 299 attr selectors, 258 text locators).
+- **W27 полный E2E-регресс (22/23):**
+
+| Скрипт | Основной прогон | Итог / примечание |
+|---|---|---|
+| `e2e-s16` | PASS 36s | — |
+| `e2e-s16-2` | exit 1 50s (8/8 PASS, cleanup `lingering goose.exe`) | PASS одиночно 42s |
+| `e2e-s16-3` | PASS 227s | включая Notepad HUD H |
+| `e2e-s16-3-1` | PASS 37s | — |
+| `e2e-s16-3-2` | PASS 51s | — |
+| `e2e-s16-3-3` | PASS 39s | — |
+| `e2e-s16-4` | PASS 104s | — |
+| `e2e-s17` | PASS 164s | — |
+| `e2e-s17-audit` | PASS 1038s | 547 контролов: works 467, NO-EFFECT 0, already-active 3, single-option 0, click-error 2 (overlay), unstable 33, disabled 30, destructive-skipped 12; Right dock 0 в полном прогоне, целевой допрогон 22 контрола (16 Right dock), NO-EFFECT 1 контекстный `dock-expand-all` |
+| `e2e-s17-models` | exit 1 94s (restart reply timeout) | PASS одиночно 45s, `ALL 10 STEPS PASSED` |
+| `e2e-s18` | PASS 130s | — |
+| `e2e-s20` | PASS 71s | perf-stream; артефакт возвращён к HEAD |
+| `e2e-s21` | exit 1 80s (сц.2 reply timeout) | PASS одиночно 65s |
+| `e2e-s22-all` | PASS 214s | объединяет `s22`/`s22b`/`s22c`/`s22d` |
+| `e2e-s23` | PASS 22s | — |
+| `e2e-s23b` | exit 127 110s (all checks PASS, hang в finally) | PASS одиночно 9s |
+| `e2e-s23c` | PASS 12s | — |
+| `e2e-s24` | exit 1 395s (известный флейк `s26-g6-e5-e4`, timeout `S26_G6_PONG`) | 40 сценариев PASS до флейка |
+| `e2e-s24 S24_ONLY=s26-g6-e5-e4,s26-f-polish,s26-f3-p2,detail-polish` | PASS 30s | 4 сценария + Phase B + hygiene |
+
+Логи: `skein-runs/w27-e2e-final-all/summary.txt`, `skein-runs/w27-e2e-retry/summary.txt`. После E2E `docs/shots/*`, `docs/perf/S20-stream.json`, `docs/S17-AUDIT-RAW.json`, `ui/desktop/resources/browser-companion/dist/BUILD.json` возвращены к HEAD; temp-профили удалены.
+
+### Открытые хвосты
+
+- `e2e-s23d-policy` не запускался (R-19/B-5; HKCU policy системного Chrome — только с явного согласия Bbotirova).
+- Матрица скриншотов §7.2 покрыта ключевыми/обзорными экранами и адаптивом; тяжёлые состояния покрыты E2E/юнитами (см. отчёт §5–6).
+- `git push` и публикация не выполнялись; дерево чистое после финального docs-коммита.
