@@ -267,7 +267,7 @@ async function sendDemoPrompt(page, text) {
   const ta = page.locator('[data-testid="composer-drop-zone"] textarea').first();
   await ta.waitFor({ state: 'visible', timeout: 5000 });
   await ta.fill(text);
-  const send = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').first();
+  const send = page.locator('[data-testid="composer-drop-zone"] button.composer-send-btn').first();
   await send.waitFor({ state: 'visible', timeout: 5000 });
   await send.click();
   await page.locator('[data-testid="chat-drop-zone"]').waitFor({ state: 'visible', timeout: 10000 });
@@ -404,15 +404,80 @@ async function openAppearance(page) {
   await sleep(350);
 }
 
-async function capture(page, file) {
+async function capture(page, file, expected = { w: WIDTH, h: HEIGHT }) {
   await page.evaluate(() => document.fonts?.ready);
   await sleep(200);
   const inner = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
-  assert.deepEqual(inner, { w: WIDTH, h: HEIGHT }, 'viewport must be ' + WIDTH + 'x' + HEIGHT);
+  assert.deepEqual(inner, expected, 'viewport must be ' + expected.w + 'x' + expected.h);
   await page.screenshot({ path: file, type: 'png' });
   const size = pngSize(file);
-  assert.deepEqual(size, { width: WIDTH, height: HEIGHT }, 'PNG must be ' + WIDTH + 'x' + HEIGHT + ': ' + file);
+  assert.deepEqual(size, { width: expected.w, height: expected.h }, 'PNG must be ' + expected.w + 'x' + expected.h + ': ' + file);
   log('saved', path.relative(REPO, file).replace(/\\/g, '/'), size.width + 'x' + size.height);
+}
+
+function noOverflow(page, label) {
+  return page.evaluate(() => ({
+    doc: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    body: document.body.scrollWidth - document.documentElement.clientWidth,
+  })).then((m) => {
+    assert.ok(m.doc <= 2, label + ': horizontal overflow (doc +' + m.doc + 'px)');
+    assert.ok(m.body <= 2, label + ': horizontal overflow (body +' + m.body + 'px)');
+  });
+}
+
+async function openRepoScreen(page) {
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  await page.locator('[data-testid="left-rail-repo-wiki"]').click();
+  await page.locator('[data-testid="repo-wiki-view"]').waitFor({ state: 'visible', timeout: 8000 });
+  await sleep(300);
+}
+
+async function openRailScreen(page, testId, selector) {
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  const target = testId ? page.locator('[data-testid="' + testId + '"]') : page.locator(selector).first();
+  await target.click();
+  await sleep(450);
+}
+
+async function ensureChatViaShortcut(page) {
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  const tasks = await page.evaluate(() => window.__skeinTest.getTasks().filter((t) => !t.sideTask && !t.archived));
+  if (tasks.length === 0) {
+    await ensureChat(page);
+    return;
+  }
+  if (await page.locator('[data-testid="chat-drop-zone"]').isVisible().catch(() => false)) return;
+  await page.keyboard.press('Control+l');
+  await page.locator('[data-testid="chat-drop-zone"]').waitFor({ state: 'visible', timeout: 8000 });
+  await sleep(300);
+}
+
+async function openChatForAdapt(page) {
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  const tasks = await page.evaluate(() => window.__skeinTest.getTasks().filter((t) => !t.sideTask && !t.archived));
+  if (tasks.length === 0) {
+    await ensureChat(page);
+    return;
+  }
+  await page.evaluate((id) => window.__skeinTest.setActiveTaskId(id), tasks[0].id);
+  await page.locator('[data-testid="chat-drop-zone"]').waitFor({ state: 'visible', timeout: 8000 });
+  await sleep(350);
+}
+
+async function openSettingsForAdapt(page) {
+  await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+  await page.keyboard.press('Control+,');
+  await page.locator('.settings-page-root').waitFor({ state: 'visible', timeout: 8000 });
+  const toggle = page.locator('[data-testid="settings-mobile-nav-toggle"]:visible').first();
+  if ((await toggle.count()) > 0) {
+    await toggle.click();
+    await sleep(450);
+  }
+  const nav = page.locator('[data-testid="settings-nav-appearance"]:visible').first();
+  if ((await nav.count()) > 0) {
+    await nav.click();
+    await sleep(400);
+  }
 }
 
 async function main() {
@@ -487,7 +552,124 @@ async function main() {
         assert.equal(await page.locator('[data-testid="theme-mode-toggle"]').count(), 1);
         const settingsOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
         assert.equal(settingsOverflow, false, 'Settings overflow at ' + palette + '-' + mode);
+        await openRepoScreen(page);
+        await noOverflow(page, 'Wiki ' + palette + '-' + mode);
+        assert.equal(await page.locator('[data-testid="repo-wiki-view"]').count(), 1);
+        await openRailScreen(page, 'left-rail-my-attention');
+        await noOverflow(page, 'Attention ' + palette + '-' + mode);
+        await openRailScreen(page, 'left-rail-extensions');
+        await noOverflow(page, 'Extensions ' + palette + '-' + mode);
+        await openRailScreen(page, null, '.left-rail button[title="Automations"]');
+        await noOverflow(page, 'Automations ' + palette + '-' + mode);
         log('smoke8 ok', palette + '-' + mode);
+      }
+    } else if (SET === 'final') {
+      const themes = [
+        ['bee', 'dark'], ['bee', 'light'],
+        ['forest', 'dark'], ['forest', 'light'],
+        ['mint', 'dark'], ['mint', 'light'],
+        ['parchment', 'dark'], ['parchment', 'light'],
+      ];
+      const keyScreens = [
+        ['home', async () => { await openHome(page); await seedProtoHomeState(page); }],
+        ['chat', async () => { await ensureChat(page); }],
+        ['settings', async () => { await page.evaluate(() => window.__skeinTest.seedQuietShell()); await openAppearance(page); }],
+        ['wiki', async () => { await openRepoScreen(page); }],
+      ];
+      for (const [palette, mode] of themes) {
+        await setTheme(page, palette, mode);
+        for (const [id, open] of keyScreens) {
+          if (!want(id)) continue;
+          await open();
+          await noOverflow(page, id + ' ' + palette + '-' + mode);
+          await capture(page, path.join(SHOTS_DIR, 'S28-after-' + id + '-' + palette + '-' + mode + '.png'));
+        }
+      }
+      if (want('extras')) {
+        const extras = [
+          ['automations', async () => { await seedProtoHomeState(page); await openRailScreen(page, null, '.left-rail button[title="Automations"]'); }],
+          ['attention', async () => { await seedProtoHomeState(page); await openRailScreen(page, 'left-rail-my-attention'); }],
+          ['extensions', async () => { await seedProtoHomeState(page); await openRailScreen(page, 'left-rail-extensions'); }],
+          ['palette', async () => { await seedProtoHomeState(page); await page.evaluate(() => window.__skeinTest?.openModal?.('commandPalette')); await sleep(350); }],
+          ['global-search', async () => { await seedProtoHomeState(page); await page.evaluate(() => window.__skeinTest?.openModal?.('globalSearch')); await sleep(350); }],
+          ['models', async () => { await seedProtoHomeState(page); await page.evaluate(() => window.__skeinTest?.openModal?.('manageModels')); await sleep(350); }],
+          ['shortcuts', async () => { await seedProtoHomeState(page); await page.evaluate(() => window.__skeinTest?.openModal?.('shortcutsHelp')); await sleep(350); }],
+        ];
+        for (const [palette, mode] of [['bee', 'dark'], ['bee', 'light']]) {
+          await setTheme(page, palette, mode);
+          for (const [id, open] of extras) {
+            await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+            await open();
+            await noOverflow(page, id + ' ' + palette + '-' + mode);
+            await capture(page, path.join(SHOTS_DIR, 'S28-after-' + id + '-' + palette + '-' + mode + '.png'));
+            await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+            await sleep(200);
+          }
+        }
+      }
+      if (want('ru')) {
+        await page.evaluate(() => window.__skeinTest?.openModal?.('none'));
+        await setTheme(page, 'bee', 'dark');
+        await ensureChat(page);
+        await page.evaluate(() => window.x = 0).catch(() => undefined);
+        await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'ru' } }));
+        await poll(async () => (await page.evaluate(() => document.documentElement.lang)) === 'ru', { timeoutMs: 5000, label: 'language ru' });
+        await sleep(300);
+        await openHome(page);
+        await seedProtoHomeState(page);
+        await capture(page, path.join(SHOTS_DIR, 'S28-after-home-ru-bee-dark.png'));
+        await ensureChat(page);
+        await capture(page, path.join(SHOTS_DIR, 'S28-after-chat-ru-bee-dark.png'));
+        await page.evaluate(() => window.__skeinTest.seedQuietShell());
+        await openAppearance(page);
+        await capture(page, path.join(SHOTS_DIR, 'S28-after-settings-ru-bee-dark.png'));
+        await openRepoScreen(page);
+        await capture(page, path.join(SHOTS_DIR, 'S28-after-wiki-ru-bee-dark.png'));
+        await openRailScreen(page, 'left-rail-my-attention');
+        await capture(page, path.join(SHOTS_DIR, 'S28-after-attention-ru-bee-dark.png'));
+        await openRailScreen(page, 'left-rail-extensions');
+        await capture(page, path.join(SHOTS_DIR, 'S28-after-extensions-ru-bee-dark.png'));
+        await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'en' } }));
+        await poll(async () => (await page.evaluate(() => document.documentElement.lang)) === 'en', { timeoutMs: 5000, label: 'language en' });
+      }
+    } else if (SET === 'adapt') {
+      const sizes = [[1180, 720], [960, 700], [640, 700], [560, 560]];
+      await page.evaluate(() => window.qoder.settings.update({ appearance: { theme: 'bee', themeMode: 'dark', language: 'en' } }));
+      await sleep(300);
+      await ensureChat(page);
+      for (const [w, h] of sizes) {
+        await setWindowSize(app, w, h);
+        await sleep(250);
+        const expected = { w, h };
+        const screens = [
+          ['home', async () => { await page.evaluate(() => window.__skeinTest?.openModal?.('none')); await page.locator('.left-rail-new').click(); await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 8000 }); await seedProtoHomeState(page); await sleep(300); }],
+          ['chat', async () => { await openChatForAdapt(page); }],
+          ['settings', async () => { await page.evaluate(() => window.__skeinTest.seedQuietShell()); await openSettingsForAdapt(page); }],
+          ['wiki', async () => { await openRepoScreen(page); }],
+          ['attention', async () => { await openRailScreen(page, 'left-rail-my-attention'); }],
+          ['extensions', async () => { await openRailScreen(page, 'left-rail-extensions'); }],
+          ['automations', async () => { await openRailScreen(page, null, '.left-rail button[title="Automations"]'); }],
+        ];
+        for (const [id, open] of screens) {
+          await open();
+          await sleep(200);
+          await noOverflow(page, id + ' at ' + w + 'x' + h);
+          const focusable = await page.evaluate(() => document.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), [tabindex="0"]').length);
+          assert.ok(focusable > 0, id + ' at ' + w + 'x' + h + ': no focusable controls');
+          if (['home', 'chat', 'settings', 'wiki'].includes(id)) {
+            await capture(page, path.join(SHOTS_DIR, 'S28-adapt-' + w + 'x' + h + '-' + id + '.png'), expected);
+          } else {
+            await capture(page, path.join(SHOTS_DIR, 'S28-adapt-' + w + 'x' + h + '-' + id + '.png'), expected);
+          }
+        }
+        // keyboard focus smoke: Tab must land inside the document and show a visible focus ring when supported
+        await page.locator('body').click({ position: { x: 4, y: 4 } }).catch(() => undefined);
+        await page.keyboard.press('Tab');
+        const active = await page.evaluate(() => {
+          const el = document.activeElement;
+          return el && el !== document.body ? el.tagName : null;
+        });
+        assert.ok(active, 'Tab focus at ' + w + 'x' + h);
       }
     } else if (SET === 'themes') {
       const themes = [
