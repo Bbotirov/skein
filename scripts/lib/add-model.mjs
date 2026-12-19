@@ -24,7 +24,7 @@ export async function openSettingsModels(page) {
  * Opens Add model (from the composer when no model exists yet, otherwise via the store), fills it,
  * connects, picks a model and saves. Returns { modelId, models, providerId }.
  */
-export async function addModelViaUi(page, { baseUrl, apiKey, pick = pickLiveModel, manualModelId } = {}) {
+export async function addModelViaUi(page, { baseUrl, apiKey, pick = pickLiveModel, manualModelId, thinking = false } = {}) {
   const composerAdd = page.locator('[data-testid="composer-add-model"]');
   if (await composerAdd.isVisible().catch(() => false)) {
     await composerAdd.click();
@@ -62,6 +62,10 @@ export async function addModelViaUi(page, { baseUrl, apiKey, pick = pickLiveMode
     modelId = manualModelId;
     if (!modelId) throw new Error('Endpoint has no model list and no manualModelId was given');
     await manual.fill(modelId);
+  }
+  if (thinking) {
+    const box = modal.locator('[data-testid="add-model-reasoning"]');
+    if (!(await box.isChecked().catch(() => false))) await box.check();
   }
   await modal.locator('[data-testid="add-model-save"]').click();
   await modal.waitFor({ state: 'hidden', timeout: 20000 });

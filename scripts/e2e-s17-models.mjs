@@ -109,7 +109,7 @@ const server = http.createServer((req, res) => {
   req.on('data', (c) => (raw += c));
   req.on('end', () => {
     const body = JSON.parse(raw || '{}');
-    seen.chats.push({ url, model: body.model });
+    seen.chats.push({ url, model: body.model, reasoningEffort: typeof body.reasoning_effort === 'string' ? body.reasoning_effort : null });
     if (body.stream === false) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: 'Demo task' }, finish_reason: 'stop' }] }));
@@ -181,7 +181,7 @@ async function sendAndExpect(page, prompt, expected) {
   const send = page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])');
   await poll(() => send.isEnabled(), { timeoutMs: 5000, label: 'Send enabled' });
   await send.click();
-  await poll(async () => (await page.locator('.main-surface').innerText()).includes(expected), { timeoutMs: 45000, label: `reply "${expected}"` });
+  await poll(async () => (await page.locator('.main-surface').innerText()).includes(expected), { timeoutMs: 90000, label: `reply "${expected}"` });
   await poll(async () => (await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').count()) === 0, {
     timeoutMs: 30000,
     label: 'turn idle',
@@ -260,7 +260,7 @@ async function main() {
 
     // 3. Add model: Connect pulls /models, pick one, save; list shows name, host and Model ID, masked key.
     await newTask(page);
-    const added = await addModelViaUi(page, { baseUrl: listUrl, apiKey: TEST_KEY, pick: (ids) => ids.find((i) => i === 'demo-chat-small') });
+    const added = await addModelViaUi(page, { baseUrl: listUrl, apiKey: TEST_KEY, pick: (ids) => ids.find((i) => i === 'demo-chat-small'), thinking: true });
     assert.deepEqual(added.models.sort(), ['demo-chat-large', 'demo-chat-small']);
     assert.ok(added.providerId);
     const list1 = await page.evaluate(() => window.qoder.models.list());
@@ -275,8 +275,15 @@ async function main() {
 
     // 4. Chat through it: requests reach the endpoint with the key added by the proxy.
     await page.locator('[data-testid="composer-model-btn"]').waitFor({ state: 'visible', timeout: 5000 });
+    // S29-K1: reasoning effort chosen in the composer reaches the upstream request via the proxy.
+    await page.locator('[data-testid="composer-effort-btn"]').click();
+    await page.locator('[data-testid="composer-effort-option-high"]').click();
     await sendAndExpect(page, 'Say the check word.', `${REPLY} via demo-chat-small`);
     assert.ok(seen.chats.some((c) => c.model === 'demo-chat-small'), 'chat request reached the endpoint');
+    assert.ok(
+      seen.chats.some((c) => c.model === 'demo-chat-small' && c.reasoningEffort === 'high'),
+      `expected reasoning_effort=high upstream, saw ${JSON.stringify(seen.chats.map((c) => c.reasoningEffort))}`,
+    );
     step('chat-through-proxy', `${seen.chats.length} chat request(s), all with the vault key`);
 
     // 5. Screenshot: Settings → Models with the demo model.

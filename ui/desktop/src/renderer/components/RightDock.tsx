@@ -160,8 +160,14 @@ export function CollapsedBrowser() {
   );
 }
 
+/** S29-K3: non-chat views keep the dock as a column down to the snap tier so it never covers Home controls. */
+export function shouldFloatDockSurface(inline: boolean, windowWidth: number): boolean {
+  if (inline && windowWidth >= 780) return false;
+  return windowWidth < RIGHT_DOCK_MIN_WIDTH;
+}
+
 /** S21-A: unified dock surface slot for Preview and Built-in Browser outside the chat. */
-export function DockSurfaceSlot() {
+export function DockSurfaceSlot({ inline = false }: { inline?: boolean } = {}) {
   const windowWidth = useAppStore((s) => s.windowWidth);
   const activeSurface = useAppStore((s) => s.activeDockSurface);
   const previewOpen = usePreviewStore((s) => s.open);
@@ -183,7 +189,7 @@ export function DockSurfaceSlot() {
           : null;
 
   if (!surface) return null;
-  if (windowWidth < RIGHT_DOCK_MIN_WIDTH) {
+  if (shouldFloatDockSurface(inline, windowWidth)) {
     return (
       <div className="recap-collapsed" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
         {surface === 'browser' ? <CollapsedBrowser /> : <CollapsedPreview />}

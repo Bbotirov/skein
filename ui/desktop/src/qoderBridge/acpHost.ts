@@ -435,9 +435,12 @@ export class AcpHostClient {
 
     if (thinkingEffort) {
       const effortOpt = extractThinkingEffortOptions(latestOptions);
+      // S29-K1: goose reports only ['off'] for custom reasoning providers; send the valid 1:1 value anyway.
+      const gooseMaskedEffort =
+        effortOpt.supported && effortOpt.values.length === 1 && effortOpt.values[0] === 'off';
       const validEffort = mapUiEffortToGooseValue(
         thinkingEffort,
-        effortOpt.supported ? effortOpt.values : latestOptions ? [] : undefined,
+        gooseMaskedEffort ? undefined : effortOpt.supported ? effortOpt.values : latestOptions ? [] : undefined,
       );
       if (validEffort) {
         try {

@@ -24,7 +24,7 @@ import {
 } from '../shared/ipc';
 import type { NoticeKind, SendChatRequest, StreamEvent, TranscriptMessage } from '../shared/chat';
 import { contextPercentFromUsage } from '../shared/chat';
-import type { AppSettings } from '../shared/settings';
+import type { AppSettings, ThinkingEffort } from '../shared/settings';
 import type { ComputerUseBannerState } from '../shared/computerUse';
 import type { AddMcpServerInput, McpEditableConfig, McpHealth, McpServerStatus } from '../shared/mcp';
 import type {
@@ -114,7 +114,7 @@ import {
 import type { BrowserConnectorModel } from '../shared/browserConnector';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
 import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
-import { effectiveEffort, extractThinkingEffortOptions, mapUiEffortToGooseValue } from './effortMapping';
+import { effectiveEffort, extractThinkingEffortOptions, isGooseThinkingEffort, mapUiEffortToGooseValue, resolveAllowedEfforts } from './effortMapping';
 import {
   createTurnStreamState,
   reconstructMessagesFromReplay,
@@ -494,6 +494,7 @@ class QoderBridgeRuntime {
       resolve: (id) => this.resolveProxyTarget(id),
       getOpenCodeSessionId: () => this.getOpenCodeSessionId(),
       allowLoopbackOpenCodeGo: process.env.QODER_E2E === '1',
+      resolveEffort: (providerId, sessionId, model) => this.resolveProxyEffort(providerId, sessionId, model),
     });
     this.recaps = new RecapStore(uiDir);
     this.goals = new GoalStore(this.getDataDir());
@@ -1803,6 +1804,40 @@ class QoderBridgeRuntime {
       protocol: provider.protocol,
       noAuth: provider.authType === 'none',
     };
+  }
+
+  /**
+   * S29-K1: goose 1.62 ignores the declared reasoning flag of custom-provider models and masks
+   * thinking_effort to ['off']. The proxy applies the effort chosen in Skein for this session.
+   */
+  private resolveProxyEffort(providerId: string, sessionId: string, model: string): ThinkingEffort | null {
+    const settings = this.uiStore.getSettings();
+    const meta = this.uiStore.getSessionMeta(sessionId);
+    const cm =
+      settings.model.customModels.find((m) => m.providerId === providerId && m.model === model) ??
+      (meta?.modelId ? settings.model.customModels.find((m) => m.id === meta.modelId) : undefined);
+    if (!cm || !cm.capabilities.includes('thinking')) return null;
+    const ov = settings.model.overrides[cm.id];
+    if (ov && ov.thinking === false) return null;
+    const effort = meta?.reasoningEffort || ov?.thinkingEffort || settings.model.defaultReasoningEffort;
+    return isGooseThinkingEffort(effort) ? effort : null;
+  }
+
+  /**
+   * S29-K1: goose masks custom reasoning models to ['off']; keep the requested 1:1 effort and full
+   * option list instead of letting the masked snapshot reset the compositor selection.
+   */
+  private emitConfigOptionsEvent(sessionId: string, updatedOpts: unknown, requestedEffort?: string): void {
+    const extracted = extractThinkingEffortOptions(updatedOpts);
+    const masked = extracted.supported && extracted.values.length === 1 && extracted.values[0] === 'off';
+    const availableEfforts = masked ? resolveAllowedEfforts(extracted.values, true) : extracted.values;
+    const currentEffort = masked && isGooseThinkingEffort(requestedEffort) ? requestedEffort : extracted.current;
+    this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
+      type: 'config_options',
+      sessionId,
+      availableEfforts,
+      ...(currentEffort ? { currentEffort } : {}),
+    } satisfies StreamEvent);
   }
 
   /** The key for a saved model: from the vault, or from an environment variable named in settings. */
@@ -3440,13 +3475,7 @@ class QoderBridgeRuntime {
             validEffort,
           );
           if (updatedOpts) {
-            const extracted = extractThinkingEffortOptions(updatedOpts);
-            this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
-              type: 'config_options',
-              sessionId: req.sessionId,
-              availableEfforts: extracted.values,
-              ...(extracted.current ? { currentEffort: extracted.current } : {}),
-            } satisfies StreamEvent);
+            this.emitConfigOptionsEvent(req.sessionId, updatedOpts, validEffort);
           }
         }
 
@@ -4562,13 +4591,7 @@ class QoderBridgeRuntime {
                 mapUiEffortToGooseValue(meta.reasoningEffort) ?? undefined,
               );
               if (updatedOpts) {
-                const extracted = extractThinkingEffortOptions(updatedOpts);
-                this.emitToRenderer(IPC_CHANNELS.CHAT_STREAM_EVENT, {
-                  type: 'config_options',
-                  sessionId,
-                  availableEfforts: extracted.values,
-                  ...(extracted.current ? { currentEffort: extracted.current } : {}),
-                } satisfies StreamEvent);
+                this.emitConfigOptionsEvent(sessionId, updatedOpts, meta.reasoningEffort);
               }
             } catch {
               // Session might not be loaded on ACP server yet

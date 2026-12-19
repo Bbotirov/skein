@@ -826,7 +826,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   setActiveTaskId: (id) => {
-    set({ activeTaskId: id });
+    set({ activeTaskId: id, ...(id ? {} : { activeAvailableEfforts: undefined }) });
     if (id && get().tasks.find((t) => t.id === id)?.unread) get().toggleUnreadTask(id, false);
     if (id) {
       // The engine can be restarting (e.g. right after removing models); a failed reload is non-fatal.

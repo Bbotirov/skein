@@ -10,6 +10,7 @@ import { EFFORT_LABELS } from '../../shared/models';
 import {
   extractThinkingEffortOptions,
   mapUiEffortToGooseValue,
+  resolveAllowedEfforts,
 } from '../effortMapping';
 
 describe('qoderBridge/effortMapping', () => {
@@ -105,6 +106,15 @@ describe('qoderBridge/effortMapping', () => {
       values: ['low', 'medium', 'high'],
       current: 'medium',
     });
+  });
+
+  it('S29-K1: a thinking model keeps the full effort list when goose masks custom providers to off', () => {
+    expect(resolveAllowedEfforts(['off'], true)).toEqual(['off', 'low', 'medium', 'high', 'max']);
+    expect(resolveAllowedEfforts(undefined, true)).toEqual(['off', 'low', 'medium', 'high', 'max']);
+    expect(resolveAllowedEfforts(null, true)).toEqual(['off', 'low', 'medium', 'high', 'max']);
+    expect(resolveAllowedEfforts(['low', 'high'], true)).toEqual(['low', 'high']);
+    expect(resolveAllowedEfforts(['off', 'low', 'medium'], true)).toEqual(['off', 'low', 'medium']);
+    expect(resolveAllowedEfforts(['off', 'low', 'medium', 'high', 'max'], false)).toEqual([]);
   });
 
   it('reports unsupported when model does not expose thinking_effort and blocks invalid values', () => {

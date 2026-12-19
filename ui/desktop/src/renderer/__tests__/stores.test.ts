@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useAppStore } from '../store/appStore';
 import { messagesAddedSince, useSessionStore } from '../store/sessionStore';
+import { canAdoptFallbackModel } from '../store/modelSelection';
+import { shouldFloatDockSurface } from '../components/RightDock';
 
 describe('appStore & sessionStore', () => {
   beforeEach(() => {
@@ -68,6 +70,27 @@ describe('appStore & sessionStore', () => {
     const ids = useSessionStore.getState().tasks.map((t) => t.id);
     expect(ids).toContain(original.id);
     expect(useSessionStore.getState().activeTaskId).toBe(cleared.id);
+  });
+
+  it('S29-K2: never persists the fallback model before settings and session hydration finish', () => {
+    expect(canAdoptFallbackModel('model-b', false, true)).toBe(false);
+    expect(canAdoptFallbackModel('model-b', true, false)).toBe(false);
+    expect(canAdoptFallbackModel(null, true, true)).toBe(false);
+    expect(canAdoptFallbackModel('model-b', true, true)).toBe(true);
+  });
+
+  it('S29-K3: non-chat dock stays inline at audit width instead of covering Home controls', () => {
+    expect(shouldFloatDockSurface(true, 1228)).toBe(false);
+    expect(shouldFloatDockSurface(true, 779)).toBe(true);
+    expect(shouldFloatDockSurface(false, 1228)).toBe(true);
+    expect(shouldFloatDockSurface(false, 1440)).toBe(false);
+  });
+
+  it('S29-K1: opening New Task drops the previous task effort list', () => {
+    useSessionStore.setState({ activeTaskId: 'task-1', activeAvailableEfforts: ['off'] });
+    useSessionStore.getState().setActiveTaskId(null);
+    expect(useSessionStore.getState().activeTaskId).toBeNull();
+    expect(useSessionStore.getState().activeAvailableEfforts).toBeUndefined();
   });
 });
 

@@ -60,7 +60,9 @@ import {
   saveFallbackConfig,
   type ModelFallbackConfig,
 } from '../../shared/modelFallback';
-import { GOOSE_THINKING_EFFORTS, type ThinkingEffort } from '../../shared/settings';
+import { type ThinkingEffort } from '../../shared/settings';
+import { resolveAllowedEfforts } from '../../qoderBridge/effortMapping';
+import { canAdoptFallbackModel } from '../store/modelSelection';
 import { useAppStore } from '../store/appStore';
 import { useLightboxStore } from '../store/lightboxStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -281,6 +283,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const selectedModelId = useSessionStore((s) => s.selectedModelId);
   const selectedEffort = useSessionStore((s) => s.selectedEffort);
   const activeAvailableEfforts = useSessionStore((s) => s.activeAvailableEfforts);
+  const sessionHydrated = useSessionStore((s) => s.hydrated);
+  const settingsLoaded = useSettingsStore((s) => s.loaded);
   const setSelectedModel = useSessionStore((s) => s.setSelectedModel);
   const setSelectedEffort = useSessionStore((s) => s.setSelectedEffort);
   const pendingAttachments = useSessionStore((s) => s.pendingComposerAttachments);
@@ -318,9 +322,12 @@ export const Composer: React.FC<ComposerProps> = ({
   const hasModel = Boolean(activeModel);
   const fallbackModelId = activeModel && activeModel.id !== selectedModelId ? activeModel.id : null;
   useEffect(() => {
-    // The selected model was deleted (or none was picked yet): follow the first model that exists.
-    if (fallbackModelId) setSelectedModel(fallbackModelId);
-  }, [fallbackModelId, setSelectedModel]);
+    // S29-K2: only follow the fallback after settings and sessions hydrated; writing the fallback
+    // before hydration replaced the saved defaultModelId with customModels[0] on every restart.
+    if (fallbackModelId && canAdoptFallbackModel(fallbackModelId, sessionHydrated, settingsLoaded)) {
+      setSelectedModel(fallbackModelId);
+    }
+  }, [fallbackModelId, sessionHydrated, settingsLoaded, setSelectedModel]);
 
   const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null;
   const acpEfforts = activeTask ? activeTask.availableEfforts : activeAvailableEfforts;
@@ -329,13 +336,10 @@ export const Composer: React.FC<ComposerProps> = ({
     Boolean(activeModel?.supportsThinking) &&
     activeModelOverride?.thinking !== false &&
     !(Array.isArray(acpEfforts) && acpEfforts.length === 0);
-  const allowedEfforts: ThinkingEffort[] = useMemo(() => {
-    if (!effortSupported) return [];
-    if (Array.isArray(acpEfforts) && acpEfforts.length > 0) {
-      return acpEfforts;
-    }
-    return [...GOOSE_THINKING_EFFORTS];
-  }, [effortSupported, acpEfforts]);
+  const allowedEfforts: ThinkingEffort[] = useMemo(
+    () => (effortSupported ? resolveAllowedEfforts(acpEfforts, true) : []),
+    [effortSupported, acpEfforts],
+  );
   const effectiveEffort: ThinkingEffort =
     allowedEfforts.includes(selectedEffort)
       ? selectedEffort

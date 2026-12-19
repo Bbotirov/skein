@@ -4,6 +4,8 @@ import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { upstreamUrl } from '../shared/modelEndpoint';
 import { isOpenCodeGoUrl, resolveOpenCodeGoPath } from '../shared/opencodeGo';
+import { isGooseThinkingEffort } from './effortMapping';
+import type { ThinkingEffort } from '../shared/settings';
 
 export type ProxyProtocol = 'openai' | 'openai-responses' | 'anthropic';
 
@@ -40,6 +42,51 @@ export interface ModelProxyOptions {
   getOpenCodeSessionId?: () => string | null;
   /** Allow loopback mock `/inference/go/*` in `QODER_E2E=1` runs. */
   allowLoopbackOpenCodeGo?: boolean;
+  /** S29-K1: per-session effort for custom providers (goose does not apply custom model reasoning). */
+  resolveEffort?: (providerId: string, sessionId: string, model: string) => ThinkingEffort | null;
+}
+
+export function reasoningEffortWireValue(effort: ThinkingEffort): string {
+  return effort === 'off' ? 'none' : effort;
+}
+
+/** Adds the selected effort to an OpenAI chat-completions JSON body; returns null when unchanged. */
+export function applyEffortToChatBody(text: string, effort: ThinkingEffort): string | null {
+  if (!isGooseThinkingEffort(effort)) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.model !== 'string' || !obj.model) return null;
+  const wire = reasoningEffortWireValue(effort);
+  if (obj.reasoning_effort === wire) return null;
+  obj.reasoning_effort = wire;
+  return JSON.stringify(obj);
+}
+
+export function resolveEffortForBody(
+  text: string,
+  resolveEffort: ModelProxyOptions['resolveEffort'],
+  providerId: string,
+  sessionId: string,
+): ThinkingEffort | null {
+  if (!resolveEffort) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const model = payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>).model
+    : undefined;
+  if (typeof model !== 'string' || !model.trim()) return null;
+  const effort = resolveEffort(providerId, sessionId, model);
+  return isGooseThinkingEffort(effort) ? effort : null;
 }
 
 const HOP_BY_HOP = new Set([
@@ -55,6 +102,8 @@ const HOP_BY_HOP = new Set([
   'authorization',
   'x-api-key',
   'x-opencode-session',
+  'agent-session-id',
+  'agent-tool-call-request-id',
 ]);
 
 /**
@@ -69,6 +118,7 @@ export class ModelProxy {
   private readonly upstreamTimeoutMs: number;
   private readonly getOpenCodeSessionId?: ModelProxyOptions['getOpenCodeSessionId'];
   private readonly allowLoopbackOpenCodeGo: boolean;
+  private readonly resolveEffort?: ModelProxyOptions['resolveEffort'];
   private readonly token = crypto.randomBytes(24).toString('hex');
   private server: http.Server | undefined;
   private port = 0;
@@ -79,6 +129,7 @@ export class ModelProxy {
     this.upstreamTimeoutMs = options.upstreamTimeoutMs ?? 10 * 60_000;
     this.getOpenCodeSessionId = options.getOpenCodeSessionId;
     this.allowLoopbackOpenCodeGo = Boolean(options.allowLoopbackOpenCodeGo);
+    this.resolveEffort = options.resolveEffort;
   }
 
   public start(): Promise<number> {
@@ -167,29 +218,95 @@ export class ModelProxy {
     }
 
     const transport = upstream.protocol === 'https:' ? https : http;
-    const upReq = transport.request(
-      upstream,
-      { method: req.method, headers, timeout: this.upstreamTimeoutMs },
-      (upRes) => {
-        const outHeaders: http.OutgoingHttpHeaders = {};
-        for (const [k, v] of Object.entries(upRes.headers)) {
-          if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
-            outHeaders[k] = v;
+    let upstreamReq: http.ClientRequest | null = null;
+    const sendUpstream = (body?: string | Buffer): void => {
+      const sendHeaders: http.OutgoingHttpHeaders = { ...headers };
+      if (body !== undefined) {
+        const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+        sendHeaders['content-length'] = buf.length;
+        const upReq = transport.request(
+          upstream,
+          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs },
+          (upRes) => {
+            const outHeaders: http.OutgoingHttpHeaders = {};
+            for (const [k, v] of Object.entries(upRes.headers)) {
+              if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
+                outHeaders[k] = v;
+              }
+            }
+            res.writeHead(upRes.statusCode ?? 502, outHeaders);
+            upRes.pipe(res);
+          },
+        );
+        upstreamReq = upReq;
+        this.attachUpstreamErrors(upReq, res, upstream);
+        upReq.end(buf);
+        return;
+      }
+      const upReq = transport.request(
+        upstream,
+        { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs },
+        (upRes) => {
+          const outHeaders: http.OutgoingHttpHeaders = {};
+          for (const [k, v] of Object.entries(upRes.headers)) {
+            if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
+              outHeaders[k] = v;
+            }
           }
-        }
-        res.writeHead(upRes.statusCode ?? 502, outHeaders);
-        upRes.pipe(res);
-      },
-    );
+          res.writeHead(upRes.statusCode ?? 502, outHeaders);
+          upRes.pipe(res);
+        },
+      );
+      upstreamReq = upReq;
+      this.attachUpstreamErrors(upReq, res, upstream);
+      req.pipe(upReq);
+    };
+    res.on('close', () => {
+      if (!res.writableFinished) upstreamReq?.destroy();
+    });
+
+    const rawSessionId = req.headers['agent-session-id'];
+    const sessionId = Array.isArray(rawSessionId) ? rawSessionId[0] : rawSessionId;
+    const canPatchEffort =
+      Boolean(this.resolveEffort) &&
+      req.method === 'POST' &&
+      typeof sessionId === 'string' &&
+      sessionId.trim().length > 0 &&
+      //chat/completions$/i.test(upstream.pathname) &&
+      String(req.headers['content-type'] || '').toLowerCase().includes('json');
+    if (!canPatchEffort) {
+      sendUpstream();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    req.on('error', () => {
+      if (!res.headersSent) this.fail(res, 400, 'Request aborted');
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      let outBody = raw;
+      const effort = resolveEffortForBody(raw, this.resolveEffort, providerId, sessionId.trim());
+      if (effort) {
+        const patched = applyEffortToChatBody(raw, effort);
+        if (patched !== null) outBody = patched;
+      }
+      sendUpstream(outBody);
+    });
+  }
+
+  private attachUpstreamErrors(
+    upReq: http.ClientRequest,
+    res: http.ServerResponse,
+    upstream: URL,
+  ): void {
     upReq.on('timeout', () => upReq.destroy(new Error('upstream timeout')));
     upReq.on('error', (err) => {
       if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
       else res.destroy();
     });
-    res.on('close', () => {
-      if (!res.writableFinished) upReq.destroy();
-    });
-    req.pipe(upReq);
   }
 
   private fail(res: http.ServerResponse, status: number, message: string): void {

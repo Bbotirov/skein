@@ -79,6 +79,23 @@ export function extractThinkingEffortOptions(configOptions?: unknown): ThinkingE
 }
 
 /**
+ * S29-K1: Goose masks thinking_effort to ['off'] for custom OpenAI-compatible providers even when
+ * the model declares reasoning support. A model marked as thinking in Skein still offers the full
+ * 1:1 effort list; the model proxy forwards the selected effort upstream.
+ */
+export function resolveAllowedEfforts(
+  acpEfforts: readonly ThinkingEffort[] | null | undefined,
+  supportsThinking: boolean,
+): ThinkingEffort[] {
+  if (!supportsThinking) return [];
+  if (Array.isArray(acpEfforts) && acpEfforts.length > 0) {
+    if (acpEfforts.length === 1 && acpEfforts[0] === 'off') return [...GOOSE_THINKING_EFFORTS];
+    return [...acpEfforts];
+  }
+  return [...GOOSE_THINKING_EFFORTS];
+}
+
+/**
  * Maps UI ThinkingEffort strictly 1:1 to Goose ACP thinking_effort values.
  * Returns null if the value is invalid or unsupported by the active model.
  */
