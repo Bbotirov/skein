@@ -313,3 +313,10 @@
 - `e2e-s23d-policy` не запускался (R-19/B-5; HKCU policy системного Chrome — только с явного согласия Bbotirova).
 - Матрица скриншотов §7.2 покрыта ключевыми/обзорными экранами и адаптивом; тяжёлые состояния покрыты E2E/юнитами (см. отчёт §5–6).
 - `git push` и публикация не выполнялись; дерево чистое после финального docs-коммита.
+
+### Release 1.1.0 (2026-12-19)
+
+- Закрыт хвост `e2e-s23d-policy` на Chrome 160 (`blocked-non-corporate`, HKCU-значение `1` восстановлено); `i18n:check` переведён на Vitest по TS-бандлам (`lint:check` exit 0).
+- Версия 1.1.0 (app + extension), `skein.crx` перепакован (CRX3, 100 749 B, актуальные `sidepanel.*`).
+- Собраны `Skein-1.1.0-win32-x64-setup.exe` / portable zip / `SHA256SUMS.txt` / `README-INSTALL.txt`; `smoke-installed` функционально PASS (перф-бюджеты — под внешней нагрузкой), `smoke-clean-install` PASS.
+- Release notes: `docs/RELEASE-NOTES-1.1.0.md`; публикация: `git push origin main`, тег `v1.1.0`, GitHub Release «Skein 1.1.0».
