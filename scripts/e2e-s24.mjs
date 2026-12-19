@@ -2886,7 +2886,7 @@ async function scenarioS26F8I18nTails(ctx) {
   log('Scenario s26-f8-i18n-tails: RU strings in Memory, Rules, and Extensions/MCP');
   await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'ru' } }));
   try {
-    await page.locator('button[aria-label="Profile & Settings"]').click();
+    await page.locator('button[aria-label="Profile & Settings"], button[aria-label="Профиль и настройки"]').click();
     await page.locator('.menu-popup button').last().click().catch(() => undefined);
     // Open Settings via nav if popup used localized text
     if ((await page.locator('[data-testid="settings-nav-memory"]').count()) === 0) {

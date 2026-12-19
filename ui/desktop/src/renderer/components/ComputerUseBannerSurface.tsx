@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Monitor, X } from 'lucide-react';
 import type { ComputerUseBannerState } from '../../shared/computerUse';
 
 export const ComputerUseBannerSurface: React.FC = () => {
+  const { t } = useTranslation();
   const [bannerState, setBannerState] = useState<ComputerUseBannerState>({
     active: true,
     sessionId: null,
@@ -81,7 +83,7 @@ export const ComputerUseBannerSurface: React.FC = () => {
         }}
       >
         <Monitor size={15} style={{ flexShrink: 0, opacity: 0.95 }} />
-        <span>Skein is using your computer · Esc to cancel</span>
+        <span>{t('s28.computerUse.banner')}</span>
         <button
           type="button"
           data-testid="computer-use-banner-cancel"
@@ -103,7 +105,7 @@ export const ComputerUseBannerSurface: React.FC = () => {
           }}
         >
           <X size={12} />
-          <span>{cancelling ? 'Cancelling…' : 'Cancel'}</span>
+          <span>{cancelling ? t('s28.computerUse.cancelling') : t('common.cancel')}</span>
         </button>
       </div>
     </div>

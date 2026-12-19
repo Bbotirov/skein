@@ -13,6 +13,11 @@ export const s28En = {
   toast: {
     more: 'More',
     exportedSession: 'Session exported to {{path}}',
+    tone: {
+      info: 'Info',
+      success: 'Done',
+      error: 'Error',
+    },
   },
   boot: {
     loading: 'Loading…',
@@ -31,6 +36,7 @@ export const s28En = {
     closeWindow: 'Close window',
     profileMenu: 'Profile & Settings',
     taskActions: 'Task actions',
+    floatingHelp: 'Help & shortcuts',
   },
   nav: {
     attentionCount: 'Needs attention: {{count}}',
@@ -76,6 +82,38 @@ export const s28En = {
     emptyHint: 'Describe what to do or pick a task on the left',
     emptyCta: 'New task',
   },
+  changes: {
+    none: 'No changes',
+    noLineDelta: '(no line delta)',
+  },
+  extension: {
+    loadingModels: 'Loading models…',
+    initializing: 'Connecting…',
+  },
+  computerUse: {
+    banner: 'Skein is using your computer · Esc to cancel',
+    cancelling: 'Cancelling…',
+  },
+  taskRuntime: {
+    compactSummary: 'Compact',
+    expandedSummary: 'Expanded',
+    matrix: 'Matrix (3x3)',
+    monitorSections: 'Task monitor & feed sections',
+    sectionsSummary: '{{count}} sections',
+    visibleCount: '{{visible}} / {{total}} visible',
+    feed: {
+      recap: { label: 'Recap', desc: 'Condensed end-of-turn summary card' },
+      taskGoal: { label: 'Task goal', desc: 'Pinned goal header in task monitor' },
+      plan: { label: 'Plan & Todos', desc: 'Ordered checklist synced from agent steps' },
+      subagents: { label: 'Subagents', desc: 'Delegated worker transcripts & progress' },
+      backgroundProcesses: { label: 'Background processes', desc: 'Running terminals and helper jobs' },
+      skillsAndMcp: { label: 'Skills & MCP', desc: 'Active skills and connected MCP tools' },
+      artifacts: { label: 'Artifacts', desc: 'Generated reports, diffs, and screenshots' },
+      browsedPages: { label: 'Browsed pages', desc: 'Visited URLs during research runs' },
+      sources: { label: 'Sources', desc: 'Referenced codebase files and docs' },
+      quickNotes: { label: 'Quick notes', desc: 'Scratchpad notes attached to the session' },
+    },
+  },
   status: {
     ready: 'Ready',
     diagnostics: 'Diagnostics',
@@ -87,6 +125,7 @@ export const s28En = {
     copyPage: 'Copy page',
     cardPin: 'Pin card',
     loading: 'Loading Repo Wiki…',
+    refresh: 'Refresh',
   },
   extensions: {
     title: 'Extensions',
@@ -213,6 +252,10 @@ export const s28En = {
     systemProxy: 'System proxy',
     manualProxy: 'Manual proxy',
     offDirect: 'Off (Direct)',
+    connectionDiagnostics: 'Connection diagnostics',
+    runNetworkTest: 'Run network test',
+    testingNetwork: 'Testing…',
+    diagnosticsHint: 'Run diagnostics to verify DNS resolution, HTTPS endpoints, and proxy connectivity.',
     diagnosticsDone: 'Network diagnostics finished ({{passed}}/{{total}} passed)',
     diagnosticsFailed: 'Diagnostics failed: {{error}}',
   },
@@ -234,11 +277,11 @@ export const s28En = {
     labels: {
       'input.send': 'Send message',
       'input.focus': 'Focus composer',
-      'nav.palette': 'Command palette',
+      'nav.palette': 'Command palette (also Ctrl+Shift+P)',
       'nav.settings': 'Open Settings',
       'nav.back': 'Navigate back',
       'nav.forward': 'Navigate forward',
-      'nav.cycleView': 'Switch to next view',
+      'nav.cycleView': 'Switch to next Dock destination',
       'nav.sidebar': 'Toggle left sidebar',
       'nav.rightDock': 'Toggle right panel',
       'tools.files': 'Toggle workspace files',
@@ -288,6 +331,11 @@ export const s28Ru = {
   toast: {
     more: 'Ещё',
     exportedSession: 'Сессия экспортирована в {{path}}',
+    tone: {
+      info: 'Информация',
+      success: 'Готово',
+      error: 'Ошибка',
+    },
   },
   boot: {
     loading: 'Загрузка…',
@@ -306,6 +354,7 @@ export const s28Ru = {
     closeWindow: 'Закрыть окно',
     profileMenu: 'Профиль и настройки',
     taskActions: 'Действия задачи',
+    floatingHelp: 'Помощь и горячие клавиши',
   },
   nav: {
     attentionCount: 'Требует внимания: {{count}}',
@@ -351,6 +400,38 @@ export const s28Ru = {
     emptyHint: 'Опишите, что нужно сделать, или выберите задачу слева',
     emptyCta: 'Новая задача',
   },
+  changes: {
+    none: 'Изменений нет',
+    noLineDelta: '(нет изменений строк)',
+  },
+  extension: {
+    loadingModels: 'Загрузка моделей…',
+    initializing: 'Подключение…',
+  },
+  computerUse: {
+    banner: 'Skein использует ваш компьютер · Esc — отмена',
+    cancelling: 'Отмена…',
+  },
+  taskRuntime: {
+    compactSummary: 'Компактно',
+    expandedSummary: 'Подробно',
+    matrix: 'Матрица (3×3)',
+    monitorSections: 'Монитор задач и разделы ленты',
+    sectionsSummary: 'Разделов: {{count}}',
+    visibleCount: '{{visible}} / {{total}} видимо',
+    feed: {
+      recap: { label: 'Сводка', desc: 'Краткая сводка завершённого хода' },
+      taskGoal: { label: 'Цель задачи', desc: 'Закреплённый заголовок цели в мониторе задач' },
+      plan: { label: 'План и задачи', desc: 'Упорядоченный чек-лист по шагам агента' },
+      subagents: { label: 'Субагенты', desc: 'Транскрипты и прогресс делегированных исполнителей' },
+      backgroundProcesses: { label: 'Фоновые процессы', desc: 'Запущенные терминалы и фоновые задачи' },
+      skillsAndMcp: { label: 'Навыки и MCP', desc: 'Активные навыки и подключённые инструменты MCP' },
+      artifacts: { label: 'Артефакты', desc: 'Созданные отчёты, диффы и скриншоты' },
+      browsedPages: { label: 'Прочитанные страницы', desc: 'Посещённые URL в ходе исследования' },
+      sources: { label: 'Источники', desc: 'Файлы кодовой базы и документы, на которые есть ссылки' },
+      quickNotes: { label: 'Заметки', desc: 'Черновые заметки сессии' },
+    },
+  },
   status: {
     ready: 'Готов',
     diagnostics: 'Диагностика',
@@ -362,6 +443,7 @@ export const s28Ru = {
     copyPage: 'Копировать страницу',
     cardPin: 'Закрепить карточку',
     loading: 'Загрузка Repo Wiki…',
+    refresh: 'Обновить',
   },
   extensions: {
     title: 'Расширения',
@@ -488,6 +570,10 @@ export const s28Ru = {
     systemProxy: 'Системный прокси',
     manualProxy: 'Ручной прокси',
     offDirect: 'Выкл (напрямую)',
+    connectionDiagnostics: 'Диагностика подключения',
+    runNetworkTest: 'Проверить сеть',
+    testingNetwork: 'Проверка…',
+    diagnosticsHint: 'Запустите диагностику, чтобы проверить DNS, HTTPS-эндпоинты и прокси.',
     diagnosticsDone: 'Диагностика сети завершена ({{passed}}/{{total}} успешно)',
     diagnosticsFailed: 'Ошибка диагностики: {{error}}',
   },

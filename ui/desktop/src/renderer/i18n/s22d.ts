@@ -219,7 +219,7 @@ export const s22dRu = {
     createFailed: 'Не удалось создать навык: {{error}}',
     dismissed: 'Предложение скрыто',
     disabledHint: 'Предложения Skill evolution выключены в Настройках → Task runtime.',
-    settingLabel: 'Skill evolution suggestions',
+    settingLabel: 'Подсказки развития навыков',
     settingDesc: 'После завершённой задачи предлагать сохранить повторяющиеся шаги как локальный навык (офлайн, без автосоздания).',
     suggestionReady: 'Предложение навыка готово',
   },

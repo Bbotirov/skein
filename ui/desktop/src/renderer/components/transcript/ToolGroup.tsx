@@ -263,7 +263,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                             )}
                           </div>
                           {hunks.length === 0 ? (
-                            <div className="tool-diff-empty">(no line delta)</div>
+                            <div className="tool-diff-empty">{t('s28.changes.noLineDelta')}</div>
                           ) : (
                             hunks.map((hunk) => {
                               const key = `${tool.id}:${hunk.id}`;

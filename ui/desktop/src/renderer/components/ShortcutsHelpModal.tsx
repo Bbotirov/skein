@@ -18,13 +18,15 @@ export const ShortcutsHelpModal: React.FC = () => {
 
   const open = openModal === 'shortcutsHelp';
 
+  const labelOf = (item: ShortcutDefinition) => t(`s28.shortcuts.labels.${item.id}`, { defaultValue: item.label });
+
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = DEFAULT_SHORTCUTS.filter((item) => {
       if (!q) return true;
       const combo = (overrides[item.id] || item.defaultCombo).toLowerCase();
       return (
-        item.label.toLowerCase().includes(q) ||
+        t(`s28.shortcuts.labels.${item.id}`, { defaultValue: item.label }).toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
         combo.includes(q)
       );
@@ -39,7 +41,7 @@ export const ShortcutsHelpModal: React.FC = () => {
       category: cat,
       items: map.get(cat)!,
     }));
-  }, [query, overrides]);
+  }, [query, overrides, t]);
 
   if (!open) return null;
 
@@ -141,7 +143,7 @@ export const ShortcutsHelpModal: React.FC = () => {
                         borderBottom: idx === group.items.length - 1 ? 'none' : '1px solid var(--border-subtle)',
                       }}
                     >
-                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{item.label}</span>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{labelOf(item)}</span>
                       <kbd className="palette-kbd">{combo}</kbd>
                     </div>
                   );

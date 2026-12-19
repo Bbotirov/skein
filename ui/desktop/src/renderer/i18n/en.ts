@@ -363,7 +363,7 @@ export const en = {
     approvedNote: 'Saved as a system note for this task. The agent can write now.',
   },
   taskHeader: {
-    statusOnline: 'Agent Ready',
+    statusOnline: 'Ready',
     statusRunning: 'Running',
     openSideTask: 'Open side task',
     forkSession: 'Fork session',

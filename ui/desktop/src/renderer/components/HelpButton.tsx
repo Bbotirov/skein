@@ -24,8 +24,8 @@ export const HelpButton: React.FC = () => {
       <button
         type="button"
         className="help-fab"
-        aria-label="Help"
-        title="Help & Shortcuts"
+        aria-label={t('s28.a11y.floatingHelp')}
+        title={t('s28.a11y.floatingHelp')}
         onClick={() => setOpen((v) => !v)}
       >
         ?

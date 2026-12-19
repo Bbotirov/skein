@@ -96,7 +96,7 @@ export const NotificationCenter: React.FC = () => {
               {toastHistory.map((item) => (
                 <div key={item.id} className="qv-notif-item" data-tone={item.tone}>
                   <div className="qv-notif-item-head">
-                    <span className="qv-notif-tone">{item.tone}</span>
+                    <span className="qv-notif-tone">{t(`s28.toast.tone.${item.tone ?? 'info'}`)}</span>
                     <span className="qv-notif-time">{formatShortTime(item.createdAt, i18n.language)}</span>
                   </div>
                   <div className="qv-notif-msg">{item.message}</div>

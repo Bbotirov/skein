@@ -726,7 +726,7 @@ export const RepoWikiView: React.FC = () => {
               value={projectQuery}
               onChange={(e) => setProjectQuery(e.target.value)}
             />
-            <button type="button" className="qv-btn" title={t('s22d.wiki.refresh')} onClick={() => void window.qoder.repoWiki.state().then(setSnapshot)}>
+            <button type="button" className="qv-btn" title={t('s28.wiki.refresh')} onClick={() => void window.qoder.repoWiki.state().then(setSnapshot)}>
               <RefreshCw size={13} />
             </button>
           </div>

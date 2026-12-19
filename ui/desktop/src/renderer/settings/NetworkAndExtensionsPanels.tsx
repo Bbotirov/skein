@@ -192,9 +192,9 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
 
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Connection diagnostics</span>
+          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>{t('s28.network.connectionDiagnostics')}</span>
           <button type="button" className="qv-btn qv-btn-accent" onClick={() => void handleTest()} disabled={running}>
-            <Activity size={13} /> {running ? 'Testing…' : 'Run network test'}
+            <Activity size={13} /> {running ? t('s28.network.testingNetwork') : t('s28.network.runNetworkTest')}
           </button>
         </div>
 
@@ -202,7 +202,7 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
           {checks.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
               <Wifi size={18} />
-              <span>Run diagnostics to verify DNS resolution, HTTPS endpoints, and proxy connectivity.</span>
+              <span>{t('s28.network.diagnosticsHint')}</span>
             </div>
           ) : (
             checks.map((item, idx) => (

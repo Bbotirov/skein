@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalShell } from '../ui/Modal';
 import { X, Info, Boxes, Plus, HelpCircle } from 'lucide-react';
-import { EFFORT_LABELS, normalizeContextWindow, type ModelDescriptor } from '../../../shared/models';
+import { normalizeContextWindow, type ModelDescriptor } from '../../../shared/models';
 import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
 import { hostOf } from '../../../shared/modelEndpoint';
 import { useAppStore } from '../../store/appStore';
@@ -362,7 +362,7 @@ export const ManageModelsModal: React.FC = () => {
                           >
                             {GOOSE_THINKING_EFFORTS.map((eff) => (
                               <option key={eff} value={eff} style={{ background: 'var(--bg-raised)' }}>
-                                {EFFORT_LABELS[eff]}
+                                {t(`composer.effort${eff.charAt(0).toUpperCase()}${eff.slice(1)}`)}
                               </option>
                             ))}
                           </Select>

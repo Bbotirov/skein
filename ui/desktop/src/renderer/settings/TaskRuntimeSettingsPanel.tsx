@@ -6,17 +6,17 @@ import { Toggle } from '../components/Toggle';
 import { cardStyle, ExpanderCard, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 import { Select } from '../components/ui/Select';
 
-const FEED_SECTION_META: Partial<Record<FeedSectionKey, { label: string; desc: string }>> = {
-  recap: { label: 'Recap', desc: 'Condensed end-of-turn summary card' },
-  taskGoal: { label: 'Task goal', desc: 'Pinned goal header in task monitor' },
-  plan: { label: 'Plan & Todos', desc: 'Ordered checklist synced from agent steps' },
-  subagents: { label: 'Subagents', desc: 'Delegated worker transcripts & progress' },
-  backgroundProcesses: { label: 'Background processes', desc: 'Running terminals and helper jobs' },
-  skillsAndMcp: { label: 'Skills & MCP', desc: 'Active skills and connected MCP tools' },
-  artifacts: { label: 'Artifacts', desc: 'Generated reports, diffs, and screenshots' },
-  browsedPages: { label: 'Browsed pages', desc: 'Visited URLs during research runs' },
-  sources: { label: 'Sources', desc: 'Referenced codebase files and docs' },
-  quickNotes: { label: 'Quick notes', desc: 'Scratchpad notes attached to the session' },
+const FEED_SECTION_META: Partial<Record<FeedSectionKey, { labelKey: string; descKey: string }>> = {
+  recap: { labelKey: 's28.taskRuntime.feed.recap.label', descKey: 's28.taskRuntime.feed.recap.desc' },
+  taskGoal: { labelKey: 's28.taskRuntime.feed.taskGoal.label', descKey: 's28.taskRuntime.feed.taskGoal.desc' },
+  plan: { labelKey: 's28.taskRuntime.feed.plan.label', descKey: 's28.taskRuntime.feed.plan.desc' },
+  subagents: { labelKey: 's28.taskRuntime.feed.subagents.label', descKey: 's28.taskRuntime.feed.subagents.desc' },
+  backgroundProcesses: { labelKey: 's28.taskRuntime.feed.backgroundProcesses.label', descKey: 's28.taskRuntime.feed.backgroundProcesses.desc' },
+  skillsAndMcp: { labelKey: 's28.taskRuntime.feed.skillsAndMcp.label', descKey: 's28.taskRuntime.feed.skillsAndMcp.desc' },
+  artifacts: { labelKey: 's28.taskRuntime.feed.artifacts.label', descKey: 's28.taskRuntime.feed.artifacts.desc' },
+  browsedPages: { labelKey: 's28.taskRuntime.feed.browsedPages.label', descKey: 's28.taskRuntime.feed.browsedPages.desc' },
+  sources: { labelKey: 's28.taskRuntime.feed.sources.label', descKey: 's28.taskRuntime.feed.sources.desc' },
+  quickNotes: { labelKey: 's28.taskRuntime.feed.quickNotes.label', descKey: 's28.taskRuntime.feed.quickNotes.desc' },
 };
 
 /** Seconds field: commits a valid value (30–86400) on blur / Enter, otherwise snaps back. */
@@ -120,7 +120,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           <ExpanderCard
             title={t('s24i.taskRuntimeSettingsPanel.conversationDisplay')}
             desc={t('s24i.taskRuntimeSettingsPanel.controlCompactToolCardsTimestamps')}
-            summary={tr.conversationDisplay.compactTools ? 'Compact' : 'Expanded'}
+            summary={tr.conversationDisplay.compactTools ? t('s28.taskRuntime.compactSummary') : t('s28.taskRuntime.expandedSummary')}
             defaultOpen
           >
             <SettingRow title={t('s24i.taskRuntimeSettingsPanel.compactToolCards')} desc={t('s24i.taskRuntimeSettingsPanel.collapseMultiStepFileReads')}>
@@ -165,7 +165,7 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
                   void update({ taskRuntime: { thinkingStatus: { animation: e.target.value } } })
                 }
               >
-                <option value="matrix">Matrix (3x3)</option>
+                <option value="matrix">{t('s28.taskRuntime.matrix')}</option>
                 <option value="pulse">{t('s24i.taskRuntimeSettingsPanel.pulseRing')}</option>
                 <option value="dots">{t('s24i.taskRuntimeSettingsPanel.threeDots')}</option>
                 <option value="none">{t('s24i.taskRuntimeSettingsPanel.noneMinimal')}</option>
@@ -179,9 +179,9 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
       {/* 3. Task monitor & 14 Feed Sections */}
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Task monitor &amp; feed sections</span>
+          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>{t('s28.taskRuntime.monitorSections')}</span>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {DOCK_FEED_SECTIONS.length - hiddenCount} / {DOCK_FEED_SECTIONS.length} visible
+            {t('s28.taskRuntime.visibleCount', { visible: DOCK_FEED_SECTIONS.length - hiddenCount, total: DOCK_FEED_SECTIONS.length })}
           </span>
         </div>
         <div style={cardStyle}>
@@ -214,18 +214,20 @@ export const TaskRuntimeSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
           <ExpanderCard
             title={t('s24i.taskRuntimeSettingsPanel.feedSectionsVisibility')}
             desc={t('s24i.taskRuntimeSettingsPanel.showOrHideEachSection')}
-            summary={`${DOCK_FEED_SECTIONS.length} sections`}
+            summary={t('s28.taskRuntime.sectionsSummary', { count: DOCK_FEED_SECTIONS.length })}
             defaultOpen
             last
           >
             {DOCK_FEED_SECTIONS.map((sectionKey, idx) => {
-              const meta = FEED_SECTION_META[sectionKey] ?? { label: sectionKey, desc: '' };
+              const meta = FEED_SECTION_META[sectionKey];
+              const label = meta ? t(meta.labelKey) : sectionKey;
+              const desc = meta ? t(meta.descKey) : '';
               const visible = tr.feed[sectionKey]?.visibility !== 'hidden';
               return (
                 <SettingRow
                   key={sectionKey}
-                  title={meta.label}
-                  desc={meta.desc}
+                  title={label}
+                  desc={desc}
                   last={idx === DOCK_FEED_SECTIONS.length - 1}
                 >
                   <Toggle

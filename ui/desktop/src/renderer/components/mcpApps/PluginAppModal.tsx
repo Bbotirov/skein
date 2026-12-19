@@ -126,7 +126,7 @@ export const PluginAppModal: React.FC = () => {
 
         <div className="mcp-app-modal-body">
           <McpAppFrame
-            title={`${pluginId} — ${data?.title ?? 'MCP App'}`}
+            title={`${pluginId} — ${data?.title ?? t('s28.plugins.mcpApp')}`}
             srcDoc={data?.html ?? null}
             loading={loading}
             error={error}

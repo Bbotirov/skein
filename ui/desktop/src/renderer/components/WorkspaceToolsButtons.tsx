@@ -172,7 +172,7 @@ export function WorkspaceToolsButtons() {
                     run(() =>
                       entry.action === 'open-ui'
                         ? window.qoder.plugins.openUi(plugin).then((r) => {
-                            if (!r.ok) throw new Error(r.error ?? 'Cannot open plugin UI');
+                            if (!r.ok) throw new Error(r.error ?? t('s28.plugin.openUiError'));
                           })
                         : startPluginPromptTask(entry.prompt ?? ''),
                     )
