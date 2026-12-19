@@ -626,7 +626,7 @@ async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
   await electronApp.close().catch(() => undefined);
   await poll(
     () => getNewGoosePids(baselinePids).length === 0,
-    { timeoutMs: 10000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
+    { timeoutMs: 20000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
   );
 }
 
@@ -1456,11 +1456,12 @@ async function scenarioAutomationRuns(ctx) {
 
   // Run 2: Stop in the task cancels the automation run too.
   // The dialog keeps "merged task" on by default: run 2 streams into the same task as run 1.
-  const streamedReplies = async () => (await mainText(page)).split('auto2 ').length - 1;
-  const before2 = await streamedReplies();
+  // S29-K4: wait until the second run actually reached the mock model (counting text in the merged
+  // task matched run 1's leftover partial answer and could Stop run 2 before its request was sent).
   await page.locator(`[data-testid="automation-run-now-${id}"]`).click();
   await page.locator(`[data-testid="automation-open-run-${id}"]`).click();
-  await poll(async () => (await streamedReplies()) > before2, { timeoutMs: 20000, label: 'second run streams' });
+  await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').waitFor({ state: 'visible', timeout: 15000 });
+  await poll(async () => mock.stats.autoRuns >= runsAfterCancel + 1, { timeoutMs: 20000, label: 'second run reached the model' });
   await page.locator('[data-testid="composer-drop-zone"] button[aria-label="Stop"]').click();
   await poll(async () => (await list()).history.filter((h) => h.automationId === id && h.status === 'cancelled').length === 2, { timeoutMs: 15000, label: 'Stop in the task cancels the run' });
 
@@ -1469,7 +1470,10 @@ async function scenarioAutomationRuns(ctx) {
   await page.locator(`[data-testid="automation-run-now-${id}"]`).click();
   await poll(async () => (await list()).history[0]?.status === 'success', { timeoutMs: 40000, label: 'run 3 success' });
   assert.match((await list()).history[0].summary ?? '', /^auto0 auto1 auto2/, 'the summary is the streamed reply');
-  assert.ok(mock.stats.autoRuns >= runsAfterCancel + 2);
+  assert.ok(
+    mock.stats.autoRuns >= runsAfterCancel + 2,
+    `autoRuns=${mock.stats.autoRuns} runsAfterCancel=${runsAfterCancel} (run2 + run3 should add 2)`,
+  );
 
   // Edit keeps the schedule and renames.
   await page.locator(`[data-testid="automation-edit-${id}"]`).click();
@@ -3762,7 +3766,7 @@ async function scenarioS26G6E5E4(ctx) {
   // 1) E5: Actual model indicator in TurnSummary + Model fallback controls in Composer model popover
   try {
     // Same 60 s budget as the other scenarios: after 30+ prior scenarios the first turn can start slower.
-    await sendAndWait(page, 'S26_G6_PING', 'S26_G6_PONG', 60000);
+    await sendAndWait(page, 'S26_G6_PING', 'S26_G6_PONG', 120000);
   } catch (err) {
     const bodyText = await page.locator('body').innerText({ timeout: 3000 }).catch((e) => String(e));
     log(

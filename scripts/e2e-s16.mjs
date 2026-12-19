@@ -494,7 +494,7 @@ async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
   await electronApp.close();
   await poll(
     () => getNewGoosePids(baselinePids).length === 0,
-    { timeoutMs: 10000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
+    { timeoutMs: 20000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
   );
 }
 

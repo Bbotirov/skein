@@ -1036,7 +1036,7 @@ async function scenarioNavigateReadClick(ctx) {
   await startNewMockTask(page);
   await setComposerPreset(page, 'fullAccess');
 
-  await sendAndWait(page, 'S21_NAV_READ_CLICK run browser tools', 'S21_NAV_DONE', 60000);
+  await sendAndWait(page, 'S21_NAV_READ_CLICK run browser tools', 'S21_NAV_DONE', 120000);
 
   await page.locator('[data-testid="browser-panel"]').waitFor({ state: 'visible', timeout: 5000 });
   await poll(

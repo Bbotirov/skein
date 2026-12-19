@@ -1753,7 +1753,7 @@ export const App: React.FC = () => {
               )}
               <div className="workspace-main">{renderMainContent()}</div>
               {/* Chat shows Preview/Browser inside the right dock; other views get it as a column, never over the composer. */}
-              {((previewOpen && !previewModal) || browserOpen) && activeView !== 'chat' && <DockSurfaceSlot inline />}
+              {((previewOpen && !previewModal) || browserOpen) && activeView !== 'chat' && <DockSurfaceSlot />}
             </div>
             <TerminalPanel cwd={workspaceCwd} />
           </main>

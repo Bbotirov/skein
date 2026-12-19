@@ -149,8 +149,18 @@ class MockBridge {
   async stop() {
     try { this.ws?.terminate(); } catch { /* ignore */ }
     try { this.wss?.close(); } catch { /* ignore */ }
-    await new Promise((resolve) => this.server?.close(resolve));
+    await closeHttpServer(this.server);
   }
+}
+
+async function closeHttpServer(server) {
+  if (!server) return;
+  try { server.closeAllConnections?.(); } catch { /* ignore */ }
+  await Promise.race([
+    new Promise((resolve) => server.close(() => resolve())),
+    sleep(4000),
+  ]);
+  try { server.closeAllConnections?.(); } catch { /* ignore */ }
 }
 
 async function startPages() {
@@ -576,10 +586,11 @@ try {
 
   log('ALL REAL-EXTENSION CHECKS PASS');
 } finally {
-  await context?.close().catch(() => undefined);
+  // S29-K5d: never let browser shutdown or an idle keep-alive socket hang the finally block.
+  await Promise.race([context?.close().catch(() => undefined), sleep(8000)]);
   for (const b of allBridges) await b.stop().catch(() => undefined);
-  await new Promise((resolve) => pages.server.close(resolve));
-  fs.rmSync(tmp, { recursive: true, force: true });
+  await closeHttpServer(pages.server);
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 }
 
 async function runVisualStage() {
@@ -720,10 +731,10 @@ async function runVisualStage() {
     assert.ok(fs.existsSync(out), 'window screenshot exists');
     log('shot S23-13-real-extension-window.png');
   } finally {
-    await vContext?.close().catch(() => undefined);
+    await Promise.race([vContext?.close().catch(() => undefined), sleep(8000)]);
     await vBridge.stop().catch(() => undefined);
-    await new Promise((resolve) => vPages.server.close(resolve));
-    fs.rmSync(vTmp, { recursive: true, force: true });
+    await closeHttpServer(vPages.server);
+    fs.rmSync(vTmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 }
 

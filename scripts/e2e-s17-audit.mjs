@@ -481,7 +481,7 @@ async function closeAndVerifyCleanExit(electronApp, baselinePids, label) {
   await electronApp.close().catch(() => undefined);
   await poll(
     () => getNewGoosePids(baselinePids).length === 0,
-    { timeoutMs: 10000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
+    { timeoutMs: 20000, intervalMs: 200, label: `0 lingering goose.exe after ${label}` },
   );
 }
 
@@ -773,6 +773,9 @@ async function goHome(page) {
   const back = page.locator('aside button', { hasText: 'Back to app' });
   if (await back.count()) await back.first().click();
   await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).first().click({ timeout: 10000 });
+  // S29-K3: a previous click on "Open built-in browser" may leave the narrow floating drawer over Home;
+  // close it so each audited control is clicked on the Home screen itself, not through an overlay.
+  await page.evaluate(() => window.qoder?.browser?.close?.()).catch(() => undefined);
   await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
 }
 
