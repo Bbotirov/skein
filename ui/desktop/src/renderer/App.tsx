@@ -563,7 +563,8 @@ export const App: React.FC = () => {
           if (st.reloadedSessionId !== undefined) {
             pushToast(i18n.t('s25.engine.restartedToast'), 'success');
             const sess = useSessionStore.getState();
-            if (sess.activeTaskId) void sess.loadTask(sess.activeTaskId);
+            // Engine just restarted; the reload can fail transiently and must not surface as an unhandled rejection.
+            if (sess.activeTaskId) void sess.loadTask(sess.activeTaskId).catch(() => undefined);
           }
           lastEngineState = state;
         })

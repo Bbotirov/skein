@@ -829,7 +829,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({ activeTaskId: id });
     if (id && get().tasks.find((t) => t.id === id)?.unread) get().toggleUnreadTask(id, false);
     if (id) {
-      void get().loadTask(id);
+      // The engine can be restarting (e.g. right after removing models); a failed reload is non-fatal.
+      void get().loadTask(id).catch(() => undefined);
     }
   },
 
@@ -1526,7 +1527,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const remaining = s.tasks.filter((t) => t.id !== taskId);
     const nextActiveId = s.activeTaskId === taskId ? (remaining.find((t) => !t.archived)?.id ?? null) : s.activeTaskId;
     set({ tasks: remaining, activeTaskId: nextActiveId });
-    if (nextActiveId && nextActiveId !== s.activeTaskId) void get().loadTask(nextActiveId);
+    if (nextActiveId && nextActiveId !== s.activeTaskId) void get().loadTask(nextActiveId).catch(() => undefined);
     return { task, index };
   },
 
@@ -1571,7 +1572,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       void window.qoder.sessions.delete(taskId);
     }
     if (nextActiveId && nextActiveId !== taskId) {
-      void get().loadTask(nextActiveId);
+      void get().loadTask(nextActiveId).catch(() => undefined);
     }
   },
 
