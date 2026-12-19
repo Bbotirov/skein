@@ -931,7 +931,7 @@ async function scenarioPalette(ctx) {
   await poll(async () => (await notices()) === before + 1, { timeoutMs: 45000, label: 'manual /compact notice' });
   await waitTurnIdle(page, 30000);
 
-  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
   await openPalette(page, 'Control+K');
   await page.locator('[data-testid="command-palette-input"]').fill('compact');
   assert.equal(await paletteItems(page).first().getAttribute('data-disabled'), 'true', 'compact needs a task');
@@ -1258,7 +1258,7 @@ async function scenarioNotificationsTray(ctx) {
   }
 
   const otherTask = await activeTaskId(page);
-  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
   await electronApp.evaluate(() => globalThis.__s164Notifs[0].emit('click'));
   const focused = await poll(
     () => electronApp.evaluate(() => {
@@ -1449,7 +1449,7 @@ async function scenarioSettingsTruth(ctx) {
   await openPalette(page, 'Control+Shift+P');
   await page.locator('[data-testid="command-palette-input"]').fill('new task');
   await page.locator('[data-testid="command-palette-item"][data-id="cmd:new-task"]').click();
-  await page.locator('aside button', { hasText: 'New Task' }).waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).waitFor({ state: 'visible', timeout: 5000 });
   await startNewMockTask(page);
   await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Composer options"], [aria-label="Add"])').click();
   await page.locator('.menu-popup').first().waitFor({ state: 'visible', timeout: 3000 });

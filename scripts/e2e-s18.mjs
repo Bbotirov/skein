@@ -629,7 +629,7 @@ async function backToApp(page) {
   await page.locator('aside button', { hasText: 'Back to app' }).click();
   // S28 R-06: Back to app returns to the last active screen; tests that need Home click New Task explicitly.
   if ((await page.locator('[data-testid="new-task-drop-zone"]').count()) === 0) {
-    const newTask = page.locator('aside button', { hasText: 'New Task' });
+    const newTask = page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') });
     if ((await newTask.count()) > 0) await newTask.first().click().catch(() => undefined);
   }
 }
@@ -1270,7 +1270,7 @@ async function scenarioHomeAgents(ctx) {
   const s = (await page.evaluate(() => window.qoder.sessions.list())).find((x) => x.sessionId === id);
   assert.match(s.agentLabel, /^Team: /);
 
-  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
   await selector.waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await selector.getAttribute('data-selected'), 'skein', 'selection cleared after send');
   await selector.click();

@@ -49,7 +49,9 @@ export async function clickMenuItem(page, { open, item, done, label = 'menu item
 
 /** New Task, then pick the mock model in the composer's model menu; checks the button shows it. */
 export async function startNewMockTaskSteady(page, { model = 'e2e-mock-model', log } = {}) {
-  await page.locator('aside button', { hasText: 'New Task' }).click();
+  const sidebarNewTask = page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') });
+  if ((await sidebarNewTask.count()) > 0) await sidebarNewTask.first().click();
+  else await page.locator('.left-rail-new').first().click();
   await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
   const btn = page.locator('[data-testid="new-task-drop-zone"] [data-testid="composer-model-btn"]');
   const button = (await btn.count()) > 0 ? btn : page.locator('[data-testid="composer-model-btn"]').first();

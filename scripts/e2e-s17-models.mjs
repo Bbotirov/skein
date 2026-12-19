@@ -192,7 +192,7 @@ async function newTask(page) {
   await page.keyboard.press('Escape').catch(() => undefined);
   const back = page.locator('aside button', { hasText: 'Back to app' });
   if (await back.count()) await back.first().click();
-  await page.locator('aside button', { hasText: 'New Task' }).first().click();
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).first().click();
   await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 5000 });
 }
 

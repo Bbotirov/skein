@@ -159,7 +159,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
         {t('s28.menu.checkpoints')}
       </MenuItem>
 
-      <div className="s28-submenu-wrap task-context-more-wrap">
+      <div className="s28-submenu-wrap task-context-more-wrap" onMouseEnter={() => setMoreOpen(true)}>
         <button
           type="button"
           role="menuitem"
@@ -170,7 +170,7 @@ export const TaskContextMenu: React.FC<TaskContextMenuProps> = ({
           aria-haspopup="menu"
           aria-expanded={moreOpen}
           aria-controls={moreId}
-          onClick={() => setMoreOpen((v) => !v)}
+          onClick={() => setMoreOpen(true)}
         >
           <span className="menu-item-icon s28-menu-icon" aria-hidden="true">
             <MoreHorizontal size={14} />

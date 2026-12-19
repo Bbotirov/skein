@@ -755,16 +755,24 @@ async function escapeAll(page) {
  */
 async function goHome(page) {
   await page.evaluate(() => window.qoder.settings.update({ appearance: { language: 'en' } })).catch(() => undefined);
+  await page
+    .evaluate(() => {
+      localStorage.removeItem('skein.ui.statusBar.diagnosticsOpen');
+      localStorage.removeItem('skein.ui.composer.tokenMetricsCollapsed');
+      localStorage.removeItem('skein.ui.newTask.activityCollapsed');
+      localStorage.removeItem('skein.ui.dock.collapsed');
+    })
+    .catch(() => undefined);
   await page.reload();
   await page.locator('[data-testid="composer-drop-zone"] textarea').waitFor({ state: 'visible', timeout: 30000 });
   await sleep(250);
-  if (!(await page.locator('aside button', { hasText: 'New Task' }).count())) {
+  if (!(await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).count())) {
     const toggle = page.locator('.titlebar button[aria-label="Collapse left sidebar"]').first();
     if (await toggle.count()) await toggle.click();
   }
   const back = page.locator('aside button', { hasText: 'Back to app' });
   if (await back.count()) await back.first().click();
-  await page.locator('aside button', { hasText: 'New Task' }).first().click({ timeout: 10000 });
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).first().click({ timeout: 10000 });
   await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
 }
 
@@ -802,7 +810,7 @@ function screens(ctx) {
     { name: 'Context popover', scope: '.menu-popup, [data-testid="context-popover"]', setup: async (p) => { await openSeedTask(p, ctx); const b = p.locator('[data-testid="context-meter"], button[aria-label*="ontext"]').first(); if (await b.count()) await b.click(); } },
     { name: 'Task actions menu', scope: '.menu-popup, [role="menu"]', setup: async (p) => { await openSeedTask(p, ctx); await p.locator('button[aria-label="Task actions"]').click(); } },
     { name: 'Profile menu', scope: '.menu-popup', setup: async (p) => { await goHome(p); await p.locator('button[aria-label="Profile & Settings"]').click(); } },
-    { name: 'Right dock', scope: '[data-testid="right-dock"]', setup: async (p) => { await openSeedTask(p, ctx); if (!(await p.locator('[data-testid="right-dock"]').count())) await p.locator('button[aria-label="Toggle dock"]').first().click(); } },
+    { name: 'Right dock', scope: '[data-testid="right-dock"]', setup: async (p) => { await openSeedTask(p, ctx); if (!(await p.locator('[data-testid="right-dock"]').count())) await p.locator('button[aria-label="Toggle right panel"], button[aria-label="Toggle dock"]').first().click(); } },
     { name: 'Palette (Ctrl+K)', scope: '[data-testid="command-palette"], [role="dialog"]', setup: async (p) => { await openSeedTask(p, ctx); await p.keyboard.press('Control+K'); await sleep(300); } },
     { name: 'Extensions', scope: 'main, .main-surface', setup: async (p) => { await goHome(p); await p.locator('[data-testid="left-rail-extensions"]').first().click(); await sleep(300); } },
     { name: 'Automations', scope: 'main, .main-surface', setup: async (p) => { await goHome(p); await p.locator('aside button', { hasText: 'Automations' }).first().click(); await sleep(300); } },
@@ -850,7 +858,7 @@ async function main() {
           row.outcome = 'disabled';
         } else if (isDestructive(c, screen)) {
           row.outcome = 'skipped-destructive';
-        } else if (screen.scope === '.titlebar' && c.label === 'Close') {
+        } else if (screen.scope === '.titlebar' && (c.label === 'Close' || c.label === 'Close window' || c.label === 'Close Window')) {
           row.outcome = 'deferred-close';
         } else {
           await screen.setup(page).catch(() => undefined);

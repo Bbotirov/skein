@@ -419,7 +419,7 @@ async function runSmoke() {
         assert.ok(await page.locator('[data-testid="composer-add-model"]').isVisible(), 'composer offers Add model on a clean install');
       }
       assert.ok(process.env.NVIDIA_API_KEY?.trim(), 'NVIDIA_API_KEY must be set for the live task');
-      await page.locator('aside button', { hasText: 'New Task' }).click();
+      await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
       const added = await addModelViaUi(page, {
         baseUrl: process.env.SKEIN_LIVE_BASE_URL || 'https://integrate.api.nvidia.com/v1',
         apiKey: process.env.NVIDIA_API_KEY.trim(),
@@ -429,7 +429,7 @@ async function runSmoke() {
       // With a model left over from an earlier run Add model opens from Settings; go back to the app.
       const back = page.locator('aside button', { hasText: 'Back to app' });
       if (await back.isVisible().catch(() => false)) await back.click();
-      await page.locator('aside button', { hasText: 'New Task' }).click();
+      await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
       const ta = page.locator('[data-testid="composer-drop-zone"] textarea');
       await ta.fill('Reply with exactly this word and nothing else: SKEINSMOKEOK');
       const tTask = Date.now();

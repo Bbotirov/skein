@@ -364,12 +364,12 @@ async function openSettingsPage(page, pageId) {
 }
 
 async function goNewTask(page) {
-  const newTask = page.locator('aside button', { hasText: 'New Task' }).first();
+  const newTask = page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).first();
   if (!(await newTask.isVisible().catch(() => false))) {
     const back = page.locator('aside button', { hasText: 'Back to app' }).first();
     if (await back.isVisible().catch(() => false)) await back.click();
   }
-  await page.locator('aside button', { hasText: 'New Task' }).first().click();
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).first().click();
   await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 8000 });
 }
 

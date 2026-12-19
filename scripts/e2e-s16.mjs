@@ -608,7 +608,7 @@ async function main() {
       const { electronApp, mainPage, errors } = instB;
 
     // Start fresh task & set Ask every time + select e2e-mock-model
-    await mainPage.locator('aside button', { hasText: 'New Task' }).click();
+    await mainPage.locator('aside button', { hasText: 'New Task' }).filter({ has: mainPage.locator('.sidebar-nav-label') }).click();
     await mainPage.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 5000 });
     await mainPage.locator('[data-testid="composer-model-btn"]').click();
     await mainPage
@@ -692,7 +692,7 @@ async function main() {
     );
     await petPage.waitForLoadState('domcontentloaded');
 
-    await mainPage.locator('aside button', { hasText: 'New Task' }).click();
+    await mainPage.locator('aside button', { hasText: 'New Task' }).filter({ has: mainPage.locator('.sidebar-nav-label') }).click();
     await mainPage.locator('[data-testid="composer-model-btn"]').click();
     await mainPage
       .locator('.menu-popup button.menu-item')

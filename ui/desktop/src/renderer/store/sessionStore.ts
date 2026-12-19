@@ -863,8 +863,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (kept && kept.length >= detail.messages.length) detail = { ...detail, messages: kept };
     }
     const isStillActive = get().activeTaskId === taskId;
-    // S25: a task the app created itself (automation run) may be opened before the list has it
-    if (!get().tasks.some((t) => t.id === taskId)) {
+    // S25: a task the app created itself (automation run) may be opened before the list has it.
+    // Only re-add when the task was absent before the load: if it existed and was deleted while the load was in flight, it must stay gone.
+    if (!current && !get().tasks.some((t) => t.id === taskId)) {
       set((s) => ({ tasks: [{ ...summaryToTaskItem(detail), messages: [], loaded: false, status: 'idle', queuedPrompts: [] }, ...s.tasks] }));
     }
     set((s) => ({

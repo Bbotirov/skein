@@ -24,6 +24,7 @@ using System; using System.Runtime.InteropServices; using System.Threading;
 public static class SkeinWin {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -116,15 +117,23 @@ function Get-TopWindows {
 }
 function Focus-Win([int64]$h) {
   $hw = [IntPtr]$h
-  [SkeinWin]::ShowWindow($hw, 9) | Out-Null
-  $fg = [SkeinWin]::GetForegroundWindow()
-  $null = 0; $fgPid = 0
-  $fgThread = [SkeinWin]::GetWindowThreadProcessId($fg, [ref]$fgPid)
-  $me = [SkeinWin]::GetCurrentThreadId()
-  [SkeinWin]::AttachThreadInput($me, $fgThread, $true) | Out-Null
-  [SkeinWin]::SetForegroundWindow($hw) | Out-Null
-  [SkeinWin]::AttachThreadInput($me, $fgThread, $false) | Out-Null
-  for ($i = 0; $i -lt 20 -and [SkeinWin]::GetForegroundWindow() -ne $hw; $i++) { Start-Sleep -Milliseconds 50 }
+  for ($try = 0; $try -lt 3 -and [SkeinWin]::GetForegroundWindow() -ne $hw; $try++) {
+    [SkeinWin]::ShowWindow($hw, 9) | Out-Null
+    if ($try -gt 0) {
+      [SkeinWin]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+      [SkeinWin]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 40
+    }
+    $fg = [SkeinWin]::GetForegroundWindow()
+    $null = 0; $fgPid = 0
+    $fgThread = [SkeinWin]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+    $me = [SkeinWin]::GetCurrentThreadId()
+    [SkeinWin]::AttachThreadInput($me, $fgThread, $true) | Out-Null
+    [SkeinWin]::BringWindowToTop($hw) | Out-Null
+    [SkeinWin]::SetForegroundWindow($hw) | Out-Null
+    [SkeinWin]::AttachThreadInput($me, $fgThread, $false) | Out-Null
+    for ($i = 0; $i -lt 10 -and [SkeinWin]::GetForegroundWindow() -ne $hw; $i++) { Start-Sleep -Milliseconds 50 }
+  }
   if ([SkeinWin]::GetForegroundWindow() -ne $hw) { throw "Could not bring window $h to the foreground" }
 }
 function Get-TextTarget($win) {

@@ -764,7 +764,7 @@ async function scenarioFiles(ctx) {
   assert.ok((await preview.locator('img').getAttribute('src')).startsWith('data:image/png;base64,'));
 
   // Per-task memory: another screen has its own state, the task brings its panel back.
-  await page.locator('aside button', { hasText: 'New Task' }).click();
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
   await panel.waitFor({ state: 'hidden', timeout: 3000 });
   await page.locator(`[data-testid="sidebar-task-${taskId}"]`).click();
   await panel.waitFor({ state: 'visible', timeout: 5000 });

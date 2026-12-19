@@ -219,11 +219,11 @@ async function main() {
     await page.locator('aside button', { hasText: 'Back to app' }).click();
     step('empty states', `Models, Archived, hooks journal; plugins: none installed${plugins.plugins.length ? ` (listed, not installed: ${plugins.plugins.map((p) => p.id).join(', ')})` : ''}`);
 
-    await page.locator('aside button', { hasText: 'New Task' }).click();
+    await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
     const added = await addModelViaUi(page, { baseUrl: mock.baseUrl, apiKey: MOCK_KEY });
     const back = page.locator('aside button', { hasText: 'Back to app' });
     if (await back.isVisible().catch(() => false)) await back.click();
-    await page.locator('aside button', { hasText: 'New Task' }).click();
+    await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).click();
     await page.locator('[data-testid="composer-drop-zone"] textarea').fill('Say S19_CLEAN_OK');
     await page.locator('[data-testid="composer-drop-zone"] button:is([aria-label="Send"], [aria-label="Send message"])').click();
     await poll(async () => (await page.locator('.main-surface').getByText('S19_CLEAN_OK the task ran').count()) > 0, { timeoutMs: 60000, label: 'mock reply' });

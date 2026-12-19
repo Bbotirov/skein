@@ -244,7 +244,7 @@ async function addDemoWorkspace(page) {
 }
 
 async function openHome(page) {
-  await page.locator('aside button', { hasText: 'New Task' }).first().click().catch(async () => {
+  await page.locator('aside button', { hasText: 'New Task' }).filter({ has: page.locator('.sidebar-nav-label') }).first().click().catch(async () => {
     await page.locator('.left-rail-new').click();
   });
   await page.locator('[data-testid="new-task-drop-zone"]').waitFor({ state: 'visible', timeout: 6000 });
