@@ -1,9 +1,10 @@
-// S23.2 C3 empirical check on branded Chrome 159 with a throwaway user-data-dir.
+// S23.2 C3 empirical check on branded Chrome 159+ with a throwaway user-data-dir.
 // It writes a free numbered HKCU ExtensionInstallForcelist value for Chrome and Edge, serves the loopback
 // update.xml/skein.crx endpoint, inspects chrome://policy and the profile, and ALWAYS removes its own
 // policy values (and empty keys/parents it created) and the temporary profile.
 // On a non-corporate machine Chrome 159 may mark a self-hosted entry [BLOCKED] (only Chrome Web Store
-// force-installs allowed); that empirical outcome is recorded and reported instead of being hidden.
+// force-installs allowed); Chrome 160 prefixes the policy value with [BLOCKED] and reports a policy
+// error status without the non-corporate warning wording. That empirical outcome is recorded and reported.
 // Usage: node scripts/e2e-s23d-policy.mjs
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -101,6 +102,7 @@ async function main() {
   let server = null;
   let context = null;
   const requests = [];
+  let policyText = '';
 
   const makeServer = () => http.createServer((req, res) => {
     const u = new URL(req.url || '/', 'http://127.0.0.1');
@@ -169,12 +171,13 @@ async function main() {
       args: ['--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-position=60,60'],
     });
     result.chromeLaunched = context.browser()?.version?.() || '';
-    log('branded Chrome launched:', result.chromeLaunched);
+    result.chromeMajor = Number((/^(\d+)\./.exec(result.chromeLaunched) || [])[1] || 0);
+    log('branded Chrome launched:', result.chromeLaunched, '(major ' + result.chromeMajor + ')');
 
     const policyPage = context.pages()[0] || (await context.newPage());
     await policyPage.goto('chrome://policy', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch((e) => log('goto policy err', e.message));
     await sleep(2500);
-    const policyText = (await shadowText(policyPage)).trim();
+    policyText = (await shadowText(policyPage)).trim();
     result.policyPage = {
       hasPolicyName: policyText.includes('ExtensionInstallForcelist'),
       hasExtensionId: policyText.includes(EXT_ID),
@@ -217,7 +220,8 @@ async function main() {
     log('install result:', JSON.stringify({ dir: extensionDir, pageHasSkein: result.install.extensionsPageHasSkein, runtimeId: result.install.runtimeId ?? null, sw: result.install.serviceWorkers.length }));
 
     const managedInstall = Boolean(extensionDir) && result.install.runtimeId === EXT_ID;
-    const documentedBlock = !extensionDir && result.policyPage.hasPolicyName && result.policyPage.hasExtensionId && result.policyPage.blocked && result.policyPage.nonCorporateWarning;
+    const blockedProof = result.policyPage.blocked || /\[BLOCKED\]/i.test(policyText);
+    const documentedBlock = !extensionDir && result.policyPage.hasPolicyName && result.policyPage.hasExtensionId && blockedProof;
     result.outcome = managedInstall ? 'installed' : documentedBlock ? 'blocked-non-corporate' : 'unexpected';
     log('outcome:', result.outcome);
     if (!managedInstall && !documentedBlock) throw new Error('Unexpected outcome: policy is neither installed nor documented as blocked');
@@ -258,9 +262,9 @@ async function main() {
     result.cleanup.after.edge.keyExists === result.preexisting.edge.keyExists &&
     !result.cleanup.after.chrome.ownValue && !result.cleanup.after.edge.ownValue;
   if (result.outcome === 'installed') {
-    if (!(result.chromeLaunched.startsWith('159.') && cleanOk)) throw new Error('Install check/cleanup failed');
+    if (!(result.chromeMajor >= 159 && cleanOk)) throw new Error('Install check/cleanup failed');
   } else if (result.outcome === 'blocked-non-corporate') {
-    if (!(result.chromeLaunched.startsWith('159.') && cleanOk)) throw new Error('Blocked check/cleanup failed');
+    if (!(result.chromeMajor >= 159 && cleanOk)) throw new Error('Blocked check/cleanup failed');
   } else {
     throw new Error('No recognised policy outcome');
   }
