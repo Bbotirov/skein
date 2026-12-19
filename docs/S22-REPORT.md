@@ -1,5 +1,8 @@
 # S22c–e — G–N: Computer Use, Record & Replay, OAuth, Petdex, Skill evolution, Artifact +, Repo Wiki, финал S22 (RU + EN)
 
+> Примечание S29 (K8): ссылки на `./shots/*.png` ниже — исторические имена; сами файлы удалены из репозитория коммитом `36b0d9b` (очистка диска).
+
+
 Дата: 2026-12-15 · Автор: **Bbotirov** · Ветка: `main` (база `cf1a3c9`, после S22a/S22b) · Push и GitHub Release не выполнялись.
 
 Коммиты блоков: `68005df` (G, глубокий Computer Use), `87571bf` (H, Record & Replay), `ab971e3` (I, MCP OAuth), `d8ff161` (J, Petdex), `b36a590` (K, Skill evolution), `a6f27d0` (M, ручной Artifact «+»), `bb4fdeb` (M2, Repo Wiki + Knowledge Cards), финальный коммит N (этот отчёт, пакет/скрипты гигиены, обновления `STATUS.md`, `DEAD-BUTTONS-AUDIT.md`, `KNOWN-EXCLUSIONS.md`, `S23-HANDOFF.md`, `S22-14-final-set.png`).

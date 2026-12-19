@@ -1,7 +1,9 @@
 # Осознанные исключения локальной сборки Skein (S16-2/S16-3/S16-3.2, §2.6)
 
-Дата: 2026-12-10
+Дата: 2026-12-10 (аудит и актуализация S29: 2026-12-20)
 Автор: Bbotirov
+
+> Аудит S29 (K9): все пункты 1–45 перечитаны и сверены с кодом/тестами. Устаревших обещаний не найдено; актуализированы п. 38 (обходим ограничение Goose 1.62 для reasoning custom-моделей) и п. 43 (профили моделей автономного агента). Остальные ограничения остаются в силе.
 
 В соответствии со спецификацией паритета (`S16-AGENT-PARITY.md` §2.6) и принципом отказа от облачных/заглушечных разделов, следующие функции исключены из локальной сборки на базе Goose Desktop (`v1.62.0`) без потери основной агентской функциональности:
 
@@ -194,9 +196,10 @@
     - «Готово» и «нужен пользователь» определяются по маркерам `[goal: done]` / `[goal: blocked]`, которые модель получает в системной заметке цели. Модель, которая игнорирует инструкции, остановится по лимиту цели или по потолку автоходов (Settings → Task runtime → `goalDrivenExecutionLimit`, жёсткий максимум 100).
     - Следующий автоход запускает renderer (через 0,7 с после конца хода). При закрытом окне или перезагрузке renderer в эту паузу цикл останавливается; продолжить — отправить сообщение вручную.
 
-38. **Capabilities моделей** — S24-K
+38. **Capabilities моделей** — S24-K, обновлено в S29 (K1)
     - Probe `/models` читает только поля, которые эндпоинт реально прислал (OpenRouter `architecture`/`supported_parameters`, флаги `supports_*`, объекты `capabilities`). У эндпоинтов без этих полей Reasoning/Vision ставятся вручную.
     - Effort доходит до Goose через `thinking_effort` сессии; у модели без Reasoning или с выключенным Thinking в Manage Models отправляется `off`.
+    - **Ограничение Goose 1.62 и обход S29-K1.** Для custom OpenAI-совместимых провайдеров Goose 1.62 не переносит `reasoning: true` из provider-файла в ModelConfig и маскирует ACP `thinking_effort` до `['off']`. Skein для моделей с capability `thinking` всё равно показывает полный список `off/low/medium/high/max`, шлёт `thinking_effort` в ACP, а loopback model-proxy добавляет `reasoning_effort` в тело OpenAI Chat Completions-запроса по `agent-session-id` (для `off` — `none`). Инъекция покрывает custom-провайдеров с протоколом `openai`; для `anthropic`/`openai-responses` custom-провайдеров выбор сохраняется в Skein, но преобразование в нативный параметр провайдера не делается (используйте встроенные провайдеры Goose). Приватные заголовки Goose (`agent-session-id`, `agent-tool-call-request-id`) в апстрим не пересылаются.
 
 39. **Окно питомца** — S24-M
     - Позиция окна не запоминается между запусками (стартует в правом нижнем углу основного монитора). Меню питомца по правому клику — нативное меню Windows, его пункты на английском.
@@ -233,6 +236,7 @@
     - Action Log хранится локально в `<dataDir>/browser-connector/action-log.json` (до 200 записей) и в `Skein`-настройках; история чата панели — в `chrome.storage.local`/localStorage браузера (до 40 сообщений), очищается кнопками в панели.
     - Текст, введённый в поля, не пишется в Action Log; значения password-полей не читаются и не возвращаются. `file://`, `chrome://`, `edge://`, Web Store, `about:` и внутренние страницы заблокированы.
     - Ручной smoke в реальном Chrome/Edge с `Load unpacked` выполняет Bbotirov по шагам из `docs/S23-REPORT.md`; автоматизированный E2E использует мок-мост для side panel, реальный `content.js` на локальной тестовой странице, unit-тесты сервера/сопряжения и настоящую регистрацию/снятие native host в HKCU.
+    - **Профили моделей автономного агента (S29-K7).** В `chrome.storage.local` хранятся `skeinAgentProfiles` (несколько профилей: провайдер, Base URL, модель, имя и API-ключ только локально) и `skeinAgentActiveProfileId`; активный профиль зеркалируется в прежний ключ `skeinAgentConfig` для обратной совместимости, старый `skeinAgentConfig` мигрирует в профиль `Saved configuration`. Предустановлены два пустых по ключу шаблона: `DeepSeek V4.1 Flash 1214` (OpenCode Go, `https://opencode.ai/inference/go/openai/v1`, `deepseek-v4.1-flash`) и `Nemotron 3.5 Super VL` (NVIDIA NIM, `https://integrate.api.nvidia.com/v1`, `nvidia/nemotron-3.5-super-vl-120b-a12b`). Ключи в репозиторий не входят. Для OpenCode Go заголовок `x-opencode-session` стабилен в рамках сессии вкладки.
 
 44. **Углублённый Computer Use (G)** — S22c:
     - Реальные `screen_screenshot`, `window_screenshot`, `list_monitors`, `click_at`, `double_click_at`, `drag`, `scroll_at` работают только на Windows (PowerShell/UIA-worker и `SendInput`). На заблокированном рабочем столе Windows захват экрана и ввод недоступны: MCP возвращает честную ошибку, а `scripts/e2e-s22c.mjs` пропускает сценарий G с явным сообщением в логе. Сценарий G полностью пройден на разблокированном столе ранее в этой смене (клики/двойной клик/драг/колесо и скриншот `docs/shots/S22-07-computer-use-deep.png`); после блокировки стола в 08:46 финальные прогоны фиксируют пропуск.

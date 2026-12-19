@@ -40,11 +40,19 @@ if (path.resolve(src) !== path.resolve(dest)) {
 const version = execFileSync(dest, ['--version'], { encoding: 'utf8' }).split(/\r?\n/)[0];
 const licenseDir = path.dirname(src);
 const licenses = ['LICENSE-MIT', 'UNLICENSE', 'COPYING'].filter((f) => fs.existsSync(path.join(licenseDir, f)));
+const licensePath = path.join(BIN, 'ripgrep-LICENSE.txt');
+const existingLicense = fs.existsSync(licensePath) ? fs.readFileSync(licensePath, 'utf8') : '';
+// S29-K8: never overwrite the committed full license text with a stub when the source rg folder has no
+// license files (e.g. the staged 15.0.0 shim on PATH found via realpath).
+if (licenses.length === 0 && existingLicense.trim()) {
+  console.log(`[rg] staged ${version} from ${src} (kept existing ripgrep-LICENSE.txt: no license files next to source)`);
+  process.exit(0);
+}
 const notice = [
   `ripgrep (${version}) — https://github.com/BurntSushi/ripgrep`,
   'Dual-licensed under the MIT license or the Unlicense; bundled unmodified as resources/bin/rg.exe.',
   '',
   ...licenses.flatMap((f) => [`===== ${f} =====`, fs.readFileSync(path.join(licenseDir, f), 'utf8').trim(), '']),
 ].join('\n');
-fs.writeFileSync(path.join(BIN, 'ripgrep-LICENSE.txt'), `${notice}\n`, 'utf8');
+fs.writeFileSync(licensePath, `${notice}\n`, 'utf8');
 console.log(`[rg] staged ${version} from ${src} (+ ${licenses.length ? licenses.join(', ') : 'no license files found'})`);

@@ -1,5 +1,8 @@
 # S22b Report — Canvas Annotations, MCP Apps & Office Preview
 
+> Примечание S29 (K8): ссылки на `./shots/*.png` ниже — исторические имена; сами файлы удалены из репозитория коммитом `36b0d9b` (очистка диска).
+
+
 Дата / Date: `2026-12-15`  
 Ветка / Branch: `s22b` (базовый коммит / base: `51f70a7`)  
 Автор / Author: `Bbotirov`

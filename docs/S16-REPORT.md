@@ -1,5 +1,7 @@
 # Отчёт S16-1 / S16-2 / S16-3 / S16-3.1 / S16-3.2 / S16-3.3: Skein / Qoder (vibe) UI на оболочке Goose Desktop v1.62.0
 
+> Примечание S29 (K8): ссылки на `./shots/*.png` ниже — исторические имена; сами файлы удалены из репозитория коммитом `36b0d9b` (очистка диска).
+
 Дата: 2026-12-11  
 Автор: `Bbotirov`  
 Репозиторий: `C:\Users\user\Desktop\Agent-Workspace\qoder-goose-shell`  
