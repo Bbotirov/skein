@@ -18,3 +18,4 @@
 - ~03:05: полный vitest 1057 passed / 19 skipped; симуляция K8 и visual smoke8/adapt PASS.
 - ~03:10–04:20: финальный E2E-регресс 22/23 PASS (`s29-full-e2e/`), полный `s17-audit` PASS (exit 0, 543 controls, 0 click-error), быстрый финальный повтор 5 наборов PASS; F-017 guard + exact-registry-restore (`562d10b`, `60154dc`); очистка temp-артефактов и HKCU-ключей, оставшихся от E2E.
 - Приёмка супервизором (15:50): typecheck 0, eslint 0/0, parity PASS, vitest 156/1057 passed; найден F-019 (regex `/^[1-9]d*$/` → `/^[1-9]\d*$/`, env-override ≥10 не работал), исправлен `82970c6` + тест `'12'`.
+- Применение фиксов на D:\Apps\Skein (16:00–16:20): найден F-020 — `NativeHostManager.install()` писал в `manifest.path` путь JSON-манифеста вместо `.cmd`-обёртки, поэтому Chrome не запускал native host и расширение не находило порт коннектора. Исправлено (`f6f8c09`), тест и `e2e-s23` дополнены; после фикса Chrome↔Skein подключились по native host со старым токеном пары.
