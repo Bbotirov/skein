@@ -46,11 +46,11 @@ export function nativeHostPaths(dataDir: string): NativeHostPaths {
   };
 }
 
-export function nativeHostManifest(manifestPath: string, extensionId = BROWSER_CONNECTOR_EXTENSION_ID): NativeHostManifest {
+export function nativeHostManifest(hostPath: string, extensionId = BROWSER_CONNECTOR_EXTENSION_ID): NativeHostManifest {
   return {
     name: BROWSER_CONNECTOR_HOST_NAME,
     description: 'Skein Browser Connector native messaging host',
-    path: manifestPath,
+    path: hostPath,
     type: 'stdio',
     allowed_origins: [`chrome-extension://${extensionId}/`],
   };
@@ -117,7 +117,7 @@ export class NativeHostManager {
     fs.writeFileSync(paths.wrapperPath, nativeHostWrapperScript(executable, paths.hostScriptPath, paths.clientsDir), 'utf8');
     fs.writeFileSync(
       paths.manifestPath,
-      `${JSON.stringify(nativeHostManifest(paths.manifestPath, extensionId), null, 2)}\n`,
+      `${JSON.stringify(nativeHostManifest(paths.wrapperPath, extensionId), null, 2)}\n`,
       'utf8',
     );
     const chrome = runReg(registryAddArgs('chrome', paths.manifestPath));

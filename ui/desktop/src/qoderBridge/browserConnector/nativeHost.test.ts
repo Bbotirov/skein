@@ -14,10 +14,11 @@ import {
 
 describe('S23 native messaging host registration helpers', () => {
   it('builds the manifest with only the Skein extension origin', () => {
-    const manifest = nativeHostManifest('C:\\data\\hosts\\com.skein.connector.json');
+    // S29-F020: Chrome launches manifest.path, so it must be the .cmd wrapper, never the manifest itself.
+    const manifest = nativeHostManifest('C:\\data\\hosts\\skein-native-host.cmd');
     expect(manifest.name).toBe('com.skein.connector');
     expect(manifest.type).toBe('stdio');
-    expect(manifest.path).toMatch(/com\.skein\.connector\.json$/);
+    expect(manifest.path).toBe('C:\\data\\hosts\\skein-native-host.cmd');
     expect(manifest.allowed_origins).toEqual(['chrome-extension://gogomfoklfffplkilfddhncghhlgmcln/']);
   });
 

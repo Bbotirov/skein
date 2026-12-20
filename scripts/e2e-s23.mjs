@@ -614,6 +614,8 @@ async function runSettings() {
     const installedStatus = await page.evaluate(() => window.qoder.browserConnector.getStatus());
     assert.ok(installedStatus.nativeHost.manifestPath && fs.existsSync(installedStatus.nativeHost.manifestPath), 'host manifest written under the Skein data folder');
     assert.deepEqual(JSON.parse(fs.readFileSync(installedStatus.nativeHost.manifestPath, 'utf8')).allowed_origins, ['chrome-extension://gogomfoklfffplkilfddhncghhlgmcln/']);
+    const hostManifest = JSON.parse(fs.readFileSync(installedStatus.nativeHost.manifestPath, 'utf8'));
+    assert.ok(/skein-native-host\.cmd$/i.test(hostManifest.path) && fs.existsSync(hostManifest.path), 'S29-F020: manifest.path must point at the .cmd wrapper Chrome launches');
     await page.locator('[data-testid="connector-main-card"]').scrollIntoViewIfNeeded();
     await shot(page, 'S23-09b-native-host-installed.png');
   } finally {
