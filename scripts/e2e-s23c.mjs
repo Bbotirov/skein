@@ -581,7 +581,7 @@ try {
     assert.equal(r.url, '/v1/chat/completions');
     assert.equal(r.body.stream, true);
     assert.equal(r.body.model, MODEL);
-    assert.ok(Array.isArray(r.body.tools) && r.body.tools.length === 24, '24 connector tools sent');
+    assert.ok(Array.isArray(r.body.tools) && r.body.tools.length === 25, '25 connector tools sent');
     const names = r.body.tools.map((t) => t.function.name);
     assert.ok(names.every((n) => n.startsWith('connector_')));
     assert.ok(!names.includes('connector_web_search'));

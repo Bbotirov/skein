@@ -51,7 +51,7 @@ const EXPECTED_STANDALONE = [
   'connector_network', 'connector_screenshot', 'connector_navigate', 'connector_click', 'connector_type',
   'connector_select', 'connector_scroll', 'connector_scroll_to', 'connector_hover', 'connector_double_click',
   'connector_right_click', 'connector_drag', 'connector_press_key', 'connector_wait_for', 'connector_back',
-  'connector_forward', 'connector_reload', 'connector_switch_tab', 'connector_close_tab',
+  'connector_forward', 'connector_reload', 'connector_switch_tab', 'connector_close_tab', 'connector_search_site',
 ];
 if (JSON.stringify([...STANDALONE_TOOL_NAMES].sort()) !== JSON.stringify([...EXPECTED_STANDALONE].sort())) {
   throw new Error(`agentTools.mjs: standalone tool set drifted: ${STANDALONE_TOOL_NAMES.join(', ')}`);

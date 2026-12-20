@@ -251,8 +251,13 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { tabId: { type: 'number' } }, required: ['tabId'] },
   },
   {
+    name: 'connector_search_site',
+    description: "Search on the current site from the page itself: finds the page's own search field, types the query and submits it (fast, stays on the page). Prefer this for finding something on the current site; read the results with connector_snapshot afterwards.",
+    inputSchema: { type: 'object', properties: { query: { type: 'string' }, tabId: { type: 'number' } }, required: ['query'] },
+  },
+  {
     name: 'connector_web_search',
-    description: 'Search the web through Skein (DuckDuckGo keyless, Brave/Tavily when configured) and return titles, URLs and snippets.',
+    description: 'Search the web through Skein (DuckDuckGo keyless, Brave/Tavily when configured) and return titles, URLs and snippets. For finding something on the current site prefer connector_search_site (the page\'s own search box).',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string' }, maxResults: { type: 'number', description: '1-15, default 5' } },

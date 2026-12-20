@@ -66,6 +66,7 @@ describe('S23.1 browser-connector MCP tool list', () => {
         'connector_select',
         'connector_scroll',
         'connector_web_search',
+        'connector_search_site',
       ]),
     );
     expect(new Set(names).size).toBe(names.length);

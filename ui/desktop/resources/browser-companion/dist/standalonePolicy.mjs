@@ -299,6 +299,13 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       return finish(res, describeBrowserAction(action));
     }
 
+    if (short === 'search_site') {
+      const query = String(a.query ?? '').trim();
+      if (!query) return { ok: false, error: 'query is required' };
+      const res = await invoke('page/search_site', { query, tabId: a.tabId });
+      return finish(res, `Search in page field: ${query}`.slice(0, 120));
+    }
+
     if (short === 'press_key') {
       const key = String(a.key ?? '').trim();
       if (!key) return { ok: false, error: 'key is required' };

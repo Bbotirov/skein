@@ -155,6 +155,8 @@ const I18N = {
     secScope: 'Tabs',
     secLanguage: 'Appearance & language',
     secAllowed: 'Allowed sites',
+    allowAllTitle: 'Allow all sites without asking',
+    allowAllSub: 'Skein may open, read and act on any site without the permission dialog.',
     secPrivacy: 'Privacy',
     secAbout: 'About',
     langLabel: 'Language',
@@ -320,6 +322,8 @@ const I18N = {
     secScope: 'Вкладки',
     secLanguage: 'Вид и язык',
     secAllowed: 'Разрешённые сайты',
+    allowAllTitle: 'Разрешать все сайты без спроса',
+    allowAllSub: 'Skein может открывать, читать и действовать на любом сайте без запроса разрешения.',
     secPrivacy: 'Приватность',
     secAbout: 'О программе',
     langLabel: 'Язык',
@@ -356,6 +360,7 @@ const S = {
   scope: [],
   scopeStatus: 'idle',
   scopeGrouping: true,
+  allowAllSites: false,
   chats: [],
   chatId: '',
   mode: 'ask',
@@ -439,6 +444,7 @@ class MockTransport {
     this.cancelled = new Set();
     this.connected = true;
     this.scopeGrouping = true;
+    this.allowAllSites = false;
     this.tabDefs = [
       { id: 1, title: 'Example Domain', url: 'https://example.com/' },
       { id: 2, title: 'Hacker News', url: 'https://news.ycombinator.com/' },
@@ -492,6 +498,7 @@ class MockTransport {
       nativeConnected: true,
       clients: [{ id: 'skein-1', name: 'Skein', port: 41234 }],
       scopeGrouping: this.scopeGrouping,
+      allowAllSites: this.allowAllSites,
     };
   }
   scopeTabs() {
@@ -562,6 +569,11 @@ class MockTransport {
       this.scopeGrouping = Boolean(payload?.enabled);
       this.emitScope();
       return { ok: true, grouping: this.scopeGrouping, ...this.scopeSnapshot() };
+    }
+    if (type === 'panel/allow-all-sites') {
+      this.allowAllSites = Boolean(payload?.value);
+      this.emit({ type: 'state', state: this.publicState() });
+      return { ok: true, value: this.allowAllSites };
     }
     if (type === 'panel/pair') return { ok: true };
     if (type === 'panel/disconnect') {
@@ -747,6 +759,7 @@ function applyState(next) {
   S.lastError = next.lastError ?? S.lastError;
   S.clients = Array.isArray(next.clients) ? next.clients : S.clients;
   if (typeof next.scopeGrouping === 'boolean') S.scopeGrouping = next.scopeGrouping;
+  if (typeof next.allowAllSites === 'boolean') S.allowAllSites = next.allowAllSites;
   if (typeof next.paired === 'boolean') S.paired = next.paired;
   if (typeof next.pairedAt === 'number') S.pairedAt = next.pairedAt;
   if (next.agent && typeof next.agent === 'object') S.agent = next.agent;
@@ -991,8 +1004,9 @@ function renderScopeTabs() {
 
 function renderScopeToggle() {
   const input = $('scopeGroupToggle');
-  if (!input) return;
-  input.checked = Boolean(S.scopeGrouping);
+  if (input) input.checked = Boolean(S.scopeGrouping);
+  const allowAll = $('allowAllSitesToggle');
+  if (allowAll) allowAll.checked = Boolean(S.allowAllSites);
 }
 
 function renderLog() {
@@ -1139,6 +1153,8 @@ function applyLanguage() {
   $('secScope').textContent = t('secScope');
   $('secLanguage').textContent = t('secLanguage');
   $('secAllowed').textContent = t('secAllowed');
+  $('allowAllTitle').textContent = t('allowAllTitle');
+  $('allowAllSub').textContent = t('allowAllSub');
   $('secPrivacy').textContent = t('secPrivacy');
   $('secAbout').textContent = t('secAbout');
   $('reconnectBtn').textContent = t('reconnect');
@@ -1366,6 +1382,10 @@ function onEvent(event) {
     case 'sites':
       S.sites = event.sites || [];
       renderSites();
+      break;
+    case 'allow-all-sites':
+      S.allowAllSites = Boolean(event.value);
+      renderScopeToggle();
       break;
     case 'action-log':
       S.actionLog = event.entries || [];
@@ -2271,6 +2291,22 @@ function wire() {
       if (res) applyScopeSnapshot(res);
     } catch {
       renderScopeToggle();
+    }
+  });
+  const allowAllToggle = $('allowAllSitesToggle');
+  if (allowAllToggle) allowAllToggle.addEventListener('change', async (event) => {
+    const enabled = Boolean(event.target.checked);
+    S.allowAllSites = enabled;
+    try {
+      const res = await transport.request('panel/allow-all-sites', { value: enabled });
+      if (res && typeof res.value === 'boolean') S.allowAllSites = res.value;
+    } catch {
+      // keep the local toggle value
+    }
+    renderScopeToggle();
+    if (S.allowAllSites && S.permission) {
+      const always = $('modal')?.querySelector('[data-perm="always"]');
+      if (always instanceof HTMLElement) always.click();
     }
   });
   $('clearLogBtn').addEventListener('click', () => {

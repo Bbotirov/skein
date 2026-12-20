@@ -65,6 +65,7 @@ export const ACT_TOOLS = [
   'drag',
   'press_key',
   'scroll_to',
+  'search_site',
 ];
 
 // Tools that never touch page content and therefore need no site permission.

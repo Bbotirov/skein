@@ -184,6 +184,16 @@ describe('standalonePolicy (S23.2)', () => {
     expect((deps.requestConfirm as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
+  it('search_site types into the page search field without a confirmation dialog or external navigation', async () => {
+    const { deps, calls } = makeDeps();
+    const res = await executeStandaloneTool({ name: 'connector_search_site', args: { query: 'discord nitro' }, deps });
+    expect(res.ok).toBe(true);
+    expect(calls).toContainEqual({ method: 'page/search_site', params: { query: 'discord nitro', tabId: undefined } });
+    expect(deps.requestPermission).toHaveBeenCalledTimes(1);
+    expect((deps.requestPermission as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual({ origin: ORIGIN, mode: 'act' });
+    expect(deps.requestConfirm).not.toHaveBeenCalled();
+  });
+
   it('lists tabs without site permission and rejects non-browser or unknown tools', async () => {
     const { deps, calls } = makeDeps();
     const list = await executeStandaloneTool({ name: 'connector_list_tabs', args: {}, deps });
@@ -214,6 +224,7 @@ describe('standalonePolicy (S23.2)', () => {
       ['connector_reload', {}, 'tabs/reload'],
       ['connector_switch_tab', { tabId: 7 }, 'tabs/activate'],
       ['connector_close_tab', { tabId: 7 }, 'tabs/close'],
+      ['connector_search_site', { query: 'music' }, 'page/search_site'],
     ];
     for (const [name, args, method, expected] of cases) {
       const res = await executeStandaloneTool({ name, args, deps });

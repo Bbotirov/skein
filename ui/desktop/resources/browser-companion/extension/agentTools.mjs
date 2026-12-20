@@ -483,6 +483,24 @@ export const STANDALONE_TOOLS = [
         "tabId"
       ]
     }
+  },
+  {
+    "name": "connector_search_site",
+    "description": "Search on the current site from the page itself: finds the page's own search field, types the query and submits it (fast, stays on the page). Prefer this for finding something on the current site; read the results with connector_snapshot afterwards.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "tabId": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
   }
 ];
 
@@ -513,6 +531,7 @@ const BROWSER_METHODS = {
   connector_reload: "tabs/reload",
   connector_switch_tab: "tabs/activate",
   connector_close_tab: "tabs/close",
+  connector_search_site: "page/search_site",
 };
 
 export function isStandaloneTool(name) {

@@ -209,7 +209,7 @@ describe('agentCore config, prompts and helpers (S23.2)', () => {
   });
 
   it('exposes only standalone connector_* tools (no web_search, no desktop/shell/file tools)', () => {
-    expect(STANDALONE_TOOL_NAMES).toHaveLength(24);
+    expect(STANDALONE_TOOL_NAMES).toHaveLength(25);
     expect(STANDALONE_TOOL_NAMES).not.toContain('connector_web_search');
     for (const name of STANDALONE_TOOL_NAMES) {
       expect(name.startsWith('connector_')).toBe(true);
@@ -268,7 +268,7 @@ describe('agentCore OpenAI-compatible transport', () => {
     expect(requests[0].url).toBe('http://127.0.0.1:9999/v1/chat/completions');
     expect(requests[0].body.stream).toBe(true);
     expect(requests[0].body.model).toBe('mock-model');
-    expect(requests[0].body.tools).toHaveLength(24);
+    expect(requests[0].body.tools).toHaveLength(25);
     expect((requests[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SECRET}`);
     expect(deltas).toEqual(['Hel', 'lo']);
     expect(res.content).toBe('Hello');

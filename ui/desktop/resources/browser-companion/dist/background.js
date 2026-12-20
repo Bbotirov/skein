@@ -51,6 +51,7 @@ import { executeStandaloneTool } from './standalonePolicy.mjs';
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
 const STANDALONE_SITES_KEY = 'skeinStandaloneSites';
+const ALLOW_ALL_SITES_KEY = 'skeinAllowAllSites';
 const STANDALONE_LOG_KEY = 'skeinStandaloneLog';
 const STANDALONE_LOG_MAX = 200;
 
@@ -83,6 +84,7 @@ const state = {
   scope: emptyScope(),
   scopeLoaded: null,
   scopeGrouping: true,
+  allowAllSites: false,
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -184,6 +186,7 @@ function publicState() {
     browserType,
     clientId: state.client?.id || '',
     scopeGrouping: state.scopeGrouping,
+    allowAllSites: state.allowAllSites,
     paired: state.hasToken,
     pairedAt: state.pairedAt,
     agent: agentPublic(),
@@ -605,6 +608,7 @@ async function loadStandaloneState() {
       AGENT_CONFIG_KEY,
       AGENT_PROFILES_KEY,
       AGENT_ACTIVE_PROFILE_KEY,
+      ALLOW_ALL_SITES_KEY,
       STANDALONE_SITES_KEY,
       STANDALONE_LOG_KEY,
     ]);
@@ -624,12 +628,14 @@ async function loadStandaloneState() {
     }
     state.standaloneSites = sanitizeStandaloneSites(data[STANDALONE_SITES_KEY]);
     state.standaloneLog = Array.isArray(data[STANDALONE_LOG_KEY]) ? data[STANDALONE_LOG_KEY].slice(-STANDALONE_LOG_MAX) : [];
+    state.allowAllSites = Boolean(data[ALLOW_ALL_SITES_KEY]);
   } catch {
     state.agentProfiles = normalizeAgentProfiles(undefined, null);
     state.activeAgentProfileId = '';
     state.agentConfig = null;
     state.standaloneSites = {};
     state.standaloneLog = [];
+    state.allowAllSites = false;
   }
   if (state.panelPorts.size) broadcastState();
 }
@@ -722,6 +728,7 @@ function waitForPanelConfirm(request, requestId, signal) {
 }
 
 async function requestStandalonePermission(request, meta, ctx) {
+  if (state.allowAllSites) return { decision: 'allow', always: false, readOnly: false };
   const existing = state.standaloneSites[meta.origin];
   if (existing) {
     if (existing.decision === 'deny') return { decision: 'deny', always: false, readOnly: false };
@@ -1018,6 +1025,10 @@ function handleServerMessage(msg, ws) {
       broadcast({ type: 'confirm', request: msg.request });
       break;
     case 'permission/request':
+      if (state.allowAllSites) {
+        sendToServer({ type: 'permissionResult', id: msg.request.id, decision: 'allow', always: true, readOnly: false });
+        break;
+      }
       state.pendingPermission.set(msg.request.id, { request: msg.request });
       armPendingExpiry('permission', msg.request.id, msg.request.expiresAt);
       void refreshScopeStatus();
@@ -1209,6 +1220,31 @@ async function runBrowserMethod(method, params) {
         ok: true,
         text: `Screenshot of ${tab.title || tab.url} (${dataUrl.length} bytes base64)`,
         data: { dataUrl, title: tab.title, url: tab.url },
+      };
+    }
+    case 'page/search_site': {
+      if (!tabId) throw new Error('No active tab');
+      const target = await chrome.tabs.get(tabId);
+      if (forbidden(target.url)) throw new Error('This page cannot be controlled');
+      await addToScope(target, 'agent').catch(() => undefined);
+      const query = String(params.query || '').trim();
+      if (!query) throw new Error('query is required');
+      const res = await sendToTab(tabId, 'page/search_site', { query, tabId });
+      if (!res?.ok) throw new Error(res?.error || 'Search field not found on this page');
+      const { ok, ...rest } = res;
+      // Give the site time to run its own search (SPA rerender or navigation).
+      await new Promise((r) => setTimeout(r, 1500));
+      let after = await chrome.tabs.get(tabId).catch(() => target);
+      for (let i = 0; i < 8 && after?.status === 'loading'; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        after = await chrome.tabs.get(tabId).catch(() => after);
+      }
+      await sendContextUpdate();
+      const fieldLabel = rest.field?.label || rest.field?.selector || 'search field';
+      return {
+        ok: true,
+        text: `Typed "${query}" into the page search field (${fieldLabel}) and submitted it. Now: ${after?.title || ''} — ${after?.url || ''}. Call connector_snapshot to read the results.`,
+        data: { ...rest, query, tab: tabInfo(after) },
       };
     }
     case 'page/inspect':
@@ -1488,6 +1524,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: true, grouping, ...(await scopeSnapshot()) });
     })().catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
+  }
+  if (msg.type === 'panel/allow-all-sites') {
+    state.allowAllSites = Boolean(msg.value);
+    void storageSet({ [ALLOW_ALL_SITES_KEY]: state.allowAllSites });
+    broadcast({ type: 'allow-all-sites', value: state.allowAllSites });
+    broadcastState();
+    sendResponse({ ok: true, value: state.allowAllSites });
+    return false;
   }
   if (msg.type === 'panel/connect-native') {
     if (!state.nativeConnected) connectNative();

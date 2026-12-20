@@ -248,6 +248,87 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  function findSearchField() {
+    const nodes = [...document.querySelectorAll('input, textarea, [role="searchbox"], [contenteditable="true"], [contenteditable=""]')];
+    let best = null;
+    let bestScore = 0;
+    for (const el of nodes) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('disabled') || el.hasAttribute('readonly')) continue;
+      if (el instanceof HTMLInputElement) {
+        const t = (el.type || 'text').toLowerCase();
+        if (['hidden', 'password', 'checkbox', 'radio', 'file', 'submit', 'button', 'image', 'range', 'color', 'date', 'number'].includes(t)) continue;
+      }
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 12) continue;
+      const attrs = [el.getAttribute('role'), el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.getAttribute('name'), el.getAttribute('id'), el.getAttribute('class'), el.getAttribute('title')]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      let score = 0;
+      if (el instanceof HTMLInputElement && (el.getAttribute('type') || '').toLowerCase() === 'search') score += 6;
+      if ((el.getAttribute('role') || '').toLowerCase() === 'searchbox') score += 6;
+      if (/search|поиск|найти|искать/.test(attrs)) score += 4;
+      if (el.closest('[role="search"]')) score += 3;
+      const form = el.closest('form');
+      if (form && /search|поиск|найти/i.test(`${form.getAttribute('action') || ''} ${form.getAttribute('role') || ''} ${form.getAttribute('class') || ''} ${form.getAttribute('id') || ''}`)) score += 3;
+      if (el === document.activeElement) score += 1;
+      if (rect.top >= -20 && rect.top < window.innerHeight && rect.left >= -20 && rect.left < window.innerWidth) score += 2;
+      if ((el instanceof HTMLTextAreaElement || el.isContentEditable) && score < 6) score -= 4;
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return bestScore >= 4 ? best : null;
+  }
+
+  function submitSearch(el, query) {
+    const form = el.closest('form');
+    const via = form ? 'form' : 'enter';
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) setNativeValue(el, query);
+    else {
+      el.textContent = query;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: query }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    el.focus();
+    setTimeout(() => {
+      try {
+        const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, charCode: 13, bubbles: true, cancelable: true, composed: true };
+        const down = new KeyboardEvent('keydown', init);
+        el.dispatchEvent(down);
+        el.dispatchEvent(new KeyboardEvent('keypress', init));
+        el.dispatchEvent(new KeyboardEvent('keyup', init));
+        if (down.defaultPrevented) return;
+        if (form) {
+          try {
+            form.requestSubmit();
+            return;
+          } catch {
+            const submitBtn = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+            if (submitBtn instanceof HTMLElement) {
+              submitBtn.click();
+              return;
+            }
+          }
+        }
+        const scope = el.closest('[role="search"]') || el.parentElement;
+        const btn =
+          scope &&
+          scope.querySelector(
+            'button[type="submit"], button[aria-label*="earch" i], button[aria-label*="оиск" i], button[aria-label*="айти" i], button[title*="earch" i], button[title*="оиск" i]',
+          );
+        if (btn instanceof HTMLElement) btn.click();
+      } catch {
+        // the page may have navigated already
+      }
+    }, 40);
+    return via;
+  }
+
   function reply(fn) {
     try {
       const result = fn();
@@ -622,6 +703,16 @@
           }
         }
         return { typed: describe(el), url: location.href, title: document.title };
+      }),
+    'page/search_site': (params) =>
+      reply(() => {
+        const query = String(params.query ?? '').trim();
+        if (!query) throw new Error('query is required');
+        const el = findSearchField();
+        if (!el) throw new Error('No search field found on this page');
+        highlight(el);
+        const via = submitSearch(el, query);
+        return { searched: query, field: describe(el), via, url: location.href, title: document.title };
       }),
     'page/select': (params) =>
       reply(() => {
