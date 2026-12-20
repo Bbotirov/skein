@@ -44,6 +44,7 @@ describe('gooseServeAgentLimit', () => {
   it('S29-K4: caps goose resident sessions to avoid leaking MCP processes across many tasks', () => {
     expect(gooseServeAgentLimit({})).toBe('8');
     expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '4' })).toBe('4');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '12' })).toBe('12');
     expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '0' })).toBe('8');
     expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: 'abc' })).toBe('8');
   });

@@ -147,7 +147,7 @@ export const CLEANUP_GRACE_MS = 2500;
 export const DEFAULT_MAX_ACTIVE_AGENTS = 8;
 export function gooseServeAgentLimit(env: NodeJS.ProcessEnv = process.env): string {
   const raw = env.GOOSE_MAX_ACTIVE_AGENTS?.trim();
-  if (raw && /^[1-9]d*$/.test(raw)) return raw;
+  if (raw && /^[1-9]\d*$/.test(raw)) return raw;
   return String(DEFAULT_MAX_ACTIVE_AGENTS);
 }
 
