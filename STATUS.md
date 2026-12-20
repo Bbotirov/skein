@@ -2,7 +2,9 @@
 
 Последнее обновление: 2026-12-20
 
-Текущий этап: **Релиз 1.1.1 (2026-12-20) опубликован** — тег `v1.1.1`, GitHub Release «Skein 1.1.1» с ассетами `Skein-1.1.1-win32-x64-setup.exe`, `Skein-1.1.1-win32-x64-portable.zip`, `SHA256SUMS.txt`, `README-INSTALL.txt`; release notes — [docs/RELEASE-NOTES-1.1.1.md](./docs/RELEASE-NOTES-1.1.1.md). В 1.1.1 вошли все фиксы S29 (K1–K9, F-014..F-017, F-019, F-020). Репозиторий открыт (public), git-история переписана на ник `Bbotirov <280911397+Bbotirov@users.noreply.github.com>`.
+Текущий этап: **Релиз 1.1.2 (2026-12-20) — hotfix** — тег `v1.1.2`, GitHub Release «Skein 1.1.2»; исправление: model proxy ретраит `reasoning_effort`, отвергнутый провайдером (NVIDIA NIM qwen4 отвечает 400 или SSE-error-кадром внутри HTTP 200 на `max`/`medium`): цепочка `chosen → high → без поля` + кэш выбранного фолбэка. Release notes — [docs/RELEASE-NOTES-1.1.2.md](./docs/RELEASE-NOTES-1.1.2.md).
+
+Предыдущий этап: **Релиз 1.1.1 (2026-12-20) опубликован** — тег `v1.1.1`, GitHub Release «Skein 1.1.1» с ассетами `Skein-1.1.1-win32-x64-setup.exe`, `Skein-1.1.1-win32-x64-portable.zip`, `SHA256SUMS.txt`, `README-INSTALL.txt`; release notes — [docs/RELEASE-NOTES-1.1.1.md](./docs/RELEASE-NOTES-1.1.1.md). В 1.1.1 вошли все фиксы S29 (K1–K9, F-014..F-017, F-019, F-020). Репозиторий открыт (public), git-история переписана на ник `Bbotirov <280911397+Bbotirov@users.noreply.github.com>`.
 
 Предыдущий этап: **Релиз 1.1.0 (2026-12-19) опубликован** — `git push origin main`, тег `v1.1.0`, GitHub Release [Skein 1.1.0](https://github.com/Bbotirov/skein/releases/tag/v1.1.0) с ассетами `Skein-1.1.0-win32-x64-setup.exe`, `Skein-1.1.0-win32-x64-portable.zip`, `SHA256SUMS.txt`, `README-INSTALL.txt`; release notes — [docs/RELEASE-NOTES-1.1.0.md](./docs/RELEASE-NOTES-1.1.0.md), леджер — [docs/RELEASE-1.1.0-PROGRESS.md](./docs/RELEASE-1.1.0-PROGRESS.md).
 
@@ -10,6 +12,14 @@
 
 Ранее: **S27 закрыт: Installer Hardening — установка на чистом Windows-ПК (одноразовый стандартный пользователь): тихая установка в путь с пробелами/кириллицей, офлайн-первый запуск с минимальным PATH, bundled-компоненты, расширение (dist/ID/crx/native host) из каталога установки, upgrade с сохранением данных, деинсталляция без следов, portable из двух папок; исправлены метаданные Skein.exe, dev-пути в пакете, грязный состав, HKCU policy для standard user (понятная ошибка + очистка), перф-бюджет стабилизирован warmup'ами.** Ранее закрыт S23.2 (Companion Always-On: pair-once, автономный агент в Chrome, CRX3/ID, loopback update endpoint, HKCU-политика; на неуправляемом Chrome 159 self-hosted политика помечается [BLOCKED] — путь Chrome Web Store unlisted в отчёте), S23.1, S22, S23 и S21.2. Подробности — [docs/S27-REPORT.md](./docs/S27-REPORT.md), [docs/S27-PROGRESS.md](./docs/S27-PROGRESS.md), [docs/S23.2-REPORT.md](./docs/S23.2-REPORT.md), [docs/S23.2-PROGRESS.md](./docs/S23.2-PROGRESS.md), [docs/S23.1-REPORT.md](./docs/S23.1-REPORT.md), [docs/S23.1-PROGRESS.md](./docs/S23.1-PROGRESS.md), [docs/S22-REPORT.md](./docs/S22-REPORT.md), [docs/S22A-REPORT.md](./docs/S22A-REPORT.md), [docs/S22B-REPORT.md](./docs/S22B-REPORT.md), [docs/S23-REPORT.md](./docs/S23-REPORT.md), [docs/S21.2-REPORT.md](./docs/S21.2-REPORT.md). Передача — [docs/S23-HANDOFF.md](./docs/S23-HANDOFF.md).
 Автор: `Bbotirov`
+
+## Release 1.1.2 — Skein 1.1.2 (2026-12-20, `main`, hotfix)
+
+- **Проблема 1.1.1**: выбранный reasoning effort уходит custom OpenAI-совместимым провайдерам как `reasoning_effort`; NVIDIA NIM `qwen/qwen4-35b-a3b` отвергает `max`/`medium` (400; в стриме — HTTP 200 + SSE-кадр `data: {"error":...}`) → ход падал, «модель не отвечает».
+- **Фикс** (`ui/desktop/src/qoderBridge/modelProxy.ts`): цепочка ретраев `chosen → high → без reasoning_effort` при 4xx И при SSE error-кадре в начале 2xx-потока; кэш рабочего фолбэка по `provider|model|value`; pass-through без инъекции не изменён. Тесты: `s29EffortProxy.test.ts` — 7 (4 новых: 4xx-фолбэк, SSE-фолбэк+кэш, pass-through).
+- **Гейты**: typecheck 0; eslint 0/0; `vitest run --maxWorkers=4` — 156 passed / 2 skipped файлов, 1061 passed / 19 skipped; build OK; `s28-parity-check` PASS (1190 testids).
+- **Живая проверка в установленной сборке**: qwen4-35b (NIM) + Max: сообщение → ответ «OK.» за ~3 с (через фолбэк high), второе сообщение → ~3 с (кэш). Прямые пробы: NIM stream max → 200+error-кадр; high/без поля → нормальный стрим; OpenCode Go deepseek принимает все значения.
+- **Артефакты**: `Skein-1.1.2-win32-x64-setup.exe` 161 860 403 B, SHA256 `c44c2f29c0d8bd912e66fdaa19e41bb9e7c2ed46fe9d9e45f016ebc2ae426416`; `Skein-1.1.2-win32-x64-portable.zip` 238 073 731 B, SHA256 `3cda79f07466f3b716a4abca7435efdb50a375ba557e45786694853f72e1e9b6`; extension 1.1.2, CRX перепакован.
 
 ## Release 1.1.1 — Skein 1.1.1 (2026-12-20, `main`)
 

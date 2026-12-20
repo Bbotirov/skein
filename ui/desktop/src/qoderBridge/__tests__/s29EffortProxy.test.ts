@@ -92,3 +92,140 @@ describe('S29-K1 model proxy reasoning effort', () => {
     expect(up.recorded[1].headers['agent-session-id']).toBeUndefined();
   });
 });
+
+describe('S29-K1b model proxy effort fallback', () => {
+  async function startPicker(reject: (effort: string | undefined) => boolean): Promise<{ base: string; recorded: string[] }> {
+    const recorded: string[] = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        recorded.push(body);
+        const effort = (JSON.parse(body) as { reasoning_effort?: string }).reasoning_effort;
+        if (reject(effort)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end('{"message":"Invalid request","type":"Bad Request","code":400}');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"ok":true}');
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    return { base: `http://127.0.0.1:${port}`, recorded };
+  }
+
+  function makeProxy(base: string, effort: 'max' | 'medium'): ModelProxy {
+    const targets: Record<string, ProxyTarget> = {
+      p: { baseUrl: base, apiKey: 'sk-test', protocol: 'openai' },
+    };
+    const proxy = new ModelProxy({
+      resolve: (id) => targets[id] ?? null,
+      resolveEffort: (_p, sid, model) => (sid === 'sess-1' && model === 'qwen/qwen4-35b-a3b' ? effort : null),
+    });
+    proxies.push(proxy);
+    return proxy;
+  }
+
+  it('retries with "high" when the provider rejects "max" (NVIDIA NIM qwen4 returns 400 for max)', async () => {
+    const up = await startPicker((effort) => effort === 'max' || effort === 'medium');
+    const proxy = makeProxy(up.base, 'max');
+    await proxy.start();
+    const ep = proxy.endpointFor('p', 'openai');
+    const res = await fetch(`${ep.apiUrl}/${ep.basePath}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'agent-session-id': 'sess-1' },
+      body: JSON.stringify({ model: 'qwen/qwen4-35b-a3b', messages: [] }),
+    });
+    expect(res.status).toBe(200);
+    expect(up.recorded).toHaveLength(2);
+    expect(JSON.parse(up.recorded[0]).reasoning_effort).toBe('max');
+    expect(JSON.parse(up.recorded[1]).reasoning_effort).toBe('high');
+  });
+
+  it('falls back to the original body without reasoning_effort when high is rejected too', async () => {
+    const up = await startPicker((effort) => effort !== undefined);
+    const proxy = makeProxy(up.base, 'medium');
+    await proxy.start();
+    const ep = proxy.endpointFor('p', 'openai');
+    const res = await fetch(`${ep.apiUrl}/${ep.basePath}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'agent-session-id': 'sess-1' },
+      body: JSON.stringify({ model: 'qwen/qwen4-35b-a3b', messages: [], temperature: 0.1 }),
+    });
+    expect(res.status).toBe(200);
+    expect(up.recorded).toHaveLength(3);
+    expect(JSON.parse(up.recorded[0]).reasoning_effort).toBe('medium');
+    expect(JSON.parse(up.recorded[1]).reasoning_effort).toBe('high');
+    expect(JSON.parse(up.recorded[2]).reasoning_effort).toBeUndefined();
+    expect(JSON.parse(up.recorded[2]).temperature).toBe(0.1);
+  });
+
+  it('passes the provider 400 through unchanged when no effort was injected', async () => {
+    const up = await startPicker(() => true);
+    const proxy = makeProxy(up.base, 'max');
+    await proxy.start();
+    const ep = proxy.endpointFor('p', 'openai');
+    const res = await fetch(`${ep.apiUrl}/${ep.basePath}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'qwen/qwen4-35b-a3b', messages: [] }),
+    });
+    expect(res.status).toBe(400);
+    expect(up.recorded).toHaveLength(1);
+    expect(JSON.parse(up.recorded[0]).reasoning_effort).toBeUndefined();
+  });
+
+  it('retries on an HTTP 200 stream carrying an SSE error frame (NIM) and caches the working effort', async () => {
+    const recorded: Array<{ reasoning_effort?: string }> = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => {
+        body += c;
+      });
+      req.on('end', () => {
+        const parsed = JSON.parse(body) as { reasoning_effort?: string };
+        recorded.push(parsed);
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        if (parsed.reasoning_effort === undefined || parsed.reasoning_effort === 'high') {
+          res.end('data: {"id":"c1","choices":[{"index":0,"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n');
+        } else {
+          res.end('data: {"error":{"message":"Invalid request","type":"invalid_request_error","code":400}}\n\ndata: [DONE]\n\n');
+        }
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    const targets: Record<string, ProxyTarget> = {
+      p: { baseUrl: `http://127.0.0.1:${port}`, apiKey: 'sk-test', protocol: 'openai' },
+    };
+    const proxy = new ModelProxy({
+      resolve: (id) => targets[id] ?? null,
+      resolveEffort: (_p, sid, model) => (sid === 'sess-1' && model === 'qwen/qwen4-35b-a3b' ? 'max' : null),
+    });
+    proxies.push(proxy);
+    await proxy.start();
+    const ep = proxy.endpointFor('p', 'openai');
+    const doReq = () =>
+      fetch(`${ep.apiUrl}/${ep.basePath}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'agent-session-id': 'sess-1' },
+        body: JSON.stringify({ model: 'qwen/qwen4-35b-a3b', messages: [], stream: true }),
+      });
+    const r1 = await doReq();
+    const t1 = await r1.text();
+    expect(r1.status).toBe(200);
+    expect(t1).toContain('"content":"OK"');
+    expect(recorded.map((x) => x.reasoning_effort)).toEqual(['max', 'high']);
+    const r2 = await doReq();
+    const t2 = await r2.text();
+    expect(r2.status).toBe(200);
+    expect(t2).toContain('"content":"OK"');
+    expect(recorded.map((x) => x.reasoning_effort)).toEqual(['max', 'high', 'high']);
+  });
+});

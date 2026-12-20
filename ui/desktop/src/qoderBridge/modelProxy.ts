@@ -89,6 +89,14 @@ export function resolveEffortForBody(
   return isGooseThinkingEffort(effort) ? effort : null;
 }
 
+/** S29-K1b: some providers stream HTTP 200 with an SSE error frame instead of a 4xx status (NVIDIA NIM). */
+export function isProviderErrorBody(head: string): boolean {
+  const s = head.trimStart();
+  const payload = s.startsWith('data:') ? s.slice(5).trimStart() : s;
+  if (/^event:\s*error/i.test(s)) return true;
+  return /^\{\s*"error"\s*:/.test(payload);
+}
+
 const HOP_BY_HOP = new Set([
   'connection',
   'keep-alive',
@@ -119,6 +127,8 @@ export class ModelProxy {
   private readonly getOpenCodeSessionId?: ModelProxyOptions['getOpenCodeSessionId'];
   private readonly allowLoopbackOpenCodeGo: boolean;
   private readonly resolveEffort?: ModelProxyOptions['resolveEffort'];
+  /** S29-K1b: providers that rejected the chosen effort value (cache key `provider|model|wire`). */
+  private readonly effortFallbacks = new Map<string, 'high' | 'none'>();
   private readonly token = crypto.randomBytes(24).toString('hex');
   private server: http.Server | undefined;
   private port = 0;
@@ -287,13 +297,135 @@ export class ModelProxy {
     });
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
-      let outBody = raw;
       const effort = resolveEffortForBody(raw, this.resolveEffort, providerId, sessionId.trim());
+      const candidates: Array<{ body: string; kind: 'chosen' | 'high' | 'none' }> = [];
+      let effortCacheKey = '';
       if (effort) {
         const patched = applyEffortToChatBody(raw, effort);
-        if (patched !== null) outBody = patched;
+        if (patched !== null) {
+          // S29-K1b: some providers reject specific effort values (NVIDIA NIM refuses "max"/"medium" on
+          // qwen4-35b, either as a 4xx or as an SSE error frame inside an HTTP 200 stream). Retry with
+          // "high", then with the provider default (no reasoning_effort field), and remember the choice.
+          const wire = reasoningEffortWireValue(effort);
+          let modelName = '';
+          try {
+            const parsed = JSON.parse(raw) as { model?: unknown };
+            if (typeof parsed.model === 'string') modelName = parsed.model;
+          } catch {
+            // applyEffortToChatBody already proved the body is a JSON object
+          }
+          effortCacheKey = `${providerId}|${modelName}|${wire}`;
+          const remembered = this.effortFallbacks.get(effortCacheKey);
+          const highBody = wire !== 'high' ? applyEffortToChatBody(patched, 'high') : null;
+          if (remembered === 'none') {
+            candidates.push({ body: raw, kind: 'none' });
+          } else if (remembered === 'high' && highBody !== null) {
+            candidates.push({ body: highBody, kind: 'high' });
+            candidates.push({ body: raw, kind: 'none' });
+          } else {
+            candidates.push({ body: patched, kind: 'chosen' });
+            if (highBody !== null) candidates.push({ body: highBody, kind: 'high' });
+            candidates.push({ body: raw, kind: 'none' });
+          }
+        }
       }
-      sendUpstream(outBody);
+      if (candidates.length === 0) candidates.push({ body: raw, kind: 'none' });
+      if (this.effortFallbacks.size > 500) this.effortFallbacks.clear();
+
+      const passThrough = (upRes: http.IncomingMessage, status: number, prelude: Buffer[]): void => {
+        const outHeaders: http.OutgoingHttpHeaders = {};
+        for (const [k, v] of Object.entries(upRes.headers)) {
+          if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
+            outHeaders[k] = v;
+          }
+        }
+        res.writeHead(status, outHeaders);
+        for (const b of prelude) res.write(b);
+        upRes.pipe(res);
+      };
+
+      let attempt = 0;
+      const sendAttempt = (): void => {
+        const cand = candidates[attempt];
+        const buf = Buffer.from(cand.body, 'utf8');
+        const sendHeaders: http.OutgoingHttpHeaders = { ...headers, 'content-length': buf.length };
+        const seq = attempt;
+        const advance = (): void => {
+          attempt += 1;
+          sendAttempt();
+        };
+        const succeed = (): void => {
+          if (effortCacheKey && cand.kind !== 'chosen') {
+            this.effortFallbacks.set(effortCacheKey, cand.kind === 'high' ? 'high' : 'none');
+          }
+        };
+        const upReq = transport.request(
+          upstream,
+          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs },
+          (upRes) => {
+            const status = upRes.statusCode ?? 502;
+            if (seq !== attempt) {
+              upRes.resume();
+              return;
+            }
+            const hasNext = attempt < candidates.length - 1;
+            if (hasNext && status >= 400 && status < 500 && !res.headersSent) {
+              upRes.resume();
+              advance();
+              return;
+            }
+            if (!hasNext || !(status >= 200 && status < 300) || res.headersSent) {
+              succeed();
+              passThrough(upRes, status, []);
+              return;
+            }
+            // Peek at the start of a 2xx stream before committing it to the client.
+            const seen: Buffer[] = [];
+            let decided = false;
+            const onData = (chunk: Buffer): void => {
+              if (decided) return;
+              seen.push(chunk);
+              const head = Buffer.concat(seen).toString('utf8').slice(0, 1024).trimStart();
+              if (isProviderErrorBody(head)) {
+                decided = true;
+                upRes.removeListener('data', onData);
+                upRes.resume();
+                advance();
+                return;
+              }
+              if (head.length >= 64 || (head.startsWith('data:') && head.includes('\n'))) {
+                decided = true;
+                upRes.removeListener('data', onData);
+                succeed();
+                passThrough(upRes, status, seen);
+              }
+            };
+            upRes.on('data', onData);
+            upRes.on('end', () => {
+              if (decided) return;
+              decided = true;
+              const head = Buffer.concat(seen).toString('utf8').slice(0, 1024).trimStart();
+              if (isProviderErrorBody(head)) advance();
+              else {
+                succeed();
+                passThrough(upRes, status, seen);
+              }
+            });
+            upRes.on('error', () => {
+              if (!res.headersSent) res.destroy();
+            });
+          },
+        );
+        upstreamReq = upReq;
+        upReq.on('timeout', () => upReq.destroy(new Error('upstream timeout')));
+        upReq.on('error', (err) => {
+          if (seq !== attempt) return;
+          if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
+          else res.destroy();
+        });
+        upReq.end(buf);
+      };
+      sendAttempt();
     });
   }
 
