@@ -17,3 +17,4 @@
 - ~03:00: найден и исправлен корень K4 — утечка резидентных сессий/MCP-процессов Goose (`9e06bed`); полный `e2e-s24` 44/44 PASS.
 - ~03:05: полный vitest 1057 passed / 19 skipped; симуляция K8 и visual smoke8/adapt PASS.
 - ~03:10–04:20: финальный E2E-регресс 22/23 PASS (`s29-full-e2e/`), полный `s17-audit` PASS (exit 0, 543 controls, 0 click-error), быстрый финальный повтор 5 наборов PASS; F-017 guard + exact-registry-restore (`562d10b`, `60154dc`); очистка temp-артефактов и HKCU-ключей, оставшихся от E2E.
+- Приёмка супервизором (15:50): typecheck 0, eslint 0/0, parity PASS, vitest 156/1057 passed; найден F-019 (regex `/^[1-9]d*$/` → `/^[1-9]\d*$/`, env-override ≥10 не работал), исправлен `82970c6` + тест `'12'`.
