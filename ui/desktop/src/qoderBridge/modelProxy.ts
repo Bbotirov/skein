@@ -97,6 +97,18 @@ export function isProviderErrorBody(head: string): boolean {
   return /^\{\s*"error"\s*:/.test(payload);
 }
 
+/** Only Chat Completions bodies understand `reasoning_effort`. */
+const CHAT_COMPLETIONS_PATH = /\/chat\/completions\/?$/i;
+
+/** Statuses a provider uses to reject a request body; auth, quota and routing errors are not about effort. */
+const EFFORT_REJECTION_STATUSES = new Set([400, 422]);
+
+/** Streams an upstream body to the client and drops the client connection if upstream breaks midway. */
+function pipeUpstream(upRes: http.IncomingMessage, res: http.ServerResponse): void {
+  upRes.on('error', () => res.destroy());
+  upRes.pipe(res);
+}
+
 const HOP_BY_HOP = new Set([
   'connection',
   'keep-alive',
@@ -188,7 +200,13 @@ export class ModelProxy {
       this.fail(res, 404, 'Not found');
       return;
     }
-    const providerId = decodeURIComponent(rest.slice(0, slash));
+    let providerId: string;
+    try {
+      providerId = decodeURIComponent(rest.slice(0, slash));
+    } catch {
+      this.fail(res, 404, 'Not found');
+      return;
+    }
     const target = this.resolve(providerId);
     if (!target) {
       this.fail(res, 404, `Model provider "${providerId}" is not configured in Skein`);
@@ -245,7 +263,7 @@ export class ModelProxy {
               }
             }
             res.writeHead(upRes.statusCode ?? 502, outHeaders);
-            upRes.pipe(res);
+            pipeUpstream(upRes, res);
           },
         );
         upstreamReq = upReq;
@@ -264,7 +282,7 @@ export class ModelProxy {
             }
           }
           res.writeHead(upRes.statusCode ?? 502, outHeaders);
-          upRes.pipe(res);
+          pipeUpstream(upRes, res);
         },
       );
       upstreamReq = upReq;
@@ -282,7 +300,7 @@ export class ModelProxy {
       req.method === 'POST' &&
       typeof sessionId === 'string' &&
       sessionId.trim().length > 0 &&
-      //chat/completions$/i.test(upstream.pathname) &&
+      CHAT_COMPLETIONS_PATH.test(upstream.pathname) &&
       String(req.headers['content-type'] || '').toLowerCase().includes('json');
     if (!canPatchEffort) {
       sendUpstream();
@@ -341,7 +359,7 @@ export class ModelProxy {
         }
         res.writeHead(status, outHeaders);
         for (const b of prelude) res.write(b);
-        upRes.pipe(res);
+        pipeUpstream(upRes, res);
       };
 
       let attempt = 0;
@@ -369,13 +387,12 @@ export class ModelProxy {
               return;
             }
             const hasNext = attempt < candidates.length - 1;
-            if (hasNext && status >= 400 && status < 500 && !res.headersSent) {
+            if (hasNext && EFFORT_REJECTION_STATUSES.has(status) && !res.headersSent) {
               upRes.resume();
               advance();
               return;
             }
-            if (!hasNext || !(status >= 200 && status < 300) || res.headersSent) {
-              succeed();
+            if (!effortCacheKey || !(status >= 200 && status < 300) || res.headersSent) {
               passThrough(upRes, status, []);
               return;
             }
@@ -389,8 +406,10 @@ export class ModelProxy {
               if (isProviderErrorBody(head)) {
                 decided = true;
                 upRes.removeListener('data', onData);
-                upRes.resume();
-                advance();
+                if (hasNext) {
+                  upRes.resume();
+                  advance();
+                } else passThrough(upRes, status, seen);
                 return;
               }
               if (head.length >= 64 || (head.startsWith('data:') && head.includes('\n'))) {
@@ -405,9 +424,10 @@ export class ModelProxy {
               if (decided) return;
               decided = true;
               const head = Buffer.concat(seen).toString('utf8').slice(0, 1024).trimStart();
-              if (isProviderErrorBody(head)) advance();
+              const failed = isProviderErrorBody(head);
+              if (failed && hasNext) advance();
               else {
-                succeed();
+                if (!failed) succeed();
                 passThrough(upRes, status, seen);
               }
             });
