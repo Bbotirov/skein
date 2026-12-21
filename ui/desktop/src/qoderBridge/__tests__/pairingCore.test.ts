@@ -9,6 +9,8 @@ import {
   migratedStorageValues,
   offlineConnectionState,
   pairStorageValues,
+  pairTarget,
+  selectNativeClient,
   selectStoredToken,
 } from '../../../resources/browser-companion/extension/pairingCore.mjs';
 
@@ -85,5 +87,42 @@ describe('pairingCore (S23.2 pair-once)', () => {
     expect(offlineConnectionState({ paired: true })).toBe('disconnected');
     expect(offlineConnectionState({ paired: false })).toBe('pairing');
     expect(offlineConnectionState({ paired: true, revoked: true })).toBe('revoked');
+  });
+});
+
+describe('choosing the Skein client', () => {
+  const listed = { id: 'skein-10', port: 5000, name: 'Skein' };
+  const other = { id: 'skein-11', port: 6000, name: 'Skein' };
+  const manual = { id: 'manual-5000', port: 5000, name: 'Skein' };
+
+  it('keeps a live connection when a late native list is empty', () => {
+    expect(selectNativeClient({ clients: [], current: manual, live: true })).toBe(manual);
+    expect(selectNativeClient({ clients: [], current: listed, live: true })).toBe(listed);
+  });
+
+  it('keeps a live connection when the list only names another instance', () => {
+    expect(selectNativeClient({ clients: [other], current: manual, live: true })).toBe(manual);
+  });
+
+  it('adopts the listed record of the client it is already talking to', () => {
+    expect(selectNativeClient({ clients: [other, listed], current: manual, live: true })).toBe(listed);
+  });
+
+  it('moves to the running instance once the socket is closed', () => {
+    expect(selectNativeClient({ clients: [other], current: listed })).toBe(other);
+    expect(selectNativeClient({ clients: [other, listed], current: listed })).toBe(listed);
+  });
+
+  it('forgets a closed Skein but keeps retrying a port the person typed', () => {
+    expect(selectNativeClient({ clients: [], current: listed })).toBeNull();
+    expect(selectNativeClient({ clients: [], current: manual })).toBe(manual);
+    expect(selectNativeClient({ clients: [] })).toBeNull();
+  });
+
+  it('pairs with the typed port even when the native host reported another instance', () => {
+    expect(pairTarget(listed, 6000)).toEqual({ id: 'manual-6000', port: 6000, name: 'Skein' });
+    expect(pairTarget(listed, 5000)).toBe(listed);
+    expect(pairTarget(listed, 0)).toBe(listed);
+    expect(pairTarget(null)).toBeNull();
   });
 });

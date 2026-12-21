@@ -29,6 +29,8 @@ import {
   legacyTokenKeys,
   migratedStorageValues,
   offlineConnectionState,
+  pairTarget,
+  selectNativeClient,
   pairStorageValues,
   selectStoredToken,
 } from './pairingCore.mjs';
@@ -93,7 +95,6 @@ const state = {
   hasToken: false,
   pairedAt: 0,
   pairingRevoked: false,
-  wsClientId: '',
   standaloneSites: {},
   standaloneLog: [],
   agentConfig: null,
@@ -848,29 +849,15 @@ function connectNative() {
     if (msg.type === 'clients' && Array.isArray(msg.clients)) {
       state.clients = msg.clients;
       broadcast({ type: 'native-clients', clients: publicState().clients });
-      const next = msg.clients[0];
-      if (next) {
-        const changed = !state.client || state.client.port !== next.port || state.client.id !== next.id;
+      const live = Boolean(state.ws);
+      const next = selectNativeClient({ clients: msg.clients, current: state.client, live });
+      if (live) {
         state.client = next;
-        if (changed || state.connection !== 'connected' || state.wsClientId !== next.id) {
-          connectBridge(next);
-        }
+      } else if (next) {
+        state.client = next;
+        connectBridge(next);
       } else if (state.client) {
-        // Skein was closed: keep the stored token, drop the stale client and wait for the next start.
-        state.client = null;
-        clearReconnect();
-        const oldWs = state.ws;
-        state.ws = null;
-        state.wsClientId = '';
-        if (oldWs) {
-          try {
-            oldWs.close(1000, 'Skein closed');
-          } catch {
-            // ignore
-          }
-        }
-        void clearAllScope();
-        setConnection(offlineConnectionState({ revoked: state.pairingRevoked, paired: state.hasToken }), 'Skein is not running');
+        forgetClosedClient();
       }
     }
   });
@@ -884,6 +871,14 @@ function connectNative() {
     broadcast({ type: 'native-clients', clients: [] });
     setTimeout(connectNative, 5000);
   });
+}
+
+// Skein was closed: keep the stored token, drop the stale client and wait for the next start.
+function forgetClosedClient() {
+  state.client = null;
+  clearReconnect();
+  void clearAllScope();
+  setConnection(offlineConnectionState({ revoked: state.pairingRevoked, paired: state.hasToken }), 'Skein is not running');
 }
 
 function clearReconnect() {
@@ -912,7 +907,6 @@ async function connectBridge(client) {
   if (state.ws) {
     const old = state.ws;
     state.ws = null;
-    state.wsClientId = '';
     try {
       old.close(1000, 'reconnect');
     } catch {
@@ -929,8 +923,6 @@ async function connectBridge(client) {
     return;
   }
   state.ws = ws;
-  state.wsClientId = client.id || '';
-  const wsClientKey = `${client.id || ''}:${client.port}`;
   ws.onopen = async () => {
     state.reconnectDelay = 1000;
     state.appInfo = { name: client.name, port: client.port };
@@ -959,16 +951,21 @@ async function connectBridge(client) {
   ws.onclose = (event) => {
     if (state.ws !== ws) return;
     state.ws = null;
-    state.wsClientId = '';
     if (event.code === 1008) {
       // Server revoked the pairing: clear the token so the next connection asks for a fresh code.
       void revokeLocalPairing(event.reason || 'Pairing revoked');
       return;
     }
+    const next = selectNativeClient({ clients: state.clients, current: state.client });
+    if (!next) {
+      forgetClosedClient();
+      return;
+    }
     // Normal drop (Skein closed / network blip): keep the stored token and reconnect with backoff.
     setConnection('disconnected', event.reason || '');
     void clearAllScope();
-    if (state.client && `${state.client.id || ''}:${state.client.port}` === wsClientKey) scheduleReconnect();
+    state.client = next;
+    scheduleReconnect();
   };
   ws.onerror = () => {
     if (state.ws === ws) setConnection('error', 'WebSocket error');
@@ -1310,7 +1307,7 @@ async function runBrowserMethod(method, params) {
 }
 
 async function pair(code, portOverride) {
-  const client = state.client || (portOverride ? { id: `manual-${portOverride}`, port: portOverride, name: 'Skein' } : null);
+  const client = pairTarget(state.client, portOverride);
   if (!client) return { ok: false, error: 'Skein is not running or the native host is not installed' };
   const clientId = await browserClientId();
   try {
@@ -1349,7 +1346,6 @@ async function disconnect() {
   state.pairingRevoked = false;
   const oldWs = state.ws;
   state.ws = null;
-  state.wsClientId = '';
   if (oldWs) {
     try {
       oldWs.close(1000, 'Disconnected in the side panel');

@@ -68,3 +68,28 @@ export function offlineConnectionState({ revoked = false, paired = false } = {})
   if (revoked) return 'revoked';
   return paired ? 'disconnected' : 'pairing';
 }
+
+const MANUAL_CLIENT_PREFIX = 'manual-';
+
+/**
+ * Client the pairing code is sent to. A port the person typed wins over the one the native host
+ * reported: with several Skein instances running they mean the instance showing them the code.
+ */
+export function pairTarget(current, typedPort) {
+  if (!typedPort) return current ?? null;
+  if (current?.port === typedPort) return current;
+  return { id: `${MANUAL_CLIENT_PREFIX}${typedPort}`, port: typedPort, name: 'Skein' };
+}
+
+/**
+ * Client to use after the native host reported its list, or after the socket closed (`live: false`).
+ * An open socket is better evidence that Skein runs than the list, which arrives late and does not
+ * know about clients paired by port.
+ */
+export function selectNativeClient({ clients = [], current = null, live = false } = {}) {
+  const listed = current ? clients.find((client) => client.port === current.port) : undefined;
+  if (current && live) return listed ?? current;
+  if (listed) return listed;
+  if (clients.length) return clients[0];
+  return current?.id?.startsWith(MANUAL_CLIENT_PREFIX) ? current : null;
+}
