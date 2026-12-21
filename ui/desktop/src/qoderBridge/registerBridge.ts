@@ -14,6 +14,7 @@ import log from '../utils/logger';
 import { applyProxySetting, resolveProxySetting, type ResolvedProxy } from '../proxy';
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
+import { SpareSession } from './spareSession';
 import {
   IPC_CHANNELS,
   type AppInfo,
@@ -342,6 +343,7 @@ const UNPREFIXED_PLATFORM_TOOLS: Record<string, string[]> = {
 class QoderBridgeRuntime {
   private mainWindow: BrowserWindow | null = null;
   private lease: GooseServeLease | null = null;
+  private readonly spareSession = new SpareSession();
   private acpHost: AcpHostClient | null = null;
   private engineSupervisor: EngineSupervisorSnapshot | null = null;
   private engineRestart: (() => Promise<void>) | null = null;
@@ -2070,6 +2072,7 @@ class QoderBridgeRuntime {
     }
     this.activeRuns.clear();
     this.elicitationAdapters.clear();
+    await Promise.race([this.spareSession.discard(), new Promise((resolve) => setTimeout(resolve, 1500))]);
     await this.askUserServer.close().catch(() => undefined);
     await this.inAppBrowserServer.close().catch(() => undefined);
     await this.browserConnector?.close().catch(() => undefined);
@@ -2522,10 +2525,29 @@ class QoderBridgeRuntime {
     };
   }
 
+  /** Everything a session is started with; a spare session is reused only when all of it is unchanged. */
+  private sessionSetupKey(cwd: string, servers: McpServer[]): string {
+    const configPath = this.gooseConfigPath;
+    const configStamp = configPath ? (fs.statSync(configPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) : 0;
+    return JSON.stringify([cwd, configStamp, servers]);
+  }
+
+  private async prepareSession(requestedCwd: string): Promise<void> {
+    const cwd = this.resolveEffectiveCwd(requestedCwd);
+    const host = await this.ensureAcp();
+    const servers = await this.getSessionMcpServers(cwd);
+    this.spareSession.prepare(this.sessionSetupKey(cwd, servers), {
+      create: async () => String((await host.newSession(cwd, servers)).sessionId),
+      remove: (sessionId) => host.deleteSession(sessionId),
+    });
+  }
+
   private async getSessionMcpServers(cwd: string): Promise<McpServer[]> {
-    await this.askUserServer.ensureStarted();
-    await this.inAppBrowserServer.ensureStarted();
-    await this.recordReplay.ensureStarted().catch(() => undefined);
+    await Promise.all([
+      this.askUserServer.ensureStarted(),
+      this.inAppBrowserServer.ensureStarted(),
+      this.recordReplay.ensureStarted().catch(() => undefined),
+    ]);
     const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
     const servers: McpServer[] = [this.askUserServer.getMcpServerConfig(askUserScript)];
     for (const def of SESSION_MCP_SERVERS) {
@@ -2896,6 +2918,7 @@ class QoderBridgeRuntime {
     this.lease = lease;
     // the new backend is up: requests (and the session/load below) must not wait for the supervisor
     if (this.engineSupervisor) this.engineSupervisor = { ...this.engineSupervisor, state: 'running' };
+    this.spareSession.forget();
     if (this.acpHost) this.acpHost.updateUrl(lease.acpUrl);
     const active = this.lastActiveSessionId;
     let reloaded: string | null = null;
@@ -4254,6 +4277,7 @@ class QoderBridgeRuntime {
 
     // Sessions & Chat -> Goose ACP
     ipcMain.handle(IPC_CHANNELS.SESSIONS_LIST, () => this.listSessionsSummary());
+    ipcMain.handle(IPC_CHANNELS.SESSIONS_PREPARE, (_ev, cwd: string) => this.prepareSession(cwd));
     ipcMain.handle(
       IPC_CHANNELS.SESSIONS_CREATE,
       async (
@@ -4286,8 +4310,10 @@ class QoderBridgeRuntime {
         let sessionId: string;
         try {
           host = await this.ensureAcp();
-          const created = await host.newSession(cwd, await this.getSessionMcpServers(cwd));
-          sessionId = String(created.sessionId);
+          const servers = await this.getSessionMcpServers(cwd);
+          sessionId =
+            (await this.spareSession.take(this.sessionSetupKey(cwd, servers))) ??
+            String((await host.newSession(cwd, servers)).sessionId);
         } catch (err) {
           if (wtRecord) {
             try {

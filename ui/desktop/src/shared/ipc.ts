@@ -122,6 +122,7 @@ export const IPC_CHANNELS = {
 
   SESSIONS_LIST: 'sessions:list',
   SESSIONS_CREATE: 'sessions:create',
+  SESSIONS_PREPARE: 'sessions:prepare',
   SESSIONS_LOAD: 'sessions:load',
   SESSIONS_FORK: 'sessions:fork',
   SESSIONS_BRANCH: 'sessions:branch',
@@ -502,6 +503,8 @@ export interface DndApi {
 
 export interface SessionsApi {
   list: () => Promise<SessionSummary[]>;
+  /** Starts the engine session of the task being typed, so that sending does not wait for it. */
+  prepare: (cwd: string) => Promise<void>;
   create: (input: {
     title?: string;
     workspaceId?: string | null;

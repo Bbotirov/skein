@@ -346,6 +346,13 @@ export const Composer: React.FC<ComposerProps> = ({
       : allowedEfforts[0] ?? 'medium';
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+  const draftStarted = mode === 'new-task' && taskMode !== 'worktree' && text.trim().length > 0;
+  const draftCwd = activeWorkspace?.path ?? '';
+  useEffect(() => {
+    if (!draftStarted) return;
+    const timer = setTimeout(() => void window.qoder?.sessions?.prepare?.(draftCwd).catch(() => undefined), 150);
+    return () => clearTimeout(timer);
+  }, [draftStarted, draftCwd]);
   const effortLabel = (eff: string): string => t(`composer.effort${eff.charAt(0).toUpperCase()}${eff.slice(1)}`);
   const toggleMetricsCollapsed = () => {
     setMetricsCollapsed((prev) => {
