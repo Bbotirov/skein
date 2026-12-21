@@ -65,12 +65,18 @@ interface PendingElicitation {
   resolve: (response: CreateElicitationResponse) => void;
 }
 
+export interface LoadedSession {
+  response: LoadSessionResponse;
+  replayUpdates: Record<string, unknown>[];
+}
+
 export class AcpHostClient {
   private acpUrl: string;
   private listeners: AcpHostListeners;
   private client: GooseAcpClient | null = null;
   private connectPromise: Promise<GooseAcpClient> | null = null;
   private replayBuffers = new Map<string, Record<string, unknown>[]>();
+  private sessionLoads = new Map<string, Promise<LoadedSession>>();
   private pendingPermissions = new Map<string, PendingPermission>();
   private pendingElicitations = new Map<string, PendingElicitation>();
   private sessionConfigOptions = new Map<string, SessionConfigOption[]>();
@@ -155,6 +161,7 @@ export class AcpHostClient {
     }
     this.pendingElicitations.clear();
     this.replayBuffers.clear();
+    this.sessionLoads.clear();
     this.client = null;
     this.connectPromise = null;
   }
@@ -294,11 +301,21 @@ export class AcpHostClient {
     return res;
   }
 
-  public async loadSession(
-    sessionId: string,
-    cwd: string,
-    mcpServers: McpServer[] = [],
-  ): Promise<{ response: LoadSessionResponse; replayUpdates: Record<string, unknown>[] }> {
+  /**
+   * Loads of one session that overlap (the startup restore and a click or a prompt on the same task) share
+   * one request: replayed updates carry no request id, so a second load would take the first one's history.
+   */
+  public loadSession(sessionId: string, cwd: string, mcpServers: McpServer[] = []): Promise<LoadedSession> {
+    const running = this.sessionLoads.get(sessionId);
+    if (running) return running;
+    const load = this.requestSessionLoad(sessionId, cwd, mcpServers).finally(() => {
+      if (this.sessionLoads.get(sessionId) === load) this.sessionLoads.delete(sessionId);
+    });
+    this.sessionLoads.set(sessionId, load);
+    return load;
+  }
+
+  private async requestSessionLoad(sessionId: string, cwd: string, mcpServers: McpServer[]): Promise<LoadedSession> {
     const client = await this.getClient();
     const buffer: Record<string, unknown>[] = [];
     this.replayBuffers.set(sessionId, buffer);
@@ -314,7 +331,7 @@ export class AcpHostClient {
       }
       return { response, replayUpdates: buffer };
     } finally {
-      this.replayBuffers.delete(sessionId);
+      if (this.replayBuffers.get(sessionId) === buffer) this.replayBuffers.delete(sessionId);
     }
   }
 
@@ -633,6 +650,7 @@ export class AcpHostClient {
     }
     this.pendingElicitations.clear();
     this.replayBuffers.clear();
+    this.sessionLoads.clear();
     if (this.client) {
       try {
         this.client.connection.close();
