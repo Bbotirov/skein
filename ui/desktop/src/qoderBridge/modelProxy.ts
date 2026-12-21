@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { upstreamUrl } from '../shared/modelEndpoint';
 import { isOpenCodeGoUrl, resolveOpenCodeGoPath } from '../shared/opencodeGo';
 import { isGooseThinkingEffort } from './effortMapping';
+import { compactSkillsInBody } from './skillCatalogue';
 import type { ThinkingEffort } from '../shared/settings';
 
 export type ProxyProtocol = 'openai' | 'openai-responses' | 'anthropic';
@@ -99,6 +100,9 @@ export function isProviderErrorBody(head: string): boolean {
 
 /** Only Chat Completions bodies understand `reasoning_effort`. */
 const CHAT_COMPLETIONS_PATH = /\/chat\/completions\/?$/i;
+
+/** Bodies that carry goose's system prompt. */
+const MODEL_REQUEST_PATH = /\/(?:chat\/completions|responses|messages)\/?$/i;
 
 /** Statuses a provider uses to reject a request body; auth, quota and routing errors are not about effort. */
 const EFFORT_REJECTION_STATUSES = new Set([400, 422]);
@@ -295,14 +299,17 @@ export class ModelProxy {
 
     const rawSessionId = req.headers['agent-session-id'];
     const sessionId = Array.isArray(rawSessionId) ? rawSessionId[0] : rawSessionId;
+    const isModelRequest =
+      req.method === 'POST' &&
+      MODEL_REQUEST_PATH.test(upstream.pathname) &&
+      String(req.headers['content-type'] || '').toLowerCase().includes('json');
     const canPatchEffort =
       Boolean(this.resolveEffort) &&
-      req.method === 'POST' &&
+      isModelRequest &&
       typeof sessionId === 'string' &&
       sessionId.trim().length > 0 &&
-      CHAT_COMPLETIONS_PATH.test(upstream.pathname) &&
-      String(req.headers['content-type'] || '').toLowerCase().includes('json');
-    if (!canPatchEffort) {
+      CHAT_COMPLETIONS_PATH.test(upstream.pathname);
+    if (!isModelRequest) {
       sendUpstream();
       return;
     }
@@ -314,7 +321,14 @@ export class ModelProxy {
       if (!res.headersSent) this.fail(res, 400, 'Request aborted');
     });
     req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
+      const received = Buffer.concat(chunks);
+      const original = received.toString('utf8');
+      const compacted = compactSkillsInBody(original);
+      if (!canPatchEffort) {
+        sendUpstream(compacted ?? received);
+        return;
+      }
+      const raw = compacted ?? original;
       const effort = resolveEffortForBody(raw, this.resolveEffort, providerId, sessionId.trim());
       const candidates: Array<{ body: string; kind: 'chosen' | 'high' | 'none' }> = [];
       let effortCacheKey = '';
