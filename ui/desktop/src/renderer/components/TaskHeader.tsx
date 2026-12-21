@@ -24,6 +24,10 @@ import { SessionBudgetChip } from './SessionBudgetChip';
 import { FileAccessChip } from './FileAccessChip';
 import { WorkspaceActions } from './WorkspaceActions';
 import { Menu, MenuItem } from './ui/Menu';
+import { findTaskWorkspace } from './sidebarTaskFilter';
+import { taskFolderName } from './taskGroups';
+import { resolveSidebarTaskState } from './sidebarTaskState';
+import { useAttentionBadge } from '../hooks/useAttentionBadge';
 
 export interface TaskHeaderProps {
   task: TaskItem;
@@ -88,7 +92,14 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
 
   const planMode = useSessionStore((s) => s.planMode);
   const togglePlanMode = useSessionStore((s) => s.togglePlanMode);
-  const isRunning = task.status === 'running';
+  const pendingApprovalIds = useSessionStore((s) => s.pendingApprovals);
+  const { askUserTaskId } = useAttentionBadge();
+  const state = resolveSidebarTaskState(task, { pendingApprovalIds, askUserTaskId });
+  const isQuiet = state === 'idle' || state === 'unread';
+  const stateLabel = isQuiet ? t('taskHeader.statusOnline') : t(`s21_2.taskState.${state}`);
+  const workspaces = useSessionStore((s) => s.workspaces);
+  const workspace = findTaskWorkspace(task, workspaces);
+  const folder = taskFolderName(task.cwd, workspace?.name);
   const windowWidth = useAppStore((s) => s.windowWidth);
   // S25-J: under 1500 px the secondary actions fold into a "⋯" menu.
   const compact = windowWidth < TASK_HEADER_COMPACT_WIDTH;
@@ -116,6 +127,17 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
   return (
     <div className="task-header" data-tight={tight || undefined} data-ultra-tight={ultraTight || undefined}>
       <div className="task-header-left">
+        <span
+          className="thread-mark"
+          data-state={state}
+          style={{ '--thread': workspace?.color } as React.CSSProperties}
+          aria-hidden="true"
+        />
+        {folder && !tight && (
+          <span className="task-header-folder" title={task.cwd}>
+            {folder}
+          </span>
+        )}
         {renaming ? (
           <input
             autoFocus
@@ -218,11 +240,9 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
             className="task-status-chip"
             role="status"
             aria-live="polite"
-            title={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
-            aria-label={isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}
+            data-state={state}
           >
-            <span className="task-status-dot" data-running={isRunning ? 'true' : 'false'} aria-hidden="true" />
-            {!tight && <span>{isRunning ? t('taskHeader.statusRunning') : t('taskHeader.statusOnline')}</span>}
+            {stateLabel}
           </span>
         </div>
 

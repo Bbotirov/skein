@@ -8,7 +8,7 @@ import { formatGoalProgress, type TaskGoal } from '../../../shared/goal';
 import { DND_MIME_ARTIFACT_PATH } from '../../../shared/dnd';
 import { isPreviewable } from '../../../shared/filePreview';
 import { FileMoreButton, FileTypeTile } from '../files/FileCard';
-import { EmptyState } from '../ui/EmptyState';
+import { DockSection } from './DockSection';
 import { fileSurfaceProps, usePreviewStore } from '../../store/previewStore';
 import { useAppStore } from '../../store/appStore';
 import { useSessionStore } from '../../store/sessionStore';
@@ -21,51 +21,9 @@ import {
   type TaskFile,
 } from './taskInsights';
 
-const rowStyle = {
-  minHeight: 26,
-  padding: '3px 8px',
-  borderRadius: 7,
-  background: 'var(--bg-raised)',
-  border: '1px solid var(--border-subtle)',
-  display: 'flex',
-  alignItems: 'center',
-  gap: 7,
-  fontSize: 11.5,
-  color: 'var(--text-secondary)',
-  minWidth: 0,
-} as const;
-
-const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } as const;
-
 export function formatClock(iso: string | number): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
-type HeaderProps = {
-  title: string;
-  count?: number;
-  collapsed: boolean;
-  onToggle: () => void;
-  testId?: string;
-  controlsId?: string;
-};
-
-export function DockSectionHeader({ title, count, collapsed, onToggle, testId, controlsId }: HeaderProps) {
-  return (
-    <button
-      type="button"
-      className="dock-section-header s28-group-title"
-      onClick={onToggle}
-      aria-expanded={!collapsed}
-      aria-controls={controlsId}
-      data-testid={testId}
-    >
-      {collapsed ? <ChevronRight size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
-      <span>{title}</span>
-      {count !== undefined && <span className="dock-section-count">({count})</span>}
-    </button>
-  );
 }
 
 type SectionProps = {
@@ -112,12 +70,11 @@ export function RecapSection({ recap, goal, collapsed, onToggle }: SectionProps 
   const { t } = useTranslation();
   const summary = recapSummaryLines(recap);
   return (
-    <section data-testid="right-dock-recap" data-recap-source={recap.source}>
-      <DockSectionHeader title={t('dock.recap')} collapsed={collapsed} onToggle={onToggle} controlsId="dock-recap-body" />
-      <div id="dock-recap-body" hidden={collapsed}>
+    <div data-testid="right-dock-recap" data-recap-source={recap.source}>
+      <DockSection title={t('dock.recap')} collapsed={collapsed} onToggle={onToggle} bodyId="dock-recap-body">
         <RecapCard recap={recap} goal={goal} summary={summary} />
-      </div>
-    </section>
+      </DockSection>
+    </div>
   );
 }
 
@@ -158,13 +115,20 @@ export function SkillsMcpSection({
   const usedNames = new Set(used.map((u) => `${u.kind}:${u.name.toLowerCase()}`));
   const availableSkills = skillNames.filter((s) => !usedNames.has(`skill:${s.toLowerCase()}`));
   const availableMcp = connected.filter((s) => !usedNames.has(`mcp:${s.name.toLowerCase()}`));
+  const nothing = used.length === 0 && availableSkills.length === 0 && availableMcp.length === 0;
   return (
-    <section data-testid="right-dock-skills-mcp">
-      <DockSectionHeader title={t('dock.skillsAndMcp')} collapsed={collapsed} onToggle={onToggle} controlsId="dock-skills-body" />
-      <div id="dock-skills-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <DockSection
+      data-testid="right-dock-skills-mcp"
+      title={t('dock.skillsAndMcp')}
+      count={used.length || undefined}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      bodyId="dock-skills-body"
+      emptyNote={nothing ? t('dock.noSkillsOrMcp') : undefined}
+    >
           {used.length > 0 && (
             <>
-              <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('dock.usedInTask')}</div>
+              <div className="dock-row-meta">{t('dock.usedInTask')}</div>
               {used.map((u) => (
                 <div
                   key={`${u.kind}:${u.name}`}
@@ -173,15 +137,13 @@ export function SkillsMcpSection({
                   data-name={u.name}
                   data-count={u.count}
                   title={t('dock.lastUsed', { time: formatClock(u.lastUsedAt) })}
-                  style={{ ...rowStyle, justifyContent: 'space-between' }}
+                  className="dock-row"
                 >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    {u.kind === 'skill' ? <Sparkles size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} /> : <Wrench size={11} style={{ color: 'var(--ok)', flexShrink: 0 }} />}
-                    <span style={ellipsis}>
-                      {u.kind}:{u.name}
-                    </span>
+                  {u.kind === 'skill' ? <Sparkles size={12} aria-hidden="true" /> : <Wrench size={12} aria-hidden="true" />}
+                  <span className="dock-row-text">
+                    {u.kind}:{u.name}
                   </span>
-                  <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>
+                  <span className="dock-row-meta">
                     ×{u.count} · {formatClock(u.lastUsedAt)}
                   </span>
                 </div>
@@ -191,11 +153,7 @@ export function SkillsMcpSection({
           {(availableSkills.length > 0 || availableMcp.length > 0) && (
             <AvailableToolsPopover skills={availableSkills} mcp={availableMcp} spaced={used.length > 0} />
           )}
-          {used.length === 0 && availableSkills.length === 0 && availableMcp.length === 0 && (
-            <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noSkillsOrMcp')}</div>
-          )}
-      </div>
-    </section>
+    </DockSection>
   );
 }
 
@@ -256,18 +214,16 @@ function AvailableToolsPopover({ skills, mcp, spaced }: { skills: string[]; mcp:
           />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', maxHeight: 280 }}>
             {shownSkills.map((sk) => (
-              <div key={sk} data-testid="right-dock-available-skill" style={rowStyle}>
-                <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--accent)', flexShrink: 0 }} />
-                <span style={ellipsis}>skill:{sk}</span>
+              <div key={sk} data-testid="right-dock-available-skill" className="dock-row">
+                <Sparkles size={12} aria-hidden="true" />
+                <span className="dock-row-text">skill:{sk}</span>
               </div>
             ))}
             {shownMcp.map((srv) => (
-              <div key={srv.name} data-testid="right-dock-available-mcp" style={{ ...rowStyle, justifyContent: 'space-between' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                  <span style={{ width: 6, height: 6, borderRadius: 9999, background: 'var(--ok)', flexShrink: 0 }} />
-                  <span style={ellipsis}>mcp:{srv.name}</span>
-                </span>
-                <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{srv.tools.length}</span>
+              <div key={srv.name} data-testid="right-dock-available-mcp" className="dock-row">
+                <Wrench size={12} aria-hidden="true" />
+                <span className="dock-row-text">mcp:{srv.name}</span>
+                <span className="dock-row-meta">{srv.tools.length}</span>
               </div>
             ))}
             {shownSkills.length === 0 && shownMcp.length === 0 && (
@@ -288,22 +244,27 @@ export function WebReadingSection({ messages, collapsed, onToggle }: SectionProp
   const groups = useMemo(() => groupPagesByDomain(pages), [pages]);
   const [closedDomains, setClosedDomains] = useState<Record<string, boolean>>({});
   return (
-    <section data-testid="right-dock-web-reading">
-      <DockSectionHeader title={t('dock.webReading')} count={pages.length} collapsed={collapsed} onToggle={onToggle} controlsId="dock-web-body" />
-      <div id="dock-web-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {groups.length === 0 && <EmptyState compact title={t('s28.dock.emptyWeb')} />}
+    <DockSection
+      data-testid="right-dock-web-reading"
+      title={t('dock.webReading')}
+      count={pages.length}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      bodyId="dock-web-body"
+      emptyNote={pages.length === 0 ? t('s28.dock.emptyWeb') : undefined}
+    >
           {groups.map((g) => (
-            <div key={g.domain} data-testid="right-dock-web-domain" data-domain={g.domain} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <div key={g.domain} data-testid="right-dock-web-domain" data-domain={g.domain}>
               <button
                 type="button"
                 onClick={() => setClosedDomains((s) => ({ ...s, [g.domain]: !s[g.domain] }))}
                 aria-expanded={!closedDomains[g.domain]}
-                style={{ ...rowStyle, cursor: 'pointer', textAlign: 'left' }}
+                className="dock-row"
               >
-                {closedDomains[g.domain] ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
-                <Globe size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                <span style={{ ...ellipsis, flex: 1 }}>{g.domain}</span>
-                <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{g.pages.length}</span>
+                {closedDomains[g.domain] ? <ChevronRight size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
+                <Globe size={12} aria-hidden="true" />
+                <span className="dock-row-text">{g.domain}</span>
+                <span className="dock-row-meta">{g.pages.length}</span>
               </button>
               {!closedDomains[g.domain] &&
                 g.pages.map((p) => (
@@ -314,15 +275,14 @@ export function WebReadingSection({ messages, collapsed, onToggle }: SectionProp
                     data-url={p.url}
                     title={p.url}
                     onClick={() => void window.qoder.app.openExternal(p.url)}
-                    style={{ marginLeft: 14, fontSize: 11.5, color: 'var(--text-secondary)', textAlign: 'left', ...ellipsis }}
+                    className="dock-row dock-row--nested"
                   >
-                    {p.title}
+                    <span className="dock-row-text">{p.title}</span>
                   </button>
                 ))}
             </div>
           ))}
-      </div>
-    </section>
+    </DockSection>
   );
 }
 
@@ -367,11 +327,11 @@ function FileRow({ file, testId, draggableArtifact, icon }: { file: TaskFile; te
             }
           : undefined
       }
-      style={{ ...rowStyle, height: 28, fontSize: 12, cursor: draggableArtifact ? 'grab' : 'pointer', textAlign: 'left', opacity: missing ? 0.55 : 1 }}
+      className="dock-row"
     >
       {icon}
-      <span style={{ ...ellipsis, flex: 1 }}>{file.name}</span>
-      <span style={{ fontSize: 10.5, color: 'var(--text-faint)', flexShrink: 0 }}>{formatClock(file.at)}</span>
+      <span className="dock-row-text">{file.name}</span>
+      <span className="dock-row-meta">{formatClock(file.at)}</span>
     </button>
     <FileMoreButton path={file.path} name={file.name} small />
     </div>
@@ -382,23 +342,19 @@ export function SourcesSection({ messages, cwd, collapsed, onToggle }: SectionPr
   const { t } = useTranslation();
   const files = useMemo(() => collectFileSources(messages, cwd), [messages, cwd]);
   return (
-    <section data-testid="right-dock-sources">
-      <DockSectionHeader title={t('dock.source')} count={files.length} collapsed={collapsed} onToggle={onToggle} controlsId="dock-sources-body" />
-      <div id="dock-sources-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {files.length === 0 ? (
-          <EmptyState compact title={t('s28.dock.emptySources')} />
-        ) : (
-          files.map((f) => (
-            <FileRow
-              key={f.path}
-              file={f}
-              testId="right-dock-source-item"
-              icon={<FileTypeTile name={f.name} size={20} />}
-            />
-          ))
-        )}
-      </div>
-    </section>
+    <DockSection
+      data-testid="right-dock-sources"
+      title={t('dock.source')}
+      count={files.length}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      bodyId="dock-sources-body"
+      emptyNote={files.length === 0 ? t('s28.dock.emptySources') : undefined}
+    >
+      {files.map((f) => (
+        <FileRow key={f.path} file={f} testId="right-dock-source-item" icon={<FileTypeTile name={f.name} size={20} />} />
+      ))}
+    </DockSection>
   );
 }
 
@@ -448,49 +404,34 @@ export function ArtifactsSection({
   };
 
   return (
-    <section data-testid="right-dock-artifacts">
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <DockSectionHeader title={t('dock.artifact')} count={files.length || undefined} collapsed={collapsed} onToggle={onToggle} controlsId="dock-artifacts-body" />
-        </div>
-        {taskId && (
+    <DockSection
+      data-testid="right-dock-artifacts"
+      title={t('dock.artifact')}
+      count={files.length}
+      collapsed={collapsed}
+      onToggle={onToggle}
+      bodyId="dock-artifacts-body"
+      emptyNote={files.length === 0 ? t('dock.noArtifacts') : undefined}
+      emptyTestId="artifacts-empty"
+      actions={
+        taskId && (
           <button
             type="button"
-            className="right-dock-icon-btn"
+            className="dock-icon-btn"
             data-testid="artifact-add-btn"
             title={t('s22d.artifactPlus.buttonTitle')}
             aria-label={t('s22d.artifactPlus.buttonTitle')}
             disabled={adding}
             onClick={() => void handleAdd()}
-            style={{
-              width: 22,
-              height: 22,
-              borderRadius: 6,
-              display: 'grid',
-              placeItems: 'center',
-              color: 'var(--text-muted)',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-raised)',
-              flex: 'none',
-            }}
           >
-            <Plus size={13} />
+            <Plus size={14} aria-hidden="true" />
           </button>
-        )}
-      </div>
-      <div id="dock-artifacts-body" hidden={collapsed}>
-        {files.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--text-faint)', paddingLeft: 2 }} data-testid="artifacts-empty">
-            {t('dock.noArtifacts')}
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {files.map((f) => (
-              <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileTypeTile name={f.name} size={20} />} />
-            ))}
-          </div>
-        )}
-      </div>
-    </section>
+        )
+      }
+    >
+      {files.map((f) => (
+        <FileRow key={f.path} file={f} testId="right-dock-artifact-item" draggableArtifact icon={<FileTypeTile name={f.name} size={20} />} />
+      ))}
+    </DockSection>
   );
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { s28En, s28Ru } from '../i18n/s28';
+import { s31En, s31Ru } from '../i18n/s31';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 import { s24En, s24Ru } from '../i18n/s24';
@@ -42,6 +43,7 @@ const mergedEn = merge(en, [
   ['s22c', s22cEn],
   ['s22d', s22dEn],
   ['s28', s28En],
+  ['s31', s31En],
 ]);
 const mergedRu = merge(ru, [
   ['s24', s24Ru],
@@ -53,6 +55,7 @@ const mergedRu = merge(ru, [
   ['s22c', s22cRu],
   ['s22d', s22dRu],
   ['s28', s28Ru],
+  ['s31', s31Ru],
 ]);
 
 const RENDERER_DIR = path.join(__dirname, '..');
@@ -77,19 +80,15 @@ function valueOf(map: Record<string, unknown>, key: string): string {
 }
 
 // Explicit whitelist of identical EN/RU values: brands, product and technical terms,
-// units, keyboard tokens, native language names and the File/Edit/View/Help menu (R-02).
+// units, keyboard tokens, and native language names (R-02).
 const SAME_VALUE_WHITELIST = [
   'app.name',
-  'menu.file',
-  'menu.edit',
-  'menu.view',
-  'menu.help',
-  'nav.repoWiki',
   'palette.openMcp',
   'composer.tokenMetrics.outUnit',
   'home.beyondCoding',
   'home.roleDefault',
   'settings.pages.git',
+  'settings.appearance.themes.graphite',
   'settings.appearance.themes.forest',
   'settings.appearance.themes.mint',
   'settings.appearance.themes.bee',
@@ -117,10 +116,7 @@ const SAME_VALUE_WHITELIST = [
   's25.models.protocolAnthropic',
   's23.connector.sectionTitle',
   's23.connector.outcomeOk',
-  's22a.worktrees.modeWorktree',
-  's22a.worktrees.headerChip',
   's22a.worktrees.headerChipTitle',
-  's22a.worktrees.sidebarHint',
   's22a.worktrees.sidebarPath',
   's22a.appshot.sectionTitle',
   's22a.appshot.shortcut_shiftShift',
@@ -318,7 +314,7 @@ describe('S28 i18n sweep (W24)', () => {
     }
   });
 
-  it('applies the §4.8 value renames and keeps menu items untouched', () => {
+  it('applies the §4.8 value renames and names the menus in each language', () => {
     expect(valueOf(mergedEn, 'nav.myAttention')).toBe('Needs attention');
     expect(valueOf(mergedRu, 'nav.myAttention')).toBe('Требует внимания');
     expect(valueOf(mergedEn, 'settings.pages.myAttention')).toBe('Needs attention');
@@ -355,9 +351,14 @@ describe('S28 i18n sweep (W24)', () => {
     expect(valueOf(mergedRu, 'settings.groups.coding')).toBe('Код и Git');
     expect(valueOf(mergedEn, 'settings.groups.other')).toBe('Data');
     expect(valueOf(mergedRu, 'settings.groups.other')).toBe('Данные');
-    for (const key of ['menu.file', 'menu.edit', 'menu.view', 'menu.help']) {
-      expect(valueOf(mergedEn, key)).toBe(valueOf(mergedRu, key));
-      expect(valueOf(mergedEn, key)).toMatch(/^(File|Edit|View|Help)$/);
+    for (const [key, en, ru] of [
+      ['menu.file', 'File', 'Файл'],
+      ['menu.edit', 'Edit', 'Правка'],
+      ['menu.view', 'View', 'Вид'],
+      ['menu.help', 'Help', 'Справка'],
+    ]) {
+      expect(valueOf(mergedEn, key)).toBe(en);
+      expect(valueOf(mergedRu, key)).toBe(ru);
     }
   });
 

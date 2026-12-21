@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="bee-dark">
+<html lang="en" data-theme="graphite-dark">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -8,11 +8,27 @@
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Skein</title>
+    <script>
+      try {
+        var bootTheme = localStorage.getItem('skein.ui.theme');
+        if (bootTheme) document.documentElement.setAttribute('data-theme', bootTheme);
+      } catch (e) {}
+    </script>
     <style>
       :root {
         --qoder-boot-bg: #000000;
+        --qoder-boot-title: rgba(242, 241, 232, 0.94);
         --qoder-boot-logo-base: rgba(232, 234, 237, 0.78);
         --qoder-boot-logo-sweep: rgba(242, 241, 232, 0.65);
+      }
+      :root[data-theme='graphite-dark'] {
+        --qoder-boot-bg: #17191b;
+      }
+      :root[data-theme$='-light'] {
+        --qoder-boot-bg: #eceeef;
+        --qoder-boot-title: #1d2125;
+        --qoder-boot-logo-base: rgba(29, 33, 37, 0.82);
+        --qoder-boot-logo-sweep: rgba(53, 95, 140, 0.65);
       }
       html,
       body,
@@ -54,7 +70,7 @@
         color: var(--qoder-boot-logo-base);
       }
       .qoder-boot-title {
-        color: rgba(242, 241, 232, 0.94);
+        color: var(--qoder-boot-title);
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         font-size: 16px;
         font-weight: 600;
@@ -64,7 +80,7 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        color: rgba(232, 234, 237, 0.72);
+        color: color-mix(in srgb, var(--qoder-boot-title) 72%, transparent);
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         font-size: 12.5px;
       }
@@ -72,13 +88,13 @@
         width: 13px;
         height: 13px;
         border-radius: 9999px;
-        border: 1.75px solid rgba(232, 234, 237, 0.24);
-        border-top-color: rgba(242, 241, 232, 0.92);
+        border: 1.75px solid color-mix(in srgb, var(--qoder-boot-title) 24%, transparent);
+        border-top-color: color-mix(in srgb, var(--qoder-boot-title) 92%, transparent);
         animation: qoder-boot-spin 0.85s linear infinite;
         flex-shrink: 0;
       }
       .qoder-boot-slow {
-        color: rgba(232, 234, 237, 0.56);
+        color: color-mix(in srgb, var(--qoder-boot-title) 56%, transparent);
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         font-size: 12px;
         max-width: 280px;
@@ -117,7 +133,7 @@
       @media (prefers-reduced-motion: reduce) {
         .qoder-boot-spinner {
           animation: none;
-          border-top-color: rgba(242, 241, 232, 0.78);
+          border-top-color: color-mix(in srgb, var(--qoder-boot-title) 78%, transparent);
         }
         .qoder-boot-mark::after {
           animation: none;

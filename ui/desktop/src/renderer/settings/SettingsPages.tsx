@@ -51,6 +51,13 @@ import {
 import { Select } from '../components/ui/Select';
 
 const THEME_PREVIEW_PALETTE: Record<ThemeName, { darkBg: string; lightBg: string; accent: string; cardDark: string; cardLight: string }> = {
+  graphite: {
+    darkBg: 'var(--preview-graphite-dark)',
+    lightBg: 'var(--preview-graphite-light)',
+    accent: 'var(--preview-graphite-accent)',
+    cardDark: 'var(--preview-graphite-card-dark)',
+    cardLight: 'var(--preview-graphite-card-light)',
+  },
   forest: { darkBg: '#191B1A', lightBg: '#F2F4F2', accent: '#4D9C61', cardDark: '#212622', cardLight: '#FFFFFF' },
   mint: { darkBg: '#0B110E', lightBg: '#E6F5F0', accent: '#62C9A8', cardDark: '#151E1A', cardLight: '#F9FBF9' },
   bee: { darkBg: '#10110E', lightBg: '#F3F4EA', accent: '#E6CE6A', cardDark: '#1D1F1A', cardLight: '#FFFFFF' },
@@ -292,7 +299,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             </div>
 
             <div className="s28-theme-grid">
-              {(['forest', 'mint', 'bee', 'parchment'] as ThemeName[]).map((themeKey) => (
+              {(['graphite', 'forest', 'mint', 'bee', 'parchment'] as ThemeName[]).map((themeKey) => (
                 <ThemePreviewCard
                   key={themeKey}
                   theme={themeKey}

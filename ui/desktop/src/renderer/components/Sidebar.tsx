@@ -17,11 +17,12 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { hasWorkspaceDropTransfer } from '../../shared/dnd';
-import { useAppStore } from '../store/appStore';
+import { isFullSidebarShown, useAppStore } from '../store/appStore';
 import { useSessionStore, type TaskItem } from '../store/sessionStore';
 import { useAttentionBadge } from '../hooks/useAttentionBadge';
 import { handleWorkspaceFolderDrop } from '../utils/dndFiles';
-import { LeftRail } from './LeftRail';
+import { HelpButton } from './HelpButton';
+import { LeftRail, ProfileMenuButton } from './LeftRail';
 import { TaskContextMenu } from './TaskContextMenu';
 import { WorkspaceMenu } from './WorkspaceMenu';
 import { confirmDialog } from './ui/ConfirmDialog';
@@ -29,11 +30,29 @@ import { LoadingState } from './ui/LoadingState';
 import { Select } from './ui/Select';
 import { Sheet } from './ui/Sheet';
 import { EmptyState } from './ui/EmptyState';
-import { filterTasksByWorkspace, readTaskFilter, TASK_FILTER_ALL, TASK_FILTER_NONE, writeTaskFilter } from './sidebarTaskFilter';
-import { resolveSidebarTaskState } from './sidebarTaskState';
+import {
+  filterTasksByWorkspace,
+  findTaskWorkspace,
+  readTaskFilter,
+  TASK_FILTER_ALL,
+  TASK_FILTER_NONE,
+  writeTaskFilter,
+} from './sidebarTaskFilter';
+import { resolveSidebarTaskState, type SidebarTaskVisualState } from './sidebarTaskState';
+import { formatTaskTime, groupTasks, liveStep, taskFolderName, type TaskGroupId } from './taskGroups';
+
+function moveRowFocus(e: React.KeyboardEvent<HTMLElement>): void {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const list = e.currentTarget.closest('.sidebar-tasks-list');
+  const rows = Array.from(list?.querySelectorAll<HTMLElement>('.task-row--thread') ?? []);
+  const at = rows.indexOf(e.currentTarget);
+  const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+  e.preventDefault();
+  if (next !== undefined) rows[next]?.focus();
+}
 
 export const Sidebar: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const activeView = useAppStore((s) => s.activeView);
   const leftSidebarCollapsed = useAppStore((s) => s.leftSidebarCollapsed);
   const leftSidebarWidth = useAppStore((s) => s.leftSidebarWidth);
@@ -59,7 +78,9 @@ export const Sidebar: React.FC = () => {
   const archiveTask = useSessionStore((s) => s.archiveTask);
   const deleteTask = useSessionStore((s) => s.deleteTask);
 
-  const [menuState, setMenuState] = useState<{ task: TaskItem; left: number; top: number } | null>(null);
+  const [menuState, setMenuState] = useState<{ task: TaskItem; left: number; top: number } | null>(
+    null
+  );
   const [wsMenu, setWsMenu] = useState<{ id: string; left: number; top: number } | null>(null);
   const [wsRenamingId, setWsRenamingId] = useState<string | null>(null);
   const [wsRenameText, setWsRenameText] = useState('');
@@ -91,20 +112,26 @@ export const Sidebar: React.FC = () => {
     };
   }, []);
 
-  const effectiveFilter = taskFilter === TASK_FILTER_ALL || taskFilter === TASK_FILTER_NONE || workspaces.some((w) => w.id === taskFilter) ? taskFilter : TASK_FILTER_ALL;
+  const effectiveFilter =
+    taskFilter === TASK_FILTER_ALL ||
+    taskFilter === TASK_FILTER_NONE ||
+    workspaces.some((w) => w.id === taskFilter)
+      ? taskFilter
+      : TASK_FILTER_ALL;
   const visibleTasks = useMemo(() => {
     // S22a-C: side tasks live in the tabs of their parent task, never as separate sidebar rows.
-    const active = filterTasksByWorkspace(tasks.filter((x) => !x.archived && !x.sideTask), effectiveFilter, workspaces);
+    const active = filterTasksByWorkspace(
+      tasks.filter((x) => !x.archived && !x.sideTask),
+      effectiveFilter,
+      workspaces
+    );
     return [...active].sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
   }, [tasks, effectiveFilter, workspaces]);
 
-  const showFullSidebar =
-    !leftSidebarCollapsed &&
-    windowWidth >= 1100 &&
-    (activeView === 'new-task' || activeView === 'chat' || activeView === 'automations');
+  const showFullSidebar = isFullSidebarShown({ leftSidebarCollapsed, windowWidth, activeView });
   const showDrawerSidebar = !showFullSidebar && narrowSidebarDrawerOpen && windowWidth < 1100;
 
   useEffect(() => {
@@ -126,7 +153,12 @@ export const Sidebar: React.FC = () => {
     try {
       await updateWorkspace(id, { name });
     } catch (err) {
-      pushToast(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), 'error');
+      pushToast(
+        err instanceof Error
+          ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+          : String(err),
+        'error'
+      );
     }
   };
 
@@ -160,6 +192,225 @@ export const Sidebar: React.FC = () => {
     );
   }
 
+  const startNewTask = () => {
+    setActiveTaskId(null);
+    if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
+    navigate('new-task');
+  };
+
+  const now = new Date();
+  const stateOf = (task: TaskItem): SidebarTaskVisualState =>
+    resolveSidebarTaskState(task, { pendingApprovalIds: pendingApprovals, askUserTaskId });
+  const taskGroups = groupTasks(visibleTasks, stateOf, now);
+
+  const renderTaskRow = (task: TaskItem, groupId: TaskGroupId) => {
+    const isActive = activeView === 'chat' && activeTaskId === task.id;
+    const isRenaming = renamingId === task.id;
+    const visualState = stateOf(task);
+    const stateLabel =
+      visualState === 'running'
+        ? t('s21_2.taskState.running')
+        : visualState === 'question'
+          ? t('s21_2.taskState.question')
+          : visualState === 'approval'
+            ? t('s21_2.taskState.approval')
+            : visualState === 'error'
+              ? t('s21_2.taskState.error')
+              : visualState === 'unread'
+                ? t('s21_2.taskState.unread')
+                : '';
+    const workspace = findTaskWorkspace(task, workspaces);
+    const folderName = taskFolderName(task.cwd, workspace?.name);
+    const step = visualState === 'running' ? liveStep(task) : null;
+    const needsWord =
+      visualState === 'question' || visualState === 'approval' || visualState === 'error';
+    const metaId = `thread-meta-${task.id}`;
+    const rowAriaLabel = stateLabel ? `${task.title} — ${stateLabel}` : task.title;
+
+    const toggleBulkSelection = () =>
+      setSelectedTaskIds((prev) =>
+        prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id]
+      );
+
+    return (
+      <div key={task.id} role="listitem" className="task-row-wrap">
+        {isRenaming ? (
+          <input
+            autoFocus
+            className="qv-input task-row-rename-input"
+            value={renameText}
+            onChange={(e) => setRenameText(e.target.value)}
+            onBlur={() => {
+              renameTask(task.id, renameText);
+              setRenamingId(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                renameTask(task.id, renameText);
+                setRenamingId(null);
+              } else if (e.key === 'Escape') {
+                setRenamingId(null);
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+          />
+        ) : (
+          <>
+            {bulkMode && (
+              <input
+                type="checkbox"
+                className="task-row-check"
+                data-testid={`sidebar-bulk-check-${task.id}`}
+                checked={selectedTaskIds.includes(task.id)}
+                aria-label={task.title}
+                onChange={toggleBulkSelection}
+              />
+            )}
+            <button
+              type="button"
+              data-testid={`sidebar-task-${task.id}`}
+              data-status={task.status}
+              data-state={visualState}
+              className="task-row task-row--thread"
+              data-active={isActive}
+              role="button"
+              tabIndex={0}
+              aria-label={rowAriaLabel}
+              aria-describedby={metaId}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => {
+                if (bulkMode) {
+                  toggleBulkSelection();
+                  return;
+                }
+                openTask(task.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (bulkMode) toggleBulkSelection();
+                  else openTask(task.id);
+                } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                  e.preventDefault();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setMenuState({ task, left: rect.right + 4, top: rect.top });
+                } else {
+                  moveRowFocus(e);
+                }
+              }}
+            >
+              <span
+                className="thread-mark"
+                data-state={visualState}
+                style={{ '--thread': workspace?.color } as React.CSSProperties}
+                aria-hidden="true"
+              />
+              <span className="task-row-main">
+                <span className="thread-line">
+                  {task.pinned && <Pin size={11} className="task-row-pin" aria-hidden="true" />}
+                  {task.isBranch && (
+                    <span
+                      className="task-row-flag"
+                      data-testid="sidebar-task-branch"
+                      title={t('branch.sidebarHint', {
+                        parent:
+                          tasks.find((x) => x.id === task.parentSessionId)?.title ??
+                          t('branch.parentUnknown'),
+                      })}
+                    >
+                      <GitBranch size={11} aria-hidden="true" />
+                    </span>
+                  )}
+                  {task.worktreeId && (
+                    <span
+                      className="task-row-flag task-row-flag--accent"
+                      data-testid="sidebar-task-worktree"
+                      title={t('s22a.worktrees.sidebarHint', {
+                        branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+                        path: task.cwd,
+                      })}
+                    >
+                      <GitFork size={11} aria-hidden="true" />
+                    </span>
+                  )}
+                  <span className="task-row-title" title={rowAriaLabel}>
+                    {task.title}
+                  </span>
+                </span>
+                <span className="thread-meta" id={metaId}>
+                  {step || needsWord || !task.worktreeId ? (
+                    <span className="thread-meta-text" data-live={step ? '' : undefined}>
+                      {step ?? (needsWord ? stateLabel : folderName)}
+                    </span>
+                  ) : null}
+                  {task.worktreeId && (
+                    <span
+                      className="task-row-worktree-path"
+                      data-testid="sidebar-task-worktree-path"
+                      title={task.cwd}
+                    >
+                      {t('s22a.worktrees.sidebarPath', {
+                        branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
+                        path: task.cwd,
+                      })}
+                    </span>
+                  )}
+                  <time className="thread-time" dateTime={task.updatedAt}>
+                    {formatTaskTime(task.updatedAt, now, i18n.language, groupId === 'yesterday')}
+                  </time>
+                </span>
+              </span>
+              <span className="task-row-right">
+                {visualState !== 'idle' && (
+                  <span
+                    className="task-state-ind"
+                    data-testid="sidebar-task-state"
+                    data-state={visualState}
+                    role="img"
+                    title={stateLabel}
+                    aria-label={stateLabel}
+                  >
+                    {visualState === 'running' && (
+                      <span
+                        className="task-dots-3x3"
+                        data-testid="sidebar-task-dots-3x3"
+                        aria-hidden="true"
+                      >
+                        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => (
+                          <span key={cell} className="task-dot-cell" data-cell={cell} />
+                        ))}
+                      </span>
+                    )}
+                    {visualState === 'question' && <HelpCircle size={13} aria-hidden="true" />}
+                    {visualState === 'approval' && <ShieldAlert size={13} aria-hidden="true" />}
+                    {visualState === 'error' && <AlertCircle size={13} aria-hidden="true" />}
+                    {visualState === 'unread' && (
+                      <span className="task-state-dot" aria-hidden="true" />
+                    )}
+                  </span>
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="task-row-more"
+              aria-label={t('s28.sidebar.taskMenu')}
+              title={t('s28.sidebar.taskMenu')}
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                setMenuState({ task, left: rect.right + 4, top: rect.top });
+              }}
+            >
+              <MoreHorizontal size={14} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
+
   const sidebarAside = (
     <aside
       data-testid={showDrawerSidebar ? 'sidebar-drawer' : undefined}
@@ -168,36 +419,37 @@ export const Sidebar: React.FC = () => {
       data-drawer={showDrawerSidebar ? 'true' : undefined}
       style={showDrawerSidebar ? undefined : { width: leftSidebarWidth + 44 }}
     >
-      {/* Top sidebar navigation strip */}
-      <div className="sidebar-nav-strip" data-drawer={showDrawerSidebar ? 'true' : undefined}>
-        <button
-          type="button"
-          className="sidebar-nav-row"
-          data-active={activeView === 'new-task'}
-          aria-current={activeView === 'new-task' ? 'page' : undefined}
-          onClick={() => {
-            setActiveTaskId(null);
-            if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
-            navigate('new-task');
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-          <span className="sidebar-nav-label">{t('nav.newTask')}</span>
-        </button>
+      {!showDrawerSidebar && <LeftRail labelled onNewTask={startNewTask} />}
 
-        <button
-          type="button"
-          className="sidebar-nav-row"
-          data-active={activeView === 'automations'}
-          aria-current={activeView === 'automations' ? 'page' : undefined}
-          onClick={() => {
-            if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
-            navigate('automations');
-          }}
-        >
-          <CalendarClock size={16} aria-hidden="true" />
-          <span>{t('nav.automations')}</span>
-        </button>
+      <div className="sidebar-nav-strip" data-drawer={showDrawerSidebar ? 'true' : undefined}>
+        {showDrawerSidebar && (
+          <>
+            <button
+              type="button"
+              className="sidebar-nav-row"
+              data-active={activeView === 'new-task'}
+              aria-current={activeView === 'new-task' ? 'page' : undefined}
+              onClick={startNewTask}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span className="sidebar-nav-label">{t('nav.newTask')}</span>
+            </button>
+
+            <button
+              type="button"
+              className="sidebar-nav-row"
+              data-active={activeView === 'automations'}
+              aria-current={activeView === 'automations' ? 'page' : undefined}
+              onClick={() => {
+                setNarrowSidebarDrawerOpen(false);
+                navigate('automations');
+              }}
+            >
+              <CalendarClock size={16} aria-hidden="true" />
+              <span>{t('nav.automations')}</span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"
@@ -213,12 +465,189 @@ export const Sidebar: React.FC = () => {
         </button>
       </div>
 
-      {/* Lower section: Floating LeftRail + Workspaces & Recent Tasks */}
       <div className="sidebar-body">
-        {!showDrawerSidebar && <LeftRail />}
-
         <div className="sidebar-tasks-column">
-          {/* Workspaces header + list (supports folder drop) */}
+          <div className="sidebar-section-head sidebar-tasks-head">
+            <span className="s28-group-title">{t('nav.recentTasks')}</span>
+            <div className="sidebar-tasks-tools">
+              {workspaces.length > 0 && (
+                <Select
+                  variant="compact"
+                  data-testid="sidebar-task-filter"
+                  aria-label={t('s25.sidebar.filterLabel')}
+                  value={effectiveFilter}
+                  onChange={(e) => setTaskFilter(e.target.value)}
+                  className="sidebar-task-filter-select"
+                >
+                  <option value={TASK_FILTER_ALL}>{t('s25.sidebar.allWorkspaces')}</option>
+                  {workspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                  <option value={TASK_FILTER_NONE}>{t('s25.sidebar.noWorkspace')}</option>
+                </Select>
+              )}
+              {visibleTasks.length > 0 && (
+                <button
+                  type="button"
+                  className="sidebar-icon-action"
+                  data-active={bulkMode ? 'true' : 'false'}
+                  data-testid="sidebar-bulk-toggle"
+                  title={t('s26.bulk.toggle')}
+                  aria-label={t('s26.bulk.toggle')}
+                  aria-pressed={bulkMode}
+                  onClick={() => {
+                    setBulkMode((prev) => {
+                      if (prev) setSelectedTaskIds([]);
+                      return !prev;
+                    });
+                  }}
+                >
+                  <CheckSquare size={12} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {bulkMode &&
+            visibleTasks.length > 0 &&
+            (() => {
+              const visibleIdSet = new Set(visibleTasks.map((x) => x.id));
+              const effectiveSelected = selectedTaskIds.filter((id) => visibleIdSet.has(id));
+              const count = effectiveSelected.length;
+              return (
+                <div data-testid="sidebar-bulk-bar" className="sidebar-bulk-bar">
+                  <span data-testid="sidebar-bulk-count" className="sidebar-bulk-count">
+                    {t('s26.bulk.selectedCount', { count })}
+                  </span>
+                  <div className="sidebar-bulk-actions">
+                    <button
+                      type="button"
+                      data-testid="sidebar-bulk-select-all"
+                      className="btn-outline sidebar-bulk-btn"
+                      onClick={() => setSelectedTaskIds(visibleTasks.map((x) => x.id))}
+                    >
+                      {t('s26.bulk.selectAll')}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-bulk-archive"
+                      className="btn-outline sidebar-bulk-btn"
+                      disabled={count === 0}
+                      title={t('s26.bulk.archive')}
+                      aria-label={t('s26.bulk.archive')}
+                      onClick={() => {
+                        if (count === 0) return;
+                        for (const id of effectiveSelected) archiveTask(id);
+                        setSelectedTaskIds([]);
+                        setBulkMode(false);
+                        pushToast(t('s26.bulk.archivedToast', { count }), 'success');
+                      }}
+                    >
+                      <Archive size={11} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-bulk-delete"
+                      className="btn-outline sidebar-bulk-btn sidebar-bulk-btn--danger"
+                      disabled={count === 0}
+                      title={t('s26.bulk.delete')}
+                      aria-label={t('s26.bulk.delete')}
+                      onClick={async () => {
+                        if (count === 0) return;
+                        const ok = await confirmDialog({
+                          title: t('s26.bulk.confirmDeleteTitle'),
+                          body: t('s26.bulk.confirmDeleteBody', { count }),
+                          confirmLabel: t('s24.confirm.deleteTaskAction'),
+                          danger: true,
+                          testId: 'confirm-bulk-delete-tasks',
+                        });
+                        if (!ok) return;
+                        for (const id of effectiveSelected) deleteTask(id);
+                        setSelectedTaskIds([]);
+                        setBulkMode(false);
+                        pushToast(t('s26.bulk.deletedToast', { count }), 'success');
+                      }}
+                    >
+                      <Trash2 size={11} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sidebar-bulk-clear"
+                      className="btn-outline sidebar-bulk-btn"
+                      onClick={() => {
+                        setSelectedTaskIds([]);
+                        setBulkMode(false);
+                      }}
+                    >
+                      {t('s26.bulk.clear')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+          {visibleTasks.length === 0 ? (
+            !hydrated ? (
+              <LoadingState
+                testId="sidebar-tasks-loading"
+                label={t('s21_2.loading.tasks')}
+                hint={bootSlow ? t('s21_2.loading.slowBoot') : undefined}
+                skeletonLines={4}
+              />
+            ) : (
+              <div className="sidebar-empty" data-testid="sidebar-tasks-empty">
+                {effectiveFilter === TASK_FILTER_ALL ? (
+                  <EmptyState
+                    compact
+                    title={t('s28.sidebar.emptyTitle')}
+                    description={t('s28.sidebar.emptyHint')}
+                    action={
+                      <button
+                        type="button"
+                        className="qv-btn qv-btn-primary sidebar-empty-cta"
+                        onClick={() => {
+                          setActiveTaskId(null);
+                          navigate('new-task');
+                        }}
+                      >
+                        {t('s28.sidebar.emptyCta')}
+                      </button>
+                    }
+                  />
+                ) : (
+                  <div className="sidebar-empty-text">{t('s25.sidebar.noTasksHere')}</div>
+                )}
+              </div>
+            )
+          ) : (
+            <div className="sidebar-tasks-list">
+              {bootSlow && (
+                <LoadingState
+                  compact
+                  testId="sidebar-slow-banner"
+                  label={t('s21_2.loading.slowBoot')}
+                />
+              )}
+              {taskGroups.map((group) => (
+                <div
+                  key={group.id}
+                  role="list"
+                  className="thread-group"
+                  data-group={group.id}
+                  aria-label={t(`s31.groups.${group.id}`)}
+                >
+                  <div className="thread-group-head" role="presentation">
+                    <span>{t(`s31.groups.${group.id}`)}</span>
+                    <span className="thread-group-count">{group.tasks.length}</span>
+                  </div>
+                  {group.tasks.map((task) => renderTaskRow(task, group.id))}
+                </div>
+              ))}
+            </div>
+          )}
+
           <div
             data-testid="workspaces-drop-zone"
             data-drag-over={wsDragOver ? 'true' : 'false'}
@@ -288,7 +717,12 @@ export const Sidebar: React.FC = () => {
                   const selected = activeWorkspaceId === ws.id;
                   const renamingWs = wsRenamingId === ws.id;
                   return (
-                    <div key={ws.id} role="listitem" className="task-row-wrap" data-workspace-row={ws.id}>
+                    <div
+                      key={ws.id}
+                      role="listitem"
+                      className="task-row-wrap"
+                      data-workspace-row={ws.id}
+                    >
                       {renamingWs ? (
                         <input
                           autoFocus
@@ -335,7 +769,12 @@ export const Sidebar: React.FC = () => {
                           }}
                         >
                           <span className="task-row-main">
-                            <Folder size={14} className="task-row-folder" style={{ color: ws.color || 'var(--accent-text)' }} aria-hidden="true" />
+                            <Folder
+                              size={14}
+                              className="task-row-folder"
+                              style={{ color: ws.color || 'var(--accent-text)' }}
+                              aria-hidden="true"
+                            />
                             <span className="task-row-title" title={ws.path}>
                               {ws.name}
                             </span>
@@ -364,354 +803,15 @@ export const Sidebar: React.FC = () => {
               </div>
             )}
           </div>
-
-          {/* Recent tasks */}
-          <div className="sidebar-section-head sidebar-tasks-head">
-            <span className="s28-group-title">{t('nav.recentTasks')}</span>
-            <div className="sidebar-tasks-tools">
-              {workspaces.length > 0 && (
-                <Select
-                  variant="compact"
-                  data-testid="sidebar-task-filter"
-                  aria-label={t('s25.sidebar.filterLabel')}
-                  value={effectiveFilter}
-                  onChange={(e) => setTaskFilter(e.target.value)}
-                  className="sidebar-task-filter-select"
-                >
-                  <option value={TASK_FILTER_ALL}>{t('s25.sidebar.allWorkspaces')}</option>
-                  {workspaces.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                  <option value={TASK_FILTER_NONE}>{t('s25.sidebar.noWorkspace')}</option>
-                </Select>
-              )}
-              {visibleTasks.length > 0 && (
-                <button
-                  type="button"
-                  className="sidebar-icon-action"
-                  data-active={bulkMode ? 'true' : 'false'}
-                  data-testid="sidebar-bulk-toggle"
-                  title={t('s26.bulk.toggle')}
-                  aria-label={t('s26.bulk.toggle')}
-                  aria-pressed={bulkMode}
-                  onClick={() => {
-                    setBulkMode((prev) => {
-                      if (prev) setSelectedTaskIds([]);
-                      return !prev;
-                    });
-                  }}
-                >
-                  <CheckSquare size={12} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {bulkMode && visibleTasks.length > 0 && (() => {
-            const visibleIdSet = new Set(visibleTasks.map((x) => x.id));
-            const effectiveSelected = selectedTaskIds.filter((id) => visibleIdSet.has(id));
-            const count = effectiveSelected.length;
-            return (
-              <div data-testid="sidebar-bulk-bar" className="sidebar-bulk-bar">
-                <span data-testid="sidebar-bulk-count" className="sidebar-bulk-count">
-                  {t('s26.bulk.selectedCount', { count })}
-                </span>
-                <div className="sidebar-bulk-actions">
-                  <button
-                    type="button"
-                    data-testid="sidebar-bulk-select-all"
-                    className="btn-outline sidebar-bulk-btn"
-                    onClick={() => setSelectedTaskIds(visibleTasks.map((x) => x.id))}
-                  >
-                    {t('s26.bulk.selectAll')}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="sidebar-bulk-archive"
-                    className="btn-outline sidebar-bulk-btn"
-                    disabled={count === 0}
-                    title={t('s26.bulk.archive')}
-                    aria-label={t('s26.bulk.archive')}
-                    onClick={() => {
-                      if (count === 0) return;
-                      for (const id of effectiveSelected) archiveTask(id);
-                      setSelectedTaskIds([]);
-                      setBulkMode(false);
-                      pushToast(t('s26.bulk.archivedToast', { count }), 'success');
-                    }}
-                  >
-                    <Archive size={11} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="sidebar-bulk-delete"
-                    className="btn-outline sidebar-bulk-btn sidebar-bulk-btn--danger"
-                    disabled={count === 0}
-                    title={t('s26.bulk.delete')}
-                    aria-label={t('s26.bulk.delete')}
-                    onClick={async () => {
-                      if (count === 0) return;
-                      const ok = await confirmDialog({
-                        title: t('s26.bulk.confirmDeleteTitle'),
-                        body: t('s26.bulk.confirmDeleteBody', { count }),
-                        confirmLabel: t('s24.confirm.deleteTaskAction'),
-                        danger: true,
-                        testId: 'confirm-bulk-delete-tasks',
-                      });
-                      if (!ok) return;
-                      for (const id of effectiveSelected) deleteTask(id);
-                      setSelectedTaskIds([]);
-                      setBulkMode(false);
-                      pushToast(t('s26.bulk.deletedToast', { count }), 'success');
-                    }}
-                  >
-                    <Trash2 size={11} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="sidebar-bulk-clear"
-                    className="btn-outline sidebar-bulk-btn"
-                    onClick={() => {
-                      setSelectedTaskIds([]);
-                      setBulkMode(false);
-                    }}
-                  >
-                    {t('s26.bulk.clear')}
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-
-          {visibleTasks.length === 0 ? (
-            !hydrated ? (
-              <LoadingState
-                testId="sidebar-tasks-loading"
-                label={t('s21_2.loading.tasks')}
-                hint={bootSlow ? t('s21_2.loading.slowBoot') : undefined}
-                skeletonLines={4}
-              />
-            ) : (
-              <div className="sidebar-empty" data-testid="sidebar-tasks-empty">
-                {effectiveFilter === TASK_FILTER_ALL ? (
-                  <EmptyState
-                    compact
-                    title={t('s28.sidebar.emptyTitle')}
-                    description={t('s28.sidebar.emptyHint')}
-                    action={
-                      <button
-                        type="button"
-                        className="qv-btn qv-btn-primary sidebar-empty-cta"
-                        onClick={() => {
-                          setActiveTaskId(null);
-                          navigate('new-task');
-                        }}
-                      >
-                        {t('s28.sidebar.emptyCta')}
-                      </button>
-                    }
-                  />
-                ) : (
-                  <div className="sidebar-empty-text">{t('s25.sidebar.noTasksHere')}</div>
-                )}
-              </div>
-            )
-          ) : (
-            <div className="sidebar-tasks-list" role="list">
-              {bootSlow && (
-                <LoadingState
-                  compact
-                  testId="sidebar-slow-banner"
-                  label={t('s21_2.loading.slowBoot')}
-                />
-              )}
-              {visibleTasks.map((task) => {
-                const isActive = activeView === 'chat' && activeTaskId === task.id;
-                const isRenaming = renamingId === task.id;
-                const visualState = resolveSidebarTaskState(task, {
-                  pendingApprovalIds: pendingApprovals,
-                  askUserTaskId,
-                });
-                const stateLabel =
-                  visualState === 'running'
-                    ? t('s21_2.taskState.running')
-                    : visualState === 'question'
-                      ? t('s21_2.taskState.question')
-                      : visualState === 'approval'
-                        ? t('s21_2.taskState.approval')
-                        : visualState === 'error'
-                          ? t('s21_2.taskState.error')
-                          : visualState === 'unread'
-                            ? t('s21_2.taskState.unread')
-                            : '';
-                const rowAriaLabel = stateLabel ? `${task.title} — ${stateLabel}` : task.title;
-
-                const toggleBulkSelection = () =>
-                  setSelectedTaskIds((prev) =>
-                    prev.includes(task.id) ? prev.filter((id) => id !== task.id) : [...prev, task.id],
-                  );
-
-                return (
-                  <div key={task.id} role="listitem" className="task-row-wrap">
-                    {isRenaming ? (
-                      <input
-                        autoFocus
-                        className="qv-input task-row-rename-input"
-                        value={renameText}
-                        onChange={(e) => setRenameText(e.target.value)}
-                        onBlur={() => {
-                          renameTask(task.id, renameText);
-                          setRenamingId(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            renameTask(task.id, renameText);
-                            setRenamingId(null);
-                          } else if (e.key === 'Escape') {
-                            setRenamingId(null);
-                          }
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                    ) : (
-                      <>
-                        {bulkMode && (
-                          <input
-                            type="checkbox"
-                            className="task-row-check"
-                            data-testid={`sidebar-bulk-check-${task.id}`}
-                            checked={selectedTaskIds.includes(task.id)}
-                            aria-label={task.title}
-                            onChange={toggleBulkSelection}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          data-testid={`sidebar-task-${task.id}`}
-                          data-status={task.status}
-                          data-state={visualState}
-                          className="task-row"
-                          data-active={isActive}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={rowAriaLabel}
-                          aria-current={isActive ? 'page' : undefined}
-                          onClick={() => {
-                            if (bulkMode) {
-                              toggleBulkSelection();
-                              return;
-                            }
-                            openTask(task.id);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.target !== e.currentTarget) return;
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              if (bulkMode) toggleBulkSelection();
-                              else openTask(task.id);
-                            } else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                              e.preventDefault();
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              setMenuState({ task, left: rect.right + 4, top: rect.top });
-                            }
-                          }}
-                        >
-                          <span className="task-row-main">
-                            {task.pinned && <Pin size={11} className="task-row-pin" aria-hidden="true" />}
-                            {task.isBranch && (
-                              <span
-                                className="task-row-flag"
-                                data-testid="sidebar-task-branch"
-                                title={t('branch.sidebarHint', {
-                                  parent: tasks.find((x) => x.id === task.parentSessionId)?.title ?? t('branch.parentUnknown'),
-                                })}
-                              >
-                                <GitBranch size={11} aria-hidden="true" />
-                              </span>
-                            )}
-                            {task.worktreeId && (
-                              <span
-                                className="task-row-flag task-row-flag--accent"
-                                data-testid="sidebar-task-worktree"
-                                title={t('s22a.worktrees.sidebarHint', {
-                                  branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
-                                  path: task.cwd,
-                                })}
-                              >
-                                <GitFork size={11} aria-hidden="true" />
-                              </span>
-                            )}
-                            {task.worktreeId ? (
-                              <span className="task-row-worktree">
-                                <span className="task-row-title" title={rowAriaLabel}>
-                                  {task.title}
-                                </span>
-                                <span
-                                  className="task-row-worktree-path"
-                                  data-testid="sidebar-task-worktree-path"
-                                  title={task.cwd}
-                                >
-                                  {t('s22a.worktrees.sidebarPath', {
-                                    branch: task.worktreeBranch ?? task.worktreeName ?? task.worktreeId,
-                                    path: task.cwd,
-                                  })}
-                                </span>
-                              </span>
-                            ) : (
-                              <span className="task-row-title" title={rowAriaLabel}>
-                                {task.title}
-                              </span>
-                            )}
-                          </span>
-                          <span className="task-row-right">
-                            {visualState !== 'idle' && (
-                              <span
-                                className="task-state-ind"
-                                data-testid="sidebar-task-state"
-                                data-state={visualState}
-                                role="img"
-                                title={stateLabel}
-                                aria-label={stateLabel}
-                              >
-                                {visualState === 'running' && (
-                                  <span className="task-dots-3x3" data-testid="sidebar-task-dots-3x3" aria-hidden="true">
-                                    {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => (
-                                      <span key={cell} className="task-dot-cell" data-cell={cell} />
-                                    ))}
-                                  </span>
-                                )}
-                                {visualState === 'question' && <HelpCircle size={13} aria-hidden="true" />}
-                                {visualState === 'approval' && <ShieldAlert size={13} aria-hidden="true" />}
-                                {visualState === 'error' && <AlertCircle size={13} aria-hidden="true" />}
-                                {visualState === 'unread' && <span className="task-state-dot" aria-hidden="true" />}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="task-row-more"
-                          aria-label={t('s28.sidebar.taskMenu')}
-                          title={t('s28.sidebar.taskMenu')}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            setMenuState({ task, left: rect.right + 4, top: rect.top });
-                          }}
-                        >
-                          <MoreHorizontal size={14} aria-hidden="true" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
       </div>
+
+      {!showDrawerSidebar && (
+        <div className="sidebar-foot">
+          <ProfileMenuButton labelled />
+          <HelpButton />
+        </div>
+      )}
 
       {/* Resize drag handle */}
       {!showDrawerSidebar && (
@@ -744,33 +844,34 @@ export const Sidebar: React.FC = () => {
         />
       )}
 
-      {wsMenu && (() => {
-        const ws = workspaces.find((w) => w.id === wsMenu.id);
-        if (!ws) return null;
-        return (
-          <WorkspaceMenu
-            ws={ws}
-            position={{ left: wsMenu.left, top: wsMenu.top }}
-            onClose={() => setWsMenu(null)}
-            onRename={() => {
-              setWsRenamingId(ws.id);
-              setWsRenameText(ws.name);
-            }}
-            onColor={(color) => void updateWorkspace(ws.id, { color })}
-            onReveal={() => void window.qoder.app.showInFolder(ws.path)}
-            onRemove={async () => {
-              const ok = await confirmDialog({
-                title: t('s25.workspaces.removeTitle', { name: ws.name }),
-                body: t('s25.workspaces.removeBody', { path: ws.path }),
-                confirmLabel: t('s25.workspaces.remove'),
-                danger: true,
-                testId: 'workspace-remove-dialog',
-              });
-              if (ok) await removeWorkspace(ws.id);
-            }}
-          />
-        );
-      })()}
+      {wsMenu &&
+        (() => {
+          const ws = workspaces.find((w) => w.id === wsMenu.id);
+          if (!ws) return null;
+          return (
+            <WorkspaceMenu
+              ws={ws}
+              position={{ left: wsMenu.left, top: wsMenu.top }}
+              onClose={() => setWsMenu(null)}
+              onRename={() => {
+                setWsRenamingId(ws.id);
+                setWsRenameText(ws.name);
+              }}
+              onColor={(color) => void updateWorkspace(ws.id, { color })}
+              onReveal={() => void window.qoder.app.showInFolder(ws.path)}
+              onRemove={async () => {
+                const ok = await confirmDialog({
+                  title: t('s25.workspaces.removeTitle', { name: ws.name }),
+                  body: t('s25.workspaces.removeBody', { path: ws.path }),
+                  confirmLabel: t('s25.workspaces.remove'),
+                  danger: true,
+                  testId: 'workspace-remove-dialog',
+                });
+                if (ok) await removeWorkspace(ws.id);
+              }}
+            />
+          );
+        })()}
 
       {menuState && (
         <TaskContextMenu

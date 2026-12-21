@@ -83,7 +83,7 @@ export const TranscriptView = React.forwardRef<TranscriptViewHandle, TranscriptV
         ? hooksSnapshot.unavailableReason
         : skeinHooks && !skeinHooks.enabled
           ? t('s24i.misc.hooksOff')
-          : t('s24i.misc.hooksNone');
+          : undefined;
 
     const virtualizer = useVirtualizer({
       count: messages.length,

@@ -109,7 +109,7 @@ export const ApprovalBanner: React.FC<ApprovalBannerProps> = ({ taskId }) => {
       )}
 
       <div className="qv-approval-section" id={`approval-what-${approval.approvalId}`} data-testid="approval-consequences">
-        <span className="qv-approval-label">{t('s24.approval.consequences')}</span>
+        <span className="sr-only">{t('s24.approval.consequences')}</span>
         <ul className="qv-approval-list">
           {risks.map((r) => (
             <li key={r.kind + r.detail} data-risk={r.kind} data-danger>

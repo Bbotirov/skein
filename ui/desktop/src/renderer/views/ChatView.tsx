@@ -241,6 +241,7 @@ export const ChatView: React.FC = () => {
             <div className="s28-chat-composer">
               <Composer
                 mode="chat"
+                status={<StatusBar task={viewedTask} />}
                 draftKey={viewedTask.id}
                 isStreaming={viewedTask.status === 'running' || viewedTask.status === 'waiting'}
                 contextPercent={viewedTask.contextPercent}
@@ -265,7 +266,6 @@ export const ChatView: React.FC = () => {
                 onClear={viewedTask.sideTask ? undefined : () => void contextActions.clear()}
               />
             </div>
-            <StatusBar task={viewedTask} />
           </div>
         </div>
 

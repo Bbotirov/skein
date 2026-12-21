@@ -12,7 +12,6 @@ import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useAttentionSync } from './hooks/useAttentionBadge';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
-import { HelpButton } from './components/HelpButton';
 import { CoreModals } from './components/modals/CoreModals';
 import { SitesModal } from './components/SitesModal';
 import { RadialQuickMenu } from './components/RadialQuickMenu';
@@ -745,9 +744,7 @@ export const App: React.FC = () => {
         appState.setOpenModal('none');
 
         // 5. File menu open
-        const fileBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.menubar-btn')).find(
-          (b) => b.textContent?.trim() === 'File',
-        );
+        const fileBtn = document.querySelector<HTMLButtonElement>('.menubar-btn[data-menu="file"]');
         fileBtn?.click();
         await waitPaint();
         await window.qoder.app.capturePage('S1-menu-file.png');
@@ -1485,9 +1482,7 @@ export const App: React.FC = () => {
         appState.setOpenModal('none');
 
         // File menu
-        const fileBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.menubar-btn')).find(
-          (b) => b.textContent?.trim() === 'File',
-        );
+        const fileBtn = document.querySelector<HTMLButtonElement>('.menubar-btn[data-menu="file"]');
         fileBtn?.click();
         await waitMs(150);
         await waitPaint();
@@ -1769,7 +1764,6 @@ export const App: React.FC = () => {
       <CheckpointsModal />
       <AskUserModal />
       <AttachmentLightbox />
-      <HelpButton />
 
       <Toasts />
       <ConfirmDialogHost />

@@ -137,6 +137,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 key={key}
                 type="button"
                 className="menubar-btn"
+                data-menu={key}
                 aria-haspopup="menu"
                 aria-expanded={openMenu === key}
                 data-open={openMenu === key}

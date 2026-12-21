@@ -297,14 +297,14 @@ export const s25Ru = {
   },
   sidebar: {
     filterLabel: 'Показывать задачи из',
-    allWorkspaces: 'Все workspace',
-    noWorkspace: 'Без workspace',
-    noTasksHere: 'В этом workspace задач нет',
+    allWorkspaces: 'Все проекты',
+    noWorkspace: 'Без проекта',
+    noTasksHere: 'В этом проекте задач нет',
   },
   general: {
     sharingOff: 'Выключено. Skein ничего не отправляет; движок goose запускается с выключенной телеметрией.',
     sharingLocal: 'Только локально: ничего не уходит с этого компьютера.',
-    newTaskDefault: 'Папка Skein по умолчанию (задачи без workspace)',
+    newTaskDefault: 'Папка Skein по умолчанию (задачи без проекта)',
     useDefault: 'По умолчанию',
   },
   proxy: {
@@ -546,7 +546,7 @@ export const s25Ru = {
     range: { today: 'Сегодня', '7d': 'Последние 7 дней', '30d': 'Последние 30 дней', all: 'За всё время' },
   },
   workspaces: {
-    menu: 'Действия с рабочей областью',
+    menu: 'Действия с проектом',
     rename: 'Переименовать',
     reveal: 'Показать в проводнике',
     color: 'Цвет',

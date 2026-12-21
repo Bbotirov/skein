@@ -80,9 +80,9 @@ function contrast(a: string, b: string): number {
 describe('S24 contrast tokens (AA)', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles', 'tokens.css'), 'utf8');
   const themes = [...css.matchAll(/html\[data-theme='([a-z]+-(?:dark|light))'\][^{]*\{([\s\S]*?)\n\}/g)];
-  it('finds all 8 theme blocks', () => {
+  it('finds all 10 theme blocks', () => {
     expect(themes.map((m) => m[1]).sort()).toEqual(
-      ['bee-dark', 'bee-light', 'forest-dark', 'forest-light', 'mint-dark', 'mint-light', 'parchment-dark', 'parchment-light'].sort(),
+      ['bee-dark', 'bee-light', 'forest-dark', 'forest-light', 'graphite-dark', 'graphite-light', 'mint-dark', 'mint-light', 'parchment-dark', 'parchment-light'].sort(),
     );
   });
   for (const m of themes) {

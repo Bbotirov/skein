@@ -100,6 +100,8 @@ import { createSideTask, rootTaskId } from '../utils/sideTaskActions';
 export type ComposerAttachment = MessageAttachment;
 
 export interface ComposerProps {
+  /** Turn measurements, drawn in the footer row so a chat has one status line. */
+  status?: React.ReactNode;
   mode: 'new-task' | 'chat';
   isStreaming?: boolean;
   contextPercent?: number;
@@ -140,6 +142,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onSend,
   onStop,
   onScrollToBottom,
+  status,
   onCompact,
   onClear,
   draftKey,
@@ -1406,6 +1409,7 @@ export const Composer: React.FC<ComposerProps> = ({
             )}
           </span>
         )}
+        {status}
         {mode === 'chat' && (
           <ContextMeter
             percent={contextPercent}

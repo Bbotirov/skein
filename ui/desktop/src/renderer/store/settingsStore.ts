@@ -39,6 +39,7 @@ function applyAppearanceToDom(settings: AppSettings): void {
   document.documentElement.lang = language;
   try {
     localStorage.setItem('skein.ui.language', language);
+    localStorage.setItem('skein.ui.theme', `${theme}-${themeMode}`);
   } catch {
     // Storage can be unavailable in restricted renderers; boot falls back to navigator.language.
   }

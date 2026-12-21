@@ -74,13 +74,7 @@ export const TurnSummary: React.FC<{ message: TranscriptMessage }> = ({ message 
           {t('s26.fallback.actualModel', { model: actualModelId })}
         </span>
       )}
-      {actualModelId && parts.length > 0 && <span aria-hidden="true">·</span>}
-      {parts.map((part, idx) => (
-        <React.Fragment key={idx}>
-          {idx > 0 && <span aria-hidden="true">·</span>}
-          <span>{part}</span>
-        </React.Fragment>
-      ))}
+      {parts.length > 0 && <span className="turn-summary-metrics">{parts.join(' · ')}</span>}
     </div>
   );
 };

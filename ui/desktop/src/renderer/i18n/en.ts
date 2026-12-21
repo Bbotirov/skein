@@ -774,6 +774,7 @@ export const en = {
       dark: 'Dark',
       light: 'Light',
       themes: {
+        graphite: 'Graphite',
         forest: 'Forest',
         mint: 'Mint',
         bee: 'Bee',

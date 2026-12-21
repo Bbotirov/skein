@@ -4,6 +4,13 @@ import type { HomeSelection } from '../../shared/agents';
 /** Below this window width the right dock collapses to icons and opens as a drawer. */
 export const RIGHT_DOCK_MIN_WIDTH = 1400;
 
+const VIEWS_WITH_SIDEBAR: ReadonlySet<MainView> = new Set<MainView>(['new-task', 'chat', 'automations']);
+
+/** The labelled left column with the task list; otherwise only the icon rail (or a drawer) is shown. */
+export function isFullSidebarShown(state: Pick<AppState, 'leftSidebarCollapsed' | 'windowWidth' | 'activeView'>): boolean {
+  return !state.leftSidebarCollapsed && state.windowWidth >= 1100 && VIEWS_WITH_SIDEBAR.has(state.activeView);
+}
+
 export type MainView =
   | 'new-task'
   | 'chat'
