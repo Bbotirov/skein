@@ -19,6 +19,7 @@ import {
   type TokenSet,
 } from '../shared/mcpOAuth';
 import type { McpAuthMode, McpOAuthConfig, McpOAuthInput, McpOAuthStatus } from '../shared/mcp';
+import { listenOnLoopback } from '../loopbackListen';
 
 export interface McpOAuthVault {
   get(id: string): string | undefined;
@@ -378,7 +379,7 @@ export class McpOAuthHost {
       });
 
       server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           server.close();

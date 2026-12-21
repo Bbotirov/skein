@@ -32,6 +32,7 @@ import {
   type RecordingStatus,
   type RecordingUiState,
 } from '../shared/recordReplay';
+import { listenOnLoopback } from '../loopbackListen';
 
 export interface RecordSkillInput {
   name: string;
@@ -157,7 +158,7 @@ export class RecordReplayHost {
         this.starting = null;
         reject(err);
       });
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           server.close();

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import type { McpServer } from '@agentclientprotocol/sdk/unstable';
 import type { AskUserOption, AskUserRequest, AskUserResponse } from '../shared/tools';
+import { listenOnLoopback } from '../loopbackListen';
 
 interface PendingAskUserEntry {
   request: AskUserRequest;
@@ -44,7 +45,7 @@ export class AskUserBridgeServer {
           reject(err);
         }
       });
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           this.startPromise = null;

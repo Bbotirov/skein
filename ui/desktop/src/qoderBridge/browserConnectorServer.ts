@@ -31,6 +31,7 @@ import type { StreamEvent } from '../shared/chat';
 import { LoopbackWebSocketServer, type WebSocketLike } from './wsLoopback';
 import { NativeHostManager } from './browserConnector/nativeHost';
 import { ExtensionInstallManager } from './browserConnector/extensionInstall';
+import { listenOnLoopback } from '../loopbackListen';
 
 export interface BrowserConnectorSearchItem {
   title: string;
@@ -244,7 +245,7 @@ export class BrowserConnectorServer {
           reject(err);
         }
       });
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           this.startPromise = null;

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { listenOnLoopback } from '../loopbackListen';
 
 export interface AppShotTrigger {
   modifier: string;
@@ -97,7 +98,7 @@ export class AppShotTriggerServer {
         });
       });
       server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           server.close();

@@ -2,6 +2,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ModelProxy, type ProxyTarget } from '../modelProxy';
+import { listenOnLoopback } from '../../loopbackListen';
 
 type Handler = (body: Record<string, unknown>, res: http.ServerResponse, req: http.IncomingMessage) => void;
 
@@ -22,7 +23,7 @@ async function setup(handler: Handler, protocol: ProxyTarget['protocol'] = 'open
     });
   });
   servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => listenOnLoopback(server, resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const proxy = new ModelProxy({
     resolve: (id) => (id === 'p' ? { baseUrl: base, apiKey: 'sk-test', protocol } : null),

@@ -16,6 +16,7 @@ import {
 } from '../shared/hooks';
 import { writeUtf8NoBom } from './providerConfig';
 import { evaluateFileAccess, FILE_ACCESS_EVALUATOR_SOURCE, type FileAccessPolicy } from '../shared/fileAccess';
+import { listenOnLoopback } from '../loopbackListen';
 
 export const SKEIN_HOOKS_PLUGIN = SKEIN_HOOKS_PLUGIN_NAME;
 export const SKEIN_HOOK_NAME = 'skein-logger';
@@ -636,7 +637,7 @@ export class HooksHost {
           resolve();
         }
       });
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (addr && typeof addr === 'object') {
           this.server = server;

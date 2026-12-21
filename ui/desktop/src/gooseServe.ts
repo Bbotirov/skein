@@ -8,6 +8,7 @@ import {
   createGooseServeStartupDiagnostics,
   type GooseServeStartupDiagnostics,
 } from './startupDiagnostics';
+import { listenOnLoopback } from './loopbackListen';
 
 export interface Logger {
   info: (...args: unknown[]) => void;
@@ -107,7 +108,7 @@ const findAvailablePort = (): Promise<number> => {
     const server = createServer();
 
     server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    listenOnLoopback(server, () => {
       const { port } = server.address() as { port: number };
       server.close(() => {
         resolve(port);

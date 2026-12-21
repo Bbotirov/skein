@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { McpServer } from '@agentclientprotocol/sdk/unstable';
 import { BROWSER_TOKEN_TTL_MS, formatSnapshotForAgent } from '../shared/inAppBrowser';
 import type { InAppBrowserHost } from './inAppBrowserHost';
+import { listenOnLoopback } from '../loopbackListen';
 
 export interface InAppBrowserBridgeOptions {
   host: InAppBrowserHost;
@@ -106,7 +107,7 @@ export class InAppBrowserBridgeServer {
           reject(err);
         }
       });
-      server.listen(0, '127.0.0.1', () => {
+      listenOnLoopback(server, () => {
         const addr = server.address();
         if (!addr || typeof addr === 'string') {
           this.startPromise = null;

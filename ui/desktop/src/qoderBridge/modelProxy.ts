@@ -7,6 +7,7 @@ import { isOpenCodeGoUrl, resolveOpenCodeGoPath } from '../shared/opencodeGo';
 import { isGooseThinkingEffort } from './effortMapping';
 import { compactSkillsInBody } from './skillCatalogue';
 import type { ThinkingEffort } from '../shared/settings';
+import { listenOnLoopback } from '../loopbackListen';
 
 export type ProxyProtocol = 'openai' | 'openai-responses' | 'anthropic';
 
@@ -163,7 +164,7 @@ export class ModelProxy {
       this.starting = new Promise<number>((resolve, reject) => {
         const server = http.createServer((req, res) => this.handle(req, res));
         server.on('error', reject);
-        server.listen(0, '127.0.0.1', () => {
+        listenOnLoopback(server, () => {
           this.server = server;
           this.port = (server.address() as AddressInfo).port;
           resolve(this.port);
