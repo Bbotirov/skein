@@ -157,6 +157,10 @@ export function buildHookCommand(runtime: HookRuntime, event: string): string {
   return `${prefix}"${toShellPath(runtime.node)}" "\${PLUGIN_ROOT}/${SCRIPT_NAME}" ${event}`;
 }
 
+/** Below curl's --max-time 14 and Goose's 15 s hook timeout, after which the tool would run unchecked. */
+const TOOL_HOLD_LIMIT_MS = 12_000;
+export const TOOL_HOLD_REASON = 'Skein is still saving the workspace checkpoint for this turn. Nothing was changed. Call the same tool again.';
+
 /** Goose plugin hook entries per event, as they go into hooks.json. */
 export type HookJsonEntries = Record<string, { matcher: string; hooks: { type: 'command'; command: string; timeout: number }[] }[]>;
 
@@ -413,6 +417,7 @@ export interface HooksHostOptions {
   findExecutable?: (exe: string) => string | null;
   /** Default true: once startServer() has run, hooks call the in-process handler with curl instead of node. */
   preferHttp?: boolean;
+  toolHoldLimitMs?: number;
   /** S18-E: per-task file access policy, checked on PreToolUse by the long-lived handler. */
   fileAccessFor?: (sessionId: string) => FileAccessPolicy | undefined;
 }
@@ -437,6 +442,7 @@ export class HooksHost {
   private shCache: string | null | undefined;
   private curlCache: string | null | undefined;
   private server: http.Server | null = null;
+  private readonly toolHolds = new Map<string, Promise<void>>();
   private serverPort: number | null = null;
   private serverStart: Promise<void> | null = null;
   private readonly token = crypto.randomBytes(24).toString('hex');
@@ -656,6 +662,38 @@ export class HooksHost {
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 
+  /**
+   * Keeps every tool of the session waiting until `until` settles. False when hooks do not run or only the
+   * per-event node script does: neither can wait on the app, so the caller has to.
+   */
+  public holdTools(sessionId: string, until: Promise<unknown>): boolean {
+    if (this.handlerMode() !== 'http' || this.unavailableReason()) return false;
+    const settled = until.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.toolHolds.set(sessionId, settled);
+    void settled.then(() => {
+      if (this.toolHolds.get(sessionId) === settled) this.toolHolds.delete(sessionId);
+    });
+    return true;
+  }
+
+  /** False when the hold outlived the time Goose gives a hook; letting the tool through would be a race. */
+  private async waitForHold(payload: unknown, event: string): Promise<boolean> {
+    if (event !== 'PreToolUse' || !payload || typeof payload !== 'object') return true;
+    const sessionId = (payload as Record<string, unknown>).session_id;
+    const hold = typeof sessionId === 'string' ? this.toolHolds.get(sessionId) : undefined;
+    if (!hold) return true;
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), this.opts.toolHoldLimitMs ?? TOOL_HOLD_LIMIT_MS);
+    });
+    const released = await Promise.race([hold.then(() => true as const), expired]);
+    clearTimeout(timer);
+    return released;
+  }
+
   private handleHookRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     const started = performance.now();
     const m = /^\/hook\/([A-Za-z]+)$/.exec(req.url ?? '');
@@ -673,12 +711,17 @@ export class HooksHost {
       size += c.length;
       if (size <= 32 * 1024 * 1024) chunks.push(c);
     });
-    req.on('end', () => {
+    req.on('end', async () => {
       let payload: unknown = {};
       try {
         payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
       } catch {
         // same as the script: an unreadable payload is treated as {}
+      }
+      if (!(await this.waitForHold(payload, m[1]))) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ decision: 'block', reason: TOOL_HOLD_REASON }));
+        return;
       }
       const cfg = { enabled: this.readConfig().enabled, rulesFile: this.rulesFile, planLockFile: this.planLockFile };
       const access = this.checkFileAccess(payload, m[1]);

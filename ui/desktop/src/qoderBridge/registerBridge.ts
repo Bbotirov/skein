@@ -3455,6 +3455,11 @@ class QoderBridgeRuntime {
         if (goal?.status === 'limit_reached' && req.prompt.trim() !== '/compact') {
           throw new Error(`Goal limit reached (${formatGoalProgress(goal)}). Clear the goal or raise its limit to continue.`);
         }
+        const turnBase = this.checkpoints
+          .markTurnBase(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd))
+          .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
+        // The model may start answering while the snapshot runs; its tools may not touch files before it is done.
+        const toolsWaitForBase = this.hooks?.holdTools(req.sessionId, turnBase) ?? false;
         await this.applyGoalNote(host, req.sessionId);
         await this.applyGitNote(host, req.sessionId);
         await this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd));
@@ -3504,9 +3509,7 @@ class QoderBridgeRuntime {
           req.systemPrompt || uiMeta?.systemPrompt,
         );
 
-        await this.checkpoints
-          .markTurnBase(req.sessionId, this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd))
-          .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
+        if (!toolsWaitForBase) await turnBase;
         // S25 reliability: Stop pressed while the turn was being prepared never reaches goose as a prompt
         if (run.aborted) throw new Error('Stopped before the prompt was sent');
         const response = await host.promptSession(req.sessionId, promptBlocks);

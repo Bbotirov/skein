@@ -13,6 +13,7 @@ import {
   parseHookEvents,
   readPluginHooks,
   SKEIN_HOOKS_PLUGIN,
+  TOOL_HOLD_REASON,
 } from '../hooksHost';
 
 function tmp(): string {
@@ -215,6 +216,65 @@ describe('long-lived hook handler (S17)', () => {
     } finally {
       await host.close();
     }
+  });
+});
+
+describe('tools held until the turn checkpoint is saved', () => {
+  async function startedHost(toolHoldLimitMs?: number) {
+    const root = tmp();
+    const host = new HooksHost({ gooseRoot: root, dataDir: path.join(root, 'data'), toolHoldLimitMs });
+    host.install();
+    await host.startServer();
+    const runtime = host.hookRuntime();
+    const post = async (event: string, sessionId: string): Promise<unknown> => {
+      if (!runtime || !('kind' in runtime)) throw new Error('no http handler');
+      const res = await fetch(`http://127.0.0.1:${runtime.port}/hook/${event}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${runtime.token}` },
+        body: JSON.stringify({ event, session_id: sessionId, tool_name: 'write', tool_input: {} }),
+      });
+      return res.json();
+    };
+    return { host, post };
+  }
+
+  it.runIf(process.platform === 'win32')('answers only after the hold settles, and only that session waits', async () => {
+    const { host, post } = await startedHost();
+    try {
+      let release: () => void = () => undefined;
+      expect(host.holdTools('held', new Promise<void>((resolve) => (release = resolve)))).toBe(true);
+      let answered = false;
+      const tool = post('PreToolUse', 'held').then((r) => {
+        answered = true;
+        return r;
+      });
+      expect(await post('PreToolUse', 'other')).toEqual({ decision: 'allow' });
+      expect(await post('Stop', 'held')).toEqual({ decision: 'allow' });
+      expect(answered).toBe(false);
+      release();
+      expect(await tool).toEqual({ decision: 'allow' });
+      expect(await post('PreToolUse', 'held')).toEqual({ decision: 'allow' });
+    } finally {
+      await host.close();
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('a failed checkpoint releases the tools; one that is too slow blocks with a retry reason', async () => {
+    const { host, post } = await startedHost(50);
+    try {
+      host.holdTools('failed', Promise.reject(new Error('git missing')));
+      expect(await post('PreToolUse', 'failed')).toEqual({ decision: 'allow' });
+      host.holdTools('slow', new Promise(() => undefined));
+      expect(await post('PreToolUse', 'slow')).toEqual({ decision: 'block', reason: TOOL_HOLD_REASON });
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('refuses to hold when the handler is not running, so the caller waits itself', () => {
+    const root = tmp();
+    const host = new HooksHost({ gooseRoot: root, dataDir: path.join(root, 'data'), preferHttp: false });
+    expect(host.holdTools('s', Promise.resolve())).toBe(false);
   });
 });
 
