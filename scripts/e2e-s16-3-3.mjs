@@ -828,7 +828,10 @@ async function scenarioTerminal(ctx) {
   ctx.terminalPids.push(...pids, ...kids);
   await page.locator('[data-testid="terminal-close"]').click();
   await panel.waitFor({ state: 'detached', timeout: 5000 });
-  await poll(() => pids.every((p) => !pidAlive(p)) && kids.every((p) => !pidAlive(p)), { timeoutMs: 15000, label: 'terminal process trees killed' });
+  await poll(() => pids.every((p) => !pidAlive(p)) && kids.every((p) => !pidAlive(p)), { timeoutMs: 15000, label: 'terminal process trees killed' }).catch((e) => {
+    const survivors = [...pids, ...kids].map((p) => powershell(`Get-CimInstance Win32_Process -Filter "ProcessId=${p}" | ForEach-Object { "$($_.ProcessId) parent=$($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }`)).filter(Boolean);
+    throw new Error(`${e.message}; shells ${pids.join(',')}; alive: ${JSON.stringify(survivors)}`);
+  });
   assert.deepEqual(await page.evaluate(() => window.qoder.terminal.list()), []);
   log('Scenario terminal PASS', `pids ${pids.join(',')} + ${kids.length} children gone`);
 }
