@@ -30,6 +30,7 @@ import {
   type BrowserStateSnapshot,
   type BrowserTabDto,
 } from '../shared/inAppBrowser';
+import { restrictPermissions, WEB_PAGE_PERMISSIONS } from '../utils/sessionPermissions';
 
 interface TabRecord {
   id: string;
@@ -182,6 +183,7 @@ export class InAppBrowserHost {
 
   constructor(private readonly deps: InAppBrowserHostDeps) {
     this.browserSession = session.fromPartition(BROWSER_PARTITION);
+    restrictPermissions(this.browserSession, WEB_PAGE_PERMISSIONS);
     this.ensureDownloadGuard();
     this.restorePersistedTabs();
   }

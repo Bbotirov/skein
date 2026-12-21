@@ -232,6 +232,7 @@ import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEO
 import type { AttentionReason } from '../shared/attention';
 import type { LocalSubagentProfileInput } from '../shared/subagents';
 import { legacyE2eDefaults } from '../shared/safeDefaults';
+import { restrictPermissions, WEB_PAGE_PERMISSIONS } from '../utils/sessionPermissions';
 import { decideToolGate, GATED_GOOSE_MODE, toolPolicyKey, type PermissionPreset, type ToolPolicy } from '../shared/toolGate';
 
 /** S25: one line for the pet card: the tool summary (command, file…) or the tool name. */
@@ -3931,6 +3932,7 @@ class QoderBridgeRuntime {
         return false;
       }
     };
+    restrictPermissions(win.webContents.session, WEB_PAGE_PERMISSIONS);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (e, url) => {
       if (!isInside(url)) e.preventDefault();

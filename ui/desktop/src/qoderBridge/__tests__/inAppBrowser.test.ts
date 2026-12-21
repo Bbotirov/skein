@@ -17,6 +17,8 @@ vi.mock('electron', () => ({
     fromPartition: vi.fn(() => ({
       on: vi.fn(),
       removeListener: vi.fn(),
+      setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
       clearStorageData: vi.fn(async () => undefined),
       clearCache: vi.fn(async () => undefined),
     })),

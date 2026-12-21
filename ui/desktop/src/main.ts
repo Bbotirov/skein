@@ -69,6 +69,7 @@ import type { GooseApp } from './types/apps';
 import type { StartRecipePayload } from './types/recipeDeepLink';
 import installExtension, { REACT_DEVELOPER_TOOLS } from 'electron-devtools-installer';
 import { openExternalUrl } from './utils/openExternalUrl';
+import { APP_WINDOW_PERMISSIONS, lockNavigationToAppPage, restrictPermissions } from './utils/sessionPermissions';
 import { buildCSP, leaseBackendOrigin, shouldApplyRendererCsp } from './utils/csp';
 import { resolveWorkingDir } from './utils/workingDir';
 import {
@@ -1492,6 +1493,7 @@ const createChat = async (
   });
 
   // Handle new window creation for links (fallback for any links not handled by onClick)
+  lockNavigationToAppPage(mainWindow.webContents, getAppUrl());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void openExternalUrl(url, mainWindow, getConfiguredGooseLocale()).catch((error) => {
       log.error('Failed to open external URL:', error);
@@ -2356,17 +2358,8 @@ async function appMain() {
   registerQoderBridgeIpc();
   registerUpdateIpcHandlers();
 
-  // Handle microphone permission requests
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    console.log('Permission requested:', permission);
-    // Allow microphone and media access
-    if (permission === 'media') {
-      callback(true);
-    } else {
-      // Default behavior for other permissions
-      callback(true);
-    }
-  });
+  restrictPermissions(session.defaultSession, APP_WINDOW_PERMISSIONS);
+  restrictPermissions(rendererSession, APP_WINDOW_PERMISSIONS);
 
   // Add CSP headers to the renderer's own documents, recomputed on every
   // response so external backend settings take effect without restarting the app.
@@ -2766,6 +2759,13 @@ async function appMain() {
           ],
           partition: 'persist:goose',
         },
+      });
+      lockNavigationToAppPage(appWindow.webContents, getAppUrl());
+      appWindow.webContents.setWindowOpenHandler(({ url }) => {
+        void openExternalUrl(url, appWindow, getConfiguredGooseLocale()).catch((error) => {
+          log.error('Failed to open external URL:', error);
+        });
+        return { action: 'deny' };
       });
       applyTaskbarIdentity(appWindow);
 
