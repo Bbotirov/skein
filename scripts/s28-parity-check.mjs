@@ -8,6 +8,7 @@
  *   node scripts/s28-parity-check.mjs --write-baseline
  *   node scripts/s28-parity-check.mjs
  *   node scripts/s28-parity-check.mjs --json
+ *   node scripts/s28-parity-check.mjs --snapshot <file>   (current contracts, baseline untouched)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +27,7 @@ const SCRIPTS_DIR = path.join(REPO, 'scripts');
 const ARGS = new Set(process.argv.slice(2));
 const WRITE = ARGS.has('--write-baseline');
 const AS_JSON = ARGS.has('--json');
+const SNAPSHOT = ARGS.has('--snapshot') ? process.argv[process.argv.indexOf('--snapshot') + 1] : '';
 const BT = '\x60';
 
 const sha256 = (text) => crypto.createHash('sha256').update(String(text)).digest('hex');
@@ -266,7 +268,8 @@ function scanTestIds() {
 
   for (const { file, src } of allTsx) {
     let fileHas = false;
-    const re = /data-testid/g;
+    // DockSection passes these props straight to its elements, so the literals are real test ids.
+    const re = /data-testid|\b(?:toggle|empty)TestId(?==")/g;
     let m;
     while ((m = re.exec(src))) {
       total += 1;
@@ -452,6 +455,10 @@ function parseI18n() {
     if (/from\s+['"]\.\/s28['"]/.test(idx)) {
       namespacesEn.push(['s28', 's28.ts', 's28En']);
       namespacesRu.push(['s28', 's28.ts', 's28Ru']);
+    }
+    if (/from\s+['"]\.\/s31['"]/.test(idx)) {
+      namespacesEn.push(['s31', 's31.ts', 's31En']);
+      namespacesRu.push(['s31', 's31.ts', 's31Ru']);
     }
   } catch {
     // W1 scaffold may not exist yet
@@ -855,7 +862,9 @@ function summarize(b) {
   };
 }
 
-if (WRITE) {
+if (SNAPSHOT) {
+  fs.writeFileSync(path.resolve(SNAPSHOT), JSON.stringify(scanAll()));
+} else if (WRITE) {
   const baseline = scanAll();
   baseline.summary = summarize(baseline);
   fs.writeFileSync(BASELINE_PATH, JSON.stringify(baseline, null, 2) + '\n');
