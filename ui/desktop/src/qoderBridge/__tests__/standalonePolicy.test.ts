@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { executeStandaloneTool, type StandalonePolicyDeps, type StandaloneToolResult } from '../../../resources/browser-companion/extension/standalonePolicy.mjs';
+import { executeStandaloneTool, resolveSitePermission, type StandalonePolicyDeps, type StandaloneToolResult } from '../../../resources/browser-companion/extension/standalonePolicy.mjs';
 
 const ORIGIN = 'https://example.com';
 const TAB = { id: 7, title: 'Example page', url: `${ORIGIN}/page` };
@@ -55,7 +55,7 @@ describe('standalonePolicy (S23.2)', () => {
       readOnlyLabel: 'Read only',
       expiresAt: 1700000060000,
     });
-    expect(calls).toContainEqual({ method: 'page/snapshot', params: { tabId: undefined, mode: 'compact' } });
+    expect(calls).toContainEqual({ method: 'page/snapshot', params: { tabId: TAB.id, mode: 'compact' } });
     expect(logs.at(-1)).toMatchObject({ action: 'Accessibility snapshot (compact)', detail: ORIGIN, outcome: 'ok', tabTitle: TAB.title });
   });
 
@@ -188,7 +188,7 @@ describe('standalonePolicy (S23.2)', () => {
     const { deps, calls } = makeDeps();
     const res = await executeStandaloneTool({ name: 'connector_search_site', args: { query: 'discord nitro' }, deps });
     expect(res.ok).toBe(true);
-    expect(calls).toContainEqual({ method: 'page/search_site', params: { query: 'discord nitro', tabId: undefined } });
+    expect(calls).toContainEqual({ method: 'page/search_site', params: { query: 'discord nitro', tabId: TAB.id } });
     expect(deps.requestPermission).toHaveBeenCalledTimes(1);
     expect((deps.requestPermission as ReturnType<typeof vi.fn>).mock.calls[0][1]).toEqual({ origin: ORIGIN, mode: 'act' });
     expect(deps.requestConfirm).not.toHaveBeenCalled();
@@ -233,5 +233,50 @@ describe('standalonePolicy (S23.2)', () => {
       expect(last, method).toBeTruthy();
       if (expected) expect(last?.params).toMatchObject(expected);
     }
+  });
+
+  describe('S30: the tab that was checked is the tab that is used', () => {
+    const SHOP = { id: 9, title: 'Shop', url: 'https://shop.example/' };
+
+    it.each(['connector_click', 'connector_double_click', 'connector_right_click', 'connector_drag'])('%s inspects the requested tab', async (name) => {
+      const { deps, calls } = makeDeps({ getTab: vi.fn(async () => SHOP) });
+      await executeStandaloneTool({ name, args: { selector: '#buy', toSelector: '#x', tabId: 9 }, deps });
+      expect(calls.map((c) => c.params.tabId)).toEqual([9, 9]);
+    });
+
+    it('keeps the approved tab when the user switches tabs while the dialog is open', async () => {
+      let active: typeof TAB = TAB;
+      const { deps, calls } = makeDeps({
+        getActiveTab: vi.fn(async () => active),
+        requestPermission: vi.fn(async () => {
+          active = SHOP;
+          return { decision: 'allow' as const, always: false, readOnly: false };
+        }),
+      });
+      await executeStandaloneTool({ name: 'connector_scroll', args: { deltaY: 5 }, deps });
+      expect(calls).toEqual([{ method: 'page/scroll', params: { deltaY: 5, deltaX: undefined, tabId: TAB.id } }]);
+    });
+
+    it.each(['connector_screenshot', 'connector_back', 'connector_forward', 'connector_reload'])('%s is checked against the active tab', async (name) => {
+      const { deps } = makeDeps({ getTab: vi.fn(async (id: number) => (id === SHOP.id ? SHOP : TAB)) });
+      await executeStandaloneTool({ name, args: { tabId: 9 }, deps });
+      expect((deps.requestPermission as ReturnType<typeof vi.fn>).mock.calls[0][1].origin).toBe(ORIGIN);
+    });
+
+    it('does not write the site search query to the action log', async () => {
+      const { deps, logs } = makeDeps();
+      await executeStandaloneTool({ name: 'connector_search_site', args: { query: 'private words' }, deps });
+      expect(logs.at(-1)).toMatchObject({ action: 'Search on site', detail: ORIGIN });
+      expect(JSON.stringify(logs)).not.toContain('private words');
+    });
+  });
+
+  it('S30: Allow all sites answers unknown sites once and never overrides an explicit rule', () => {
+    const allow = { decision: 'allow', always: false, readOnly: false };
+    expect(resolveSitePermission({ allowAllSites: true, existing: undefined, mode: 'act' })).toEqual(allow);
+    expect(resolveSitePermission({ allowAllSites: true, existing: { decision: 'deny', readOnly: false }, mode: 'read' })?.decision).toBe('deny');
+    expect(resolveSitePermission({ allowAllSites: true, existing: { decision: 'allow', readOnly: true }, mode: 'act' })?.readOnly).toBe(true);
+    expect(resolveSitePermission({ allowAllSites: false, existing: { decision: 'allow', readOnly: false }, mode: 'act' })).toEqual(allow);
+    expect(resolveSitePermission({ allowAllSites: false, existing: undefined, mode: 'read' })).toBeNull();
   });
 });

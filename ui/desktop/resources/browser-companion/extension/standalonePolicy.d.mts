@@ -27,3 +27,9 @@ export declare function executeStandaloneTool(input: {
   args?: Record<string, unknown>;
   deps: StandalonePolicyDeps;
 }): Promise<StandaloneToolResult>;
+
+export declare function resolveSitePermission(input: {
+  allowAllSites: boolean;
+  existing?: { decision: 'allow' | 'deny'; readOnly?: boolean };
+  mode: 'read' | 'act';
+}): { decision: 'allow' | 'deny'; always: false; readOnly: boolean } | null;

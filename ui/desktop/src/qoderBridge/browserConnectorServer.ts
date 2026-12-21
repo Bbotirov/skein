@@ -151,6 +151,10 @@ function writeJson(file: string, value: unknown): void {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 }
 
+const FORBIDDEN_PAGE_MESSAGE = 'Skein cannot read or control chrome://, edge://, file:// or Web Store pages';
+/** These tools have no `tabId` parameter: they act on what the user currently sees. */
+const ACTIVE_TAB_ONLY_TOOLS = new Set(['screenshot', 'back', 'forward', 'reload']);
+
 export class BrowserConnectorServer {
   private server: http.Server | null = null;
   private port: number | null = null;
@@ -976,28 +980,42 @@ export class BrowserConnectorServer {
     };
   }
 
+  private async resolveTargetTab(conn: ClientConnection, wanted: unknown): Promise<{ id?: number; url: string }> {
+    const explicit = Number(wanted) || undefined;
+    const info = await this.invoke(conn, 'tab/info', { tabId: explicit }).catch(() => null);
+    const tab = (info?.ok ? (info.data as { tab?: { id?: number; title?: string; url?: string } } | undefined)?.tab : undefined) ?? undefined;
+    if (explicit !== undefined) {
+      if (!tab?.url || (tab.id !== undefined && tab.id !== explicit)) throw new Error('Tab was not found');
+      return { id: explicit, url: tab.url };
+    }
+    if (tab?.url) {
+      conn.lastTab = { ...conn.lastTab, title: tab.title ?? '', url: tab.url, id: tab.id ?? conn.lastTab?.id };
+      return { id: tab.id, url: tab.url };
+    }
+    return { url: conn.lastTab?.url ?? '' };
+  }
+
   private async runTool(
     conn: ClientConnection,
     tool: string,
     args: Record<string, unknown>,
   ): Promise<BrowserToolResult> {
-    let targetUrl = String(args.url ?? conn.lastTab?.url ?? '');
-    if ((!targetUrl || args.tabId !== undefined) && tool !== 'web_search' && tool !== 'list_tabs') {
-      const info = await this.invoke(conn, 'tab/info', { tabId: args.tabId }).catch(() => ({ ok: false } as BrowserToolResult));
-      const tab = (info.data && typeof info.data === 'object' ? (info.data as { tab?: { title?: string; url?: string } }).tab : undefined) ?? undefined;
-      if (tab?.url) {
-        targetUrl = tab.url;
-        conn.lastTab = { title: tab.title ?? '', url: tab.url, id: typeof args.tabId === 'number' ? args.tabId : conn.lastTab?.id };
-      }
+    const needsSite = tool !== 'web_search' && tool !== 'list_tabs' && tool !== 'tabs_list';
+    const requestedUrl = String(args.url ?? '');
+    if (needsSite && requestedUrl && isForbiddenBrowserUrl(requestedUrl)) throw new Error(FORBIDDEN_PAGE_MESSAGE);
+    let targetUrl = requestedUrl;
+    if (needsSite && tool !== 'navigate') {
+      // The model's `url`/`origin` arguments never decide which site is checked: only the tab the action runs in does.
+      const tab = await this.resolveTargetTab(conn, ACTIVE_TAB_ONLY_TOOLS.has(tool) ? undefined : args.tabId);
+      targetUrl = tab.url;
+      if (tab.id !== undefined) args = { ...args, tabId: tab.id };
+      if (isForbiddenBrowserUrl(targetUrl)) throw new Error(FORBIDDEN_PAGE_MESSAGE);
     }
-    if (targetUrl && isForbiddenBrowserUrl(targetUrl)) {
-      throw new Error('Skein cannot read or control chrome://, edge://, file:// or Web Store pages');
-    }
-    const origin = browserOrigin(targetUrl) || String(args.origin ?? '');
+    const origin = browserOrigin(targetUrl);
+    if (needsSite && !origin) throw new Error('This page cannot be controlled');
     const acts = ['navigate', 'click', 'type', 'select', 'scroll', 'back', 'forward', 'reload', 'hover', 'double_click', 'right_click', 'drag', 'press_key', 'scroll_to', 'search_site'];
     const needsAct = acts.includes(tool);
-    const needsSite = tool !== 'web_search' && tool !== 'list_tabs';
-    if (needsSite && origin) await this.requestPermission(conn, origin, needsAct ? 'act' : 'read');
+    if (needsSite) await this.requestPermission(conn, origin, needsAct ? 'act' : 'read');
 
     switch (tool) {
       case 'list_tabs':
@@ -1031,7 +1049,7 @@ export class BrowserConnectorServer {
         return res;
       }
       case 'screenshot': {
-        const res = await this.invoke(conn, 'tab/screenshot', {});
+        const res = await this.invoke(conn, 'tab/screenshot', { tabId: args.tabId });
         let text: string | undefined;
         let data = res.data;
         if (res.ok && data && typeof data === 'object') {
@@ -1100,6 +1118,7 @@ export class BrowserConnectorServer {
           selector,
           ref,
           text: tool === 'click' ? args.text : args.label,
+          tabId,
         });
         if (!inspect.ok) return inspect;
         const d = (inspect.data && typeof inspect.data === 'object' ? inspect.data : {}) as Record<string, unknown>;
@@ -1141,7 +1160,7 @@ export class BrowserConnectorServer {
         return res;
       }
       case 'scroll': {
-        const res = await this.invoke(conn, 'page/scroll', { deltaY: args.deltaY, deltaX: args.deltaX });
+        const res = await this.invoke(conn, 'page/scroll', { deltaY: args.deltaY, deltaX: args.deltaX, tabId: args.tabId });
         this.logAction({ instanceId: conn.instance.id, browserType: conn.instance.browserType, ...this.tabMeta(conn, res.data), action: 'Scroll page', detail: origin, outcome: res.ok ? 'ok' : 'error' });
         return res;
       }
@@ -1189,7 +1208,7 @@ export class BrowserConnectorServer {
         const selector = typeof args.selector === 'string' ? args.selector : undefined;
         const ref = typeof args.ref === 'string' ? args.ref : undefined;
         const text = typeof args.text === 'string' ? args.text : undefined;
-        const inspect = await this.invoke(conn, 'page/inspect', { selector, ref, text });
+        const inspect = await this.invoke(conn, 'page/inspect', { selector, ref, text, tabId: args.tabId });
         if (!inspect.ok) return inspect;
         const d = (inspect.data && typeof inspect.data === 'object' ? inspect.data : {}) as Record<string, unknown>;
         const action: BrowserActionDescriptor = {
@@ -1234,7 +1253,7 @@ export class BrowserConnectorServer {
         const text = typeof args.text === 'string' ? args.text : undefined;
         const action: BrowserActionDescriptor = { kind: 'drag', url: targetUrl, selector, elementText: text };
         if (selector || ref || text) {
-          const inspect = await this.invoke(conn, 'page/inspect', { selector, ref, text });
+          const inspect = await this.invoke(conn, 'page/inspect', { selector, ref, text, tabId: args.tabId });
           if (inspect.ok) {
             const d = (inspect.data && typeof inspect.data === 'object' ? inspect.data : {}) as Record<string, unknown>;
             action.label = typeof d.label === 'string' ? d.label : undefined;
@@ -1352,7 +1371,7 @@ export class BrowserConnectorServer {
       case 'back':
       case 'forward':
       case 'reload': {
-        const res = await this.invoke(conn, `tabs/${tool}`, {});
+        const res = await this.invoke(conn, `tabs/${tool}`, { tabId: args.tabId });
         this.logAction({ instanceId: conn.instance.id, browserType: conn.instance.browserType, ...this.tabMeta(conn, res.data), action: tool, detail: origin, outcome: res.ok ? 'ok' : 'error' });
         return res;
       }
@@ -1373,7 +1392,7 @@ export class BrowserConnectorServer {
           browserType: conn.instance.browserType,
           ...this.tabMeta(conn, res.data),
           action: 'Search on site',
-          detail: query,
+          detail: origin,
           outcome: res.ok ? 'ok' : 'error',
         });
         return res;

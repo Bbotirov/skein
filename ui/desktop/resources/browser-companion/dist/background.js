@@ -46,7 +46,7 @@ import {
   upsertAgentProfile,
   validateAgentConfig,
 } from './agentCore.mjs';
-import { executeStandaloneTool } from './standalonePolicy.mjs';
+import { executeStandaloneTool, resolveSitePermission } from './standalonePolicy.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -728,13 +728,12 @@ function waitForPanelConfirm(request, requestId, signal) {
 }
 
 async function requestStandalonePermission(request, meta, ctx) {
-  if (state.allowAllSites) return { decision: 'allow', always: false, readOnly: false };
-  const existing = state.standaloneSites[meta.origin];
-  if (existing) {
-    if (existing.decision === 'deny') return { decision: 'deny', always: false, readOnly: false };
-    if (meta.mode === 'act' && existing.readOnly) return { decision: 'allow', always: false, readOnly: true };
-    return { decision: 'allow', always: false, readOnly: Boolean(existing.readOnly) };
-  }
+  const known = resolveSitePermission({
+    allowAllSites: state.allowAllSites,
+    existing: state.standaloneSites[meta.origin],
+    mode: meta.mode,
+  });
+  if (known) return known;
   const decision = await waitForPanelPermission(request, ctx?.requestId || '', ctx?.signal);
   if (decision.decision === 'allow' && decision.always) {
     state.standaloneSites[meta.origin] = {
@@ -748,11 +747,26 @@ async function requestStandalonePermission(request, meta, ctx) {
   return decision;
 }
 
+// Chrome stops an idle worker after ~30 s, e.g. while the user reads a confirmation or the
+// provider thinks; an extension API call restarts that countdown.
+const TURN_KEEPALIVE_MS = 20_000;
+let turnKeepalive = null;
+
+function refreshTurnKeepalive() {
+  if (state.agentTurns.size && !turnKeepalive) {
+    turnKeepalive = setInterval(() => void chrome.runtime.getPlatformInfo(), TURN_KEEPALIVE_MS);
+  } else if (!state.agentTurns.size && turnKeepalive) {
+    clearInterval(turnKeepalive);
+    turnKeepalive = null;
+  }
+}
+
 async function startStandaloneTurn(msg) {
   const requestId = String(msg.requestId || '');
   const finish = () => {
     state.scopeActiveRequests.delete(requestId);
     state.agentTurns.delete(requestId);
+    refreshTurnKeepalive();
     void refreshScopeStatus();
   };
   const validation = validateAgentConfig(state.agentConfig);
@@ -770,6 +784,7 @@ async function startStandaloneTurn(msg) {
   }
   const controller = new AbortController();
   state.agentTurns.set(requestId, { controller });
+  refreshTurnKeepalive();
   const signal = controller.signal;
   const deps = {
     invoke: (method, params) => runBrowserMethod(method, params),
@@ -1026,7 +1041,7 @@ function handleServerMessage(msg, ws) {
       break;
     case 'permission/request':
       if (state.allowAllSites) {
-        sendToServer({ type: 'permissionResult', id: msg.request.id, decision: 'allow', always: true, readOnly: false });
+        sendToServer({ type: 'permissionResult', id: msg.request.id, decision: 'allow', always: false, readOnly: false });
         break;
       }
       state.pendingPermission.set(msg.request.id, { request: msg.request });
@@ -1139,7 +1154,7 @@ async function executeInvoke(id, method, params) {
     ok: Boolean(result?.ok),
     text: result?.text,
     error: result?.error,
-    data: { ...(result?.data || {}), tab: tabInfo(tab) },
+    data: { ...(result?.data || {}), tab: result?.data?.tab || tabInfo(tab) },
   });
 }
 
@@ -1157,7 +1172,8 @@ async function runBrowserMethod(method, params) {
     }
     case 'tab/info': {
       const wanted = Number(params.tabId) || tab?.id;
-      const target = wanted ? await chrome.tabs.get(wanted).catch(() => tab) : tab;
+      const target = wanted ? await chrome.tabs.get(wanted).catch(() => null) : tab;
+      if (!target) throw new Error('Tab was not found');
       return { ok: true, text: target?.title || '', data: { tab: tabInfo(target) } };
     }
     case 'tabs/open': {
@@ -1193,17 +1209,20 @@ async function runBrowserMethod(method, params) {
       return { ok: true, text: `Closed tab ${id}`, data: { tab: tabInfo(tab) } };
     }
     case 'tabs/back':
-      if (tab) await chrome.tabs.goBack(tab.id).catch(() => undefined);
-      await waitForTab(tab?.id);
-      return { ok: true, text: 'Went back', data: { tab: tabInfo(await chrome.tabs.get(tab.id).catch(() => tab)) } };
+      if (!tabId) throw new Error('No active tab');
+      await chrome.tabs.goBack(tabId).catch(() => undefined);
+      await waitForTab(tabId);
+      return { ok: true, text: 'Went back', data: { tab: tabInfo(await chrome.tabs.get(tabId).catch(() => tab)) } };
     case 'tabs/forward':
-      if (tab) await chrome.tabs.goForward(tab.id).catch(() => undefined);
-      await waitForTab(tab?.id);
-      return { ok: true, text: 'Went forward', data: { tab: tabInfo(await chrome.tabs.get(tab.id).catch(() => tab)) } };
+      if (!tabId) throw new Error('No active tab');
+      await chrome.tabs.goForward(tabId).catch(() => undefined);
+      await waitForTab(tabId);
+      return { ok: true, text: 'Went forward', data: { tab: tabInfo(await chrome.tabs.get(tabId).catch(() => tab)) } };
     case 'tabs/reload':
-      if (tab) await chrome.tabs.reload(tab.id);
-      await waitForTab(tab?.id);
-      return { ok: true, text: 'Reloaded', data: { tab: tabInfo(await chrome.tabs.get(tab.id).catch(() => tab)) } };
+      if (!tabId) throw new Error('No active tab');
+      await chrome.tabs.reload(tabId);
+      await waitForTab(tabId);
+      return { ok: true, text: 'Reloaded', data: { tab: tabInfo(await chrome.tabs.get(tabId).catch(() => tab)) } };
     case 'tab/context': {
       if (!tabId) throw new Error('No active tab');
       const target = await chrome.tabs.get(tabId);
@@ -1214,6 +1233,7 @@ async function runBrowserMethod(method, params) {
     }
     case 'tab/screenshot': {
       if (!tab) throw new Error('No active tab');
+      if (tabId !== tab.id) throw new Error('The visible tab changed before the screenshot was taken. Try again.');
       if (forbidden(tab.url)) throw new Error('This page cannot be captured');
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
       return {
@@ -1364,13 +1384,16 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 chrome.action.onClicked.addListener((tab) => openPanel(tab));
 
+// A restarted worker receives panel messages before storage has been read; answering from the
+// empty state would report a configured agent as missing and could overwrite saved profiles.
+const stateLoaded = Promise.allSettled([loadStandaloneState(), initPairingState()]);
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'skein-panel') return;
   state.panelPorts.add(port);
-  port.postMessage({ type: 'bridge/event', event: { type: 'state', state: publicState() } });
   if (!state.nativeConnected) connectNative();
   if (state.connection !== 'connected' && state.client) connectBridge(state.client);
-  void loadScope().then(async () => {
+  void Promise.all([stateLoaded, loadScope()]).then(async () => {
     try {
       port.postMessage({ type: 'bridge/event', event: { type: 'state', state: publicState() } });
       port.postMessage({ type: 'bridge/event', event: { type: 'scope-changed', ...(await scopeSnapshot()) } });
@@ -1379,8 +1402,9 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   });
   port.onDisconnect.addListener(() => state.panelPorts.delete(port));
-  port.onMessage.addListener((msg) => {
+  port.onMessage.addListener(async (msg) => {
     if (!msg || typeof msg.type !== 'string') return;
+    await stateLoaded;
     if (msg.type === 'panel/send') {
       if (msg.requestId) {
         state.scopeActiveRequests.add(msg.requestId);
@@ -1460,6 +1484,13 @@ chrome.runtime.onConnect.addListener((port) => {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return false;
+  void stateLoaded.then(() => {
+    if (!handlePanelRequest(msg, sendResponse)) sendResponse();
+  });
+  return true;
+});
+
+function handlePanelRequest(msg, sendResponse) {
   if (msg.type === 'panel/state') {
     sendResponse(publicState());
     return false;
@@ -1697,7 +1728,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   return false;
-});
+}
 
 chrome.tabs.onActivated.addListener(() => {
   void sendContextUpdate();
@@ -1738,7 +1769,5 @@ async function initPairingState() {
 // Service-worker internals for extension E2E tests (not reachable from web pages).
 globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState };
 
-void loadStandaloneState();
-void initPairingState();
 void loadScope();
 connectNative();

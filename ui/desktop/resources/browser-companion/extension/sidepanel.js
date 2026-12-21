@@ -142,6 +142,7 @@ const I18N = {
     taskDone: 'Done',
     taskStopped: 'Stopped',
     taskError: 'Error',
+    workerLost: 'The browser stopped the assistant before it finished. Send the message again.',
     taskFallbackTitle: 'Browser task',
     clearSelection: 'Clear selection',
     close: 'Close',
@@ -309,6 +310,7 @@ const I18N = {
     taskDone: 'Готово',
     taskStopped: 'Остановлено',
     taskError: 'Ошибка',
+    workerLost: 'Браузер остановил ассистента до завершения. Отправьте сообщение ещё раз.',
     taskFallbackTitle: 'Задача в браузере',
     clearSelection: 'Сбросить выделение',
     close: 'Закрыть',
@@ -718,16 +720,33 @@ function mockScreenshot() {
   return canvas.toDataURL('image/png');
 }
 
+// Chrome stops the extension worker when idle, which closes the panel port.
+const PORT_RECONNECT_MS = 250;
+
 class ChromeTransport {
   constructor() {
     this.listeners = new Set();
+    this.port = null;
+    this.connect();
+  }
+  connect() {
+    if (this.port) return;
     this.port = chrome.runtime.connect({ name: 'skein-panel' });
     this.port.onMessage.addListener((msg) => {
       if (msg?.type === 'bridge/event' && msg.event) this.emit(msg.event);
     });
     this.port.onDisconnect.addListener(() => {
-      this.emit({ type: 'connection', state: { ...S, connection: 'disconnected' } });
+      this.port = null;
+      this.emit({ type: 'worker-lost' });
+      setTimeout(() => this.reconnect(), PORT_RECONNECT_MS);
     });
+  }
+  reconnect() {
+    try {
+      this.connect();
+    } catch {
+      this.emit({ type: 'connection', state: { connection: 'disconnected' } });
+    }
   }
   onEvent(cb) {
     this.listeners.add(cb);
@@ -740,6 +759,7 @@ class ChromeTransport {
     return chrome.runtime.sendMessage({ type, ...payload });
   }
   send(msg) {
+    this.connect();
     this.port.postMessage(msg);
   }
 }
@@ -1369,6 +1389,9 @@ function onEvent(event) {
     case 'connection':
     case 'ready':
       applyState(event.state);
+      break;
+    case 'worker-lost':
+      if (S.busy) handleChatEvent(S.requestId, { type: 'error', error: t('workerLost') });
       break;
     case 'revoked':
       S.connection = 'revoked';
@@ -2305,8 +2328,8 @@ function wire() {
     }
     renderScopeToggle();
     if (S.allowAllSites && S.permission) {
-      const always = $('modal')?.querySelector('[data-perm="always"]');
-      if (always instanceof HTMLElement) always.click();
+      const once = $('modal')?.querySelector('[data-perm="once"]');
+      if (once instanceof HTMLElement) once.click();
     }
   });
   $('clearLogBtn').addEventListener('click', () => {

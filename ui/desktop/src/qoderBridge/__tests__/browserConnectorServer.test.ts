@@ -486,6 +486,103 @@ describe('S23 BrowserConnectorServer', () => {
     await expect(h.server.invokeFromProvider('read_tab', {})).rejects.toThrow(/No browser is connected/);
   });
 
+  describe('S30 site policy follows the tab the action really runs on', () => {
+    const TABS: Record<number, { id: number; title: string; url: string }> = {
+      7: { id: 7, title: 'Allowed', url: 'https://allowed.example/' },
+      9: { id: 9, title: 'Shop', url: 'https://shop.example/' },
+    };
+
+    /** Fake browser with two tabs; the submit button exists only in tab 9. */
+    async function twoTabs() {
+      const h = await harness();
+      const { ws } = await pairAndConnect(h);
+      const browser = { active: 7, approve: false };
+      const invocations: Array<{ method: string; params: Record<string, unknown> }> = [];
+      const asked: string[] = [];
+      let confirms = 0;
+      let next = 0;
+      const pump = setInterval(() => {
+        for (; next < ws.messages.length; next += 1) {
+          const m = ws.messages[next];
+          if (m.type === 'permission/request') {
+            const req = m.request as { id: string; origin: string };
+            asked.push(req.origin);
+            ws.send({ type: 'permissionResult', id: req.id, decision: 'deny', always: false, readOnly: false });
+          } else if (m.type === 'confirm/request') {
+            confirms += 1;
+            ws.send({ type: 'confirmResult', id: (m.request as { id: string }).id, approved: browser.approve });
+          } else if (m.type === 'invoke') {
+            const method = String(m.method);
+            const params = (m.params || {}) as Record<string, unknown>;
+            const tab = TABS[Number(params.tabId) || browser.active];
+            if (method !== 'tab/info') invocations.push({ method, params });
+            const data = method === 'page/inspect' ? { label: tab.id === 9 ? 'Submit order' : 'Plain', formSubmit: tab.id === 9, passwordField: false, tab } : { tab };
+            ws.send({ type: 'result', id: m.id as string, ok: true, text: `${method} ok`, data });
+          }
+        }
+      }, 5);
+      cleanup.push(async () => clearInterval(pump));
+      ws.send({ type: 'context/update', context: TABS[7] });
+      const call = (tool: string, args: Record<string, unknown>) =>
+        post(h.port, '/tool', { tool, args }, { Authorization: `Bearer ${h.toolToken}` }).then((r) => r.json);
+      return { h, ws, browser, invocations, asked, call, confirms: () => confirms };
+    }
+
+    it.each(['click', 'double_click', 'right_click', 'drag'])('%s inspects the requested tab, so a submit button there needs confirmation', async (tool) => {
+      const t = await twoTabs();
+      t.h.server.setSitePermission('https://shop.example', 'allow', false);
+      const res = await t.call(tool, { selector: '#buy', toSelector: '#x', tabId: 9 });
+      expect(res.ok).toBe(false);
+      expect(t.confirms()).toBe(1);
+      expect(t.invocations.map((i) => i.method)).toEqual(['page/inspect']);
+    });
+
+    it('scroll runs in the requested tab', async () => {
+      const t = await twoTabs();
+      t.h.server.setSitePermission('https://shop.example', 'allow', false);
+      expect((await t.call('scroll', { deltaY: 10, tabId: 9 })).ok).toBe(true);
+      expect(t.invocations.at(-1)?.params.tabId).toBe(9);
+    });
+
+    it('a url argument cannot stand in for the address of the tab', async () => {
+      const t = await twoTabs();
+      t.h.server.setSitePermission('https://allowed.example', 'allow', false);
+      t.browser.active = 9;
+      const res = await t.call('read_tab', { url: 'https://allowed.example/' });
+      expect(res.ok).toBe(false);
+      expect(t.asked).toEqual(['https://shop.example']);
+      expect(t.invocations).toHaveLength(0);
+    });
+
+    it('addressing a background tab does not change which site the next call is checked against', async () => {
+      const t = await twoTabs();
+      t.h.server.setSitePermission('https://allowed.example', 'allow', false);
+      t.browser.active = 9;
+      t.ws.send({ type: 'context/update', context: TABS[9] });
+      expect((await t.call('read_tab', { tabId: 7 })).ok).toBe(true);
+      expect((await t.call('read_tab', {})).ok).toBe(false);
+      expect(t.asked).toEqual(['https://shop.example']);
+    });
+
+    it.each(['screenshot', 'back', 'forward', 'reload'])('%s acts on the active tab and is checked against it', async (tool) => {
+      const t = await twoTabs();
+      t.h.server.setSitePermission('https://allowed.example', 'allow', false);
+      t.browser.active = 9;
+      expect((await t.call(tool, { tabId: 7 })).ok).toBe(false);
+      expect(t.asked).toEqual(['https://shop.example']);
+      expect(t.invocations).toHaveLength(0);
+    });
+
+    it('does not write the site search query to the action log', async () => {
+      const t = await twoTabs();
+      t.h.server.setSitePermission('https://allowed.example', 'allow', false);
+      expect((await t.call('search_site', { query: 'private words' })).ok).toBe(true);
+      const log = t.h.server.getStatus().actionLog;
+      expect(log.at(-1)).toMatchObject({ action: 'Search on site', detail: 'https://allowed.example' });
+      expect(JSON.stringify(log)).not.toContain('private words');
+    });
+  });
+
   it('uses the active instance when several browsers are connected', async () => {
     const h = await harness();
     const first = await pairAndConnect(h, 'browser-1');

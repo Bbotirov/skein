@@ -36,6 +36,19 @@ function actionLogLabel(short, action) {
   return describeBrowserAction(action);
 }
 
+const ACTIVE_TAB_ONLY_TOOLS = new Set(['screenshot', 'back', 'forward', 'reload']);
+
+/**
+ * Answer a site permission without asking, or null when the user has to be asked.
+ * An explicit rule for the site always wins over "Allow all sites", as it does on the Skein server.
+ */
+export function resolveSitePermission({ allowAllSites, existing, mode }) {
+  if (existing?.decision === 'deny') return { decision: 'deny', always: false, readOnly: false };
+  if (existing) return { decision: 'allow', always: false, readOnly: mode === 'act' && Boolean(existing.readOnly) };
+  if (allowAllSites) return { decision: 'allow', always: false, readOnly: false };
+  return null;
+}
+
 /**
  * Executes one connector_* tool call for the standalone agent.
  * @param {{ name: string, args?: Record<string, unknown>, deps: {
@@ -56,7 +69,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
   if (!isStandaloneTool(name)) return { ok: false, error: `Unknown or unsupported tool: ${name}. Only connector_* browser tools are available.` };
   if (typeof invoke !== 'function') return { ok: false, error: 'Browser tool executor is not available' };
   const short = shortToolName(name);
-  const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+  const a = args && typeof args === 'object' && !Array.isArray(args) ? { ...args } : {};
 
   const logAction = (action, origin, outcome, tab) => {
     try {
@@ -94,7 +107,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       origin = browserOrigin(url);
       if (!origin) return { ok: false, error: 'This URL is blocked' };
     } else {
-      const wanted = Number(a.tabId);
+      const wanted = ACTIVE_TAB_ONLY_TOOLS.has(short) ? NaN : Number(a.tabId);
       const tabId = Number.isInteger(wanted) && wanted > 0 ? wanted : active?.id;
       if (!tabId) return { ok: false, error: 'No active tab' };
       try {
@@ -108,6 +121,8 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       if (isForbiddenBrowserUrl(targetUrl)) return { ok: false, error: FORBIDDEN_MESSAGE };
       origin = browserOrigin(targetUrl);
       if (!origin) return { ok: false, error: 'This page cannot be controlled' };
+      // Pin the tab that is being checked: the user may switch tabs while a dialog is open.
+      a.tabId = tabId;
     }
 
     const needsAct = toolNeedsAct(short);
@@ -220,13 +235,13 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
     }
 
     if (short === 'screenshot') {
-      const res = await invoke('tab/screenshot', {});
+      const res = await invoke('tab/screenshot', { tabId: a.tabId });
       return finish(res, 'Screenshot visible area');
     }
 
     if (short === 'scroll') {
       const action = { kind: 'scroll', url: targetUrl };
-      const res = await invoke('page/scroll', { deltaY: a.deltaY, deltaX: a.deltaX });
+      const res = await invoke('page/scroll', { deltaY: a.deltaY, deltaX: a.deltaX, tabId: a.tabId });
       return finish(res, describeBrowserAction(action));
     }
 
@@ -251,7 +266,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
     }
 
     if (short === 'double_click' || short === 'right_click') {
-      const inspect = await invoke('page/inspect', { selector, ref, text: a.text });
+      const inspect = await invoke('page/inspect', { selector, ref, text: a.text, tabId: a.tabId });
       if (!inspect?.ok) return inspect || { ok: false, error: 'Page inspect failed' };
       const d = inspect.data && typeof inspect.data === 'object' ? inspect.data : {};
       const action = {
@@ -272,7 +287,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
     if (short === 'drag') {
       const action = { kind: 'drag', url: targetUrl, selector, elementText: text };
       if (selector || ref || text) {
-        const inspect = await invoke('page/inspect', { selector, ref, text });
+        const inspect = await invoke('page/inspect', { selector, ref, text, tabId: a.tabId });
         if (inspect?.ok) {
           const d = inspect.data && typeof inspect.data === 'object' ? inspect.data : {};
           action.label = typeof d.label === 'string' ? d.label : undefined;
@@ -303,7 +318,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       const query = String(a.query ?? '').trim();
       if (!query) return { ok: false, error: 'query is required' };
       const res = await invoke('page/search_site', { query, tabId: a.tabId });
-      return finish(res, `Search in page field: ${query}`.slice(0, 120));
+      return finish(res, 'Search on site');
     }
 
     if (short === 'press_key') {
@@ -355,7 +370,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
     }
 
     if (short === 'back' || short === 'forward' || short === 'reload') {
-      const res = await invoke(`tabs/${short}`, {});
+      const res = await invoke(`tabs/${short}`, { tabId: a.tabId });
       return finish(res, short);
     }
 
