@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, normalizeContextWindow } from './models';
 
-export const ThemeNameSchema = z.enum(['forest', 'mint', 'bee', 'parchment']);
+export const ThemeNameSchema = z.enum(['graphite', 'forest', 'mint', 'bee', 'parchment']);
 export type ThemeName = z.infer<typeof ThemeNameSchema>;
 
 export const ThemeModeSchema = z.enum(['dark', 'light']);
@@ -244,7 +244,7 @@ export const SettingsSchema = z
     appearance: z
       .object({
         themeMode: ThemeModeSchema.default('dark'),
-        theme: ThemeNameSchema.default('bee'),
+        theme: ThemeNameSchema.default('graphite'),
         terminalTheme: z.enum(['follow', 'dark', 'light']).default('follow'),
         language: LanguageSchema.default('en'),
         fontStyle: z.enum(['sans', 'serif', 'mono']).default('sans'),
@@ -255,7 +255,7 @@ export const SettingsSchema = z
       .passthrough()
       .default({
         themeMode: 'dark',
-        theme: 'bee',
+        theme: 'graphite',
         terminalTheme: 'follow',
         language: 'en',
         fontStyle: 'sans',
@@ -680,11 +680,63 @@ export const SettingsSchema = z
 
 export type AppSettings = z.infer<typeof SettingsSchema>;
 
+/** Profiles written before graphite became the default keep the look they had. */
+const THEME_BEFORE_GRAPHITE = 'bee';
+
 export const DEFAULT_SETTINGS: AppSettings = SettingsSchema.parse({});
 
 export function mergeSettingsPatch(current: AppSettings, patch: Record<string, unknown>): AppSettings {
   const merged = deepMerge(current as Record<string, unknown>, patch);
   return SettingsSchema.parse(merged);
+}
+
+/** Reads a stored profile: invalid fields fall back to defaults, everything else is kept. */
+export function restoreSettings(raw: unknown): { settings: AppSettings; droppedPaths: string[] } {
+  if (!isPlainObject(raw)) throw new Error('Stored settings are not an object');
+  const stored = structuredClone(raw);
+  const storedAppearance = isPlainObject(stored.appearance) ? stored.appearance : {};
+  stored.appearance = { theme: THEME_BEFORE_GRAPHITE, ...storedAppearance };
+  const droppedPaths: string[] = [];
+  for (;;) {
+    const merged = deepMerge(DEFAULT_SETTINGS as Record<string, unknown>, stored);
+    const result = SettingsSchema.safeParse(merged);
+    if (result.success) return { settings: result.data, droppedPaths };
+    const paths = result.error.issues.map((issue) => issue.path);
+    const dropped = paths.filter((path) => dropPath(stored, path));
+    if (dropped.length === 0) throw result.error;
+    droppedPaths.push(...dropped.map((path) => path.join('.')));
+  }
+}
+
+function dropPath(root: Record<string, unknown>, path: readonly PropertyKey[]): boolean {
+  let parent: unknown = root;
+  for (const [depth, key] of path.entries()) {
+    if (Array.isArray(parent)) {
+      const index = Number(key);
+      if (!(index in parent)) return false;
+      if (depth === path.length - 1) {
+        parent.splice(index, 1);
+        return true;
+      }
+      parent = parent[index];
+    } else if (isPlainObject(parent)) {
+      const name = String(key);
+      if (!Object.hasOwn(parent, name)) return dropNearest(root, path.slice(0, depth));
+      if (depth === path.length - 1) {
+        delete parent[name];
+        return true;
+      }
+      parent = parent[name];
+    } else {
+      return dropNearest(root, path.slice(0, depth));
+    }
+  }
+  return false;
+}
+
+/** A required field missing inside a stored entry cannot be deleted, so the entry itself goes. */
+function dropNearest(root: Record<string, unknown>, path: readonly PropertyKey[]): boolean {
+  return path.length > 0 && dropPath(root, path);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

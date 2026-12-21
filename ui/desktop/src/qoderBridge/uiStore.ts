@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   DEFAULT_SETTINGS,
   mergeSettingsPatch,
+  restoreSettings,
   type AppSettings,
   type CustomModelConfig,
   type ModelProviderConfig,
@@ -165,15 +166,29 @@ export class QoderUiStore {
   }
 
   private loadSettings(): AppSettings {
+    if (!fs.existsSync(this.settingsPath)) return mergeSettingsPatch(DEFAULT_SETTINGS, {});
     try {
-      if (fs.existsSync(this.settingsPath)) {
-        const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8'));
-        return mergeSettingsPatch(DEFAULT_SETTINGS, raw as Record<string, unknown>);
+      const text = fs.readFileSync(this.settingsPath, 'utf8').replace(/^\uFEFF/, '');
+      const { settings, droppedPaths } = restoreSettings(JSON.parse(text));
+      if (droppedPaths.length > 0) {
+        this.keepUnreadableSettings();
+        console.error('[ui-settings] invalid fields reset to defaults:', droppedPaths.join(', '));
       }
-    } catch {
-      // Fallback to default settings
+      return settings;
+    } catch (error) {
+      this.keepUnreadableSettings();
+      console.error('[ui-settings] unreadable, starting from defaults:', (error as Error).name);
+      return mergeSettingsPatch(DEFAULT_SETTINGS, {});
     }
-    return mergeSettingsPatch(DEFAULT_SETTINGS, {});
+  }
+
+  /** The next save overwrites the file, so the original has to survive next to it. */
+  private keepUnreadableSettings(): void {
+    try {
+      fs.copyFileSync(this.settingsPath, `${this.settingsPath}.invalid-${Date.now()}`);
+    } catch (error) {
+      console.error('[ui-settings] could not keep the original file:', (error as Error).name);
+    }
   }
 
   private saveSettings(): void {
