@@ -48,3 +48,9 @@ export declare function isForbiddenBrowserUrl(rawUrl: string): boolean;
 export declare function isSensitiveBrowserUrl(rawUrl: string): boolean;
 export declare function classifyBrowserAction(action: BrowserActionDescriptor): BrowserActionClassification;
 export declare function describeBrowserAction(action: BrowserActionDescriptor): string;
+export declare function isActivationKey(rawKey: unknown): boolean;
+export declare function activationKeyLabels(rawKey: unknown): { title: string; description: string };
+export declare function inspectedTarget(
+  inspected: Record<string, unknown> | null | undefined,
+  confirmed: boolean,
+): { ref?: string; expectLabel?: string };

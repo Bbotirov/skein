@@ -95,10 +95,16 @@ export declare function callAnthropicMessages(input: {
   maxTokens?: number;
   onDelta?: (text: string) => void;
 }): Promise<{ content: string; toolCalls: Array<{ id: string; name: string; arguments: string }> }>;
+export interface AgentHistoryItem {
+  role: string;
+  content: string;
+}
+export declare function buildHistoryMessages(history: AgentHistoryItem[] | undefined): Array<{ role: 'user' | 'assistant'; content: string }>;
 export declare function runAgentLoop(options: {
   config: AgentConfig;
   prompt: string;
   context?: Record<string, unknown>;
+  history?: AgentHistoryItem[];
   fetchImpl?: typeof fetch;
   executeTool?: (name: string, args: Record<string, unknown>, ctx: { signal?: AbortSignal }) => Promise<AgentToolResult> | AgentToolResult;
   onEvent?: (event: AgentChatEvent) => void;
@@ -106,6 +112,7 @@ export declare function runAgentLoop(options: {
   maxIterations?: number;
   timeoutMs?: number;
   maxTokens?: number;
+  retryDelaysMs?: readonly number[];
 }): Promise<AgentLoopResult>;
 export declare function testProviderConnection(
   config: AgentConfig | ProviderCallInput,

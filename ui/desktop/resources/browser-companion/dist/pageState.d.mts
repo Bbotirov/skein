@@ -1,0 +1,48 @@
+export interface PageTab {
+  id?: number;
+  title?: string;
+  url?: string;
+  status?: string;
+  active?: boolean;
+  openerTabId?: number;
+}
+
+export interface PageNow {
+  tab: PageTab;
+  opened?: boolean;
+  elements?: string;
+}
+
+type TabUpdateListener = (tabId: number, info: { status?: string }) => void;
+
+export declare function changesPage(method: string): boolean;
+
+export declare function runAndSettle(input: {
+  tabs: {
+    get: (tabId: number) => Promise<PageTab>;
+    onUpdated: {
+      addListener: (listener: TabUpdateListener) => void;
+      removeListener: (listener: TabUpdateListener) => void;
+    };
+  };
+  trigger: () => Promise<number>;
+  graceMs?: number;
+  timeoutMs?: number;
+}): Promise<PageTab | null>;
+
+export declare function settlePage(input: {
+  getTab: () => Promise<PageTab | null>;
+  askPage: () => Promise<unknown>;
+  isReadable?: (tab: PageTab) => boolean;
+  graceMs?: number;
+  limitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}): Promise<PageTab | null>;
+
+export declare function findOpenedTab(before: PageTab[], after: PageTab[], openerId: number): PageTab | null;
+
+export declare function createPageReporter(): {
+  remember: (tabId: number, elements: string) => void;
+  describe: (page: PageNow) => string;
+};

@@ -5,9 +5,11 @@ import { isStandaloneTool } from './agentTools.mjs';
 import {
   CONFIRM_KIND_BY_REASON,
   SENSITIVE_CONFIRM_LABELS,
+  activationKeyLabels,
   browserOrigin,
   classifyBrowserAction,
   describeBrowserAction,
+  inspectedTarget,
   isForbiddenBrowserUrl,
   shortToolName,
   toolNeedsAct,
@@ -219,6 +221,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
         value: a.value,
         submit: Boolean(a.submit),
         tabId: a.tabId,
+        ...inspectedTarget(d, classification.needsConfirmation),
       });
       return finish(res, describeBrowserAction(action));
     }
@@ -280,16 +283,24 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       };
       const classification = classifyBrowserAction(action);
       if (!(await askConfirm(action, classification))) return { ok: false, error: 'Action cancelled by the user' };
-      const res = await invoke(`page/${short}`, { selector, ref, text: a.text, tabId: a.tabId });
+      const res = await invoke(`page/${short}`, {
+        selector,
+        ref,
+        text: a.text,
+        tabId: a.tabId,
+        ...inspectedTarget(d, classification.needsConfirmation),
+      });
       return finish(res, describeBrowserAction(action));
     }
 
     if (short === 'drag') {
       const action = { kind: 'drag', url: targetUrl, selector, elementText: text };
+      let inspected = null;
       if (selector || ref || text) {
         const inspect = await invoke('page/inspect', { selector, ref, text, tabId: a.tabId });
         if (inspect?.ok) {
           const d = inspect.data && typeof inspect.data === 'object' ? inspect.data : {};
+          inspected = d;
           action.label = typeof d.label === 'string' ? d.label : undefined;
           action.elementText = typeof d.text === 'string' ? d.text : text;
           action.formSubmit = Boolean(d.formSubmit);
@@ -310,6 +321,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
         toX: a.toX,
         toY: a.toY,
         tabId: a.tabId,
+        ...inspectedTarget(inspected, classification.needsConfirmation),
       });
       return finish(res, describeBrowserAction(action));
     }
@@ -327,15 +339,17 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       const modifiers = Array.isArray(a.modifiers) ? a.modifiers.map(String) : [];
       const action = { kind: 'press_key', url: targetUrl, key, selector };
       const classification = classifyBrowserAction(action);
-      const override =
-        classification.needsConfirmation && key.toLowerCase() === 'enter'
-          ? {
-              title: 'Press Enter on this page?',
-              description: 'Pressing Enter can submit a form or trigger the focused control.\nPress Enter',
-            }
-          : undefined;
+      const override = classification.needsConfirmation ? activationKeyLabels(key) : undefined;
       if (!(await askConfirm(action, classification, override))) return { ok: false, error: 'Action cancelled by the user' };
-      const res = await invoke('page/press_key', { key, modifiers, selector, ref, text: a.text, tabId: a.tabId });
+      const res = await invoke('page/press_key', {
+        key,
+        modifiers,
+        selector,
+        ref,
+        text: a.text,
+        tabId: a.tabId,
+        ...(classification.needsConfirmation ? { expectOrigin: origin } : {}),
+      });
       return finish(res, describeBrowserAction(action));
     }
 
@@ -365,7 +379,7 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       const action = { kind: 'navigate', url };
       const classification = classifyBrowserAction(action);
       if (!(await askConfirm(action, classification))) return { ok: false, error: 'Action cancelled by the user' };
-      const res = await invoke('tabs/open', { url, newTab: Boolean(a.newTab), active: a.active !== false });
+      const res = await invoke('tabs/open', { url, newTab: Boolean(a.newTab), active: a.active !== false, tabId: active?.id });
       return finish(res, describeBrowserAction(action), res?.data?.tab || targetTab);
     }
 

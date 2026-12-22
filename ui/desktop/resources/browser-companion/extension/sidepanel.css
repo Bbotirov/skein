@@ -413,7 +413,6 @@ html.i18n-pending #app { visibility: hidden; }
   display: flex;
   flex-direction: column;
   gap: 14px;
-  scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -463,7 +462,8 @@ html.i18n-pending #app { visibility: hidden; }
   white-space: pre;
 }
 .assistant-body pre code { padding: 0; border: 0; background: transparent; }
-.msg.assistant[data-status="error"] .assistant-body { color: var(--danger); font: 12.5px/1.5 var(--font-ui); }
+.msg-error { color: var(--danger); font: 12.5px/1.5 var(--font-ui); }
+.turn-notice { color: var(--muted); font: 12.5px/1.5 var(--font-ui); }
 
 .tool-steps { display: flex; flex-direction: column; gap: 3px; }
 .tool-pill {

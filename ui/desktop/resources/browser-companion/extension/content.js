@@ -3,8 +3,11 @@
   if (window.__skeinConnectorLoaded) return;
   window.__skeinConnectorLoaded = true;
 
+  // A ref names one element for the whole life of the document. The random thousand keeps a ref
+  // taken on the previous page from matching an element here.
   const refs = new Map();
-  let refSeq = 0;
+  const refByElement = new WeakMap();
+  let refSeq = (1 + Math.floor(Math.random() * 999)) * 1000;
   const OBS = { console: [], network: [] };
   const OBS_LIMIT = 160;
   window.addEventListener('message', (event) => {
@@ -68,25 +71,37 @@
   }
 
   function assignRefs() {
-    refs.clear();
-    refSeq = 0;
+    for (const [ref, el] of refs) if (!el.isConnected) refs.delete(ref);
     const nodes = [...document.querySelectorAll(INTERACTIVE)].filter(visible).slice(0, 250);
-    for (const el of nodes) {
-      refSeq += 1;
-      const ref = `e${refSeq}`;
-      refs.set(ref, el);
-      el.setAttribute('data-skein-ref', ref);
-    }
+    for (const el of nodes) refOf(el);
     return nodes;
+  }
+
+  function refOf(el) {
+    let ref = refByElement.get(el);
+    if (!ref) {
+      refSeq += 1;
+      ref = `e${refSeq}`;
+      refByElement.set(el, ref);
+    }
+    refs.set(ref, el);
+    return ref;
+  }
+
+  function elementByRef(ref) {
+    const el = refs.get(cleanRef(ref));
+    return el?.isConnected ? el : null;
+  }
+
+  function cleanRef(ref) {
+    return String(ref).trim().replace(/^@/, '');
   }
 
   function findElement({ ref, selector, text }) {
     if (ref) {
-      const clean = String(ref).replace(/^@/, '');
-      const fromMap = refs.get(clean);
-      if (fromMap && fromMap.isConnected) return fromMap;
-      const byAttr = document.querySelector(`[data-skein-ref="${CSS.escape(clean)}"]`);
-      if (byAttr) return byAttr;
+      const el = elementByRef(ref);
+      if (!el) throw new Error(`Element ${cleanRef(ref)} is no longer on this page. Take a new connector_snapshot and use a ref from it.`);
+      return el;
     }
     if (selector) {
       try {
@@ -128,6 +143,15 @@
       passwordField: tag === 'input' && type === 'password',
       valueLength: el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value.length : 0,
     };
+  }
+
+  /** The element of an action; `expectLabel` is what the user agreed to in the confirm dialog. */
+  function findTarget(params) {
+    const el = findElement(params);
+    if (el && typeof params.expectLabel === 'string' && labelOf(el) !== params.expectLabel) {
+      throw new Error('This element changed after it was confirmed, so nothing was done. Take a new connector_snapshot.');
+    }
+    return el;
   }
 
   function pageLinks() {
@@ -196,7 +220,7 @@
     const limit = full ? 250 : 80;
     const lines = [];
     for (const el of nodes.slice(0, limit)) {
-      const ref = el.getAttribute('data-skein-ref');
+      const ref = refOf(el);
       const info = describe(el);
       if (!info) continue;
       let line = `[${ref}] ${info.role} "${info.label}"`;
@@ -387,9 +411,7 @@
         return state === 'visible' ? present : !present;
       }
       if (ref) {
-        const clean = ref.replace(/^@/, '');
-        let el = refs.get(clean);
-        if (!el || !el.isConnected) el = document.querySelector(`[data-skein-ref="${CSS.escape(clean)}"]`);
+        const el = elementByRef(ref);
         const present = Boolean(el && visible(el));
         return state === 'visible' ? present : !present;
       }
@@ -403,6 +425,31 @@
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     throw new Error(`Timed out after ${timeoutMs} ms waiting for ${state}: ${selector || ref || text.slice(0, 80)}`);
+  }
+
+  const QUIET_MS = 150;
+  const QUIET_LIMIT_MS = 1200;
+
+  /** Resolves once the page stops changing, so a snapshot shows the result of the last action. */
+  function waitForQuiet({ quietMs = QUIET_MS, limitMs = QUIET_LIMIT_MS } = {}) {
+    return new Promise((resolve) => {
+      const finish = (quiet) => {
+        observer.disconnect();
+        clearTimeout(quietTimer);
+        clearTimeout(limitTimer);
+        resolve({ quiet, url: location.href, title: document.title });
+      };
+      const isOwnMark = (node) => node instanceof Element && node.hasAttribute('data-skein-highlight');
+      const isOwnChange = (m) => isOwnMark(m.target) || (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every(isOwnMark));
+      const observer = new MutationObserver((changes) => {
+        if (changes.every(isOwnChange)) return;
+        clearTimeout(quietTimer);
+        quietTimer = setTimeout(() => finish(true), quietMs);
+      });
+      let quietTimer = setTimeout(() => finish(true), quietMs);
+      const limitTimer = setTimeout(() => finish(false), limitMs);
+      observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+    });
   }
 
   function readConsole(params) {
@@ -572,6 +619,9 @@
   }
 
   function pressKey(params) {
+    if (params.expectOrigin && params.expectOrigin !== location.origin) {
+      throw new Error('The page changed to another site after the key was confirmed, so it was not pressed.');
+    }
     const spec = parseKeySpec(params.key, params.modifiers);
     if (params.ref || params.selector || params.text) {
       const target = findElement(params);
@@ -662,16 +712,14 @@
     'page/snapshot': (params) => reply(() => snapshot(params.mode)),
     'page/inspect': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!el) throw new Error('Element not found');
         highlight(el);
-        return { ...describe(el), ref: el.getAttribute('data-skein-ref') || '' };
+        return { ...describe(el), ref: refOf(el), stableRef: true };
       }),
     'page/click': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!el) throw new Error('Element not found');
         highlight(el);
         if (el instanceof HTMLElement) el.click();
@@ -680,8 +728,7 @@
       }),
     'page/type': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget({ ref: params.ref, selector: params.selector, expectLabel: params.expectLabel });
         if (!el) throw new Error('Field not found');
         if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) {
           throw new Error('Target is not a text field');
@@ -716,8 +763,7 @@
       }),
     'page/select': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!(el instanceof HTMLSelectElement)) throw new Error('Target is not a <select>');
         highlight(el);
         el.value = String(params.value ?? '');
@@ -734,15 +780,13 @@
       }),
     'page/highlight': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (el) highlight(el);
         return { ok: Boolean(el) };
       }),
     'page/hover': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!el) throw new Error('Element not found');
         highlight(el);
         const pos = rectOf(el);
@@ -753,8 +797,7 @@
       }),
     'page/double_click': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!el) throw new Error('Element not found');
         highlight(el);
         const pos = rectOf(el);
@@ -768,8 +811,7 @@
       }),
     'page/right_click': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!el) throw new Error('Element not found');
         highlight(el);
         const pos = rectOf(el);
@@ -789,8 +831,7 @@
       }),
     'page/drag': (params) =>
       reply(() => {
-        assignRefs();
-        const src = findElement(params);
+        const src = findTarget(params);
         if (!src) throw new Error('Drag source not found');
         const hasCoords = Number.isFinite(Number(params.toX)) && Number.isFinite(Number(params.toY));
         const dst = params.toRef || params.toSelector || params.toText ? findElement({ ref: params.toRef, selector: params.toSelector, text: params.toText }) : null;
@@ -832,8 +873,7 @@
     'page/press_key': (params) => reply(() => pressKey(params)),
     'page/scroll_to': (params) =>
       reply(() => {
-        assignRefs();
-        const el = findElement(params);
+        const el = findTarget(params);
         if (!el) throw new Error('Element not found');
         const block = ['start', 'center', 'end', 'nearest'].includes(params.block) ? params.block : 'center';
         el.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' });
@@ -841,6 +881,7 @@
         return { scrolledTo: describe(el), rect: rectOf(el), scrollY: window.scrollY, scrollX: window.scrollX, url: location.href, title: document.title };
       }),
     'page/wait_for': (params) => waitForCondition(params),
+    'page/settle': (params) => waitForQuiet(params),
     'page/extract': (params) => reply(() => extractData(params)),
     'page/console': (params) => reply(() => readConsole(params)),
     'page/network': (params) => reply(() => readNetwork(params)),

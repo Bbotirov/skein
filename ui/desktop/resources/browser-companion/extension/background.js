@@ -48,7 +48,10 @@ import {
   upsertAgentProfile,
   validateAgentConfig,
 } from './agentCore.mjs';
+import { browserOrigin } from './safetyCore.mjs';
 import { executeStandaloneTool, resolveSitePermission } from './standalonePolicy.mjs';
+import { createTurnRecorder } from './turnRecorder.mjs';
+import { changesPage, createPageReporter, findOpenedTab, runAndSettle, settlePage } from './pageState.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -154,6 +157,27 @@ function broadcast(event) {
       state.panelPorts.delete(port);
     }
   }
+}
+
+const turnRecorder = createTurnRecorder();
+
+function broadcastTurnEvent(requestId, event) {
+  broadcast({ type: 'chat', requestId, event, seq: turnRecorder.record(requestId, event) });
+}
+
+function pendingRequestOf(pending, requestId) {
+  return [...pending.values()].find((entry) => !entry.requestId || entry.requestId === requestId)?.request;
+}
+
+function resumeTurn(requestId) {
+  const turn = turnRecorder.replay(requestId) ?? (state.scopeActiveRequests.has(requestId) ? { events: [], seq: 0 } : null);
+  return (
+    turn && {
+      ...turn,
+      confirm: pendingRequestOf(state.pendingConfirm, requestId),
+      permission: pendingRequestOf(state.pendingPermission, requestId),
+    }
+  );
 }
 
 function standaloneSitesList() {
@@ -772,13 +796,9 @@ async function startStandaloneTurn(msg) {
   };
   const validation = validateAgentConfig(state.agentConfig);
   if (!validation.ok) {
-    broadcast({
-      type: 'chat',
-      requestId,
-      event: {
-        type: 'error',
-        error: `Standalone browser agent is not configured (${validation.error || 'no provider saved'}). Open Settings → Browser agent (standalone) and add your provider base URL, API key and model.`,
-      },
+    broadcastTurnEvent(requestId, {
+      type: 'error',
+      error: `Standalone browser agent is not configured (${validation.error || 'no provider saved'}). Open Settings → Browser agent (standalone) and add your provider base URL, API key and model.`,
     });
     finish();
     return;
@@ -787,10 +807,29 @@ async function startStandaloneTurn(msg) {
   state.agentTurns.set(requestId, { controller });
   refreshTurnKeepalive();
   const signal = controller.signal;
+  const reporter = createPageReporter();
+  const mayRead = (url) => {
+    const origin = browserOrigin(url);
+    const existing = state.standaloneSites[origin];
+    return Boolean(origin) && resolveSitePermission({ allowAllSites: state.allowAllSites, existing, mode: 'read' })?.decision === 'allow';
+  };
+  // The turn stays on its own tab: the user may look at another one while the agent works.
+  let workingTabId = Number(msg.tab?.id) || 0;
+  let pageNow = null;
   const deps = {
-    invoke: (method, params) => runBrowserMethod(method, params),
+    invoke: async (method, params) => {
+      const { result, page } = await runAndObserve(method, params, mayRead);
+      if (page) {
+        pageNow = page;
+        workingTabId = page.tab.id;
+      }
+      if (method === 'page/snapshot' && result?.ok && params.mode !== 'full') reporter.remember(result.data.tab.id, result.text);
+      return result;
+    },
     getActiveTab: async () => {
-      const tab = await activeTab();
+      const own = workingTabId ? await chrome.tabs.get(workingTabId).catch(() => null) : null;
+      const tab = own || (await activeTab());
+      workingTabId = tab?.id || 0;
       return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
     },
     getTab: async (tabId) => {
@@ -801,10 +840,17 @@ async function startStandaloneTurn(msg) {
     requestConfirm: (request) => waitForPanelConfirm(request, requestId, signal),
     logAction: (entry) => logStandaloneAction(entry),
   };
+  const executeTool = async (name, args) => {
+    pageNow = null;
+    const result = await executeStandaloneTool({ name, args, deps });
+    if (!pageNow || !result.ok || signal.aborted) return result;
+    return { ...result, text: [result.text, reporter.describe(pageNow)].filter(Boolean).join('\n') };
+  };
   try {
     await runAgentLoop({
       config: state.agentConfig,
       prompt: String(msg.prompt || ''),
+      history: Array.isArray(msg.history) ? msg.history : [],
       context: {
         tab: msg.tab,
         selection: typeof msg.selection === 'string' ? msg.selection : '',
@@ -812,17 +858,13 @@ async function startStandaloneTurn(msg) {
         tabs: Array.isArray(msg.tabs) ? msg.tabs : undefined,
         mode: msg.mode === 'auto' ? 'auto' : 'ask',
       },
-      executeTool: (name, args) => executeStandaloneTool({ name, args, deps }),
-      onEvent: (event) => broadcast({ type: 'chat', requestId, event }),
+      executeTool,
+      onEvent: (event) => broadcastTurnEvent(requestId, event),
       signal,
       fetchImpl: (...args) => fetch(...args),
     });
   } catch (err) {
-    broadcast({
-      type: 'chat',
-      requestId,
-      event: { type: 'error', error: redactSecret(err instanceof Error ? err.message : String(err), state.agentConfig?.apiKey || '') },
-    });
+    broadcastTurnEvent(requestId, { type: 'error', error: redactSecret(err instanceof Error ? err.message : String(err), state.agentConfig?.apiKey || '') });
   } finally {
     finish();
   }
@@ -1021,7 +1063,7 @@ function handleServerMessage(msg, ws) {
         if (msg.requestId) state.scopeActiveRequests.delete(msg.requestId);
         void refreshScopeStatus();
       }
-      broadcast({ type: 'chat', requestId: msg.requestId, event: msg.event });
+      broadcastTurnEvent(msg.requestId, msg.event);
       break;
     }
     case 'invoke':
@@ -1091,27 +1133,39 @@ async function sendToTab(tabId, type, params = {}) {
   }
 }
 
-async function waitForTab(tabId, timeoutMs = 15000) {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (tab) => {
-      if (done) return;
-      done = true;
-      chrome.tabs.onUpdated.removeListener(listener);
-      resolve(tab);
-    };
-    const listener = (id, info, tab) => {
-      if (id === tabId && info.status === 'complete') finish(tab);
-    };
-    chrome.tabs.onUpdated.addListener(listener);
-    chrome.tabs.get(tabId).then((tab) => {
-      if (tab.status === 'complete') finish(tab);
-    }).catch(() => undefined);
-    setTimeout(() => {
-      if (done) return;
-      chrome.tabs.get(tabId).then(finish).catch(() => finish(null));
-    }, timeoutMs);
+function settleTab(tabId, options = {}) {
+  return settlePage({
+    getTab: () => chrome.tabs.get(tabId).catch(() => null),
+    askPage: () => sendToTab(tabId, 'page/settle', { quietMs: options.quietMs, limitMs: options.quietLimitMs }),
+    isReadable: (tab) => !forbidden(tab.url),
+    limitMs: options.limitMs,
   });
+}
+
+/**
+ * Runs a browser method and, when it can change the page, adds what the page shows afterwards,
+ * so the model does not spend a request on asking for it.
+ * @returns {Promise<{result: object, page: {tab: object, opened: boolean, elements?: string} | null}>}
+ */
+async function runAndObserve(method, params, mayRead) {
+  if (!changesPage(method)) return { result: await runBrowserMethod(method, params), page: null };
+  const before = await chrome.tabs.query({});
+  const result = await runBrowserMethod(method, params);
+  const actedId = result?.data?.tab?.id;
+  if (!result?.ok || !actedId) return { result, page: null };
+  let tab = await settleTab(actedId, { limitMs: method.startsWith('tabs/') ? 2000 : 6000 });
+  const openedTab = method.startsWith('page/') ? findOpenedTab(before, await chrome.tabs.query({}), actedId) : null;
+  if (openedTab) tab = await settleTab(openedTab.id);
+  if (!tab || tab.incognito) return { result, page: null };
+  const page = { tab: { ...tabInfo(tab), status: tab.status }, opened: Boolean(openedTab) };
+  if (forbidden(tab.url) || !mayRead(tab.url)) return { result, page };
+  const snapshot = await sendToTab(tab.id, 'page/snapshot', { mode: 'compact' });
+  const shown = await chrome.tabs.get(tab.id).catch(() => null);
+  if (snapshot?.ok && shown && mayRead(shown.url)) {
+    page.tab = { ...tabInfo(shown), status: shown.status };
+    page.elements = snapshot.refs;
+  }
+  return { result, page };
 }
 
 function tabInfo(tab) {
@@ -1135,11 +1189,24 @@ async function sendContextUpdate() {
   broadcast({ type: 'tab', tab: info });
 }
 
+// The app holds the site permissions, so it picks which of the two texts the model may read.
+function pageForServer(page) {
+  const { elements, ...brief } = page;
+  return {
+    url: page.tab.url,
+    text: createPageReporter().describe(page),
+    brief: createPageReporter().describe(brief),
+    allowAllSites: state.allowAllSites,
+  };
+}
+
 async function executeInvoke(id, method, params) {
   const epoch = state.actionEpoch;
   let result;
   try {
-    result = await runBrowserMethod(method, params);
+    const observed = await runAndObserve(method, params, () => true);
+    result = observed.result;
+    if (observed.page) result = { ...result, data: { ...result.data, page: pageForServer(observed.page) } };
   } catch (err) {
     result = { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -1177,16 +1244,18 @@ async function runBrowserMethod(method, params) {
       const url = String(params.url || '').trim();
       if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
       if (forbidden(url)) throw new Error('This URL is blocked');
-      let opened;
-      if (params.newTab) {
-        opened = await chrome.tabs.create({ url, active: params.active !== false });
-      } else if (tab) {
-        opened = await chrome.tabs.update(tab.id, { url, active: true });
-      } else {
-        opened = await chrome.tabs.create({ url, active: true });
-      }
-      const settled = (await waitForTab(opened.id)) || opened;
-      if (settled?.id) await addToScope(settled.id, 'agent').catch(() => undefined);
+      const settled = await runAndSettle({
+        tabs: chrome.tabs,
+        trigger: async () => {
+          const opened =
+            params.newTab || !tabId
+              ? await chrome.tabs.create({ url, active: params.active !== false })
+              : await chrome.tabs.update(tabId, { url });
+          return opened.id;
+        },
+      });
+      if (!settled) throw new Error('The tab was closed before the page opened');
+      await addToScope(settled.id, 'agent').catch(() => undefined);
       await sendContextUpdate();
       return {
         ok: true,
@@ -1201,25 +1270,27 @@ async function runBrowserMethod(method, params) {
       return { ok: true, text: `Switched to tab ${id}: ${updated?.title || ''}`, data: { tab: tabInfo(updated) } };
     }
     case 'tabs/close': {
-      const id = Number(params.tabId) || tab?.id;
-      await chrome.tabs.remove(id);
-      return { ok: true, text: `Closed tab ${id}`, data: { tab: tabInfo(tab) } };
+      if (!tabId) throw new Error('No active tab');
+      const closing = await chrome.tabs.get(tabId);
+      await chrome.tabs.remove(tabId);
+      return { ok: true, text: `Closed tab ${tabId}`, data: { tab: tabInfo(closing) } };
     }
     case 'tabs/back':
-      if (!tabId) throw new Error('No active tab');
-      await chrome.tabs.goBack(tabId).catch(() => undefined);
-      await waitForTab(tabId);
-      return { ok: true, text: 'Went back', data: { tab: tabInfo(await chrome.tabs.get(tabId).catch(() => tab)) } };
     case 'tabs/forward':
+    case 'tabs/reload': {
       if (!tabId) throw new Error('No active tab');
-      await chrome.tabs.goForward(tabId).catch(() => undefined);
-      await waitForTab(tabId);
-      return { ok: true, text: 'Went forward', data: { tab: tabInfo(await chrome.tabs.get(tabId).catch(() => tab)) } };
-    case 'tabs/reload':
-      if (!tabId) throw new Error('No active tab');
-      await chrome.tabs.reload(tabId);
-      await waitForTab(tabId);
-      return { ok: true, text: 'Reloaded', data: { tab: tabInfo(await chrome.tabs.get(tabId).catch(() => tab)) } };
+      const move = { 'tabs/back': 'goBack', 'tabs/forward': 'goForward', 'tabs/reload': 'reload' }[method];
+      const settled = await runAndSettle({
+        tabs: chrome.tabs,
+        trigger: async () => {
+          await chrome.tabs[move](tabId);
+          return tabId;
+        },
+      });
+      if (!settled) throw new Error('The tab was closed');
+      const text = { 'tabs/back': 'Went back', 'tabs/forward': 'Went forward', 'tabs/reload': 'Reloaded' }[method];
+      return { ok: true, text, data: { tab: tabInfo(settled) } };
+    }
     case 'tab/context': {
       if (!tabId) throw new Error('No active tab');
       const target = await chrome.tabs.get(tabId);
@@ -1230,7 +1301,7 @@ async function runBrowserMethod(method, params) {
     }
     case 'tab/screenshot': {
       if (!tab) throw new Error('No active tab');
-      if (tabId !== tab.id) throw new Error('The visible tab changed before the screenshot was taken. Try again.');
+      if (tabId !== tab.id) throw new Error('That tab is not in front, so it cannot be captured. Call connector_switch_tab first.');
       if (forbidden(tab.url)) throw new Error('This page cannot be captured');
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
       return {
@@ -1249,19 +1320,14 @@ async function runBrowserMethod(method, params) {
       const res = await sendToTab(tabId, 'page/search_site', { query, tabId });
       if (!res?.ok) throw new Error(res?.error || 'Search field not found on this page');
       const { ok, ...rest } = res;
-      // Give the site time to run its own search (SPA rerender or navigation).
-      await new Promise((r) => setTimeout(r, 1500));
-      let after = await chrome.tabs.get(tabId).catch(() => target);
-      for (let i = 0; i < 8 && after?.status === 'loading'; i++) {
-        await new Promise((r) => setTimeout(r, 500));
-        after = await chrome.tabs.get(tabId).catch(() => after);
-      }
+      // A single-page site shows nothing until its search request answers, so wait for a longer calm.
+      const after = await settleTab(tabId, { quietMs: 700, quietLimitMs: 3000 });
       await sendContextUpdate();
       const fieldLabel = rest.field?.label || rest.field?.selector || 'search field';
       return {
         ok: true,
-        text: `Typed "${query}" into the page search field (${fieldLabel}) and submitted it. Now: ${after?.title || ''} — ${after?.url || ''}. Call connector_snapshot to read the results.`,
-        data: { ...rest, query, tab: tabInfo(after) },
+        text: `Typed "${query}" into the page search field (${fieldLabel}) and submitted it.`,
+        data: { ...rest, query, tab: tabInfo(after || target) },
       };
     }
     case 'page/inspect':
@@ -1412,6 +1478,8 @@ chrome.runtime.onConnect.addListener((port) => {
         requestId: msg.requestId,
         params: {
           prompt: msg.prompt,
+          chatId: msg.chatId,
+          history: msg.history,
           modelId: msg.modelId,
           tab: msg.tab,
           selection: msg.selection,
@@ -1491,6 +1559,10 @@ function handlePanelRequest(msg, sendResponse) {
     sendResponse(publicState());
     return false;
   }
+  if (msg.type === 'panel/resume') {
+    sendResponse(resumeTurn(msg.requestId));
+    return false;
+  }
   if (msg.type === 'panel/pair') {
     pair(msg.code, msg.port).then(sendResponse);
     return true;
@@ -1509,7 +1581,7 @@ function handlePanelRequest(msg, sendResponse) {
   if (msg.type === 'panel/tabs') {
     chrome.tabs.query({}).then((tabs) => {
       sendResponse(tabs.filter((t) => !t.incognito && !forbidden(t.url)).map((t) => ({ id: t.id, title: t.title || '', url: t.url || '', active: Boolean(t.active) })));
-    });
+    }).catch(() => sendResponse([]));
     return true;
   }
   if (msg.type === 'panel/activate-tab') {
@@ -1521,7 +1593,9 @@ function handlePanelRequest(msg, sendResponse) {
     return true;
   }
   if (msg.type === 'panel/open-url') {
-    runBrowserMethod('tabs/open', { url: msg.url, newTab: true, active: true }).then(sendResponse);
+    runBrowserMethod('tabs/open', { url: msg.url, newTab: true, active: true })
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }
   if (msg.type === 'panel/scope') {

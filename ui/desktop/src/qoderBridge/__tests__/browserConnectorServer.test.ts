@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BROWSER_CONNECTOR_EXTENSION_ID,
   BROWSER_CONNECTOR_PROTOCOL_VERSION,
@@ -148,12 +148,19 @@ interface Harness {
   emitted: Array<{ sessionId: string; event: StreamEvent }>;
   toolToken: string;
   enabled: { value: boolean };
+  turns: BrowserConnectorChatRequest[];
+  stops: string[];
+  /** Set to hold back the creation of the next session. */
+  gate: { wait?: Promise<void> };
 }
 
 async function createHarness(): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skein-conn-server-'));
   const emitted: Array<{ sessionId: string; event: StreamEvent }> = [];
   const enabled = { value: true };
+  const turns: BrowserConnectorChatRequest[] = [];
+  const stops: string[] = [];
+  const gate: Harness['gate'] = {};
   let server!: BrowserConnectorServer;
   server = new BrowserConnectorServer({
     dataDir: dir,
@@ -162,6 +169,8 @@ async function createHarness(): Promise<Harness> {
     getModels: () => [{ id: 'm1', label: 'Model One', provider: 'local', isDefault: true }],
     getAppInfo: () => ({ name: 'Skein', version: '1.0.0' }),
     startCompanionTurn: async (req: BrowserConnectorChatRequest) => {
+      turns.push(req);
+      await gate.wait;
       const sessionId = `sess-${req.requestId}`;
       const emit = (event: StreamEvent, delay: number) =>
         setTimeout(() => {
@@ -174,7 +183,9 @@ async function createHarness(): Promise<Harness> {
       emit({ type: 'done', sessionId, runId: 'r1', messageId: 'm1' }, 40);
       return { sessionId };
     },
-    stopCompanionTurn: async () => undefined,
+    stopCompanionTurn: async (requestId) => {
+      stops.push(requestId);
+    },
     searchWeb: async (query) => ({
       engine: 'mock',
       items: [{ title: `Result for ${query}`, url: 'https://example.com/r', snippet: 'snippet' }],
@@ -182,7 +193,7 @@ async function createHarness(): Promise<Harness> {
   });
   const port = await server.ensureStarted();
   const tokenFile = JSON.parse(fs.readFileSync(path.join(dir, 'browser-connector', 'bridge.json'), 'utf8')) as { token: string };
-  return { server, port, dir, emitted, toolToken: tokenFile.token, enabled };
+  return { server, port, dir, emitted, toolToken: tokenFile.token, enabled, turns, stops, gate };
 }
 
 async function pairAndConnect(h: Harness, clientId = 'browser-1'): Promise<{ ws: RawWs; token: string }> {
@@ -269,6 +280,32 @@ describe('S23 BrowserConnectorServer', () => {
     const oldCode = h.server.generatePairingCode().code;
     const oldTokenPair = await post(h.port, '/pair', { code: oldCode }, { Origin: ORIGIN });
     expect(String(oldTokenPair.json.token)).not.toBe(token);
+  });
+
+  it('hands the chat and its earlier messages to the engine', async () => {
+    const h = await harness();
+    const { ws } = await pairAndConnect(h);
+    const history = [{ role: 'user', content: 'my name is Ann' }, { role: 'assistant', content: 'noted' }];
+    ws.send({ type: 'chat/send', requestId: 'c1', params: { prompt: 'who am I?', chatId: 'chat-a', history: [...history, { role: 'system', content: 'x' }] } });
+    await ws.waitFor((m) => m.type === 'chat/event' && (m.event as { type?: string }).type === 'done', 'done');
+    expect(h.turns[0]).toMatchObject({ chatId: 'chat-a', history });
+  });
+
+  it('stops a turn whose session is still being created', async () => {
+    const h = await harness();
+    const { ws } = await pairAndConnect(h);
+    let open = (): void => undefined;
+    h.gate.wait = new Promise((resolve) => {
+      open = resolve;
+    });
+    ws.send({ type: 'chat/send', requestId: 'c1', params: { prompt: 'hi' } });
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1));
+    ws.send({ type: 'chat/stop', requestId: 'c1' });
+    await ws.waitFor((m) => m.type === 'chat/event' && (m.event as { type?: string }).type === 'aborted', 'aborted');
+    open();
+    await vi.waitFor(() => expect(h.stops).toEqual(['c1', 'c1']));
+    await vi.waitFor(() => expect(h.emitted.at(-1)?.event.type).toBe('done'));
+    expect(ws.messages.filter((m) => (m.event as { type?: string } | undefined)?.type === 'delta')).toHaveLength(0);
   });
 
   it('asks for site permission, confirms dangerous clicks, logs actions and denies cleanly', async () => {
@@ -496,7 +533,7 @@ describe('S23 BrowserConnectorServer', () => {
     async function twoTabs() {
       const h = await harness();
       const { ws } = await pairAndConnect(h);
-      const browser = { active: 7, approve: false };
+      const browser: { active: number; approve: boolean; page?: Record<string, unknown> } = { active: 7, approve: false };
       const invocations: Array<{ method: string; params: Record<string, unknown> }> = [];
       const asked: string[] = [];
       let confirms = 0;
@@ -516,7 +553,7 @@ describe('S23 BrowserConnectorServer', () => {
             const params = (m.params || {}) as Record<string, unknown>;
             const tab = TABS[Number(params.tabId) || browser.active];
             if (method !== 'tab/info') invocations.push({ method, params });
-            const data = method === 'page/inspect' ? { label: tab.id === 9 ? 'Submit order' : 'Plain', formSubmit: tab.id === 9, passwordField: false, tab } : { tab };
+            const data = method === 'page/inspect' ? { label: tab.id === 9 ? 'Submit order' : 'Plain', formSubmit: tab.id === 9, passwordField: false, tab } : { tab, page: browser.page };
             ws.send({ type: 'result', id: m.id as string, ok: true, text: `${method} ok`, data });
           }
         }
@@ -535,6 +572,31 @@ describe('S23 BrowserConnectorServer', () => {
       expect(res.ok).toBe(false);
       expect(t.confirms()).toBe(1);
       expect(t.invocations.map((i) => i.method)).toEqual(['page/inspect']);
+    });
+
+    describe('the page shown after an action', () => {
+      const landed = { url: 'https://shop.example/cart', text: 'ELEMENTS', brief: 'BRIEF', allowAllSites: false };
+
+      it.each([
+        { site: 'allow' as const, allowAllSites: false, shown: 'ELEMENTS' },
+        { site: 'deny' as const, allowAllSites: true, shown: 'BRIEF' },
+        { site: null, allowAllSites: false, shown: 'BRIEF' },
+        { site: null, allowAllSites: true, shown: 'ELEMENTS' },
+      ])('site $site, all sites $allowAllSites: $shown', async ({ site, allowAllSites, shown }) => {
+        const t = await twoTabs();
+        t.h.server.setSitePermission('https://allowed.example', 'allow', false);
+        if (site) t.h.server.setSitePermission('https://shop.example', site, false);
+        t.browser.page = { ...landed, allowAllSites };
+        const res = await t.call('scroll', { deltaY: 10 });
+        expect(res.text).toBe(`page/scroll ok\n${shown}`);
+        expect(res.data).not.toHaveProperty('page');
+      });
+
+      it('leaves the result alone when the browser reports no page', async () => {
+        const t = await twoTabs();
+        t.h.server.setSitePermission('https://allowed.example', 'allow', false);
+        expect((await t.call('scroll', { deltaY: 10 })).text).toBe('page/scroll ok');
+      });
     });
 
     it('scroll runs in the requested tab', async () => {

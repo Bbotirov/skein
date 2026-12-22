@@ -248,6 +248,35 @@ export interface BrowserActionDescriptor {
   key?: string;
 }
 
+/** Enter and Space press the focused control, with or without modifiers ("Ctrl+Enter"). */
+export function isActivationKey(rawKey: unknown): boolean {
+  const key = String(rawKey ?? '').split('+').map((part) => part.trim().toLowerCase()).filter(Boolean).at(-1);
+  return key === 'enter' || key === 'space';
+}
+
+/** Confirm dialog texts for a key that presses the focused control. */
+export function activationKeyLabels(rawKey: unknown): { title: string; description: string } {
+  const key = String(rawKey ?? '').trim();
+  const shown = key.toLowerCase() === 'enter' ? 'Enter' : key;
+  return {
+    title: `Press ${shown} on this page?`,
+    description: `Pressing ${shown} can submit a form or trigger the focused control.\nPress ${shown}`,
+  };
+}
+
+/**
+ * Pins an action to the element that was just inspected, so the page cannot swap it in between.
+ * `confirmed` also requires the label the user agreed to. Older extensions renumber refs
+ * and do not send `stableRef`; for them the original selector, ref or text is used.
+ */
+export function inspectedTarget(
+  inspected: Record<string, unknown> | null | undefined,
+  confirmed: boolean,
+): { ref?: string; expectLabel?: string } {
+  if (!inspected?.stableRef || typeof inspected.ref !== 'string') return {};
+  return { ref: inspected.ref, ...(confirmed && typeof inspected.label === 'string' ? { expectLabel: inspected.label } : {}) };
+}
+
 /**
  * S23 Block C-3: whether an action mutates the page and needs a dialog even after the site is allowed.
  * A click on a submit/payment-like control is dangerous; typing into a password field is always confirmed.
@@ -268,8 +297,8 @@ export function classifyBrowserAction(action: BrowserActionDescriptor): {
   }
   if (action.kind === 'scroll' || action.kind === 'scroll_to') return { mutating: true, needsConfirmation: false, reason: null };
   if (action.kind === 'press_key') {
-    const key = String(action.key ?? '').trim().toLowerCase();
-    return { mutating: true, needsConfirmation: key === 'enter', reason: key === 'enter' ? 'form-submit' : null };
+    const activates = isActivationKey(action.key);
+    return { mutating: true, needsConfirmation: activates, reason: activates ? 'form-submit' : null };
   }
   if (action.passwordField) return { mutating: true, needsConfirmation: true, reason: 'password-field' };
   if (action.formSubmit) return { mutating: true, needsConfirmation: true, reason: 'form-submit' };

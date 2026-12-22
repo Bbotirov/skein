@@ -1,5 +1,7 @@
 // S23.1: Skein Browser Companion v2 side panel (bee-dark, always dark).
 // Talks to background.js over a runtime port; the service worker owns the authenticated WebSocket and tab scope.
+import { newestChats, parseChats, requestHistory, restoredMessages, storedMessages } from './chatHistory.mjs';
+
 const IS_E2E = new URLSearchParams(location.search).has('e2e');
 
 const I18N = {
@@ -108,6 +110,11 @@ const I18N = {
     clearLog: 'Clear Action Log',
     clearHistory: 'Clear chat history',
     stopped: 'Stopped',
+    thinking: 'Thinking…',
+    retrying: (attempt) => `The model did not answer. Trying again (${attempt})…`,
+    turnLost: 'The answer was interrupted. Send the message again.',
+    unknownError: 'Unknown error',
+    screenshotAlt: 'Screenshot',
     errorPrefix: 'Error',
     connectedSub: 'Browser bridge is ready.',
     pairingSub: 'Enter the 6-digit code from Skein → Settings → Computer use.',
@@ -275,6 +282,11 @@ const I18N = {
     clearLog: 'Очистить журнал',
     clearHistory: 'Очистить историю чата',
     stopped: 'Остановлено',
+    thinking: 'Думает…',
+    retrying: (attempt) => `Модель не ответила. Пробую ещё раз (${attempt})…`,
+    turnLost: 'Ответ прервался. Отправьте сообщение ещё раз.',
+    unknownError: 'Неизвестная ошибка',
+    screenshotAlt: 'Снимок экрана',
     errorPrefix: 'Ошибка',
     connectedSub: 'Мост браузера готов.',
     pairingSub: 'Введите 6-значный код из Skein → Настройки → Computer use.',
@@ -947,54 +959,80 @@ function renderToolRows(tools) {
     .join('');
 }
 
-function renderMessages() {
+function sourceChip(source, i) {
+  const url = escapeHtml(source.url);
+  return `<button class="source-chip" data-source-index="${i}" data-url="${url}" data-testid="source-chip" title="${url}">${i + 1}. ${escapeHtml(source.title || source.url)}</button>`;
+}
+
+function messageHtml(msg) {
+  if (msg.role === 'user') return `<div class="bubble">${escapeHtml(msg.text)}</div>`;
+  const failed = msg.status === 'error';
+  const label = failed ? t('errorPrefix') : msg.stopped ? t('stopped') : '';
+  const toolRows = renderToolRows(msg.tools);
+  const typing = msg.status === 'streaming' ? '<span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
+  const sources = (msg.sources || []).map(sourceChip).join('');
+  return [
+    label && `<div class="msg-meta">Skein · ${label}</div>`,
+    toolRows && `<div class="tool-steps">${toolRows}</div>`,
+    `<div class="assistant-body">${markdown(msg.text || '')}${typing}</div>`,
+    msg.notice && `<div class="turn-notice" data-testid="turn-notice">${escapeHtml(msg.notice)}</div>`,
+    failed && `<div class="msg-error" data-testid="msg-error">${escapeHtml(msg.error || t('unknownError'))}</div>`,
+    ...(msg.images || []).map((src) => `<img class="answer-image" alt="${t('screenshotAlt')}" src="${src}" />`),
+    sources && `<div class="sources" data-testid="sources">${sources}</div>`,
+  ]
+    .filter(Boolean)
+    .join('');
+}
+
+const FOLLOW_DISTANCE_PX = 60;
+const STREAM_RENDER_MS = 40;
+/** @type {WeakMap<object, { el: HTMLElement, html: string }>} */
+const renderedMessages = new WeakMap();
+let streamRenderTimer = null;
+
+function messageElement(msg) {
+  let entry = renderedMessages.get(msg);
+  if (!entry) {
+    const el = document.createElement('div');
+    el.className = `msg ${msg.role}`;
+    el.dataset.testid = `msg-${msg.role}`;
+    entry = { el, html: '' };
+    renderedMessages.set(msg, entry);
+  }
+  if (msg.role === 'assistant') entry.el.dataset.status = msg.status || 'done';
+  const html = messageHtml(msg);
+  if (html !== entry.html) {
+    entry.el.innerHTML = html;
+    entry.html = html;
+  }
+  return entry.el;
+}
+
+/** Only messages that changed are redrawn, and the reader's scroll position is kept unless they are at the end. */
+function renderMessages({ follow = false } = {}) {
+  clearTimeout(streamRenderTimer);
+  streamRenderTimer = null;
   const root = $('messages');
-  const empty = $('emptyState');
-  if (S.messages.length === 0) {
-    empty.classList.remove('hidden');
-    for (const el of [...root.querySelectorAll('.msg, .typing-row')]) el.remove();
-    renderOnboarding();
-    return;
-  }
-  empty.classList.add('hidden');
-  for (const el of [...root.querySelectorAll('.msg, .typing-row')]) el.remove();
-  for (const msg of S.messages) {
-    const wrap = document.createElement('div');
-    wrap.className = `msg ${msg.role}`;
-    wrap.dataset.testid = `msg-${msg.role}`;
-    if (msg.role === 'user') {
-      wrap.innerHTML = `<div class="bubble">${escapeHtml(msg.text)}</div>`;
-    } else if (msg.status === 'error') {
-      wrap.dataset.status = 'error';
-      wrap.innerHTML = `<div class="msg-meta">Skein · ${t('errorPrefix')}</div><div class="assistant-body">${escapeHtml(msg.text)}</div>`;
-    } else {
-      wrap.dataset.status = msg.status || 'done';
-      const toolRows = renderToolRows(msg.tools);
-      const sources = (msg.sources || [])
-        .map(
-          (source, i) =>
-            `<button class="source-chip" data-source-index="${i}" data-url="${escapeHtml(source.url)}" data-testid="source-chip" title="${escapeHtml(source.url)}">${i + 1}. ${escapeHtml(source.title || source.url)}</button>`,
-        )
-        .join('');
-      const images = (msg.images || []).map((src) => `<img class="answer-image" alt="Screenshot" src="${src}" />`).join('');
-      const typing = msg.status === 'streaming' ? '<span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
-      const meta = msg.stopped ? `<div class="msg-meta">Skein · ${t('stopped')}</div>` : '';
-      wrap.innerHTML = `${meta}${toolRows ? `<div class="tool-steps">${toolRows}</div>` : ''}<div class="assistant-body">${markdown(msg.text || '')}${typing}</div>${images}${
-        sources ? `<div class="sources" data-testid="sources">${sources}</div>` : ''
-      }`;
-    }
-    root.appendChild(wrap);
-  }
-  for (const link of root.querySelectorAll('[data-open-url]')) {
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      void transport.request('panel/open-url', { url: link.dataset.openUrl });
-    });
-  }
-  for (const chip of root.querySelectorAll('[data-testid="source-chip"]')) {
-    chip.addEventListener('click', () => void transport.request('panel/open-url', { url: chip.dataset.url }));
-  }
-  root.scrollTop = root.scrollHeight;
+  const atEnd = root.scrollHeight - root.scrollTop - root.clientHeight < FOLLOW_DISTANCE_PX;
+  const wanted = S.messages.map(messageElement);
+  const kept = new Set(wanted);
+  for (const el of root.querySelectorAll('.msg')) if (!kept.has(el)) el.remove();
+  for (const el of wanted) if (!el.isConnected) root.appendChild(el);
+  $('emptyState').classList.toggle('hidden', S.messages.length > 0);
+  root.setAttribute('aria-busy', String(S.busy));
+  if (!S.messages.length) renderOnboarding();
+  else if (follow || atEnd) root.scrollTop = root.scrollHeight;
+}
+
+function scheduleMessagesRender() {
+  streamRenderTimer ??= setTimeout(renderMessages, STREAM_RENDER_MS);
+}
+
+function openMessageLink(event) {
+  const target = event.target.closest('[data-open-url], .source-chip');
+  if (!target) return;
+  event.preventDefault();
+  void transport.request('panel/open-url', { url: target.dataset.openUrl || target.dataset.url }).catch(() => undefined);
 }
 
 function faviconHtml(url, cls = 'scope-favicon') {
@@ -1283,8 +1321,16 @@ function settleOpenTools(msg, status) {
   }
 }
 
+function finishTurn() {
+  S.requestId = null;
+  forgetRunningTurn();
+  saveHistory();
+}
+
 function handleChatEvent(requestId, event) {
-  if (requestId && S.requestId && requestId !== S.requestId) return;
+  if (requestId && requestId !== S.requestId) return;
+  if (event.type === 'thinking' && S.messages.at(-1)?.notice === t('thinking')) return;
+  assistantMessage().notice = '';
   switch (event.type) {
     case 'accepted':
     case 'started':
@@ -1312,8 +1358,15 @@ function handleChatEvent(requestId, event) {
     case 'delta': {
       const msg = assistantMessage();
       msg.text += event.text || '';
-      break;
+      scheduleMessagesRender();
+      return;
     }
+    case 'thinking':
+      assistantMessage().notice = t('thinking');
+      break;
+    case 'retry':
+      assistantMessage().notice = tf('retrying', event.attempt || 1);
+      break;
     case 'sources': {
       const msg = assistantMessage();
       const existing = new Set(msg.sources.map((s) => s.url));
@@ -1335,7 +1388,7 @@ function handleChatEvent(requestId, event) {
       msg.status = 'done';
       S.task.state = 'done';
       S.task.step = '';
-      saveHistory();
+      finishTurn();
       break;
     }
     case 'aborted': {
@@ -1347,7 +1400,7 @@ function handleChatEvent(requestId, event) {
       msg.status = 'aborted';
       S.task.state = 'stopped';
       S.task.step = '';
-      saveHistory();
+      finishTurn();
       break;
     }
     case 'error': {
@@ -1356,10 +1409,10 @@ function handleChatEvent(requestId, event) {
       const msg = assistantMessage();
       settleOpenTools(msg, 'error');
       msg.status = 'error';
-      msg.text = event.error || 'Unknown error';
+      msg.error = event.error || t('unknownError');
       S.task.state = 'error';
       S.task.step = '';
-      saveHistory();
+      finishTurn();
       break;
     }
     default:
@@ -1415,7 +1468,8 @@ function onEvent(event) {
       renderLog();
       break;
     case 'chat':
-      handleChatEvent(event.requestId, event.event || {});
+      if (resuming && event.requestId === S.requestId) resuming.push(event);
+      else handleChatEvent(event.requestId, event.event || {});
       break;
     case 'confirm':
       showConfirm(event.request);
@@ -1917,56 +1971,112 @@ async function loadTabs() {
 
 // ---------- Sending ----------
 
+const TAB_LIST_WAIT_MS = 800;
+
+/** The tab list only adds context, so a slow browser must not hold the message back. */
+async function openTabsForPrompt() {
+  const list = transport.request('panel/tabs').catch(() => undefined);
+  const timeout = new Promise((resolve) => setTimeout(resolve, TAB_LIST_WAIT_MS));
+  const tabs = await Promise.race([list, timeout]);
+  return Array.isArray(tabs) ? tabs : undefined;
+}
+
 function sendPrompt(text) {
   const prompt = String(text ?? $('composer').value).trim();
   if (!prompt) return;
   if (S.busy) return;
   if (!S.chatId) S.chatId = newChatId();
-  S.requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const request = {
+    type: 'panel/send',
+    requestId,
+    chatId: S.chatId,
+    history: requestHistory(S.messages),
+    prompt,
+    modelId: S.modelId,
+    tab: S.tab,
+    selection: S.attachPage ? S.context?.selection || S.selection || '' : '',
+    pageText: S.attachPage ? S.context?.markdown || S.context?.text || '' : '',
+    mode: S.mode,
+  };
+  S.requestId = requestId;
   S.messages.push({ role: 'user', text: prompt });
   S.messages.push({ role: 'assistant', text: '', tools: [], sources: [], images: [], status: 'streaming' });
   S.busy = true;
   S.task = { state: 'running', title: prompt.length > 64 ? `${prompt.slice(0, 63)}…` : prompt, step: '' };
   $('composer').value = '';
   autoResizeComposer();
-  renderMessages();
+  renderMessages({ follow: true });
   renderBusy();
   renderTaskCard();
   saveHistory();
-  void transport
-    .request('panel/tabs')
-    .catch(() => [])
-    .then((tabs) => {
-      transport.send({
-        type: 'panel/send',
-        requestId: S.requestId,
-        prompt,
-        modelId: S.modelId,
-        tab: S.tab,
-        selection: S.attachPage ? S.context?.selection || S.selection || '' : '',
-        pageText: S.attachPage ? S.context?.markdown || S.context?.text || '' : '',
-        tabs: Array.isArray(tabs) ? tabs : undefined,
-        mode: S.mode,
-      });
-    });
+  rememberRunningTurn();
+  void openTabsForPrompt().then((tabs) => {
+    if (S.requestId === requestId) transport.send({ ...request, tabs });
+  });
   void refreshTab();
 }
 
 function stopPrompt() {
   if (!S.requestId) return;
-  transport.send({ type: 'panel/stop', requestId: S.requestId });
-  S.busy = false;
-  const last = S.messages[S.messages.length - 1];
-  if (last?.role === 'assistant' && last.status === 'streaming') {
-    last.stopped = true;
-    last.status = 'aborted';
+  const requestId = S.requestId;
+  transport.send({ type: 'panel/stop', requestId });
+  handleChatEvent(requestId, { type: 'aborted' });
+}
+
+// ---------- A turn that outlives the panel ----------
+
+const RUNNING_TURN_KEY = 'skeinRunningTurn';
+/** Events that arrive while the worker's copy of the turn is being loaded. */
+let resuming = null;
+
+function rememberRunningTurn() {
+  try {
+    localStorage.setItem(RUNNING_TURN_KEY, JSON.stringify({ requestId: S.requestId, chatId: S.chatId }));
+  } catch {
+    // storage may be full
   }
-  S.task.state = 'stopped';
-  S.task.step = '';
-  renderBusy();
-  renderTaskCard();
-  renderMessages();
-  saveHistory();
+}
+
+function forgetRunningTurn() {
+  try {
+    localStorage.removeItem(RUNNING_TURN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function readRunningTurn() {
+  try {
+    return JSON.parse(localStorage.getItem(RUNNING_TURN_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** The panel was closed during a turn: show what the turn did meanwhile and keep following it. */
+async function resumeRunningTurn() {
+  const running = readRunningTurn();
+  if (!running?.requestId || running.chatId !== S.chatId) return;
+  const { requestId } = running;
+  if (S.messages.at(-1)?.role === 'assistant') S.messages.pop();
+  S.requestId = requestId;
+  S.busy = true;
+  resuming = [];
+  handleChatEvent(requestId, { type: 'started' });
+  const turn = await transport.request('panel/resume', { requestId }).catch(() => null);
+  const missed = resuming;
+  resuming = null;
+  if (S.requestId !== requestId) return;
+  if (!turn) {
+    handleChatEvent(requestId, { type: 'error', error: t('turnLost') });
+    return;
+  }
+  for (const event of turn.events) handleChatEvent(requestId, event);
+  for (const { seq, event } of missed) if (seq > turn.seq) handleChatEvent(requestId, event);
+  if (S.requestId !== requestId) return;
+  if (turn.permission) showPermission(turn.permission);
+  else if (turn.confirm) showConfirm(turn.confirm);
 }
 
 function autoResizeComposer() {
@@ -1985,18 +2095,6 @@ function newChatId() {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function plainMessages(messages) {
-  return (messages || [])
-    .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.text))
-    .slice(-60)
-    .map((m) => ({
-      role: m.role,
-      text: m.text,
-      sources: m.sources || [],
-      ...(m.stopped ? { stopped: true } : {}),
-    }));
-}
-
 function mirrorStorage(values) {
   try {
     if (typeof chrome !== 'undefined' && chrome.storage?.local) chrome.storage.local.set(values);
@@ -2006,7 +2104,8 @@ function mirrorStorage(values) {
 }
 
 function persistChatStore() {
-  const chats = S.chats.slice(0, 30);
+  S.chats = newestChats(S.chats);
+  const chats = S.chats;
   try {
     localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
     localStorage.setItem(CURRENT_CHAT_KEY, S.chatId || '');
@@ -2017,13 +2116,14 @@ function persistChatStore() {
 }
 
 function saveHistory() {
-  const plain = plainMessages(S.messages);
+  const plain = storedMessages(S.messages);
   if (!S.chatId) S.chatId = newChatId();
   const idx = S.chats.findIndex((chat) => chat.id === S.chatId);
   if (plain.length) {
     const existing = idx >= 0 ? S.chats[idx] : null;
     const title = existing?.title || chatTitleFrom(plain);
-    const entry = { id: S.chatId, title, messages: plain, updatedAt: Date.now() };
+    const unchanged = existing && JSON.stringify(existing.messages) === JSON.stringify(plain);
+    const entry = { id: S.chatId, title, messages: plain, updatedAt: unchanged ? existing.updatedAt : Date.now() };
     if (idx >= 0) S.chats[idx] = entry;
     else S.chats.push(entry);
   } else if (idx >= 0) {
@@ -2036,26 +2136,12 @@ function saveHistory() {
 function loadHistory() {
   let chats = [];
   try {
-    const raw = localStorage.getItem(CHATS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) {
-      chats = parsed
-        .filter((chat) => chat && typeof chat.id === 'string' && Array.isArray(chat.messages))
-        .map((chat) => ({
-          id: chat.id,
-          title: String(chat.title || ''),
-          messages: chat.messages
-            .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
-            .map((m) => ({ role: m.role, text: m.text, sources: Array.isArray(m.sources) ? m.sources : [], ...(m.stopped ? { stopped: true } : {}) })),
-          updatedAt: Number(chat.updatedAt) || Date.now(),
-        }))
-        .filter((chat) => chat.messages.length);
-    }
+    chats = parseChats(JSON.parse(localStorage.getItem(CHATS_KEY) || '[]'));
     if (!chats.length) {
       const legacyRaw = localStorage.getItem(LEGACY_HISTORY_KEY);
       const legacy = legacyRaw ? JSON.parse(legacyRaw) : [];
       if (Array.isArray(legacy) && legacy.length) {
-        const messages = plainMessages(legacy);
+        const messages = storedMessages(legacy);
         if (messages.length) {
           const id = newChatId();
           chats = [{ id, title: chatTitleFrom(messages), messages, updatedAt: Date.now() }];
@@ -2066,7 +2152,7 @@ function loadHistory() {
   } catch {
     chats = [];
   }
-  S.chats = chats.slice(0, 30);
+  S.chats = chats;
   let currentId = '';
   try {
     currentId = localStorage.getItem(CURRENT_CHAT_KEY) || '';
@@ -2076,7 +2162,7 @@ function loadHistory() {
   const current = S.chats.find((chat) => chat.id === currentId) || S.chats[0];
   if (current) {
     S.chatId = current.id;
-    S.messages = current.messages.map((m) => ({ ...m, tools: [], images: [], status: 'done' }));
+    S.messages = restoredMessages(current.messages);
   } else {
     S.chatId = newChatId();
     S.messages = [];
@@ -2098,6 +2184,7 @@ function newChat() {
 }
 
 function clearHistory() {
+  if (S.busy) stopPrompt();
   S.messages = [];
   S.chats = [];
   S.requestId = null;
@@ -2127,7 +2214,7 @@ function openChat(id) {
   const chat = S.chats.find((entry) => entry.id === id);
   if (!chat) return;
   S.chatId = chat.id;
-  S.messages = chat.messages.map((m) => ({ ...m, tools: [], images: [], status: 'done' }));
+  S.messages = restoredMessages(chat.messages);
   S.task = { state: 'idle', title: '', step: '' };
   persistChatStore();
   renderMessages();
@@ -2138,6 +2225,7 @@ function openChat(id) {
 }
 
 function deleteChat(id) {
+  if (S.busy && S.chatId === id) stopPrompt();
   S.chats = S.chats.filter((chat) => chat.id !== id);
   if (S.chatId === id) {
     S.messages = [];
@@ -2186,7 +2274,9 @@ function wire() {
   renderMode();
   renderTaskCard();
   renderBusy();
+  void resumeRunningTurn();
 
+  $('messages').addEventListener('click', openMessageLink);
   $('sendBtn').addEventListener('click', () => sendPrompt());
   $('stopBtn').addEventListener('click', stopPrompt);
   $('taskCardStop').addEventListener('click', stopPrompt);
