@@ -272,6 +272,7 @@ export const ru = {
     noWorkspace: 'Откройте задачу с рабочей папкой, чтобы искать по файлам',
     engineBuiltin: 'ripgrep не найден, работает встроенный поиск',
     truncated: 'Показаны первые результаты; уточните запрос',
+    moreLines: 'Ещё строки ({{start}}–{{end}} / {{total}})',
     previewUnavailable: 'Предпросмотр недоступен',
     you: 'Вы',
     agent: 'Агент',

@@ -88,6 +88,11 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
   };
 
   try {
+    if (short === 'search_site' && a.web === true) {
+      const query = String(a.query || '').trim();
+      if (!query) return { ok: false, error: 'query is required' };
+      return await invoke('tabs/search', { query });
+    }
     if (short === 'list_tabs') return await invoke('tabs/list', {});
 
     let active = null;

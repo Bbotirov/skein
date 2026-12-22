@@ -486,13 +486,14 @@ export const STANDALONE_TOOLS = [
   },
   {
     "name": "connector_search_site",
-    "description": "Search on the current site from the page itself: finds the page's own search field, types the query and submits it (fast, stays on the page). Prefer this for finding something on the current site; read the results with connector_snapshot afterwards.",
+    "description": "Search on the current site from the page itself: finds the page's own search field, types the query and submits it (fast, stays on the page). Prefer this for finding something on the current site; read the results with connector_snapshot afterwards. For a general web search set web=true to use Chrome’s default search engine in a new tab.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string"
         },
+        "web": { "type": "boolean" },
         "tabId": {
           "type": "number"
         }

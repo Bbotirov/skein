@@ -7,6 +7,7 @@
   "description": "__MSG_extensionDescription__",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtVSH6zNMChnZ+WqOJzamFCGMMqXm8Yb4TQrA/4UQQwmjeT3mtSvKt9CAT2KBLchSirDfXU+sfaMAynTEbDbps/c5BdeYvWLtzrKC8ikB8O1PH99X751w+WbW6Dff12iizTtF7AH7Sgtrulvpc0nNU7WV/yBOMNV0p3qkXFJshGbTdv1CPh3dcEeipTsMJPH79C6of2kStLZIygZzuDW8O6w7KwNu2kFaq58RqbVC39hF74h3Rv35QwW1TWD0/qzHgKq5xkFltJi82DydQZjD+2SWQ6kJKovkkCLZ5KKfnyWBVJDKmZR2V36Z2UzJPA3IC2zfRlmxwM5D10t0fN9AXwIDAQAB",
   "permissions": [
+    "search",
     "tabs",
     "activeTab",
     "scripting",

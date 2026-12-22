@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
-import type { Stats } from 'node:fs';
+import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 
 export interface FileReadResult {
@@ -133,7 +133,7 @@ export class DesktopFileAccess {
     }
 
     try {
-      const metadata = await fs.lstat(filePath);
+      const metadata = await fs.lstat(filePath, { bigint: true });
       if (metadata.isSymbolicLink()) {
         return failedRead(filePath, 'Refusing to read a symbolic link as .goosehints');
       }
@@ -149,7 +149,7 @@ export class DesktopFileAccess {
       const noFollow = process.platform === 'win32' ? 0 : fsConstants.O_NOFOLLOW;
       const handle = await fs.open(canonicalFilePath, fsConstants.O_RDONLY | noFollow);
       try {
-        const openedMetadata = await handle.stat();
+        const openedMetadata = await handle.stat({ bigint: true });
         if (!openedMetadata.isFile()) {
           return failedRead(filePath, '.goosehints is not a regular file');
         }
@@ -188,9 +188,9 @@ export class DesktopFileAccess {
     const filePath = path.join(binding.path, '.goosehints');
     const noFollow = process.platform === 'win32' ? 0 : fsConstants.O_NOFOLLOW;
     try {
-      let metadata: Stats;
+      let metadata: BigIntStats;
       try {
-        metadata = await fs.lstat(filePath);
+        metadata = await fs.lstat(filePath, { bigint: true });
       } catch (error) {
         if (!isMissingFile(error)) {
           return false;
@@ -224,7 +224,7 @@ export class DesktopFileAccess {
 
       const handle = await fs.open(filePath, fsConstants.O_WRONLY | noFollow);
       try {
-        const openedMetadata = await handle.stat();
+        const openedMetadata = await handle.stat({ bigint: true });
         if (
           !openedMetadata.isFile() ||
           openedMetadata.dev !== metadata.dev ||

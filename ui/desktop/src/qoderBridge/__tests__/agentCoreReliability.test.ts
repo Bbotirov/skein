@@ -85,6 +85,11 @@ describe('conversation memory', () => {
     ]);
   });
 
+  it('keeps more than six short turns in the current chat', () => {
+    const history = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: String(i) }));
+    expect(buildHistoryMessages(history)).toEqual(history);
+  });
+
   it('drops the oldest turns once the limits are reached', () => {
     const long = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `${i} ${'x'.repeat(5000)}` }));
     const kept = buildHistoryMessages(long);

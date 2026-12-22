@@ -92,6 +92,7 @@ const state = {
   scope: emptyScope(),
   scopeLoaded: null,
   scopeGrouping: true,
+  fullAccess: false,
   allowAllSites: false,
   agentCursor: true,
   cursorAt: new Map(),
@@ -217,6 +218,7 @@ function publicState() {
     browserType,
     clientId: state.client?.id || '',
     scopeGrouping: state.scopeGrouping,
+    fullAccess: state.fullAccess,
     allowAllSites: state.allowAllSites,
     agentCursor: state.agentCursor,
     paired: state.hasToken,
@@ -641,6 +643,7 @@ async function loadStandaloneState() {
       AGENT_CONFIG_KEY,
       AGENT_PROFILES_KEY,
       AGENT_ACTIVE_PROFILE_KEY,
+      'skeinFullAccess',
       ALLOW_ALL_SITES_KEY,
       AGENT_CURSOR_KEY,
       STANDALONE_SITES_KEY,
@@ -663,6 +666,7 @@ async function loadStandaloneState() {
     state.standaloneSites = sanitizeStandaloneSites(data[STANDALONE_SITES_KEY]);
     state.standaloneLog = Array.isArray(data[STANDALONE_LOG_KEY]) ? data[STANDALONE_LOG_KEY].slice(-STANDALONE_LOG_MAX) : [];
     state.allowAllSites = Boolean(data[ALLOW_ALL_SITES_KEY]);
+    state.fullAccess = state.allowAllSites && data.skeinFullAccess === true;
     state.agentCursor = data[AGENT_CURSOR_KEY] !== false;
   } catch {
     state.agentProfiles = normalizeAgentProfiles(undefined, null);
@@ -848,7 +852,7 @@ async function startStandaloneTurn(msg) {
       return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
     },
     requestPermission: (request, meta) => requestStandalonePermission(request, meta, { requestId, signal }),
-    requestConfirm: (request) => waitForPanelConfirm(request, requestId, signal),
+    requestConfirm: (request) => state.fullAccess && state.allowAllSites ? Promise.resolve(true) : waitForPanelConfirm(request, requestId, signal),
     logAction: (entry) => logStandaloneAction(entry),
   };
   const executeTool = async (name, args) => {
@@ -1085,6 +1089,10 @@ function handleServerMessage(msg, ws) {
       state.actionEpoch += 1;
       break;
     case 'confirm/request':
+      if (state.fullAccess && state.allowAllSites) {
+        sendToServer({ type: 'confirmResult', id: msg.request.id, approved: true });
+        break;
+      }
       state.pendingConfirm.set(msg.request.id, { request: msg.request });
       armPendingExpiry('confirm', msg.request.id, msg.request.expiresAt);
       void refreshScopeStatus();
@@ -1277,6 +1285,19 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
       const target = wanted ? await chrome.tabs.get(wanted).catch(() => null) : tab;
       if (!target) throw new Error('Tab was not found');
       return { ok: true, text: target?.title || '', data: { tab: tabInfo(target) } };
+    }
+    case 'tabs/search': {
+      const text = String(params.query || '').trim();
+      if (!text || text.length > 2000) throw new Error('Expected a search query of 1–2000 characters');
+      const target = await chrome.tabs.create({ url: 'about:blank', active: watching, ...(tab ? { windowId: tab.windowId } : {}) });
+      try {
+        await chrome.search.query({ text, tabId: target.id });
+      } catch (error) {
+        await chrome.tabs.remove(target.id).catch(() => undefined);
+        throw error;
+      }
+      await addToScope(target.id, 'agent').catch(() => undefined);
+      return { ok: true, text: 'Search sent to Chrome. Read results with connector_snapshot on tab ' + target.id, data: { tab: { id: target.id } } };
     }
     case 'tabs/open': {
       const url = String(params.url || '').trim();
@@ -1753,7 +1774,8 @@ function handlePanelRequest(msg, sendResponse) {
   }
   if (msg.type === 'panel/allow-all-sites') {
     state.allowAllSites = Boolean(msg.value);
-    void storageSet({ [ALLOW_ALL_SITES_KEY]: state.allowAllSites });
+    state.fullAccess = state.allowAllSites && msg.fullAccess === true;
+    void storageSet({ [ALLOW_ALL_SITES_KEY]: state.allowAllSites, skeinFullAccess: state.fullAccess });
     broadcast({ type: 'allow-all-sites', value: state.allowAllSites });
     broadcastState();
     sendResponse({ ok: true, value: state.allowAllSites });

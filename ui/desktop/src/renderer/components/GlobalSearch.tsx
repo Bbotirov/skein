@@ -32,6 +32,7 @@ function Highlighted({ text, ranges }: { text: string; ranges: TextRange[] }) {
 function FilePreview({ cwd, hit, query }: { cwd: string; hit: FileSearchHit; query: string }) {
   const { t } = useTranslation();
   const [preview, setPreview] = useState<WorkspacePreview | null>(null);
+  const [radius, setRadius] = useState(100);
   const lineRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let cancelled = false;
@@ -56,12 +57,20 @@ function FilePreview({ cwd, hit, query }: { cwd: string; hit: FileSearchHit; que
     );
   }
   const lines = preview.content.split(/\r?\n/);
+  const first = Math.max(0, hit.line - 1 - radius);
+  const end = Math.min(lines.length, hit.line + radius);
   return (
     <div className="search-preview" data-testid="global-search-preview" data-state="ready" data-path={hit.path}>
-      <div className="search-preview-title">{hit.path}</div>
+      <div className="search-preview-title">{hit.path}
+        {(first > 0 || end < lines.length) && (
+          <button type="button" className="qv-btn" onClick={() => setRadius((n) => n + 100)}>
+            {t('search.moreLines', { start: first + 1, end, total: lines.length })}
+          </button>
+        )}
+      </div>
       <div className="search-preview-code">
-        {lines.map((line, i) => {
-          const n = i + 1;
+        {lines.slice(first, end).map((line, i) => {
+          const n = first + i + 1;
           const current = n === hit.line;
           return (
             <div
@@ -444,7 +453,7 @@ export const GlobalSearch: React.FC = () => {
               </>
             )}
           </div>
-          {tab !== 'web' && previewHit && cwd && <FilePreview cwd={cwd} hit={previewHit} query={query.trim()} />}
+          {tab !== 'web' && previewHit && cwd && <FilePreview key={JSON.stringify([cwd, previewHit.path, previewHit.line])} cwd={cwd} hit={previewHit} query={query.trim()} />}
         </div>
     </ModalShell>
   );

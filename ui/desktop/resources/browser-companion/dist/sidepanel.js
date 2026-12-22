@@ -166,6 +166,8 @@ const I18N = {
     secLanguage: 'Appearance & language',
     secAllowed: 'Allowed sites',
     allowAllTitle: 'Allow all sites without asking',
+    fullAccessTitle: 'Full browser access',
+    fullAccessHint: 'Allow all sites first. Skips confirmations, including Enter, passwords, payments and form submissions.',
     allowAllSub: 'Skein may open, read and act on any site without the permission dialog.',
     secPrivacy: 'Privacy',
     secAbout: 'About',
@@ -356,6 +358,8 @@ const I18N = {
     secLanguage: 'Вид и язык',
     secAllowed: 'Разрешённые сайты',
     allowAllTitle: 'Разрешать все сайты без спроса',
+    fullAccessTitle: 'Полный доступ к браузеру',
+    fullAccessHint: 'Сначала разрешите все сайты. Без подтверждений, включая Enter, пароли, платежи и отправку форм.',
     allowAllSub: 'Skein может открывать, читать и действовать на любом сайте без запроса разрешения.',
     secPrivacy: 'Приватность',
     secAbout: 'О программе',
@@ -836,6 +840,7 @@ function applyState(next) {
   S.lastError = next.lastError ?? S.lastError;
   S.clients = Array.isArray(next.clients) ? next.clients : S.clients;
   if (typeof next.scopeGrouping === 'boolean') S.scopeGrouping = next.scopeGrouping;
+  if (typeof next.fullAccess === 'boolean') S.fullAccess = next.fullAccess;
   if (typeof next.allowAllSites === 'boolean') S.allowAllSites = next.allowAllSites;
   if (typeof next.agentCursor === 'boolean') S.agentCursor = next.agentCursor;
   if (typeof next.paired === 'boolean') S.paired = next.paired;
@@ -1131,6 +1136,8 @@ function renderScopeToggle() {
   if (input) input.checked = Boolean(S.scopeGrouping);
   $('agentCursorToggle').checked = S.agentCursor;
   const allowAll = $('allowAllSitesToggle');
+  $('fullAccessToggle').disabled = !S.allowAllSites;
+  $('fullAccessToggle').checked = Boolean(S.fullAccess && S.allowAllSites);
   if (allowAll) allowAll.checked = Boolean(S.allowAllSites);
 }
 
@@ -1280,6 +1287,8 @@ function applyLanguage() {
   $('secLanguage').textContent = t('secLanguage');
   $('secAllowed').textContent = t('secAllowed');
   $('allowAllTitle').textContent = t('allowAllTitle');
+  $('fullAccessTitle').textContent = t('fullAccessTitle');
+  $('fullAccessHint').textContent = t('fullAccessHint');
   $('allowAllSub').textContent = t('allowAllSub');
   $('secPrivacy').textContent = t('secPrivacy');
   $('secAbout').textContent = t('secAbout');
@@ -2681,6 +2690,12 @@ function wire() {
   $('agentCursorToggle').addEventListener('change', (event) => {
     S.agentCursor = event.target.checked;
     transport.request('panel/agent-cursor', { value: S.agentCursor }).catch(() => undefined);
+  });
+  $('fullAccessToggle').addEventListener('change', async (event) => {
+    const fullAccess = event.target.checked;
+    if (!S.allowAllSites) return;
+    const result = await transport.request('panel/allow-all-sites', { value: true, fullAccess }).catch(() => null);
+    if (!result?.ok) event.target.checked = Boolean(S.fullAccess);
   });
   const allowAllToggle = $('allowAllSitesToggle');
   if (allowAllToggle) allowAllToggle.addEventListener('change', async (event) => {

@@ -10,6 +10,7 @@ const PAGE_CHANGING_METHODS = new Set([
   'page/right_click',
   'page/drag',
   'page/search_site',
+  'tabs/search',
   'tabs/open',
   'tabs/activate',
   'tabs/back',

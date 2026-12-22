@@ -270,6 +270,7 @@ export const en = {
     noWorkspace: 'Open a task with a workspace folder to search files',
     engineBuiltin: 'ripgrep not found, using the built-in scanner',
     truncated: 'Showing the first results; refine the query',
+    moreLines: 'Show more lines ({{start}}–{{end}} / {{total}})',
     previewUnavailable: 'Preview unavailable',
     you: 'You',
     agent: 'Agent',

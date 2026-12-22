@@ -4,13 +4,23 @@ export const MAX_CHATS = 30;
 const MAX_STORED_MESSAGES = 60;
 
 /** What the model gets as the earlier conversation. */
+function actionSummary(m) {
+  if (m.role !== 'assistant' || !Array.isArray(m.tools)) return [];
+  return m.tools.filter((t) => /^connector_[a-z_]{1,48}$/.test(t?.name) && ['end', 'error'].includes(t.status))
+    .slice(-12).map(({ name, status }) => ({ name, status }));
+}
+
 export function requestHistory(messages) {
-  return messages.filter((m) => m.text?.trim()).map((m) => ({ role: m.role, content: m.text }));
+  return messages.slice(-MAX_STORED_MESSAGES).map((m) => {
+    const actions = actionSummary(m).map((t) => t.name + (t.status === 'error' ? ' failed' : ' completed'));
+    const note = actions.length ? '[Past browser actions: ' + actions.join(', ') + ']' : '';
+    return { role: m.role, content: [note, m.text].filter(Boolean).join('\n') };
+  }).filter((m) => m.content.trim());
 }
 
 export function storedMessages(messages) {
   return (messages || [])
-    .filter((m) => m.role === 'user' || (m.role === 'assistant' && (m.text || m.error || m.stopped)))
+    .filter((m) => m.role === 'user' || (m.role === 'assistant' && (m.text || m.error || m.stopped || actionSummary(m).length)))
     .slice(-MAX_STORED_MESSAGES)
     .map(storedMessage);
 }
@@ -18,7 +28,8 @@ export function storedMessages(messages) {
 function storedMessage(m) {
   return {
     role: m.role,
-    text: m.text,
+    text: m.text || '',
+    tools: actionSummary(m),
     sources: Array.isArray(m.sources) ? m.sources : [],
     ...(m.stopped ? { stopped: true } : {}),
     ...(typeof m.error === 'string' && m.error ? { error: m.error } : {}),
@@ -28,7 +39,7 @@ function storedMessage(m) {
 export function restoredMessages(messages) {
   return messages.map((m) => ({
     ...m,
-    tools: [],
+    tools: actionSummary(m),
     images: [],
     status: m.error ? 'error' : m.stopped ? 'aborted' : 'done',
   }));

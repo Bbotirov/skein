@@ -184,6 +184,12 @@ describe('standalonePolicy (S23.2)', () => {
     expect((deps.requestConfirm as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
+  it('sends an explicit web search to Chrome without typing into the current page', async () => {
+    const { deps, calls } = makeDeps();
+    await executeStandaloneTool({ name: 'connector_search_site', args: { web: true, query: '  a & b  ' }, deps });
+    expect(calls).toEqual([{ method: 'tabs/search', params: { query: 'a & b' } }]);
+  });
+
   it('search_site types into the page search field without a confirmation dialog or external navigation', async () => {
     const { deps, calls } = makeDeps();
     const res = await executeStandaloneTool({ name: 'connector_search_site', args: { query: 'discord nitro' }, deps });

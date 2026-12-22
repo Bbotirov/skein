@@ -12,6 +12,13 @@ import { createTurnRecorder } from '../../../resources/browser-companion/extensi
 const chat = (id: string, updatedAt: number) => ({ id, title: id, updatedAt, messages: [{ role: 'user', text: id }] });
 
 describe('side panel chats', () => {
+  it('remembers actions across reload without recording typed values or tool errors', () => {
+    const tools = [{ name: 'connector_type', status: 'end', detail: 'private' }];
+    const saved = storedMessages([{ role: 'assistant', text: '', tools }]);
+    expect(JSON.stringify(saved)).not.toContain('private');
+    expect(requestHistory(restoredMessages(saved))[0].content).toContain('connector_type completed');
+  });
+
   it('tells the model about earlier texts only', () => {
     expect(
       requestHistory([
