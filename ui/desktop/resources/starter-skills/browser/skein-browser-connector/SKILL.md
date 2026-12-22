@@ -92,7 +92,7 @@ part of the companion session and will be rejected.
 | `connector_back` / `connector_forward` / `connector_reload` | History and reload |
 | `connector_switch_tab` / `connector_close_tab` | Tab management by id |
 | `connector_search_site` | Search on the current site from the page itself: finds the page's own search field, types the query and submits it (fast, stays on the page) |
-| `connector_web_search` | Web search with titles, URLs and snippets (DuckDuckGo keyless, Brave/Tavily when configured); prefer `connector_search_site` for the current site |
+| `connector_web_search` | Search through Chrome in a new tab. Read results, follow relevant links and cite sources. If verification is required, wait for the user. Prefer `connector_search_site` for the current site |
 
 ## Auto mode and task card
 

@@ -18,6 +18,15 @@ export function requestHistory(messages) {
   }).filter((m) => m.content.trim());
 }
 
+// Only the explicit cross-chat option sends these excerpts. No pages, tool arguments or attachments.
+export function previousChats(chats, currentId) {
+  const excerpts = newestChats(chats).filter((chat) => chat.id !== currentId).slice(0, 3)
+    .map((chat) => requestHistory(chat.messages).slice(-6)
+      .map(({ role, content }) => ({ role, content: content.slice(0, 300) })))
+    .filter((messages) => messages.length);
+  return excerpts.length ? JSON.stringify(excerpts) : '';
+}
+
 export function storedMessages(messages) {
   return (messages || [])
     .filter((m) => m.role === 'user' || (m.role === 'assistant' && (m.text || m.error || m.stopped || actionSummary(m).length)))

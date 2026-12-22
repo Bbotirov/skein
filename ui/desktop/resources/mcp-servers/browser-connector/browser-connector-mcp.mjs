@@ -257,7 +257,7 @@ const TOOLS = [
   },
   {
     name: 'connector_web_search',
-    description: 'Search the web through Skein (DuckDuckGo keyless, Brave/Tavily when configured) and return titles, URLs and snippets. For finding something on the current site prefer connector_search_site (the page\'s own search box).',
+    description: 'Search through the connected browser’s default search engine and inspect the result tab. Older extensions use Skein web search. For finding something on the current site prefer connector_search_site (the page\'s own search box).',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string' }, maxResults: { type: 'number', description: '1-15, default 5' } },

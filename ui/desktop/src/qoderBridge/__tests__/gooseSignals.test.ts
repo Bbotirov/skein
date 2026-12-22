@@ -45,6 +45,15 @@ describe('goose log signals', () => {
     for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
   });
 
+  it('routes a provider retry without tracing spans only to an unambiguous session', () => {
+    const fields = { message: 'Request failed, retrying (2/3): RateLimit' };
+    const line = JSON.stringify({ fields, target: 'oi_kit_provider_types::retry' });
+    expect(parseGooseRetryLine(line)).toBeNull();
+    expect(parseGooseRetryLine(line, 'one')).toMatchObject({ sessionId: 'one', attempt: 2 });
+    expect(parseGooseRetryLine(JSON.stringify({ fields }), 'one')).toBeNull();
+    expect(parseGooseRetryLine(RETRY_LINE, 'one')?.sessionId).toBe('20261210_1');
+  });
+
   it('parses retry and backoff lines with session ids', () => {
     expect(parseGooseRetryLine(RETRY_LINE)).toEqual({
       sessionId: '20261210_1',

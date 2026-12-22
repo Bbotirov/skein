@@ -12,6 +12,7 @@ export interface PanelChat {
   messages: PanelMessage[];
   updatedAt: number;
 }
+export function previousChats(chats: PanelChat[], currentId: string): string;
 export const MAX_CHATS: number;
 export function requestHistory(messages: readonly PanelMessage[]): Array<{ role: string; content: string }>;
 export function storedMessages(messages: readonly PanelMessage[] | undefined): PanelMessage[];

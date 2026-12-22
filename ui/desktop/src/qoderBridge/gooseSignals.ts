@@ -86,24 +86,24 @@ function parseJsonLine(text: string): GooseLogLine | null {
   }
 }
 
-export function parseGooseRetryLine(text: string): GooseRetrySignal | null {
+export function parseGooseRetryLine(text: string, singleActiveSession?: string): GooseRetrySignal | null {
   const line = parseJsonLine(text);
   const message = line?.fields?.message;
   if (!line || typeof message !== 'string') return null;
   const m = /retrying \((\d+)\/(\d+)\):\s*(.*)$/s.exec(message);
   if (!m) return null;
-  const sessionId = sessionIdOf(line);
+  const sessionId = sessionIdOf(line) ?? (line.target === 'oi_kit_provider_types::retry' ? singleActiveSession : undefined);
   if (!sessionId) return null;
   return { sessionId, attempt: Number(m[1]), max: Number(m[2]), reason: describeRetryReason(m[3]) };
 }
 
-export function parseGooseBackoffLine(text: string): GooseBackoffSignal | null {
+export function parseGooseBackoffLine(text: string, singleActiveSession?: string): GooseBackoffSignal | null {
   const line = parseJsonLine(text);
   const message = line?.fields?.message;
   if (!line || typeof message !== 'string') return null;
   const m = /Backing off for ([\d.]+)(ms|s) before retry/.exec(message);
   if (!m) return null;
-  const sessionId = sessionIdOf(line);
+  const sessionId = sessionIdOf(line) ?? (line.target === 'oi_kit_provider_types::retry' ? singleActiveSession : undefined);
   if (!sessionId) return null;
   const value = Number(m[1]);
   return { sessionId, delayMs: Math.round(m[2] === 's' ? value * 1000 : value) };

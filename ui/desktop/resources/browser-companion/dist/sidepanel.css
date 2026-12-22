@@ -754,6 +754,7 @@ html.i18n-pending #app { visibility: hidden; }
   outline: none;
   transition: border-color var(--t-fast);
 }
+.field.chat-filter { margin: 8px 16px; flex: 0 0 auto; }
 .field input::placeholder { color: var(--muted); opacity: 0.8; }
 .field input:focus, .field select:focus { border-color: var(--accent); }
 .field select { appearance: none; -webkit-appearance: none; }

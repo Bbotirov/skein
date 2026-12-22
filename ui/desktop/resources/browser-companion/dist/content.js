@@ -836,6 +836,44 @@
         links: pageLinks(),
       })),
     'page/snapshot': (params) => reply(() => snapshot(params.mode)),
+    'page/search_results': () => reply(() => {
+      const links = [];
+      const seen = new Set();
+      for (const heading of document.querySelectorAll('a h3, h2 a, h3 a, a[data-testid="result-title-a"], a.result__a')) {
+        const a = heading.closest('a');
+        if (!a || !/^https?:$/.test(a.protocol) || !heading.getClientRects().length || seen.has(a.href)) continue;
+        const title = heading.innerText.trim().replace(/\s+/g, ' ').slice(0, 160);
+        if (!title || a.href.length > 600) continue;
+        seen.add(a.href);
+        links.push({ title, url: a.href });
+        if (links.length === 6) break;
+      }
+      return { links, url: location.href };
+    }),
+    'page/native_target': async (params) => {
+      if (params.expectOrigin && params.expectOrigin !== location.origin) throw new Error('The page changed');
+      if (params.method === 'page/press_key') {
+        if (params.ref || params.selector || params.text) {
+          const el = findTarget(params);
+          if (!el) throw new Error('Key target not found');
+          el.focus();
+          if (activeElement() !== el) throw new Error('Cannot focus key target');
+        }
+        const spec = parseKeySpec(params.key, params.modifiers);
+        return { ...input.keyInit(spec.key, spec), url: location.href };
+      }
+      const typing = params.method === 'page/type';
+      const { el, point, coveredBy } = await approach(typing ? { ...params, text: undefined } : params);
+      refuseDisabled(el);
+      if (coveredBy) throw new Error('Another element covers the target. Take a new snapshot.');
+      if (typing) {
+        if (!(input.isTextField(el) || el.isContentEditable) || el.readOnly) throw new Error('Not an editable field');
+        el.focus();
+        if (activeElement() !== el) throw new Error('Cannot focus field');
+        input.selectAll(el);
+      }
+      return { point, url: location.href };
+    },
     'page/inspect': (params) =>
       reply(() => {
         const el = findTarget(params);

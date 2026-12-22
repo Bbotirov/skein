@@ -3798,7 +3798,9 @@ class QoderBridgeRuntime {
     }
     try {
       for (const line of this.gooseLogTail?.readNewLines() ?? []) {
-        const retry = parseGooseRetryLine(line);
+        // Some builds omit tracing spans. Never guess between concurrent turns.
+        const singleSession = this.activeRuns.size === 1 ? this.activeRuns.keys().next().value : undefined;
+        const retry = parseGooseRetryLine(line, singleSession);
         if (retry) {
           const run = this.activeRuns.get(retry.sessionId);
           if (!run) continue;
@@ -3806,7 +3808,7 @@ class QoderBridgeRuntime {
           this.emitNotice(retry.sessionId, run, 'retry', `Retrying ${retry.attempt}/${retry.max} — ${retry.reason}`);
           continue;
         }
-        const backoff = parseGooseBackoffLine(line);
+        const backoff = parseGooseBackoffLine(line, singleSession);
         const run = backoff ? this.activeRuns.get(backoff.sessionId) : undefined;
         if (backoff && run?.retry) {
           const secs = (backoff.delayMs / 1000).toFixed(1);

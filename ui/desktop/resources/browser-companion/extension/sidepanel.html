@@ -295,6 +295,16 @@
 
           <section class="sheet-section">
             <h3 id="secPrivacy">Privacy</h3>
+            <div class="row switch-row">
+              <label class="row-main" for="rememberChatsToggle">
+                <span class="row-title" id="rememberChatsTitle">Remember previous chats</span>
+                <div class="row-sub" id="rememberChatsHint"></div>
+              </label>
+              <label class="switch" for="rememberChatsToggle">
+                <input id="rememberChatsToggle" aria-labelledby="rememberChatsTitle" aria-describedby="rememberChatsHint" type="checkbox" />
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
             <p class="fine-print" id="privacyText">Pages are read only through this extension. With Skein connected, keys stay in Skein. In standalone mode your provider API key is stored only locally in chrome.storage.local and never written to chat history. Chat history is stored locally in the browser.</p>
             <div class="button-row">
               <button id="clearLogBtn" class="btn small" data-testid="clear-log" type="button">Clear Action Log</button>
@@ -349,6 +359,7 @@
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
+        <label class="field chat-filter"><input id="chatFilter" type="search" autocomplete="off" /></label>
         <div class="sheet-body" id="chatsList" data-testid="chats-list"></div>
       </section>
 

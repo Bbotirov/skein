@@ -1018,6 +1018,22 @@ async function scenarioCompactionRetry(ctx) {
 
   mock.stats.faults.set('S16_3_RETRY_PING', { status: 429, times: 2 });
   await startNewMockTask(mainPage);
+  // Start observing before sending. A busy host can miss a whole retry between Playwright polls.
+  await mainPage.evaluate(() => {
+    const seen = new Set();
+    const observer = new MutationObserver(() => {
+      for (const el of document.querySelectorAll('[data-testid="notice-retry"]')) {
+        const match = /Retrying (\d)\/3/.exec(el.innerText);
+        if (match) seen.add(match[1]);
+      }
+    });
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
+    window.finishRetryObservation = () => {
+      observer.disconnect();
+      delete window.finishRetryObservation;
+      return [...seen];
+    };
+  });
   await sendPromptFromComposer(mainPage, 'S16_3_RETRY_PING hello');
   const seen = new Set();
   await poll(
@@ -1031,6 +1047,7 @@ async function scenarioCompactionRetry(ctx) {
     { timeoutMs: 60000, intervalMs: 100, label: 'retry then success' },
   );
   await waitTurnIdle(mainPage, 15000);
+  for (const attempt of await mainPage.evaluate(() => window.finishRetryObservation())) seen.add(attempt);
   assert.ok(seen.has('2'), `"Retrying 2/3" status expected, seen: ${[...seen].join(',')}`);
   assert.equal(mock.stats.faultHits.get('S16_3_RETRY_PING'), 2);
   assert.match(await mainPage.locator('[data-testid="notice-retry"]').first().innerText(), /Recovered after 2\/3/);
@@ -1124,6 +1141,9 @@ async function scenarioProcesses(ctx) {
     async () => {
       const allow = mainPage.locator('[data-testid="approval-allow-once"]');
       if ((await allow.count()) > 0) await allow.first().click().catch(() => undefined);
+      // Windows display scaling can leave <1400 CSS pixels even after setSize(1500, 900).
+      const drawer = mainPage.locator('[data-testid="right-dock-drawer-btn"]');
+      if (await drawer.isVisible()) await drawer.click({ timeout: 2000 }).catch(() => undefined);
       return (await item.count()) > 0;
     },
     { timeoutMs: 45000, intervalMs: 200, label: 'running process visible in RightDock' },

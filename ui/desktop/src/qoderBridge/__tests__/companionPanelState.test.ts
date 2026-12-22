@@ -3,6 +3,7 @@ import {
   MAX_CHATS,
   newestChats,
   parseChats,
+  previousChats,
   requestHistory,
   restoredMessages,
   storedMessages,
@@ -12,6 +13,16 @@ import { createTurnRecorder } from '../../../resources/browser-companion/extensi
 const chat = (id: string, updatedAt: number) => ({ id, title: id, updatedAt, messages: [{ role: 'user', text: id }] });
 
 describe('side panel chats', () => {
+  it('limits cross-chat memory to three other chats and forgets deleted conversations', () => {
+    const chats = [chat('old', 1), chat('two', 2), chat('three', 3), chat('four', 4), chat('current', 5)];
+    const recalled = previousChats(chats, 'current');
+    expect(recalled).toContain('two');
+    expect(recalled).not.toContain('old');
+    expect(recalled).not.toContain('current');
+    expect(previousChats(chats.slice(3), 'current')).not.toContain('three');
+    expect(previousChats([], 'current')).toBe('');
+  });
+
   it('remembers actions across reload without recording typed values or tool errors', () => {
     const tools = [{ name: 'connector_type', status: 'end', detail: 'private' }];
     const saved = storedMessages([{ role: 'assistant', text: '', tools }]);

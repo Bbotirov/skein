@@ -81,7 +81,7 @@ export function SubagentThumbnails({ item, parentSessionId }: { item: SubagentAc
   return (
     <div data-testid="subagent-thumbs" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginLeft: 22 }}>
       {paths.map((p) => (
-        <Thumb key={p} path={p} parentSessionId={parentSessionId} />
+        <Thumb key={JSON.stringify([p, item.toolStatus])} path={p} parentSessionId={parentSessionId} />
       ))}
     </div>
   );

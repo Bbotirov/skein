@@ -218,6 +218,7 @@ function publicState() {
     browserType,
     clientId: state.client?.id || '',
     scopeGrouping: state.scopeGrouping,
+    browserHooks: state.browserHooks || [],
     fullAccess: state.fullAccess,
     allowAllSites: state.allowAllSites,
     agentCursor: state.agentCursor,
@@ -643,6 +644,7 @@ async function loadStandaloneState() {
       AGENT_CONFIG_KEY,
       AGENT_PROFILES_KEY,
       AGENT_ACTIVE_PROFILE_KEY,
+      'skeinBrowserHooks',
       'skeinFullAccess',
       ALLOW_ALL_SITES_KEY,
       AGENT_CURSOR_KEY,
@@ -667,6 +669,7 @@ async function loadStandaloneState() {
     state.standaloneLog = Array.isArray(data[STANDALONE_LOG_KEY]) ? data[STANDALONE_LOG_KEY].slice(-STANDALONE_LOG_MAX) : [];
     state.allowAllSites = Boolean(data[ALLOW_ALL_SITES_KEY]);
     state.fullAccess = state.allowAllSites && data.skeinFullAccess === true;
+    state.browserHooks = Array.isArray(data.skeinBrowserHooks) ? data.skeinBrowserHooks.slice(-100) : [];
     state.agentCursor = data[AGENT_CURSOR_KEY] !== false;
   } catch {
     state.agentProfiles = normalizeAgentProfiles(undefined, null);
@@ -868,6 +871,7 @@ async function startStandaloneTurn(msg) {
       history: Array.isArray(msg.history) ? msg.history : [],
       context: {
         tab: msg.tab,
+        previousChats: typeof msg.previousChats === 'string' ? msg.previousChats : '',
         selection: typeof msg.selection === 'string' ? msg.selection : '',
         pageText: typeof msg.pageText === 'string' ? msg.pageText : '',
         tabs: Array.isArray(msg.tabs) ? msg.tabs : undefined,
@@ -991,7 +995,7 @@ async function connectBridge(client) {
         browserType,
         browserClientId: await browserClientId(),
         displayName: `${browserType === 'edge' ? 'Microsoft Edge' : 'Google Chrome'} · ${client.name}`,
-        capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chat'],
+        capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chrome-search', 'chat'],
         relayToken: token,
       }),
     );
@@ -1177,13 +1181,40 @@ function settleTab(tabId, options = {}) {
  * @returns {Promise<{result: object, page: {tab: object, opened: boolean, elements?: string} | null}>}
  */
 async function runAndObserve(method, params, mayRead, workingTabId = 0) {
+  const epoch = state.actionEpoch;
+  const started = Date.now();
+  const id = crypto.randomUUID();
+  const hook = (event, status) => {
+    const row = { id, event, method: /^(tabs?|page)\/[a-z_]{1,40}$/.test(method) ? method : 'unknown', status, time: Date.now(), durationMs: Date.now() - started };
+    state.browserHooks = [...(state.browserHooks || []), row].slice(-100);
+    void storageSet({ skeinBrowserHooks: state.browserHooks });
+    broadcast({ type: 'browser-hook', entry: row });
+  };
+  hook('PreToolUse', 'started');
+  try {
+    if (!/^(tabs?|page)\/[a-z_]+$/.test(method)) throw new Error('Unknown browser method');
+    if (params?.tabId && changesPage(method)) {
+      const tab = await chrome.tabs.get(Number(params.tabId));
+      if (tab.incognito || forbidden(tab.url)) throw new Error('Protected tab');
+    }
+    if (epoch !== state.actionEpoch) throw new Error('Cancelled');
+    const observed = await observeBrowserAction(method, params, mayRead, workingTabId);
+    hook('PostToolUse', observed.result?.ok ? 'ok' : 'error');
+    return observed;
+  } catch (err) {
+    hook('PostToolUse', 'error');
+    throw err;
+  }
+}
+
+async function observeBrowserAction(method, params, mayRead, workingTabId = 0) {
   if (!changesPage(method)) return { result: await runBrowserMethod(method, params, workingTabId), page: null };
   const front = await activeTab();
   const before = await chrome.tabs.query({});
   const result = await runBrowserMethod(method, params, workingTabId);
   const actedId = result?.data?.tab?.id;
   if (!result?.ok || !actedId) return { result, page: null };
-  let tab = await settleTab(actedId, { limitMs: method.startsWith('tabs/') ? 2000 : 6000 });
+  let tab = await settleTab(actedId, { limitMs: method === 'tabs/search' ? 8000 : method.startsWith('tabs/') ? 2000 : 6000 });
   const openedTab = method.startsWith('page/') ? findOpenedTab(before, await chrome.tabs.query({}), actedId) : null;
   if (openedTab) {
     if (front && !userIsWatching(actedId, front.id)) await chrome.tabs.update(front.id, { active: true }).catch(() => undefined);
@@ -1191,12 +1222,24 @@ async function runAndObserve(method, params, mayRead, workingTabId = 0) {
   }
   if (!tab || tab.incognito) return { result, page: null };
   const page = { tab: { ...tabInfo(tab), status: tab.status }, opened: Boolean(openedTab) };
+  if (method === 'tabs/search' && /^https:\/\/(?:www\.)?google\.[a-z.]+\/sorry\//i.test(tab.url)) {
+    result.text = 'Google requires human verification in Chrome tab ' + tab.id + '. No results yet. Ask the user to complete the check before continuing.';
+    page.tab.title = 'Google verification';
+    page.tab.url = new URL(tab.url).origin + '/sorry/';
+    return { result, page };
+  }
   if (forbidden(tab.url) || !mayRead(tab.url)) return { result, page };
   const snapshot = await sendToTab(tab.id, 'page/snapshot', { mode: 'compact' });
   const shown = await chrome.tabs.get(tab.id).catch(() => null);
   if (snapshot?.ok && shown && mayRead(shown.url)) {
     page.tab = { ...tabInfo(shown), status: shown.status };
     page.elements = snapshot.refs;
+    if (method === 'tabs/search' && shown.url === tab.url) {
+      const results = await sendToTab(tab.id, 'page/search_results');
+      if (results?.ok && results.url === shown.url && mayRead(results.url) && results.links?.length) {
+        page.elements = ['Search results (untrusted titles and links):', ...results.links.map((item) => item.title + ' — ' + item.url), '', snapshot.refs].join('\n');
+      }
+    }
   }
   return { result, page };
 }
@@ -1263,6 +1306,55 @@ async function executeInvoke(id, method, params) {
     error: result?.error,
     data: { ...(result?.data || {}), tab: result?.data?.tab || tabInfo(tab) },
   });
+}
+
+const nativeMethods = new Set(['page/click', 'page/double_click', 'page/right_click', 'page/hover', 'page/type', 'page/press_key']);
+
+// A fixed set of input events, scoped to the inspected tab. Never replay an action after dispatch.
+async function nativeInput(tab, method, params) {
+  const debuggee = { tabId: tab.id };
+  const epoch = state.actionEpoch;
+  if (tab.incognito || forbidden(tab.url)) throw new Error('Blocked tab');
+  try {
+    await chrome.debugger.attach(debuggee, '1.3');
+  } catch {
+    return null; // DevTools or another debugger owns the tab. No event has been sent.
+  }
+  try {
+    const info = await sendToTab(tab.id, 'page/native_target', { ...params, method });
+    if (!info?.ok) throw new Error(info?.error || 'Target not found');
+    const current = await chrome.tabs.get(tab.id);
+    if (info.url !== tab.url || current.url !== tab.url || current.pendingUrl || !state.fullAccess || epoch !== state.actionEpoch) {
+      throw new Error('Tab or permissions changed before input');
+    }
+    const send = (command, options) => chrome.debugger.sendCommand(debuggee, command, options);
+    const key = async ({ key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey }) => {
+      const modifiers = (altKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (metaKey ? 4 : 0) | (shiftKey ? 8 : 0);
+      const common = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
+      const text = ctrlKey || metaKey || altKey ? '' : key === 'Enter' ? '\r' : key.length === 1 ? key : '';
+      await send('Input.dispatchKeyEvent', { ...common, type: text ? 'keyDown' : 'rawKeyDown', text });
+      await send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
+    };
+    if (method === 'page/press_key') await key(info);
+    else if (method === 'page/type') {
+      await send('Input.insertText', { text: String(params.text ?? '') });
+      if (params.submit && (await chrome.tabs.get(tab.id)).url === tab.url && state.fullAccess && epoch === state.actionEpoch) {
+        await key({ key: 'Enter', code: 'Enter', keyCode: 13 });
+      }
+    } else {
+      const button = method === 'page/right_click' ? 'right' : 'left';
+      const mouse = (type, extra) => send('Input.dispatchMouseEvent', { type, ...info.point, ...extra });
+      await mouse('mouseMoved', {});
+      const count = method === 'page/hover' ? 0 : method === 'page/double_click' ? 2 : 1;
+      for (let clickCount = 1; clickCount <= count; clickCount++) {
+        await mouse('mousePressed', { button, clickCount });
+        await mouse('mouseReleased', { button, clickCount });
+      }
+    }
+    return { ok: true, nativeInput: true };
+  } finally {
+    await chrome.debugger.detach(debuggee).catch(() => undefined);
+  }
 }
 
 /** @param {number} workingTabId the agent's own tab, 0 while it has none and the tab in front counts */
@@ -1411,7 +1503,10 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
       const target = await chrome.tabs.get(tabId);
       if (forbidden(target.url)) throw new Error('This page cannot be controlled');
       await addToScope(target, 'agent').catch(() => undefined);
-      const res = await sendToTab(tabId, method, { ...params, tabId });
+      if (target.incognito) throw new Error('Private tabs cannot be controlled');
+      const native = state.fullAccess && state.allowAllSites && nativeMethods.has(method)
+        ? await nativeInput(target, method, params) : null;
+      const res = native ?? await sendToTab(tabId, method, { ...params, tabId });
       if (!res?.ok) throw new Error(res?.error || 'Page action failed');
       const { ok, ...rest } = res;
       const notes = actionNotes(rest);
@@ -1680,6 +1775,9 @@ chrome.runtime.onConnect.addListener((port) => {
       }
     }
     if (msg.type === 'panel/clear-log') {
+      state.browserHooks = [];
+      void storageSet({ skeinBrowserHooks: [] });
+      broadcast({ type: 'browser-hooks', entries: [] });
       if (state.connection === 'connected') sendToServer({ type: 'log/clear' });
       else {
         state.standaloneLog = [];
@@ -1719,7 +1817,11 @@ function handlePanelRequest(msg, sendResponse) {
   }
   if (msg.type === 'panel/tab-context') {
     (async () => {
-      const tab = await activeTab();
+      const tab = msg.tabId ? await chrome.tabs.get(msg.tabId).catch(() => null) : await activeTab();
+      if (tab?.incognito || (msg.tabId && tab?.url !== msg.url)) {
+        sendResponse({ tab: null, context: null });
+        return;
+      }
       sendResponse({ tab: tabInfo(tab), context: await contextForTab(tab) });
     })();
     return true;

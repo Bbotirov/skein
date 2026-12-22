@@ -1,7 +1,7 @@
 // S23.1: Skein Browser Companion v2 side panel (bee-dark, always dark).
 // Talks to background.js over a runtime port; the service worker owns the authenticated WebSocket and tab scope.
 import { validateAgentConfig } from './agentCore.mjs';
-import { newestChats, parseChats, requestHistory, restoredMessages, storedMessages } from './chatHistory.mjs';
+import { newestChats, parseChats, previousChats, requestHistory, restoredMessages, storedMessages } from './chatHistory.mjs';
 import { blocksHtml, chatFileName, chatMarkdown, chooseModel, outcomeLabel, toolLabel } from './panelText.mjs';
 
 const IS_E2E = new URLSearchParams(location.search).has('e2e');
@@ -130,6 +130,8 @@ const I18N = {
     chatHistory: 'Chat history',
     chatsTitle: 'Chat history',
     chatsSub: 'Local chats in this browser profile.',
+    findChats: 'Search chat titles and messages',
+    noMatches: 'No matching conversations',
     chatsEmpty: 'No saved chats yet. Your conversations stay in this browser profile.',
     chatMessages: (n) => `${n} ${n === 1 ? 'message' : 'messages'}`,
     deleteChat: 'Delete chat',
@@ -166,6 +168,8 @@ const I18N = {
     secLanguage: 'Appearance & language',
     secAllowed: 'Allowed sites',
     allowAllTitle: 'Allow all sites without asking',
+    rememberChatsTitle: 'Remember previous chats',
+    rememberChatsHint: 'In standalone mode, share excerpts from the last 3 other chats with the selected provider, even after switching providers.',
     fullAccessTitle: 'Full browser access',
     fullAccessHint: 'Allow all sites first. Skips confirmations, including Enter, passwords, payments and form submissions.',
     allowAllSub: 'Skein may open, read and act on any site without the permission dialog.',
@@ -321,6 +325,8 @@ const I18N = {
     chatHistory: 'История чатов',
     chatsTitle: 'История чатов',
     chatsSub: 'Локальные чаты в этом профиле браузера.',
+    findChats: 'Поиск по названию и сообщениям',
+    noMatches: 'Совпадений нет',
     chatsEmpty: 'Сохранённых чатов пока нет. Переписка хранится только в этом профиле браузера.',
     chatMessages: (n) =>
     `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'сообщение' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'сообщения' : 'сообщений'}`,
@@ -358,6 +364,8 @@ const I18N = {
     secLanguage: 'Вид и язык',
     secAllowed: 'Разрешённые сайты',
     allowAllTitle: 'Разрешать все сайты без спроса',
+    rememberChatsTitle: 'Помнить прошлые чаты',
+    rememberChatsHint: 'В автономном режиме отправлять выдержки из 3 последних других чатов выбранному провайдеру, даже после его смены.',
     fullAccessTitle: 'Полный доступ к браузеру',
     fullAccessHint: 'Сначала разрешите все сайты. Без подтверждений, включая Enter, пароли, платежи и отправку форм.',
     allowAllSub: 'Skein может открывать, читать и действовать на любом сайте без запроса разрешения.',
@@ -840,6 +848,7 @@ function applyState(next) {
   S.lastError = next.lastError ?? S.lastError;
   S.clients = Array.isArray(next.clients) ? next.clients : S.clients;
   if (typeof next.scopeGrouping === 'boolean') S.scopeGrouping = next.scopeGrouping;
+  if (Array.isArray(next.browserHooks)) S.browserHooks = next.browserHooks;
   if (typeof next.fullAccess === 'boolean') S.fullAccess = next.fullAccess;
   if (typeof next.allowAllSites === 'boolean') S.allowAllSites = next.allowAllSites;
   if (typeof next.agentCursor === 'boolean') S.agentCursor = next.agentCursor;
@@ -1143,11 +1152,16 @@ function renderScopeToggle() {
 
 function renderLog() {
   const list = $('logList');
-  if (!S.actionLog.length) {
+  const hooks = S.browserHooks || [];
+  const latest = hooks.at(-1);
+  const summary = latest ? '<details class="log-entry"><summary>' + (currentLang() === 'ru' ? 'Хуки браузера' : 'Browser hooks') +
+    ' · ' + hooks.length + '</summary>' + [...hooks].reverse().map((row) =>
+    '<div class="log-meta">' + escapeHtml(row.event + ' · ' + row.method + ' · ' + row.status + ' · ' + row.durationMs + ' ms') + '</div>').join('') + '</details>' : '';
+  if (!S.actionLog.length && !summary) {
     list.innerHTML = `<p class="empty-list">${escapeHtml(t('logEmpty'))}</p>`;
     return;
   }
-  list.innerHTML = [...S.actionLog]
+  list.innerHTML = summary + [...S.actionLog]
     .reverse()
     .slice(0, 100)
     .map(
@@ -1199,7 +1213,14 @@ function renderChats() {
     list.innerHTML = `<p class="empty-list">${escapeHtml(t('chatsEmpty'))}</p>`;
     return;
   }
-  list.innerHTML = [...S.chats]
+  const query = $('chatFilter').value.trim().toLocaleLowerCase();
+  const matches = S.chats.filter((chat) => !query || chat.title.toLocaleLowerCase().includes(query) ||
+    chat.messages.some((m) => m.text?.toLocaleLowerCase().includes(query)));
+  if (!matches.length) {
+    list.innerHTML = '<p class="empty-list">' + escapeHtml(t('noMatches')) + '</p>';
+    return;
+  }
+  list.innerHTML = matches
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .map((chat) => {
       const count = (chat.messages || []).filter((m) => m.role === 'user').length || 1;
@@ -1228,6 +1249,8 @@ function applyLanguage() {
   $('settingsBtn').setAttribute('title', t('settings'));
   $('logBtn').setAttribute('aria-label', t('actionLog'));
   $('logBtn').setAttribute('title', t('actionLog'));
+  $('chatFilter').placeholder = t('findChats');
+  $('chatFilter').setAttribute('aria-label', t('findChats'));
   $('chatsBtn').setAttribute('aria-label', t('chatHistory'));
   $('chatsBtn').setAttribute('title', t('chatHistory'));
   $('newChatBtn').setAttribute('aria-label', t('newChat'));
@@ -1287,6 +1310,8 @@ function applyLanguage() {
   $('secLanguage').textContent = t('secLanguage');
   $('secAllowed').textContent = t('secAllowed');
   $('allowAllTitle').textContent = t('allowAllTitle');
+  $('rememberChatsTitle').textContent = t('rememberChatsTitle');
+  $('rememberChatsHint').textContent = t('rememberChatsHint');
   $('fullAccessTitle').textContent = t('fullAccessTitle');
   $('fullAccessHint').textContent = t('fullAccessHint');
   $('allowAllSub').textContent = t('allowAllSub');
@@ -1597,6 +1622,14 @@ function onEvent(event) {
       S.sites = event.sites || [];
       renderSites();
       break;
+    case 'browser-hook':
+      S.browserHooks = [...(S.browserHooks || []), event.entry].slice(-100);
+      if ($('logSheet').classList.contains('open')) renderLog();
+      break;
+    case 'browser-hooks':
+      S.browserHooks = event.entries || [];
+      if ($('logSheet').classList.contains('open')) renderLog();
+      break;
     case 'allow-all-sites':
       S.allowAllSites = Boolean(event.value);
       renderScopeToggle();
@@ -1616,6 +1649,10 @@ function onEvent(event) {
       showPermission(event.request);
       break;
     case 'tab':
+      if (event.tab?.id !== S.tab?.id || event.tab?.url !== S.tab?.url) {
+        S.context = null;
+        S.selection = '';
+      }
       S.tab = event.tab;
       renderContext();
       void refreshTab();
@@ -2005,9 +2042,12 @@ function showPermission(request) {
   if (deny) deny.focus();
 }
 
+let tabRevision = 0;
 async function refreshTab() {
+  const revision = ++tabRevision;
   try {
     const res = await transport.request('panel/tab-context');
+    if (revision !== tabRevision) return;
     if (res?.tab) S.tab = res.tab;
     if (res?.context) {
       S.context = res.context;
@@ -2150,6 +2190,7 @@ function sendPrompt(text) {
     requestId,
     chatId: S.chatId,
     history: requestHistory(S.messages),
+    previousChats: $('rememberChatsToggle').checked ? previousChats(S.chats, S.chatId) : '',
     prompt,
     modelId: S.modelId,
     tab: S.tab,
@@ -2168,10 +2209,22 @@ function sendPrompt(text) {
   renderTaskCard();
   saveHistory();
   rememberRunningTurn();
-  void openTabsForPrompt().then((tabs) => {
-    if (S.requestId === requestId) transport.send({ ...request, tabs });
-  });
-  void refreshTab();
+  // Pin the page at send time. Its title can arrive before its content after a tab switch.
+  const attached = S.attachPage;
+  const snapshot = attached && request.tab?.id
+    ? transport.request('panel/tab-context', { tabId: request.tab.id, url: request.tab.url }).catch(() => null)
+    : Promise.resolve(null);
+  void Promise.all([openTabsForPrompt(), Promise.race([snapshot, new Promise((resolve) => setTimeout(resolve, 2500))])])
+    .then(([tabs, fresh]) => {
+      if (S.requestId !== requestId) return;
+      if (attached && request.tab?.id) {
+        const ctx = fresh?.tab?.id === request.tab.id && fresh.tab.url === request.tab.url ? fresh.context : null;
+        const same = ctx?.url === request.tab.url ? ctx : null;
+        request.pageText = same?.markdown || same?.text || '';
+        request.selection = same?.selection || (same ? request.selection : '');
+      }
+      transport.send({ ...request, tabs });
+    });
 }
 
 function stopPrompt() {
@@ -2364,6 +2417,9 @@ function newChatId() {
   return `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+const HISTORY_TIME = 'skeinChatsUpdated';
+const MEMORY_KEY = 'skeinRememberChats';
+
 function mirrorStorage(values) {
   try {
     if (typeof chrome !== 'undefined' && chrome.storage?.local) chrome.storage.local.set(values);
@@ -2375,10 +2431,12 @@ function mirrorStorage(values) {
 function persistChatStore() {
   S.chats = newestChats(S.chats);
   const chats = S.chats;
+  const changed = Date.now();
+  mirrorStorage({ [CHATS_KEY]: chats, [CURRENT_CHAT_KEY]: S.chatId || '', [HISTORY_TIME]: changed });
   try {
     localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
     localStorage.setItem(CURRENT_CHAT_KEY, S.chatId || '');
-    mirrorStorage({ [CHATS_KEY]: chats, [CURRENT_CHAT_KEY]: S.chatId || '' });
+    localStorage.setItem(HISTORY_TIME, String(changed));
   } catch {
     // storage may be full
   }
@@ -2402,7 +2460,11 @@ function saveHistory() {
   renderChats();
 }
 
-function loadHistory() {
+async function loadHistory() {
+  let backup = {};
+  try {
+    backup = await chrome.storage.local.get([CHATS_KEY, CURRENT_CHAT_KEY, HISTORY_TIME, MEMORY_KEY]);
+  } catch { /* file preview or storage unavailable */ }
   let chats = [];
   try {
     chats = parseChats(JSON.parse(localStorage.getItem(CHATS_KEY) || '[]'));
@@ -2421,6 +2483,10 @@ function loadHistory() {
   } catch {
     chats = [];
   }
+  let localTime = 0;
+  try { localTime = Number(localStorage.getItem(HISTORY_TIME)) || 0; } catch { /* storage unavailable */ }
+  const useBackup = Array.isArray(backup[CHATS_KEY]) && (backup[HISTORY_TIME] > localTime || (!chats.length && !localTime));
+  if (useBackup) chats = parseChats(backup[CHATS_KEY]);
   S.chats = chats;
   let currentId = '';
   try {
@@ -2428,7 +2494,9 @@ function loadHistory() {
   } catch {
     currentId = '';
   }
-  const current = S.chats.find((chat) => chat.id === currentId) || S.chats[0];
+  if (useBackup) currentId = backup[CURRENT_CHAT_KEY] || '';
+  if (typeof backup[MEMORY_KEY] === 'boolean') $('rememberChatsToggle').checked = backup[MEMORY_KEY];
+  const current = S.chats.find((chat) => chat.id === currentId) || (!currentId && S.chats[0]);
   if (current) {
     S.chatId = current.id;
     S.messages = restoredMessages(current.messages);
@@ -2458,6 +2526,7 @@ function clearHistory() {
   if (S.busy) stopPrompt();
   S.messages = [];
   S.chats = [];
+  mirrorStorage({ [CHATS_KEY]: [], [CURRENT_CHAT_KEY]: '', [LEGACY_HISTORY_KEY]: [], [HISTORY_TIME]: Date.now() });
   S.requestId = null;
   S.chatId = newChatId();
   S.task = { state: 'idle', title: '', step: '' };
@@ -2465,7 +2534,7 @@ function clearHistory() {
     localStorage.removeItem(CHATS_KEY);
     localStorage.removeItem(CURRENT_CHAT_KEY);
     localStorage.removeItem(LEGACY_HISTORY_KEY);
-    mirrorStorage({ [CHATS_KEY]: [], [CURRENT_CHAT_KEY]: '', [LEGACY_HISTORY_KEY]: [] });
+    localStorage.removeItem(HISTORY_TIME);
   } catch {
     // ignore
   }
@@ -2525,7 +2594,7 @@ function setMode(mode) {
 
 // ---------- Wiring ----------
 
-function wire() {
+async function wire() {
   try {
     const savedLang = localStorage.getItem('skeinLang');
     if (savedLang === 'en' || savedLang === 'ru' || savedLang === 'auto') {
@@ -2537,6 +2606,8 @@ function wire() {
   } catch {
     // ignore
   }
+  try { $('rememberChatsToggle').checked = localStorage.getItem(MEMORY_KEY) === 'true'; } catch { /* local storage unavailable */ }
+  await loadHistory();
   transport.onEvent(onEvent);
   transport
     .request('panel/state')
@@ -2548,7 +2619,6 @@ function wire() {
     .catch(() => undefined);
   void refreshTab();
   void refreshScope();
-  loadHistory();
   renderAll();
   applyLanguage();
   renderMode();
@@ -2608,7 +2678,11 @@ function wire() {
   $('attachBtn').addEventListener('click', () => openSheet('tabsSheet'));
   $('logBtn').addEventListener('click', () => openSheet('logSheet'));
   $('settingsBtn').addEventListener('click', () => openSheet('settingsSheet'));
-  $('chatsBtn').addEventListener('click', () => openSheet('chatsSheet'));
+  $('chatFilter').addEventListener('input', renderChats);
+  $('chatsBtn').addEventListener('click', () => {
+    $('chatFilter').value = '';
+    openSheet('chatsSheet');
+  });
   $('onboardingBtn').addEventListener('click', () => {
     openSheet('settingsSheet');
     setTimeout(() => $('pairCode').focus(), 60);
@@ -2691,6 +2765,13 @@ function wire() {
     S.agentCursor = event.target.checked;
     transport.request('panel/agent-cursor', { value: S.agentCursor }).catch(() => undefined);
   });
+  const rememberChats = $('rememberChatsToggle');
+  rememberChats.addEventListener('change', () => {
+    try {
+      mirrorStorage({ [MEMORY_KEY]: rememberChats.checked });
+      localStorage.setItem(MEMORY_KEY, String(rememberChats.checked));
+    } catch { /* extension storage is independent */ }
+  });
   $('fullAccessToggle').addEventListener('change', async (event) => {
     const fullAccess = event.target.checked;
     if (!S.allowAllSites) return;
@@ -2714,6 +2795,7 @@ function wire() {
     }
   });
   $('clearLogBtn').addEventListener('click', () => {
+    S.browserHooks = [];
     transport.send({ type: 'panel/clear-log' });
     S.actionLog = [];
     renderLog();

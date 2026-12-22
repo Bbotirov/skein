@@ -287,6 +287,16 @@ try {
   await panelClick('[data-close="settings"]');
   log('pairing + WS connected PASS');
 
+  await panelEval(() => document.querySelector('#allowAllSitesToggle').click());
+  await poll(() => panelEval(() => !document.querySelector('#fullAccessToggle').disabled), { label: 'full access available' });
+  await panelEval(() => document.querySelector('#fullAccessToggle').click());
+  await poll(() => panelEval(async () => (await chrome.storage.local.get('skeinFullAccess')).skeinFullAccess), { label: 'full access saved' });
+  bridge.sendConfirm({ id: 'test-enter', kind: 'dangerous-action', title: 'Press Enter', description: 'Test', expiresAt: Date.now() + 60000 });
+  await poll(() => bridge.confirmResults.some((r) => r.id === 'test-enter' && r.approved), { label: 'connected Enter approved' });
+  await panelEval(() => document.querySelector('#allowAllSitesToggle').click());
+  await poll(() => panelEval(async () => (await chrome.storage.local.get('skeinFullAccess')).skeinFullAccess === false), { label: 'full access reset' });
+  log('connected full access and reset PASS');
+
   // 2. Active tab context reaches the real panel.
   await pageA.bringToFront();
   await poll(async () => /Skein Alpha/.test(await panelText('#contextTitle')), { label: 'panel context title' });

@@ -196,7 +196,7 @@ async function createHarness(): Promise<Harness> {
   return { server, port, dir, emitted, toolToken: tokenFile.token, enabled, turns, stops, gate };
 }
 
-async function pairAndConnect(h: Harness, clientId = 'browser-1'): Promise<{ ws: RawWs; token: string }> {
+async function pairAndConnect(h: Harness, clientId = 'browser-1', chromeSearch = false): Promise<{ ws: RawWs; token: string }> {
   const code = h.server.generatePairingCode().code;
   const paired = await post(h.port, '/pair', { code, extensionId: BROWSER_CONNECTOR_EXTENSION_ID, browserClientId: clientId, browserType: 'chrome', extensionVersion: '1.0.0', displayName: 'Google Chrome' }, { Origin: ORIGIN });
   expect(paired.status).toBe(200);
@@ -209,7 +209,7 @@ async function pairAndConnect(h: Harness, clientId = 'browser-1'): Promise<{ ws:
     browserType: 'chrome',
     browserClientId: clientId,
     displayName: 'Google Chrome',
-    capabilities: ['tabs', 'read'],
+    capabilities: chromeSearch ? ['tabs', 'read', 'chrome-search'] : ['tabs', 'read'],
     relayToken: token,
   });
   const ready = await ws.waitFor((m) => m.type === 'connector/ready', 'connector/ready');
@@ -232,6 +232,17 @@ describe('S23 BrowserConnectorServer', () => {
     });
     return h;
   }
+
+  it('routes web searches to a capable Chrome client without a server-side query', async () => {
+    const h = await harness();
+    const { ws } = await pairAndConnect(h, 'chrome-search-client', true);
+    const result = post(h.port, '/tool', { tool: 'web_search', args: { query: 'browser query' } }, { Authorization: 'Bearer ' + h.toolToken });
+    const request = await ws.waitFor((m) => m.type === 'invoke', 'search invocation');
+    expect(request.method).toBe('tabs/search');
+    expect(request.params).toEqual({ query: 'browser query' });
+    ws.send({ type: 'result', id: request.id, ok: true, text: 'Search tab ready' });
+    expect((await result).json.text).toContain('Search tab ready');
+  });
 
   it('serves /app/info and rejects wrong origin, wrong code and disabled bridge', async () => {
     const h = await harness();
