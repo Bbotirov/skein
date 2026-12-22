@@ -14,10 +14,10 @@ const nodeBuiltins = new Set([
   ...builtinModules.map((m) => `node:${m}`),
 ]);
 
-// docs-reader (pdf-parse + mammoth) and ppt (pptxgenjs) MCPs have their own package.json: install them at
+// docs-reader (pdf-parse, mammoth, word-extractor, xlsx) and ppt (pptxgenjs) MCPs have their own package.json: install them at
 // build time so the app never needs the network at runtime.
 const BUNDLED_MCP_DEPS = [
-  { name: 'docs-reader', deps: ['pdf-parse', 'mammoth'] },
+  { name: 'docs-reader', deps: ['pdf-parse', 'mammoth', 'word-extractor', 'xlsx'] },
   { name: 'ppt', deps: ['pptxgenjs'] },
 ];
 

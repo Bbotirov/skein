@@ -267,6 +267,8 @@ const RES = path.join(PACKAGED, 'resources');
 
 // What must (not) be inside the package: no test files from extraResource or bundled node_modules, runtime pieces present.
 const prunedTests = pruneTestFiles(RES);
+const sourceMaps = walk(path.join(RES, 'mcp-servers')).filter((f) => /[\\/]node_modules[\\/].*\.map$/i.test(f));
+for (const f of sourceMaps) fs.rmSync(f);
 const testFiles = walk(RES).filter(
   (f) => /\.(test|spec)\.[cm]?[jt]sx?$/i.test(f) || (/[\\/]node_modules[\\/]/.test(f) && /[\\/](test|tests|__tests__)[\\/]/i.test(f)),
 );
@@ -276,6 +278,9 @@ for (const rel of [
   'bin/rg.exe',
   'bin/ripgrep-LICENSE.txt',
   'mcp-servers/grep-mcp.mjs',
+  'mcp-servers/docs-reader/formats/ocr.ps1',
+  'mcp-servers/docs-reader/node_modules/word-extractor',
+  'mcp-servers/docs-reader/node_modules/xlsx',
   'mcp-servers/ppt/ppt-mcp.mjs',
   'mcp-servers/ppt/node_modules/pptxgenjs',
   'mcp-servers/ui/ui-mcp.mjs',
@@ -300,7 +305,7 @@ for (const rel of [
 }
 const ptyNode = walk(path.join(RES, 'app.asar.unpacked', 'node_modules', 'node-pty')).filter((f) => f.endsWith('.node'));
 if (ptyNode.length === 0) throw new Error('node-pty native module not found in app.asar.unpacked');
-console.log(`[package] contents check: no test files in resources (${prunedTests} pruned); goose, rg, MCP servers, starter-skills, plugin-template present; node-pty (${ptyNode.length} .node)`);
+console.log(`[package] contents check: no test files in resources (${prunedTests} pruned, ${sourceMaps.length} source maps dropped); goose, rg, MCP servers, starter-skills, plugin-template present; node-pty (${ptyNode.length} .node)`);
 
 // Extension: dist manifest key → new ID; skein.crx is CRX3 with the same key; bundled main code knows the ID.
 const companionManifest = JSON.parse(fs.readFileSync(path.join(RES, 'browser-companion', 'dist', 'manifest.json'), 'utf8'));

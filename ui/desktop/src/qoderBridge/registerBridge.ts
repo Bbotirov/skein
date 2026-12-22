@@ -6418,7 +6418,8 @@ const SESSION_MCP_SERVERS: ReadonlyArray<{
   {
     name: 'docs-reader',
     script: 'docs-reader/docs-reader-mcp.mjs',
-    description: 'Text extraction from PDF / DOCX files (pdf-parse + mammoth), offline; used for attached documents',
+    description:
+      'Text of any document, offline: PDF, Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, mail, archives, SQLite, scans and pictures (Windows OCR)',
     readOnlyTools: ['read_document'],
   },
   {

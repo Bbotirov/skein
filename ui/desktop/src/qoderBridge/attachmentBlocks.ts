@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { ContentBlock } from '@agentclientprotocol/sdk/unstable';
 import type { MessageAttachment } from '../shared/chat';
 import { MAX_ATTACHMENT_SIZE_BYTES } from '../shared/dnd';
-import { BY_PATH_MANIFEST_HEADER, byPathManifestLine } from '../shared/filePreview';
+import { BY_PATH_MANIFEST_HEADER, BY_PATH_READER_HINT, byPathManifestLine } from '../shared/filePreview';
 
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -17,13 +17,38 @@ const IMAGE_MIME: Record<string, string> = {
   '.avif': 'image/avif',
 };
 
-const DOCUMENT_MIME: Record<string, string> = {
-  '.pdf': 'application/pdf',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-};
+/** May look like plain text on disk, but the raw markup is noise: the docs-reader returns the readable part. */
+const READER_ONLY_FORMATS = new Set(['.pdf', '.rtf', '.eml', '.mht', '.mhtml', '.ipynb', '.fb2']);
 
-export function isReadableDocument(name: string): boolean {
-  return path.extname(name).toLowerCase() in DOCUMENT_MIME;
+const INLINE_TEXT_LIMIT_BYTES = 256 * 1024;
+const TEXT_PROBE_BYTES = 8 * 1024;
+
+function readHead(file: string): Buffer {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(TEXT_PROBE_BYTES);
+    return head.subarray(0, fs.readSync(fd, head, 0, head.length, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function isUtf8Text(head: Buffer): boolean {
+  if (head.includes(0)) return false;
+  try {
+    // `stream` tolerates a character cut in half by the end of the probe.
+    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Goose inlines a linked file whole and as UTF-8, so only a short UTF-8 text may be linked. */
+function canInlineAsText(file: string, size: number): boolean {
+  if (size > INLINE_TEXT_LIMIT_BYTES) return false;
+  if (READER_ONLY_FORMATS.has(path.extname(file).toLowerCase())) return false;
+  return isUtf8Text(readHead(file));
 }
 
 export interface AttachmentBlocksResult {
@@ -42,9 +67,9 @@ function statFile(p: string): fs.Stats | null {
 
 /**
  * Turns the composer text and attachments into ACP prompt blocks:
- * images → `image` blocks (base64); PDF/DOCX → absolute path plus a pointer to the docs-reader MCP
- * (Goose would inline a `resource_link` as raw bytes); any other file with a path → `resource_link`
- * with the absolute path (Goose expands it into the file text); path-less text → inline text.
+ * images → `image` blocks (base64); short UTF-8 text → `resource_link` with the absolute path
+ * (Goose expands it into the file text); any other file (binary, legacy encoding, long text)
+ * → absolute path plus a pointer to the docs-reader MCP; path-less text → inline text.
  */
 export function buildAttachmentPromptBlocks(prompt: string, attachments: MessageAttachment[]): AttachmentBlocksResult {
   const images: ContentBlock[] = [];
@@ -108,8 +133,7 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
         skipped.push(`${att.name} (larger than 20 MB)`);
         continue;
       }
-      const ext = path.extname(abs).toLowerCase();
-      if (ext in DOCUMENT_MIME) {
+      if (!canInlineAsText(abs, st.size)) {
         documents.push(abs);
         continue;
       }
@@ -141,7 +165,7 @@ export function buildAttachmentPromptBlocks(prompt: string, attachments: Message
   }
   if (byPath.length > 0) {
     parts.push(
-      `${BY_PATH_MANIFEST_HEADER}\n${byPath.join('\n')}`,
+      `${BY_PATH_MANIFEST_HEADER}\n${byPath.join('\n')}\n${BY_PATH_READER_HINT}`,
     );
   }
   if (documents.length > 0) {

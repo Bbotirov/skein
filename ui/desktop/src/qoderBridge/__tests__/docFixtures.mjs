@@ -9,16 +9,22 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const docsReaderDir = path.resolve(here, '..', '..', '..', 'resources', 'mcp-servers', 'docs-reader');
 const requireFromDocsReader = createRequire(path.join(docsReaderDir, 'package.json'));
 
-export function buildPdf(text) {
-  const escaped = text.replace(/[\\()]/g, (c) => `\\${c}`);
-  const stream = `BT /F1 18 Tf 72 720 Td (${escaped}) Tj ET`;
+/** One page per text; an empty text gives a page without a text layer. */
+export function buildPdf(...texts) {
+  const kids = texts.map((_, i) => `${4 + i * 2} 0 R`).join(' ');
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+    `<< /Type /Pages /Kids [${kids}] /Count ${texts.length} >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
+  texts.forEach((text, i) => {
+    const escaped = text.replace(/[\\()]/g, (c) => `\\${c}`);
+    const stream = text ? `BT /F1 18 Tf 72 720 Td (${escaped}) Tj ET` : '';
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+    );
+  });
   let out = '%PDF-1.4\n';
   const offsets = [];
   objects.forEach((body, i) => {
@@ -59,6 +65,33 @@ export async function buildDocx(text) {
       '</w:body></w:document>',
   );
   return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+export function buildXlsx(sheets) {
+  const XLSX = requireFromDocsReader('xlsx');
+  const book = XLSX.utils.book_new();
+  for (const [name, rows] of Object.entries(sheets)) {
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
+  }
+  return XLSX.write(book, { type: 'buffer', bookType: 'xlsx' });
+}
+
+export function buildZip(files) {
+  const JSZip = requireFromDocsReader('jszip');
+  const zip = new JSZip();
+  for (const [name, content] of Object.entries(files)) zip.file(name, content);
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+export function buildPptx(slides) {
+  const slide = (text) =>
+    `<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:cSld></p:sld>`;
+  const ids = slides.map((_, i) => i + 1);
+  return buildZip({
+    'ppt/presentation.xml': `<p:presentation><p:sldIdLst>${ids.map((n) => `<p:sldId id="${255 + n}" r:id="rId${n}"/>`).join('')}</p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships>${ids.map((n) => `<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${n}.xml"/>`).join('')}</Relationships>`,
+    ...Object.fromEntries(slides.map((text, i) => [`ppt/slides/slide${i + 1}.xml`, slide(text)])),
+  });
 }
 
 function crc32(buf) {

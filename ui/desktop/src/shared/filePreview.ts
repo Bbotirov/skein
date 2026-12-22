@@ -255,6 +255,9 @@ export function byPathManifestLine(att: { path: string; size?: number; mtimeMs?:
 
 export const BY_PATH_MANIFEST_HEADER = 'Local files by path (read-only, not inlined: read what you need with your tools; never write, move or delete them):';
 
+export const BY_PATH_READER_HINT =
+  '(documents, spreadsheets, presentations, archives, databases and scans: docs-reader__read_document)';
+
 export interface ManifestFile {
   path: string;
   name: string;
@@ -290,6 +293,7 @@ export function splitByPathManifest(text: string): { text: string; files: Manife
     }
     files.push(file);
   }
+  if (lines[used] === BY_PATH_READER_HINT) used += 1;
   const after = lines.slice(used).join('\n');
   return { text: `${text.slice(0, at)}${after}`.trim(), files };
 }

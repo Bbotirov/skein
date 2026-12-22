@@ -2,11 +2,13 @@
   "name": "skein-docs-reader-mcp",
   "version": "1.0.0",
   "private": true,
-  "description": "Local stdio MCP server: extracts text from PDF and DOCX files (pdf-parse + mammoth). No network access at runtime.",
+  "description": "Local stdio MCP server: reads documents, spreadsheets, scans, mail, archives and databases as text. No network access at runtime.",
   "type": "module",
   "main": "docs-reader-mcp.mjs",
   "dependencies": {
     "mammoth": "1.8.0",
-    "pdf-parse": "1.1.1"
+    "pdf-parse": "1.1.1",
+    "word-extractor": "1.0.4",
+    "xlsx": "0.18.5"
   }
 }
