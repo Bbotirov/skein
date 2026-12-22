@@ -12,10 +12,10 @@
 | Шорткаты | 23 | 23 | 0 | 0 |
 | Методы window.qoder | 296 | 297 | 0 | 1 |
 | Каналы IPC | 295 | 296 | 0 | 1 |
-| Строки EN | 2453 | 2521 | 0 | 68 |
-| Строки RU | 2497 | 2565 | 0 | 68 |
+| Строки EN | 2453 | 2527 | 0 | 74 |
+| Строки RU | 2497 | 2571 | 0 | 74 |
 | Темы | 8 | 8 | 0 | 0 |
-| Контролы | 984 | 985 | 0 | 1 |
+| Контролы | 984 | 989 | 0 | 5 |
 
 ## Экраны, страницы, окна
 
@@ -1172,4 +1172,8 @@
 
 ## Новые контролы
 
+- `automation-folder-path` — components/modals/CoreModals.tsx
+- `automation-folder-pick` — components/modals/CoreModals.tsx
 - `home-launching` — views/NewTaskView.tsx
+- `pet-size` — settings/DesktopPetSettingsPanel.tsx
+- `preview-dock-resize` — components/dock/PreviewPanel.tsx

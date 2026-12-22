@@ -1882,7 +1882,8 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
 /* Preview panel */
 .pv-panel {
   width: 460px;
-  flex-shrink: 0;
+  min-width: 300px;
+  flex-shrink: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
