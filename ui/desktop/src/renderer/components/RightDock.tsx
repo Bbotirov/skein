@@ -22,6 +22,7 @@ import type { McpServerStatus } from '../../shared/mcp';
 import type { FeedSectionKey } from '../../shared/settings';
 import type { TranscriptMessage } from '../../shared/chat';
 import { RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../store/appStore';
+import { ResizeHandle } from './ui/ResizeHandle';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { resolveSubagentView, subagentDurationSec, useSubagentStore } from '../store/subagentStore';
@@ -504,19 +505,6 @@ export const RightDock: React.FC = () => {
     );
   }
 
-  const startDockResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = rightDockWidth;
-    const onMove = (ev: PointerEvent) => setRightDockWidth(startW + (startX - ev.clientX));
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
   return (
     <aside
       data-testid="right-dock"
@@ -538,32 +526,17 @@ export const RightDock: React.FC = () => {
       }}
     >
       {!drawer && (
-        <div
+        <ResizeHandle
+          grows="start"
+          axis="x"
+          value={rightDockWidth}
+          min={260}
+          max={560}
+          step={16}
+          label={t('s28.dock.resize')}
           className="qv-dock-resizer"
           data-testid="right-dock-resize"
-          role="separator"
-          aria-orientation="vertical"
-          tabIndex={0}
-          aria-label={t('s28.dock.resize')}
-          aria-valuemin={260}
-          aria-valuemax={560}
-          aria-valuenow={rightDockWidth}
-          onPointerDown={startDockResize}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              setRightDockWidth(rightDockWidth + 16);
-            } else if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              setRightDockWidth(rightDockWidth - 16);
-            } else if (e.key === 'Home') {
-              e.preventDefault();
-              setRightDockWidth(260);
-            } else if (e.key === 'End') {
-              e.preventDefault();
-              setRightDockWidth(560);
-            }
-          }}
+          onChange={setRightDockWidth}
         />
       )}
       {drawerClose}

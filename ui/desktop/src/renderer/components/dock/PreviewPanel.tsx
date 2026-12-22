@@ -33,7 +33,8 @@ import { PREVIEW_TEXT_LIMIT_BYTES, type FileActionKind, type PreviewGrant } from
 import { hasTextContent } from '../../../shared/fileMenu';
 import { formatFileSize } from '../../../shared/dnd';
 import { addFileToChat, composerAvailable, runFileAction, usePreviewStore, type PreviewTab } from '../../store/previewStore';
-import { useAppStore } from '../../store/appStore';
+import { SIDE_PANEL_WIDTH, useAppStore } from '../../store/appStore';
+import { ResizeHandle } from '../ui/ResizeHandle';
 import { useBrowserStore } from '../../store/browserStore';
 import { CodeBlock, MarkdownContent } from '../transcript/MarkdownContent';
 import { FileTypeTile, fileTypeVisual } from '../files/FileCard';
@@ -545,6 +546,9 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const tabs = usePreviewStore((s) => s.tabs);
   const browserOpen = useBrowserStore((s) => s.open);
   const setActiveDockSurface = useAppStore((s) => s.setActiveDockSurface);
+  const windowWidth = useAppStore((s) => s.windowWidth);
+  const sidePanelWidth = useAppStore((s) => s.sidePanelWidth);
+  const setSidePanelWidth = useAppStore((s) => s.setSidePanelWidth);
   const activeId = usePreviewStore((s) => s.activeGrantId);
   const activate = usePreviewStore((s) => s.activate);
   const closeTab = usePreviewStore((s) => s.closeTab);
@@ -558,6 +562,8 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const docked = !floating && !fullscreen;
+  const panelWidth = Math.max(SIDE_PANEL_WIDTH.min, Math.min(sidePanelWidth, Math.round(windowWidth * 0.6)));
   const [annotating, setAnnotating] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [sheetIndex, setSheetIndex] = useState(0);
@@ -799,8 +805,23 @@ export function PreviewPanel({ floating = false }: { floating?: boolean }) {
       data-fullscreen={fullscreen ? 'true' : 'false'}
       aria-label={t('preview.title')}
       className={`pv-panel${floating ? ' pv-panel--floating' : ''}`}
+      style={docked ? { width: panelWidth, position: 'relative' } : undefined}
       onKeyDown={onPanelKey}
     >
+      {docked && (
+        <ResizeHandle
+          grows="start"
+          axis="x"
+          value={panelWidth}
+          min={SIDE_PANEL_WIDTH.min}
+          max={SIDE_PANEL_WIDTH.max}
+          step={16}
+          label={t('s26.dock.resizeLabel')}
+          className="qv-dock-resizer"
+          data-testid="preview-dock-resize"
+          onChange={setSidePanelWidth}
+        />
+      )}
       <div role="tablist" aria-label={t('preview.title')} data-testid="preview-tabs" className="pv-tabs">
         {tabs.map((tab) => {
           const on = tab.grant.grantId === g.grantId;

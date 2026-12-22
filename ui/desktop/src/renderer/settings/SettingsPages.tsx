@@ -248,6 +248,13 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                 {t('common.edit')}
               </button>
             </SettingRow>
+            <SettingRow title={t('s31.general.openAtLogin')} desc={t('s31.general.openAtLoginDesc')}>
+              <Toggle
+                testId="settings-open-at-login"
+                checked={g.openAtLogin}
+                onChange={(openAtLogin) => void update({ general: { openAtLogin } })}
+              />
+            </SettingRow>
             <SettingRow title={t('settings.general.onWindowClose')} last>
               <Select
                 className="qv-select"

@@ -277,6 +277,7 @@ for (const rel of [
   'bin/goose.exe',
   'bin/rg.exe',
   'bin/ripgrep-LICENSE.txt',
+  'mcp-servers/mcp-host.mjs',
   'mcp-servers/grep-mcp.mjs',
   'mcp-servers/docs-reader/formats/ocr.ps1',
   'mcp-servers/docs-reader/node_modules/word-extractor',

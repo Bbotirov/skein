@@ -106,6 +106,7 @@ import {
   parseGooseRetryLine,
 } from './gooseSignals';
 import { AskUserBridgeServer } from './askUserServer';
+import { McpHostServer } from './mcpHostServer';
 import { InAppBrowserBridgeServer } from './inAppBrowserServer';
 import { filterCompanionMcpServers, shouldIncludeConnectorInSessions } from './companionMcp';
 import {
@@ -373,6 +374,7 @@ class QoderBridgeRuntime {
   /** Proxy variables the running engine was started with (JSON), to tell when a restart is due. */
   private proxyEnvAtSpawn: string | null = null;
   private askUserServer: AskUserBridgeServer;
+  private mcpHost: McpHostServer;
   private inAppBrowser!: InAppBrowserHost;
   private inAppBrowserServer!: InAppBrowserBridgeServer;
   private browserConnector: BrowserConnectorServer | null = null;
@@ -554,6 +556,16 @@ class QoderBridgeRuntime {
       emitDeepLink: (payload) => this.emitToRenderer(IPC_CHANNELS.APP_DEEP_LINK, payload),
     });
     if (process.env.QODER_E2E === '1') (globalThis as Record<string, unknown>).__skeinAttention = this.attention;
+    this.mcpHost = new McpHostServer({
+      hostScript: () => resolveResourcePath('mcp-servers', 'mcp-host.mjs'),
+      inheritedEnv: () => ({
+        ...process.env,
+        ...this.uiStore.getSecretEnvMap(),
+        ...this.vaultEnvSecrets(),
+        ...resolveProxySetting(this.uiStore.getSettings().network.proxy).engineEnv,
+      }),
+      onError: (message) => console.warn('[mcp-host]', message),
+    });
     this.askUserServer = new AskUserBridgeServer({
       getSessionId: () => this.lastActiveSessionId,
       onRequest: (req) => {
@@ -1210,6 +1222,10 @@ class QoderBridgeRuntime {
         cellHeight: p.cellHeight,
       })),
     ];
+  }
+
+  public startsHidden(): boolean {
+    return this.attention.startsHidden();
   }
 
   public attachMainWindow(
@@ -2091,6 +2107,7 @@ class QoderBridgeRuntime {
     this.elicitationAdapters.clear();
     await Promise.race([this.spareSession.discard(), new Promise((resolve) => setTimeout(resolve, 1500))]);
     await this.askUserServer.close().catch(() => undefined);
+    await this.mcpHost.close().catch(() => undefined);
     await this.inAppBrowserServer.close().catch(() => undefined);
     await this.browserConnector?.close().catch(() => undefined);
     await this.recordReplay.dispose().catch(() => undefined);
@@ -2564,11 +2581,14 @@ class QoderBridgeRuntime {
       this.askUserServer.ensureStarted(),
       this.inAppBrowserServer.ensureStarted(),
       this.recordReplay.ensureStarted().catch(() => undefined),
+      this.mcpHost.ensureStarted().catch((err) => console.warn('[mcp-host] not started, using separate processes:', err)),
     ]);
     const askUserScript = resolveResourcePath('mcp-servers', 'ask-user-mcp.mjs');
     const servers: McpServer[] = [this.askUserServer.getMcpServerConfig(askUserScript)];
     for (const def of SESSION_MCP_SERVERS) {
-      if (this.isSessionMcpEnabled(def.name)) servers.push(this.buildSessionMcpServer(def.name, cwd));
+      if (!this.isSessionMcpEnabled(def.name)) continue;
+      const server = this.buildSessionMcpServer(def.name, cwd);
+      servers.push(SESSION_BOUND_MCP.has(def.name) ? server : this.mcpHost.hosted(server));
     }
     const browserConnectorEnabled = this.uiStore.getSettings().browserConnector?.enabled === true;
     if (browserConnectorEnabled && this.browserConnector) {
@@ -3460,6 +3480,7 @@ class QoderBridgeRuntime {
       this.uiStore.upsertSessionMeta(req.sessionId, { permissionMode: turnPreset });
     }
     this.activeRuns.set(req.sessionId, run);
+    this.attention.setBusy(true);
     this.startGooseSignalWatch();
     this.overlayHooks?.onRunStart(req.sessionId, title);
 
@@ -3651,6 +3672,7 @@ class QoderBridgeRuntime {
         if (run.plan) this.hooks?.setPlanLock(req.sessionId, false);
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.activeRuns.delete(req.sessionId);
+          this.attention.setBusy(this.activeRuns.size > 0);
         }
         if (!run.result || run.result.status !== 'error') run.result = { status: run.aborted ? 'aborted' : usageTurn.status };
         settleRun();
@@ -4185,6 +4207,7 @@ class QoderBridgeRuntime {
       const next = this.uiStore.updateSettings(patch);
       if (next.model.defaultModelId !== before) this.syncGooseDefaultModel();
       if (next.taskRuntime.toolTimeoutSec !== beforeTimeout) this.applyToolTimeout();
+      if (next.general.openAtLogin !== beforeSettings.general.openAtLogin) this.attention.applyOpenAtLogin();
       if (patch && typeof patch === 'object' && 'desktopPet' in patch) this.syncPetFromSettings();
       if (patch && typeof patch === 'object' && 'browserConnector' in patch) {
         void this.syncBrowserConnector(next.browserConnector?.enabled === true);
@@ -6394,6 +6417,9 @@ const MUTATING_TOOL_RE = /(^|__)(write|edit|str_replace|text_editor|apply_patch|
 function isMutatingTool(rawToolName: string): boolean {
   return MUTATING_TOOL_RE.test(rawToolName.trim());
 }
+
+/** Their processes belong to one session: bg-process ends its commands with it, browser is told its id. */
+const SESSION_BOUND_MCP: ReadonlySet<SessionMcpName> = new Set(['bg-process', 'browser']);
 
 const SESSION_MCP_SERVERS: ReadonlyArray<{
   name: SessionMcpName;

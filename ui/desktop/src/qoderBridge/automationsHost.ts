@@ -9,6 +9,7 @@ import {
   type AutomationsSnapshot,
   type AutomationUpdateInput,
 } from '../shared/automations';
+import { changedFiles, describeFiles, scanFolder, type FolderScan } from './folderWatch';
 import { describeCron, nextCronRun, parseCron } from './cron';
 import { writeUtf8NoBom } from './providerConfig';
 
@@ -57,11 +58,16 @@ function missedOnce(a: AutomationRecord): boolean {
   return !a.lastRunAt || new Date(a.lastRunAt).getTime() < due;
 }
 
-function scheduleLabel(rec: Pick<AutomationRecord, 'scheduleType' | 'cronExpr' | 'runAt'>): string {
+function scheduleLabel(rec: Pick<AutomationRecord, 'scheduleType' | 'cronExpr' | 'runAt' | 'watchPath'>): string {
+  if (rec.scheduleType === 'folder') return `When files change in ${rec.watchPath}`;
   if (rec.scheduleType === 'once') {
     return rec.runAt ? `Once at ${new Date(rec.runAt).toLocaleString()}` : 'Once';
   }
   return describeCron(rec.cronExpr);
+}
+
+function requireFolder(folder: string | undefined): void {
+  if (!folder || !scanFolder(folder)) throw new Error('Choose an existing folder to watch');
 }
 
 export class AutomationsHost {
@@ -71,6 +77,8 @@ export class AutomationsHost {
   private timer: NodeJS.Timeout | null = null;
   private running = new Set<string>();
   private controllers = new Map<string, AbortController>();
+  /** Per folder automation: what its last run knew, and what the previous tick saw. */
+  private folders = new Map<string, { path: string; known: FolderScan; last: FolderScan }>();
 
   constructor(opts: AutomationsHostOptions) {
     this.opts = opts;
@@ -148,6 +156,7 @@ export class AutomationsHost {
   private computeNextRun(a: AutomationRecord, after: Date = this.now()): string | null {
     if (!a.enabled) return null;
     if (a.expiresAt && new Date(a.expiresAt).getTime() <= after.getTime()) return null;
+    if (a.scheduleType === 'folder') return null;
     if (a.scheduleType === 'once') {
       if (!a.runAt) return null;
       return new Date(a.runAt).getTime() > after.getTime() ? a.runAt : null;
@@ -165,7 +174,7 @@ export class AutomationsHost {
     cronExpr?: string;
     intervalMinutes?: number;
   }): string {
-    if (input.scheduleType === 'once') return '';
+    if (input.scheduleType === 'once' || input.scheduleType === 'folder') return '';
     const cron = buildCronExpression(input);
     parseCron(cron);
     return cron;
@@ -179,6 +188,7 @@ export class AutomationsHost {
     if (input.scheduleType === 'once' && !input.runAt) {
       throw new Error('One-time automation requires a run time');
     }
+    if (input.scheduleType === 'folder') requireFolder(input.watchPath);
     const cronExpr = this.resolveCron(input);
     const nowIso = this.now().toISOString();
     const rec: AutomationRecord = {
@@ -207,6 +217,7 @@ export class AutomationsHost {
       lastStatus: 'idle',
       mergedSessionId: null,
       runCount: 0,
+      ...(input.watchPath ? { watchPath: input.watchPath } : {}),
     };
     rec.scheduleLabel = scheduleLabel(rec);
     rec.nextRunAt = this.computeNextRun(rec);
@@ -224,6 +235,9 @@ export class AutomationsHost {
       ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)),
       updatedAt: this.now().toISOString(),
     } as AutomationRecord;
+    if (merged.scheduleType === 'folder' && ('watchPath' in patch || 'scheduleType' in patch)) requireFolder(merged.watchPath);
+    // Paused or edited: files that changed meanwhile are not news when it runs again.
+    this.folders.delete(id);
     const scheduleTouched = ['scheduleType', 'timeOfDay', 'weekday', 'cronExpr', 'intervalMinutes'].some(
       (k) => k in patch,
     );
@@ -246,6 +260,7 @@ export class AutomationsHost {
   public delete(id: string): boolean {
     const before = this.state.automations.length;
     this.state.automations = this.state.automations.filter((a) => a.id !== id);
+    this.folders.delete(id);
     if (this.state.automations.length === before) return false;
     this.changed();
     return true;
@@ -282,6 +297,7 @@ export class AutomationsHost {
   private async execute(
     auto: AutomationRecord,
     trigger: AutomationRunLog['trigger'],
+    files: string[] = [],
   ): Promise<AutomationRunLog> {
     const started = this.now();
     const log: AutomationRunLog = {
@@ -314,7 +330,7 @@ export class AutomationsHost {
     try {
       const result = await Promise.race([
         this.opts.runner(
-          auto,
+          files.length ? { ...auto, prompt: `${auto.prompt}\n\n${describeFiles(auto.watchPath!, files)}` } : auto,
           trigger,
           (sessionId) => {
             log.sessionId = sessionId;
@@ -357,6 +373,7 @@ export class AutomationsHost {
       if (auto.scheduleType === 'once' && trigger === 'schedule') auto.enabled = false;
       auto.nextRunAt = this.computeNextRun(auto);
       this.running.delete(auto.id);
+      this.folders.delete(auto.id);
       if (this.state.automations.some((a) => a.id === auto.id)) {
         this.changed();
       } else {
@@ -365,6 +382,21 @@ export class AutomationsHost {
       }
     }
     return log;
+  }
+
+  /** Files that changed since the last run and stayed the same for one tick, so a copy in progress is not picked up. */
+  private settledChanges(auto: AutomationRecord): string[] {
+    const folder = auto.watchPath ?? '';
+    const now = scanFolder(folder);
+    if (!now) return [];
+    const seen = this.folders.get(auto.id);
+    if (!seen || seen.path !== folder) {
+      this.folders.set(auto.id, { path: folder, known: now, last: now });
+      return [];
+    }
+    const settled = changedFiles(seen.last, now).length === 0;
+    seen.last = now;
+    return settled ? changedFiles(seen.known, now) : [];
   }
 
   /** Fires every automation whose nextRunAt is due. Exposed for tests. */
@@ -378,6 +410,11 @@ export class AutomationsHost {
         auto.enabled = false;
         auto.nextRunAt = null;
         touched = true;
+        continue;
+      }
+      if (auto.scheduleType === 'folder') {
+        const files = this.running.has(auto.id) ? [] : this.settledChanges(auto);
+        if (files.length) fired.push(this.execute(auto, 'folder', files).then(() => undefined));
         continue;
       }
       if (!auto.nextRunAt || new Date(auto.nextRunAt).getTime() > now.getTime()) continue;

@@ -159,6 +159,9 @@ interface AppState {
   setLeftSidebarWidth: (width: number) => void;
   rightDockWidth: number;
   setRightDockWidth: (width: number) => void;
+  /** Browser and file preview, when docked. */
+  sidePanelWidth: number;
+  setSidePanelWidth: (width: number) => void;
   toggleRightDock: () => void;
   setRightDockOpen: (open: boolean) => void;
   setRightDockExpandedProcessId: (id: string | null) => void;
@@ -181,18 +184,33 @@ interface AppState {
 }
 
 const DOCK_WIDTH_KEY = 'skein.rightDockWidth';
-const clampDockWidth = (w: number): number => Math.max(260, Math.min(560, Math.round(w)));
+const clampTo = (min: number, max: number) => (w: number): number => Math.max(min, Math.min(max, Math.round(w)));
+const clampDockWidth = clampTo(260, 560);
+const SIDEBAR_WIDTH_KEY = 'skein.leftSidebarWidth';
+const clampSidebarWidth = clampTo(190, 360);
+const SIDE_PANEL_WIDTH_KEY = 'skein.sidePanelWidth';
+export const SIDE_PANEL_WIDTH = { min: 360, max: 900 } as const;
+const clampSidePanelWidth = clampTo(SIDE_PANEL_WIDTH.min, SIDE_PANEL_WIDTH.max);
+const TERMINAL_HEIGHT_KEY = 'skein.terminalHeight';
+const clampTerminalHeight = clampTo(120, 720);
 
-function loadRightDockWidth(): number {
+function loadSize(key: string, clamp: (n: number) => number, fallback: number): number {
   try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = Number(localStorage.getItem(DOCK_WIDTH_KEY));
-      if (Number.isFinite(raw) && raw > 0) return clampDockWidth(raw);
-    }
+    const raw = Number(localStorage.getItem(key));
+    if (Number.isFinite(raw) && raw > 0) return clamp(raw);
   } catch {
-    // ignore storage failures
+    // storage unavailable
   }
-  return 320;
+  return fallback;
+}
+
+function saveSize(key: string, value: number): number {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // storage unavailable
+  }
+  return value;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -202,10 +220,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   history: [{ view: 'new-task', taskId: null }],
   historyIndex: 0,
   leftSidebarCollapsed: false,
-  leftSidebarWidth: 224,
+  leftSidebarWidth: loadSize(SIDEBAR_WIDTH_KEY, clampSidebarWidth, 224),
   narrowSidebarDrawerOpen: false,
   setNarrowSidebarDrawerOpen: (open) => set({ narrowSidebarDrawerOpen: open }),
-  rightDockWidth: loadRightDockWidth(),
+  rightDockWidth: loadSize(DOCK_WIDTH_KEY, clampDockWidth, 320),
+  sidePanelWidth: loadSize(SIDE_PANEL_WIDTH_KEY, clampSidePanelWidth, 460),
   rightDockOpen: true,
   rightDockExpandedProcessId: null,
   activeDockSurface: 'preview',
@@ -220,7 +239,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toasts: [],
   filesPanelByTask: loadFilesPanelState(),
   terminalPanel: 'closed',
-  terminalHeight: 260,
+  terminalHeight: loadSize(TERMINAL_HEIGHT_KEY, clampTerminalHeight, 260),
   homeSelection: null,
   setHomeSelection: (sel) => set({ homeSelection: sel }),
   lastActiveView: 'new-task',
@@ -237,7 +256,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   toggleFilesPanel: (taskKey) => get().setFilesPanelOpen(taskKey, !get().filesPanelByTask[taskKey]),
   setTerminalPanel: (state) => set({ terminalPanel: state }),
   toggleTerminalPanel: () => set((s) => ({ terminalPanel: s.terminalPanel === 'open' ? 'minimized' : 'open' })),
-  setTerminalHeight: (height) => set({ terminalHeight: Math.max(120, Math.min(720, Math.round(height))) }),
+  setTerminalHeight: (height) => set({ terminalHeight: saveSize(TERMINAL_HEIGHT_KEY, clampTerminalHeight(height)) }),
 
   navigate: (view, opts) => {
     const state = get();
@@ -312,17 +331,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     ),
 
   setLeftSidebarWidth: (width) =>
-    set({ leftSidebarWidth: Math.max(190, Math.min(360, Math.round(width))) }),
+    set({ leftSidebarWidth: saveSize(SIDEBAR_WIDTH_KEY, clampSidebarWidth(width)) }),
 
-  setRightDockWidth: (width) => {
-    const next = clampDockWidth(width);
-    try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(DOCK_WIDTH_KEY, String(next));
-    } catch {
-      // ignore storage failures
-    }
-    set({ rightDockWidth: next });
-  },
+  setRightDockWidth: (width) => set({ rightDockWidth: saveSize(DOCK_WIDTH_KEY, clampDockWidth(width)) }),
+  setSidePanelWidth: (width) => set({ sidePanelWidth: saveSize(SIDE_PANEL_WIDTH_KEY, clampSidePanelWidth(width)) }),
 
   toggleRightDock: () =>
     set((s) =>

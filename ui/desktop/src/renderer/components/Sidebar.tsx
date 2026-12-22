@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { hasWorkspaceDropTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
+import { ResizeHandle } from './ui/ResizeHandle';
 import { useSessionStore, type TaskItem } from '../store/sessionStore';
 import { useAttentionBadge } from '../hooks/useAttentionBadge';
 import { handleWorkspaceFolderDrop } from '../utils/dndFiles';
@@ -135,21 +136,6 @@ export const Sidebar: React.FC = () => {
     toggleUnreadTask(taskId, false);
     if (showDrawerSidebar) setNarrowSidebarDrawerOpen(false);
     navigate('chat', { taskId });
-  };
-
-  const handleDragStart = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = leftSidebarWidth;
-    const onMove = (ev: MouseEvent) => {
-      setLeftSidebarWidth(startW + (ev.clientX - startX));
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
   };
 
   if (!showFullSidebar && !showDrawerSidebar) {
@@ -715,32 +701,16 @@ export const Sidebar: React.FC = () => {
 
       {/* Resize drag handle */}
       {!showDrawerSidebar && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t('s28.sidebar.resize')}
-          aria-valuemin={190}
-          aria-valuemax={360}
-          aria-valuenow={leftSidebarWidth}
-          tabIndex={0}
+        <ResizeHandle
+          grows="end"
+          axis="x"
+          value={leftSidebarWidth}
+          min={190}
+          max={360}
+          step={8}
+          label={t('s28.sidebar.resize')}
           className="sidebar-resizer"
-          title={t('s28.sidebar.resize')}
-          onMouseDown={handleDragStart}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              setLeftSidebarWidth(leftSidebarWidth - 8);
-            } else if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              setLeftSidebarWidth(leftSidebarWidth + 8);
-            } else if (e.key === 'Home') {
-              e.preventDefault();
-              setLeftSidebarWidth(190);
-            } else if (e.key === 'End') {
-              e.preventDefault();
-              setLeftSidebarWidth(360);
-            }
-          }}
+          onChange={setLeftSidebarWidth}
         />
       )}
 

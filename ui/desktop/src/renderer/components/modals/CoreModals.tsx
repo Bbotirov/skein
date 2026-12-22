@@ -88,6 +88,7 @@ export const CoreModals: React.FC = () => {
   const [autoCronExpr, setAutoCronExpr] = useState('0 9 * * 1-5');
   const [autoRunAt, setAutoRunAt] = useState('');
   const [autoInterval, setAutoInterval] = useState(5);
+  const [autoWatchPath, setAutoWatchPath] = useState('');
   const autoTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
   const [autoWorkspaceId, setAutoWorkspaceId] = useState('');
   const [autoModelId, setAutoModelId] = useState('');
@@ -135,6 +136,7 @@ export const CoreModals: React.FC = () => {
       setAutoWeekday(a.weekday);
       setAutoCronExpr(a.cronExpr || '0 9 * * 1-5');
       setAutoInterval(a.intervalMinutes || 5);
+      setAutoWatchPath(a.watchPath ?? '');
       setAutoRunAt(a.runAt ? toLocalInputValue(a.runAt) : '');
       setAutoWorkspaceId(a.workspaceId ?? '');
       setAutoModelId(a.modelId);
@@ -457,6 +459,7 @@ export const CoreModals: React.FC = () => {
                     <option value="hourly">{t('dialogs.scheduleHourly')}</option>
                     <option value="cron">{t('s28.modals.scheduleCron')}</option>
                     <option value="once">{t('s28.modals.scheduleOnce')}</option>
+                    <option value="folder">{t('s31.automations.folder')}</option>
                   </Select>
                   {(autoScheduleType === 'daily' || autoScheduleType === 'weekly') && (
                     <input
@@ -514,7 +517,29 @@ export const CoreModals: React.FC = () => {
                     onChange={(e) => setAutoRunAt(e.target.value)}
                   />
                 )}
-                <div className="s28-settings-hint">{t('s28.modals.localTimezone', { timezone: autoTimezone })}</div>
+                {autoScheduleType === 'folder' ? (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                      <span className="s28-settings-hint" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }} data-testid="automation-folder-path">
+                        {autoWatchPath || t('s31.automations.folderNone')}
+                      </span>
+                      <button
+                        type="button"
+                        className="qv-btn"
+                        data-testid="automation-folder-pick"
+                        onClick={async () => {
+                          const picked = await window.qoder.workspace.pickFolder();
+                          if (picked) setAutoWatchPath(picked);
+                        }}
+                      >
+                        {t('s31.automations.folderPick')}
+                      </button>
+                    </div>
+                    <div className="s28-settings-hint">{t('s31.automations.folderHint')}</div>
+                  </>
+                ) : (
+                  <div className="s28-settings-hint">{t('s28.modals.localTimezone', { timezone: autoTimezone })}</div>
+                )}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -581,6 +606,7 @@ export const CoreModals: React.FC = () => {
                     weekday: autoWeekday,
                     cronExpr: autoCronExpr,
                     intervalMinutes: autoInterval,
+                    watchPath: autoWatchPath || undefined,
                     runAt: autoRunAt ? new Date(autoRunAt).toISOString() : null,
                     workspaceId: chosenWs?.id ?? null,
                     cwd: chosenWs?.path ?? '',

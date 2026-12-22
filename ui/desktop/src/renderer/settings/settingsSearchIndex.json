@@ -392,6 +392,8 @@
       "s25.general.sharingLocal",
       "s25.general.sharingOff",
       "s25.general.useDefault",
+      "s31.general.openAtLogin",
+      "s31.general.openAtLoginDesc",
       "settings.general.always",
       "settings.general.automationResult",
       "settings.general.automationResultDesc",
@@ -421,6 +423,7 @@
     "keys": [
       "general.newTaskFileLocation",
       "general.notifications",
+      "general.openAtLogin",
       "general.privacy",
       "general.tray"
     ]

@@ -472,6 +472,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
 // Apply single instance lock on Windows and Linux where it's needed for deep links
 // macOS uses the 'open-url' event instead
 let openUrlHandledLaunch = false;
+let hiddenStartUsed = false;
 if (process.platform !== 'darwin' && process.env.QODER_E2E !== '1') {
   const gotTheLock = app.requestSingleInstanceLock();
 
@@ -525,6 +526,7 @@ if (process.platform !== 'darwin' && process.env.QODER_E2E !== '1') {
         if (mainWindow.isMinimized()) {
           mainWindow.restore();
         }
+        mainWindow.show();
         mainWindow.focus();
       } else if (!protocolUrl) {
         app.whenReady().then(async () => {
@@ -1516,9 +1518,11 @@ const createChat = async (
   let formattedUrl = formatUrl(url);
   log.info('Opening URL: ', formattedUrl);
   mainWindow.once('ready-to-show', () => {
-    if (!mainWindow.isDestroyed()) {
-      mainWindow.show();
-    }
+    if (mainWindow.isDestroyed()) return;
+    // Restoring a maximized window shows it, so a hidden start has to hide it again.
+    if (!hiddenStartUsed && getQoderBridgeRuntime().startsHidden()) mainWindow.hide();
+    else mainWindow.show();
+    hiddenStartUsed = true;
   });
 
   await desktopFileAccess.bindWindow(windowId, workingDir);

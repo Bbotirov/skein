@@ -7,6 +7,7 @@ import { PETDEX_ID_PREFIX } from '../../shared/petdex';
 import qoduckIcon from '../../../resources/pet/idle-still-CxxUmdSF.webp';
 import { Toggle } from '../components/Toggle';
 import { Select } from '../components/ui/Select';
+import { RangeSlider } from '../components/ui/RangeSlider';
 import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, lastRowStyle, rowStyle } from './SettingsPrimitives';
@@ -207,28 +208,20 @@ export const DesktopPetSettingsPanel: React.FC<{
                 </div>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="s28-size-readout">
-                {dp.sizePercent}%
-              </span>
-              <input
-                type="range"
-                min={50}
-                max={150}
-                step={10}
-                value={dp.sizePercent}
-                className="qv-range-hollow"
-                style={{
-                  width: 140,
-                  background: `linear-gradient(to right, var(--accent) ${((dp.sizePercent - 50) / 100) * 100}%, var(--border-default) ${((dp.sizePercent - 50) / 100) * 100}%)`,
-                }}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  void update({ desktopPet: { sizePercent: n } });
-                  void window.qoder?.pet?.setSize(n);
-                }}
-              />
-            </div>
+            <RangeSlider
+              value={dp.sizePercent}
+              min={50}
+              max={150}
+              step={10}
+              label={t('s24i.desktopPetSettingsPanel.petSize')}
+              format={(n) => `${n}%`}
+              readoutClassName="s28-size-readout"
+              data-testid="pet-size"
+              onCommit={(n) => {
+                void update({ desktopPet: { sizePercent: n } });
+                void window.qoder?.pet?.setSize(n);
+              }}
+            />
           </div>
 
           <div style={lastRowStyle}>
@@ -243,25 +236,17 @@ export const DesktopPetSettingsPanel: React.FC<{
                 </div>
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="s28-size-readout s28-size-readout--wide">
-                {dp.activityWidth} px
-              </span>
-              <input
-                type="range"
-                min={280}
-                max={480}
-                step={20}
-                value={dp.activityWidth}
-                className="qv-range-hollow"
-                style={{
-                  width: 140,
-                  background: `linear-gradient(to right, var(--accent) ${((dp.activityWidth - 280) / 200) * 100}%, var(--border-default) ${((dp.activityWidth - 280) / 200) * 100}%)`,
-                }}
-                data-testid="pet-activity-width"
-                onChange={(e) => void update({ desktopPet: { activityWidth: Number(e.target.value) } })}
-              />
-            </div>
+            <RangeSlider
+              value={dp.activityWidth}
+              min={280}
+              max={480}
+              step={20}
+              label={t('s24i.desktopPetSettingsPanel.chatBubbleWidth')}
+              format={(n) => `${n} px`}
+              readoutClassName="s28-size-readout s28-size-readout--wide"
+              data-testid="pet-activity-width"
+              onCommit={(n) => void update({ desktopPet: { activityWidth: n } })}
+            />
           </div>
         </div>
       </div>

@@ -898,6 +898,8 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   cursor: pointer;
 }
 
+.qv-range-hollow:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 5px; }
+
 .qv-range-hollow::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -1364,6 +1366,15 @@ body:has([data-testid='browser-panel'][data-webview-active='true']) .help-fab {
   cursor: ns-resize;
   z-index: 2;
 }
+
+.terminal-resizer:hover,
+.terminal-resizer:active,
+.sidebar-resizer:hover,
+.sidebar-resizer:active { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.terminal-resizer:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.sidebar-resizer,
+.qv-dock-resizer,
+.terminal-resizer { touch-action: none; }
 
 .terminal-bar {
   height: 38px;

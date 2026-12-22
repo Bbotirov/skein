@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { useAppStore } from '../store/appStore';
+import { ResizeHandle } from './ui/ResizeHandle';
 import { useSettingsStore } from '../store/settingsStore';
 import { attachTerminal, ensureTerminalEvents, useTerminalStore, type TerminalTab } from '../store/terminalStore';
 import { Select } from './ui/Select';
@@ -288,19 +289,6 @@ export function TerminalPanel({ cwd }: Props) {
     setPanel('closed');
   };
 
-  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = height;
-    const onMove = (ev: PointerEvent) => setHeight(startH + (startY - ev.clientY));
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
   if (panel === 'closed') return null;
   const minimized = panel === 'minimized';
   const active = tabs.find((x) => x.id === activeId) ?? tabs[0];
@@ -350,32 +338,17 @@ export function TerminalPanel({ cwd }: Props) {
       aria-label={t('tools.terminal')}
     >
       {!minimized && (
-        <div
+        <ResizeHandle
+          grows="start"
+          axis="y"
+          value={height}
+          min={120}
+          max={720}
+          step={24}
+          label={t('s28.terminal.resize')}
           className="terminal-resizer"
           data-testid="terminal-resizer"
-          role="separator"
-          aria-orientation="horizontal"
-          tabIndex={0}
-          aria-label={t('s28.terminal.resize')}
-          aria-valuemin={120}
-          aria-valuemax={720}
-          aria-valuenow={Math.round(height)}
-          onPointerDown={startResize}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setHeight(Math.min(720, height + 24));
-            } else if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setHeight(Math.max(120, height - 24));
-            } else if (e.key === 'Home') {
-              e.preventDefault();
-              setHeight(120);
-            } else if (e.key === 'End') {
-              e.preventDefault();
-              setHeight(720);
-            }
-          }}
+          onChange={setHeight}
         />
       )}
       <div className="terminal-bar">

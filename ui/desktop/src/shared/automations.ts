@@ -1,4 +1,4 @@
-export type AutomationScheduleType = 'interval' | 'daily' | 'weekly' | 'hourly' | 'cron' | 'once';
+export type AutomationScheduleType = 'interval' | 'daily' | 'weekly' | 'hourly' | 'cron' | 'once' | 'folder';
 export type AutomationTaskOutput = 'independent' | 'merged';
 
 export interface AutomationRecord {
@@ -30,6 +30,8 @@ export interface AutomationRecord {
   catchUp?: boolean;
   mergedSessionId: string | null;
   runCount: number;
+  /** Folder whose files start a `folder` automation. */
+  watchPath?: string;
 }
 
 export interface AutomationCreateInput {
@@ -41,6 +43,7 @@ export interface AutomationCreateInput {
   cronExpr?: string;
   intervalMinutes?: number;
   runAt?: string | null;
+  watchPath?: string;
   timezone?: string;
   workspaceId?: string | null;
   cwd?: string;
@@ -60,6 +63,7 @@ export interface AutomationUpdateInput {
   cronExpr?: string;
   intervalMinutes?: number;
   runAt?: string | null;
+  watchPath?: string;
   timezone?: string;
   workspaceId?: string | null;
   cwd?: string;
@@ -75,7 +79,7 @@ export interface AutomationRunLog {
   automationId: string;
   automationName: string;
   sessionId: string;
-  trigger: 'schedule' | 'manual';
+  trigger: 'schedule' | 'manual' | 'folder';
   status: 'running' | 'success' | 'error' | 'cancelled';
   startedAt: string;
   finishedAt: string | null;

@@ -25,7 +25,8 @@ import {
   XSquare,
 } from 'lucide-react';
 import { BROWSER_BLANK_URL, validateBrowserUrl } from '../../../shared/inAppBrowser';
-import { RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../../store/appStore';
+import { RIGHT_DOCK_MIN_WIDTH, SIDE_PANEL_WIDTH, useAppStore } from '../../store/appStore';
+import { ResizeHandle } from '../ui/ResizeHandle';
 import { activeBrowserTab, useBrowserStore } from '../../store/browserStore';
 import { usePreviewStore } from '../../store/previewStore';
 import { useLightboxStore } from '../../store/lightboxStore';
@@ -176,8 +177,8 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
   const setActiveDockSurface = useAppStore((s) => s.setActiveDockSurface);
   const pushToast = useAppStore((s) => s.pushToast);
   const appNavigate = useAppStore((s) => s.navigate);
-  const rightDockWidth = useAppStore((s) => s.rightDockWidth);
-  const setRightDockWidth = useAppStore((s) => s.setRightDockWidth);
+  const sidePanelWidth = useAppStore((s) => s.sidePanelWidth);
+  const setSidePanelWidth = useAppStore((s) => s.setSidePanelWidth);
   const windowWidth = useAppStore((s) => s.windowWidth);
   const narrowSidebarDrawerOpen = useAppStore((s) => s.narrowSidebarDrawerOpen);
 
@@ -251,7 +252,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       mo.disconnect();
       window.removeEventListener('resize', onWinResize);
     };
-  }, [syncBounds, rightDockWidth, windowWidth, lastScreenshot, expanded]);
+  }, [syncBounds, sidePanelWidth, windowWidth, lastScreenshot, expanded]);
 
   useEffect(() => () => {
     void window.qoder?.browser?.setBounds(null, false);
@@ -371,19 +372,6 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
     pushToast(t('browser.toast.pageReferenced'), 'success');
   };
 
-  const startDockResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = Math.max(360, rightDockWidth);
-    const onMove = (ev: PointerEvent) => setRightDockWidth(startW + (startX - ev.clientX));
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
   const canOpenExternal = Boolean(activeTab && /^https?:\/\//i.test(activeTab.url));
   const overflowItems: OverflowItem[] = [
     {
@@ -449,7 +437,7 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
   const isBlank = !activeTab || activeTab.url === BROWSER_BLANK_URL;
   const isHttps = Boolean(activeTab && /^https:\/\//i.test(activeTab.url));
   const webviewActive = !isBlank && !activeTab?.error;
-  const basePanelWidth = Math.max(420, Math.min(620, rightDockWidth > 380 ? rightDockWidth : 460));
+  const basePanelWidth = Math.max(SIDE_PANEL_WIDTH.min, Math.min(sidePanelWidth, Math.round(windowWidth * 0.6)));
   const expandedPanelWidth = Math.max(580, Math.min(780, Math.round(windowWidth * 0.48)));
   const panelWidth = floating ? undefined : expanded ? expandedPanelWidth : basePanelWidth;
   const isNarrow = windowWidth < RIGHT_DOCK_MIN_WIDTH;
@@ -488,13 +476,20 @@ export function BrowserPanel({ floating = false }: { floating?: boolean }) {
       }}
     >
       {!floating && !isNarrow && (
-        <div
+        <ResizeHandle
+          grows="start"
+          axis="x"
+          value={panelWidth ?? sidePanelWidth}
+          min={SIDE_PANEL_WIDTH.min}
+          max={SIDE_PANEL_WIDTH.max}
+          step={16}
+          label={t('s26.dock.resizeLabel')}
           className="qv-dock-resizer"
           data-testid="browser-dock-resize"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t('s26.dock.resizeLabel')}
-          onPointerDown={startDockResize}
+          onChange={(width) => {
+            if (expanded) toggleExpanded();
+            setSidePanelWidth(width);
+          }}
         />
       )}
 

@@ -75,6 +75,16 @@ export const s31En = {
     register: 'Register',
     enable: 'Turn on',
   },
+  general: {
+    openAtLogin: 'Start with Windows',
+    openAtLoginDesc: 'Skein starts in the tray when you sign in, so automations run without opening it',
+  },
+  automations: {
+    folder: 'When files change in a folder',
+    folderPick: 'Choose folder',
+    folderNone: 'No folder selected',
+    folderHint: 'Runs when a file is added or changed while Skein is open. Files that change during a run are skipped, so the agent does not trigger itself.',
+  },
   misc: {
     reasoning: 'Reasoning',
     automationTemplate:
@@ -163,6 +173,16 @@ export const s31Ru = {
     from: 'Папка: {{dir}}',
     register: 'Зарегистрировать',
     enable: 'Включить',
+  },
+  general: {
+    openAtLogin: 'Запускать вместе с Windows',
+    openAtLoginDesc: 'При входе в систему Skein запускается в трее, и автоматизации работают без открытия окна',
+  },
+  automations: {
+    folder: 'При изменении файлов в папке',
+    folderPick: 'Выбрать папку',
+    folderNone: 'Папка не выбрана',
+    folderHint: 'Срабатывает, когда при открытом Skein файл появился или изменился. Файлы, изменённые во время запуска, пропускаются, чтобы агент не запускал сам себя.',
   },
   misc: {
     reasoning: 'Ход мысли',

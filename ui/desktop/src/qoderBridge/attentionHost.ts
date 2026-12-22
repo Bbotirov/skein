@@ -39,6 +39,9 @@ function findTrayIcon(): string | null {
   return null;
 }
 
+/** Passed by the Windows sign-in entry: Skein starts in the tray without showing its window. */
+export const START_HIDDEN_ARG = '--start-hidden';
+
 /** Skein tray, close-to-tray and OS notifications (S16-4 block D). */
 export class AttentionHost {
   private tray: Tray | null = null;
@@ -66,8 +69,31 @@ export class AttentionHost {
       win.hide();
       this.refreshTrayMenu();
     });
+    win.on('focus', () => win.flashFrame(false));
     win.on('show', () => this.refreshTrayMenu());
     win.on('hide', () => this.refreshTrayMenu());
+  }
+
+  startsHidden(): boolean {
+    return process.argv.includes(START_HIDDEN_ARG) && this.hasTray();
+  }
+
+  applyOpenAtLogin(): void {
+    // A dev or test run would register its own electron.exe.
+    if (!app.isPackaged || process.env.QODER_E2E === '1') return;
+    app.setLoginItemSettings({
+      name: 'Skein',
+      openAtLogin: this.deps.getSettings().general.openAtLogin,
+      args: [START_HIDDEN_ARG],
+    });
+  }
+
+  /** Shows work in progress on the taskbar button. */
+  setBusy(busy: boolean): void {
+    const win = this.deps.getWindow();
+    if (!win || win.isDestroyed()) return;
+    if (busy) win.setProgressBar(2, { mode: 'indeterminate' });
+    else win.setProgressBar(-1);
   }
 
   hasTray(): boolean {
@@ -115,7 +141,9 @@ export class AttentionHost {
     const entry: AttentionLogEntry = { reason, sessionId, title, body: body.slice(0, 240), shown: false };
     this.log.push(entry);
     if (this.log.length > 50) this.log.shift();
-    if (!allowed || !Notification.isSupported()) return;
+    if (!allowed) return;
+    if (win && !focused) win.flashFrame(true);
+    if (!Notification.isSupported()) return;
     const n = new Notification({ title, body: entry.body, silent: reason === 'turn' });
     this.live.add(n);
     const release = () => this.live.delete(n);

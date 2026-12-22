@@ -224,6 +224,7 @@ export const SettingsSchema = z
           })
           .passthrough()
           .default({ onWindowClose: 'quit' }),
+        openAtLogin: z.boolean().default(false),
         vimMode: z.boolean().default(false),
       })
       .passthrough()
@@ -239,6 +240,7 @@ export const SettingsSchema = z
         localData: { dataLocation: '' },
         newTaskFileLocation: '',
         tray: { onWindowClose: 'quit' },
+        openAtLogin: false,
         vimMode: false,
       }),
     appearance: z
