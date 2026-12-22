@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalShell } from '../ui/Modal';
 import { onTabListKeyDown } from '../ui/tabList';
-import { X, Info, Boxes, Plus, HelpCircle } from 'lucide-react';
+import { X, Info, Boxes, Plus, } from 'lucide-react';
 import { normalizeContextWindow, type ModelDescriptor } from '../../../shared/models';
 import { GOOSE_THINKING_EFFORTS, type ModelOverride, type ThinkingEffort } from '../../../shared/settings';
 import { hostOf } from '../../../shared/modelEndpoint';
@@ -126,7 +126,7 @@ export const ManageModelsModal: React.FC = () => {
     <ModalShell
       label={t('composer.manageModels')}
       testId="manage-models-modal"
-      style={{ width: 780, maxWidth: '94vw', maxHeight: '84vh', background: 'var(--bg-modal-outer)' }}
+      style={{ width: 1040, maxWidth: '94vw', maxHeight: '84vh', background: 'var(--bg-modal-outer)' }}
       onClose={() => setOpenModal('none')}
     >
         {/* Top Tabs Header */}
@@ -161,7 +161,7 @@ export const ManageModelsModal: React.FC = () => {
             </div>
           </div>
 
-          <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')}>
+          <button type="button" className="titlebar-icon-btn" onClick={() => setOpenModal('none')} aria-label={t('common.close')}>
             <X size={16} />
           </button>
         </div>
@@ -247,26 +247,16 @@ export const ManageModelsModal: React.FC = () => {
               </button>
             </div>
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <table className="models-table">
               <thead>
-                <tr style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colModel')}</th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }} title={t('s24.models.reasoningHint')}>{t('s24.models.colReasoning')}</th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }} title={t('s24.models.visionHint')}>{t('s24.models.colVision')}</th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colThinking')}</th>
-                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500 }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <span>{t('settings.models.colThinkingEffort')}</span>
-                      <HelpCircle size={12} style={{ color: 'var(--text-faint)' }} />
-                    </span>
-                  </th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colVisibility')}</th>
-                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500, width: 220 }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <span>{t('settings.models.colContextWindow')}</span>
-                      <HelpCircle size={12} style={{ color: 'var(--text-faint)' }} />
-                    </span>
-                  </th>
+                <tr>
+                  <th scope="col">{t('settings.models.colModel')}</th>
+                  <th scope="col" className="models-cell-center" title={t('s24.models.visionHint')}>{t('s24.models.colVision')}</th>
+                  <th scope="col" className="models-cell-center" title={t('s24.models.reasoningHint')}>{t('s24.models.colReasoning')}</th>
+                  <th scope="col" className="models-cell-center">{t('settings.models.colThinking')}</th>
+                  <th scope="col">{t('settings.models.colThinkingEffort')}</th>
+                  <th scope="col">{t('settings.models.colContextWindow')}</th>
+                  <th scope="col" className="models-cell-center">{t('settings.models.colVisibility')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -280,36 +270,25 @@ export const ManageModelsModal: React.FC = () => {
                   const cap = caps[model.id] ?? { thinking: model.supportsThinking, vision: model.capabilities.includes('vision') };
                   return (
                     <tr key={model.id}>
-                      <td style={{ padding: '12px 6px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                          <ModelBrandIcon
-                            id={model.id}
-                            providerId={model.providerId}
-                            color={model.providerColor}
-                            size={15}
-                          />
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                            <span style={{ fontWeight: 500 }}>{model.name}</span>
-                            {(
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  color: 'var(--text-muted)',
-                                  background: 'var(--bg-app)',
-                                  border: '1px solid var(--border-subtle)',
-                                  padding: '1px 6px',
-                                  borderRadius: 5,
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {model.providerName}
-                              </span>
-                            )}
+                      <th scope="row">
+                        <div className="models-name">
+                          <ModelBrandIcon id={model.id} providerId={model.providerId} color={model.providerColor} size={16} />
+                          <div>
+                            <div className="models-name-title" title={model.name}>{model.name}</div>
+                            <div className="models-name-provider">{model.providerName}</div>
                           </div>
                         </div>
-                      </td>
+                      </th>
 
-                      <td style={{ padding: '12px 6px', textAlign: 'center' }}>
+                      <td className="models-cell-center">
+                        <Toggle
+                          checked={cap.vision}
+                          ariaLabel={`${t('s24.models.colVision')}: ${model.name}`}
+                          testId={`manage-model-vision-${model.id}`}
+                          onChange={(v) => setCaps((prev) => ({ ...prev, [model.id]: { ...cap, vision: v } }))}
+                        />
+                      </td>
+                      <td className="models-cell-center">
                         <Toggle
                           checked={cap.thinking}
                           ariaLabel={`${t('s24.models.colReasoning')}: ${model.name}`}
@@ -320,18 +299,11 @@ export const ManageModelsModal: React.FC = () => {
                           }}
                         />
                       </td>
-                      <td style={{ padding: '12px 6px', textAlign: 'center' }}>
-                        <Toggle
-                          checked={cap.vision}
-                          ariaLabel={`${t('s24.models.colVision')}: ${model.name}`}
-                          testId={`manage-model-vision-${model.id}`}
-                          onChange={(v) => setCaps((prev) => ({ ...prev, [model.id]: { ...cap, vision: v } }))}
-                        />
-                      </td>
-                      <td style={{ padding: '12px 6px', textAlign: 'center' }}>
+                      <td className="models-cell-center">
                         {cap.thinking ? (
                           <Toggle
                             checked={row.thinking}
+                            ariaLabel={`${t('settings.models.colThinking')}: ${model.name}`}
                             onChange={(v) =>
                               updateRow(model.id, {
                                 thinking: v,
@@ -344,20 +316,11 @@ export const ManageModelsModal: React.FC = () => {
                         )}
                       </td>
 
-                      <td style={{ padding: '12px 6px' }}>
+                      <td>
                         {cap.thinking && row.thinking ? (
                           <Select
-                            className="qv-select"
-                            style={{
-                              height: 28,
-                              fontSize: 12.5,
-                              minWidth: 96,
-                              background: 'transparent',
-                              border: 'none',
-                              padding: '0 4px',
-                              color: 'var(--text-secondary)',
-                              cursor: 'pointer',
-                            }}
+                            className="qv-select models-effort"
+                            aria-label={`${t('settings.models.colThinkingEffort')}: ${model.name}`}
                             value={
                               row.thinkingEffort && GOOSE_THINKING_EFFORTS.includes(row.thinkingEffort)
                                 ? row.thinkingEffort
@@ -378,14 +341,7 @@ export const ManageModelsModal: React.FC = () => {
                         )}
                       </td>
 
-                      <td style={{ padding: '12px 6px', textAlign: 'center' }}>
-                        <Toggle
-                          checked={row.visible}
-                          onChange={(v) => updateRow(model.id, { visible: v })}
-                        />
-                      </td>
-
-                      <td style={{ padding: '10px 6px' }}>
+                      <td>
                         <ContextWindowField
                           value={model.defaultContextWindow}
                           onChange={(tokens) => updateRow(model.id, { contextWindow: tokens ?? 0 })}
@@ -393,6 +349,14 @@ export const ManageModelsModal: React.FC = () => {
                           compact
                         />
                       </td>
+                      <td className="models-cell-center">
+                        <Toggle
+                          checked={row.visible}
+                          ariaLabel={`${t('settings.models.colVisibility')}: ${model.name}`}
+                          onChange={(v) => updateRow(model.id, { visible: v })}
+                        />
+                      </td>
+
                     </tr>
                   );
                 })}

@@ -1,11 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  RefreshCw,
-  SlidersHorizontal,
-  Sparkles,
-} from 'lucide-react';
-import qoduck2 from '../../../resources/branding/Qoduck02-D2T2IjPH.webp';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { HooksOverview, useHooksCounter } from '../components/HooksPanels';
@@ -21,152 +15,7 @@ import type { PluginsSnapshot } from '../../shared/plugins';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 
-export const MyAttentionView: React.FC = () => {
-  const { t } = useTranslation();
-  const navigate = useAppStore((s) => s.navigate);
-  const pushToast = useAppStore((s) => s.pushToast);
-  const tasks = useSessionStore((s) => s.tasks);
-  const pendingApprovals = useSessionStore((s) => s.pendingApprovals);
-  const setActiveTaskId = useSessionStore((s) => s.setActiveTaskId);
-  const refreshSessions = useSessionStore((s) => s.initFromMain);
-
-  const [tab, setTab] = useState<'now' | 'history'>('now');
-  const [query, setQuery] = useState('');
-
-  const q = query.trim().toLowerCase();
-  const attentionTasks = tasks.filter((item) => {
-    if (item.archived) return false;
-    const needsAttention = Boolean(pendingApprovals[item.id]) || item.unread || item.status === 'waiting';
-    if (!needsAttention) return false;
-    return !q || item.title.toLowerCase().includes(q);
-  });
-  const historyTasks = tasks.filter(
-    (item) => !item.archived && (!q || item.title.toLowerCase().includes(q)),
-  );
-  const shownList = tab === 'now' ? attentionTasks : historyTasks;
-  const statusLabel = (status: string): string => {
-    if (status === 'waiting') return t('s28.attention.statusWaiting');
-    if (status === 'running') return t('s28.attention.statusRunning');
-    if (status === 'error') return t('s28.attention.statusError');
-    return t('s28.attention.statusIdle');
-  };
-
-  return (
-    <div className="attention-view" data-testid="attention-view">
-      <div className="attention-inner">
-        <div className="attention-header">
-          <div className="attention-heading">
-            <h1 className="attention-title">{t('s28.attention.title', { count: attentionTasks.length })}</h1>
-            <div className="attention-subtitle">{t('views.myAttentionHandled', { count: historyTasks.length })}</div>
-          </div>
-          <div className="attention-toolbar">
-            <input
-              className="qv-input attention-search-input"
-              data-testid="attention-search"
-              aria-label={t('s28.attention.searchLabel')}
-              placeholder={t('s28.attention.searchPlaceholder')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button
-              type="button"
-              className="titlebar-icon-btn"
-              data-testid="attention-filter"
-              aria-label={t('s28.attention.filterLabel')}
-              title={t('s28.attention.filterLabel')}
-              onClick={() => navigate('settings', { settingsTab: 'myAttention' })}
-            >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="titlebar-icon-btn"
-              data-testid="attention-refresh"
-              aria-label={t('s28.attention.refreshLabel')}
-              title={t('s28.attention.refreshLabel')}
-              onClick={() => {
-                void refreshSessions();
-                pushToast(t('s28.attention.refreshed'), 'info');
-              }}
-            >
-              <RefreshCw size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div className="attention-tabs" role="tablist" aria-label={t('s28.attention.filterLabel')} onKeyDown={onTabListKeyDown}>
-          {(['now', 'history'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              id={`attention-tab-${k}`}
-              aria-controls="attention-panel"
-              tabIndex={tab === k ? 0 : -1}
-              className="attention-tab"
-              data-testid={k === 'now' ? 'attention-tab-now' : 'attention-tab-history'}
-              aria-selected={tab === k}
-              aria-pressed={tab === k}
-              data-active={tab === k ? 'true' : undefined}
-              onClick={() => setTab(k)}
-            >
-              {t(k === 'now' ? 'views.tabNow' : 'views.tabHistory')} (
-              {k === 'now' ? attentionTasks.length : historyTasks.length})
-            </button>
-          ))}
-        </div>
-
-        <div role="tabpanel" id="attention-panel" aria-labelledby={`attention-tab-${tab}`} className="attention-panel">
-        {shownList.length === 0 ? (
-          <EmptyState
-            icon={<img src={qoduck2} alt={t('s28.attention.emptyAlt')} className="attention-empty-duck" />}
-            title={t('views.myAttentionEmpty')}
-            description={t('views.myAttentionPresent')}
-            testId="attention-empty"
-          />
-        ) : (
-          <div className="attention-list">
-            {shownList.map((item) => {
-              const approval = pendingApprovals[item.id];
-              return (
-                <div key={item.id} className="attention-item" data-testid="attention-item" data-task-id={item.id}>
-                  <div className="attention-item-main">
-                    <div className="attention-item-title-row">
-                      <span className="attention-item-title">{item.title}</span>
-                      {approval ? (
-                        <span className="qv-badge-beta">
-                          {t('s28.attention.approvalBadge', { tool: approval.toolName })}
-                        </span>
-                      ) : item.unread ? (
-                        <span className="qv-badge-beta">{t('s28.attention.unreadBadge')}</span>
-                      ) : null}
-                      <span className="attention-status" data-status={item.status}>{statusLabel(item.status)}</span>
-                    </div>
-                    <div className="attention-item-meta">
-                      {approval?.summary || item.cwd || new Date(item.updatedAt).toLocaleString()}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="qv-btn qv-btn-accent attention-open-btn"
-                    data-testid="attention-open"
-                    onClick={() => {
-                      setActiveTaskId(item.id);
-                      navigate('chat', { taskId: item.id });
-                    }}
-                  >
-                    {t('s28.attention.open')}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        </div>
-      </div>
-    </div>
-  );
-};
+export { MyAttentionView } from './MyAttentionView';
 
 export const ExtensionsView: React.FC = () => {
   const plugins = usePluginsSnapshot();
@@ -260,10 +109,13 @@ export const ExtensionsView: React.FC = () => {
 
   return (
     <div className="extensions-view" data-testid="extensions-view">
+      <div className="extensions-inner">
       <div className="s28-page-head">
         <div>
           <h1 className="s28-settings-h1">{t('s28.extensions.title')}</h1>
-          <p className="s28-page-subtitle">{t('s28.extensions.subtitle')}</p>
+          <p className="s28-page-subtitle" title={t('s28.extensions.subtitle')}>
+            {t('views.extensionsBannerTitle')}: {t('views.extensionsBannerSub')}
+          </p>
         </div>
       </div>
 
@@ -308,7 +160,7 @@ export const ExtensionsView: React.FC = () => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <span className="qv-btn s28-btn-sm">
+              <span className="extensions-counter">
                 {enabledCount} / {realSkills.length}
               </span>
               <button
@@ -331,7 +183,7 @@ export const ExtensionsView: React.FC = () => {
           )}
           {tab === 'hooks' && (
             <>
-              <span className="qv-btn s28-btn-sm" data-testid="hooks-counter">
+              <span className="extensions-counter" data-testid="hooks-counter">
                 {hooksCounter}
               </span>
               <button
@@ -346,7 +198,7 @@ export const ExtensionsView: React.FC = () => {
           )}
           {tab === 'plugins' && (
             <>
-              <span className="qv-btn s28-btn-sm" data-testid="plugins-counter">
+              <span className="extensions-counter" data-testid="plugins-counter">
                 {pluginsSnapshot ? `${pluginsSnapshot.plugins.filter((p) => p.enabled).length} / ${pluginsSnapshot.plugins.length}` : '…'}
               </span>
               <button type="button" className="qv-btn s28-btn-sm" data-testid="plugins-refresh" onClick={() => void plugins.reload()}>
@@ -384,19 +236,11 @@ export const ExtensionsView: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ maxWidth: 1020, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="extensions-content">
         {showSkillForm && tab === 'skills' && (
           <form
             onSubmit={(e) => void handleCreateSkill(e)}
-            style={{
-              padding: 16,
-              borderRadius: 12,
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-raised)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
+            className="extensions-form"
           >
             <div className="s28-section-title">{t('s28.extensions.createSkill')}</div>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -435,14 +279,6 @@ export const ExtensionsView: React.FC = () => {
             </div>
           </form>
         )}
-
-        <div className="extensions-banner">
-          <div className="extensions-banner-title">
-            <Sparkles size={17} style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            <span>{t('views.extensionsBannerTitle')}</span>
-          </div>
-          <div className="extensions-banner-sub">{t('views.extensionsBannerSub')}</div>
-        </div>
 
         <div role="tabpanel" id={`extensions-panel-${tab}`} aria-labelledby={`extensions-tab-${tab}`} className="extensions-panel">
         {tab === 'agents' ? (
@@ -501,7 +337,7 @@ export const ExtensionsView: React.FC = () => {
               <LoadingState label={t('s28.extensions.loadingSkills')} skeletonLines={3} testId="skills-loading" />
             ) : filteredSkills.length === 0 ? (
               <EmptyState
-                icon={<Sparkles size={20} />}
+                icon={null}
                 title={query.trim() ? t('s28.extensions.noSkillsMatchTitle') : t('s28.extensions.noSkillsTitle')}
                 description={query.trim() ? t('s28.extensions.noSkillsMatchHint') : t('s28.extensions.noSkillsHint')}
                 action={
@@ -514,44 +350,35 @@ export const ExtensionsView: React.FC = () => {
                 testId="skills-empty"
               />
             ) : (
-              <div className="extensions-skill-grid">
+              <ul className="skill-list">
                 {filteredSkills.map((sk) => (
-                  <div
+                  <li
                     key={`${sk.source}:${sk.slug}`}
                     data-testid={`skill-card-${sk.slug}`}
-                    className="extensions-skill-card"
+                    className="skill-row"
                     data-enabled={sk.enabled ? 'true' : 'false'}
                   >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                        <button
-                          type="button"
-                          className="extensions-skill-title"
-                          onClick={() => setSelectedSkill(sk)}
-                        >
-                          {sk.name}
-                        </button>
-                        <Toggle
-                          checked={sk.enabled}
-                          onChange={async (v) => {
-                            const updated = await window.qoder.knowledge.setSkillEnabled(sk.slug, v, activeCwd);
-                            setRealSkills(updated);
-                          }}
-                        />
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                        <span className="qv-badge-beta">{sk.pack}</span>
-                        <span className="extensions-skill-source">{sk.source}</span>
-                      </div>
-                      <div className="extensions-skill-desc">{sk.description}</div>
-                    </div>
-                  </div>
+                    <button type="button" className="skill-row-open" onClick={() => setSelectedSkill(sk)}>
+                      <span className="skill-row-name">{sk.name}</span>
+                      <span className="skill-row-desc" title={sk.description}>{sk.description}</span>
+                      <span className="skill-row-origin">{sk.pack} · {sk.source}</span>
+                    </button>
+                    <Toggle
+                      checked={sk.enabled}
+                      ariaLabel={t('s31.extensions.enableSkill', { name: sk.name })}
+                      onChange={async (v) => {
+                        const updated = await window.qoder.knowledge.setSkillEnabled(sk.slug, v, activeCwd);
+                        setRealSkills(updated);
+                      }}
+                    />
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </>
         )}
         </div>
+      </div>
       </div>
     </div>
   );

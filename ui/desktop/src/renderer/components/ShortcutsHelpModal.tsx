@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Search } from 'lucide-react';
 import { ModalShell } from './ui/Modal';
 import { DEFAULT_SHORTCUTS, type ShortcutDefinition } from '../settings/VoiceAndAttentionPanels';
 import { useAppStore } from '../store/appStore';
@@ -52,30 +51,26 @@ export const ShortcutsHelpModal: React.FC = () => {
 
   return (
     <ModalShell
-      className="modal-card"
+      className="modal-card keys-card"
       testId="shortcuts-help-modal"
       label={t('shortcutsHelp.title')}
       onClose={close}
     >
-      <div
-        style={{
-          padding: '14px 18px',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Keyboard size={16} style={{ color: 'var(--accent)' }} />
-          <span style={{ fontSize: 15, fontWeight: 600 }}>{t('shortcutsHelp.title')}</span>
-        </div>
+      <div className="keys-head">
+        <h2>{t('shortcutsHelp.title')}</h2>
+        <input
+          autoFocus
+          data-testid="shortcuts-help-search"
+          className="qv-input"
+          aria-label={t('shortcutsHelp.searchPlaceholder')}
+          placeholder={t('shortcutsHelp.searchPlaceholder')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <button
           type="button"
           data-testid="shortcuts-help-customize"
           className="qv-btn"
-          style={{ height: 28, fontSize: 12 }}
           onClick={() => {
             close();
             navigate('settings', { settingsTab: 'keyboardShortcuts' });
@@ -85,85 +80,25 @@ export const ShortcutsHelpModal: React.FC = () => {
         </button>
       </div>
 
-      <div style={{ padding: '10px 18px', borderBottom: '1px solid var(--border-subtle)' }}>
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-          <Search size={13} style={{ position: 'absolute', left: 10, color: 'var(--text-muted)' }} />
-          <input
-            autoFocus
-            data-testid="shortcuts-help-search"
-            className="qv-input"
-            style={{ width: '100%', paddingLeft: 30 }}
-            placeholder={t('shortcutsHelp.searchPlaceholder')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div style={{ maxHeight: 420, overflowY: 'auto', padding: '12px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="keys-body">
         {grouped.length === 0 ? (
-          <div style={{ padding: 20, textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
-            {t('shortcutsHelp.empty')}
-          </div>
+          <div className="keys-empty">{t('shortcutsHelp.empty')}</div>
         ) : (
           grouped.map((group) => (
-            <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div
-                style={{
-                  fontSize: 11,
-                  fontWeight: 600,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  color: 'var(--text-faint)',
-                }}
-              >
-                {t(`shortcutsHelp.categories.${group.category}`, { defaultValue: group.category })}
-              </div>
-              <div
-                style={{
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 10,
-                  background: 'var(--bg-app)',
-                  overflow: 'hidden',
-                }}
-              >
-                {group.items.map((item, idx) => {
-                  const combo = overrides[item.id] || item.defaultCombo;
-                  return (
-                    <div
-                      key={item.id}
-                      data-testid="shortcuts-help-row"
-                      data-shortcut-id={item.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        padding: '8px 12px',
-                        borderBottom: idx === group.items.length - 1 ? 'none' : '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{labelOf(item)}</span>
-                      <kbd className="palette-kbd">{combo}</kbd>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <section key={group.category} className="keys-group">
+              <h3>{t(`shortcutsHelp.categories.${group.category}`, { defaultValue: group.category })}</h3>
+              {group.items.map((item) => (
+                <div key={item.id} className="keys-row" data-testid="shortcuts-help-row" data-shortcut-id={item.id}>
+                  <span>{labelOf(item)}</span>
+                  <kbd className="palette-kbd">{overrides[item.id] || item.defaultCombo}</kbd>
+                </div>
+              ))}
+            </section>
           ))
         )}
       </div>
 
-      <div
-        style={{
-          padding: '8px 18px',
-          borderTop: '1px solid var(--border-subtle)',
-          fontSize: 11.5,
-          color: 'var(--text-faint)',
-        }}
-      >
-        {t('shortcutsHelp.footer')}
-      </div>
+      <div className="keys-foot">{t('shortcutsHelp.footer')}</div>
     </ModalShell>
   );
 };

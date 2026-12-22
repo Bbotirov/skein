@@ -14,6 +14,10 @@ export const s31En = {
   dock: {
     none: 'none',
   },
+  extensions: {
+    enableSkill: 'Use skill {{name}}',
+    noTools: 'No tools reported yet',
+  },
 };
 
 export const s31Ru = {
@@ -31,5 +35,9 @@ export const s31Ru = {
   },
   dock: {
     none: 'нет',
+  },
+  extensions: {
+    enableSkill: 'Использовать навык {{name}}',
+    noTools: 'Инструменты ещё не получены',
   },
 };

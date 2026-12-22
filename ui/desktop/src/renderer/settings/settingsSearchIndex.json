@@ -367,6 +367,7 @@
       "s25.mcp.updated",
       "s28.extensions.connectorsHint",
       "s28.extensions.loadingConnectors",
+      "s31.extensions.noTools",
       "settings.pages.extensionManagement"
     ],
     "keys": []

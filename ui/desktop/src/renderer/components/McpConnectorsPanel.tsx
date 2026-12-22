@@ -2,7 +2,20 @@ import { confirmDialog } from './ui/ConfirmDialog';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { RefreshCw, ShieldCheck, ShieldAlert, Trash2, Key, Plus, Terminal, Globe, Cpu, Pencil, Stethoscope, Link2, LogOut } from 'lucide-react';
+import {
+  ChevronRight,
+  Globe,
+  Key,
+  Link2,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Stethoscope,
+  Trash2,
+} from 'lucide-react';
 import type { McpAuthMode, McpServerStatus } from '../../shared/mcp';
 import { Toggle } from './Toggle';
 import { useAppStore } from '../store/appStore';
@@ -30,6 +43,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [internalShowAdd, setInternalShowAdd] = useState(false);
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [expandedServers, setExpandedServers] = useState<Record<string, boolean>>({});
   const [tokenEditingFor, setTokenEditingFor] = useState<string | null>(null);
   const [tokenInput, setTokenInput] = useState('');
 
@@ -458,80 +472,62 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
           testId="mcp-empty"
         />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {servers.map((srv) => (
-            <div
-              key={srv.name}
-              style={{
-                padding: '14px 16px',
-                borderRadius: 12,
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-raised)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                  <span
-                    title={srv.state}
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 9999,
-                      background: statusColor(srv.state),
-                      flexShrink: 0,
-                    }}
-                  />
-                  {srv.type === 'stdio' ? (
-                    <Terminal size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                  ) : srv.type === 'in-process' ? (
-                    <Cpu size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                  ) : (
-                    <Globe size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                  )}
-                  <span style={{ fontSize: 13.5, fontWeight: 600 }}>{srv.name}</span>
-                  <span className="qv-badge-beta">{srv.type}</span>
-                  <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{srv.scope}</span>
-                  <span
-                    data-testid={`mcp-health-${srv.name}`}
-                    data-ok={srv.health ? String(srv.health.ok) : 'unknown'}
-                    data-source={srv.health?.source ?? 'none'}
-                    title={srv.health ? t('s25.mcp.checkedAt', { time: new Date(srv.health.checkedAt).toLocaleTimeString() }) : undefined}
-                    style={{ fontSize: 11.5, color: srv.state === 'error' || srv.health?.ok === false ? 'var(--danger-soft)' : 'var(--text-muted)' }}
-                  >
-                    {healthLabel(srv, t)}
-                  </span>
-                </div>
+        <ul className="mcp-list">
+          {servers.map((srv) => {
+            const open = Boolean(expandedServers[srv.name]);
+            const detailsId = `mcp-details-panel-${srv.name}`;
+            return (
+            <li key={srv.name} className="mcp-item" data-enabled={srv.enabled ? 'true' : 'false'}>
+              <div className="mcp-row">
+                <button
+                  type="button"
+                  className="mcp-row-open"
+                  data-testid={`mcp-details-${srv.name}`}
+                  aria-expanded={open}
+                  aria-controls={detailsId}
+                  onClick={() => setExpandedServers((prev) => ({ ...prev, [srv.name]: !prev[srv.name] }))}
+                >
+                  <ChevronRight size={14} className="mcp-chevron" data-open={open ? 'true' : undefined} aria-hidden="true" />
+                  <span className="mcp-dot" title={srv.state} style={{ background: statusColor(srv.state) }} />
+                  <span className="mcp-name">{srv.name}</span>
+                  <span className="mcp-origin">{srv.type} · {srv.scope}</span>
+                </button>
+                <span
+                  className="mcp-health"
+                  data-testid={`mcp-health-${srv.name}`}
+                  data-ok={srv.health ? String(srv.health.ok) : 'unknown'}
+                  data-source={srv.health?.source ?? 'none'}
+                  data-failed={srv.state === 'error' || srv.health?.ok === false ? 'true' : undefined}
+                  title={srv.health ? t('s25.mcp.checkedAt', { time: new Date(srv.health.checkedAt).toLocaleTimeString() }) : undefined}
+                >
+                  {healthLabel(srv, t)}
+                </span>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <div className="mcp-actions">
                   <button
                     type="button"
-                    className="qv-btn"
-                    style={{ height: 28, color: srv.trusted ? 'var(--ok)' : 'var(--text-muted)' }}
+                    className="mcp-action"
+                    data-untrusted={srv.trusted ? undefined : 'true'}
                     title={srv.trusted ? t('mcpUi.trustedTitle') : t('mcpUi.untrustedTitle')}
                     onClick={async () => setServers(await window.qoder.mcp.setTrusted(srv.name, !srv.trusted))}
                   >
-                    {srv.trusted ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
-                    <span>{srv.trusted ? t('mcpUi.trusted') : t('mcpUi.untrusted')}</span>
+                    {srv.trusted ? <ShieldCheck size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
+                    <span className={srv.trusted ? 'sr-only' : undefined}>
+                      {srv.trusted ? t('mcpUi.trusted') : t('mcpUi.untrusted')}
+                    </span>
                   </button>
 
                   {(srv.type === 'http' || srv.type === 'sse') && srv.authMode !== 'oauth' && (
                     <button
                       type="button"
-                      className="qv-btn"
-                      style={{ height: 28 }}
+                      className="mcp-action"
+                      aria-expanded={tokenEditingFor === srv.name}
                       onClick={() => {
-                        if (tokenEditingFor === srv.name) {
-                          setTokenEditingFor(null);
-                        } else {
-                          setTokenEditingFor(srv.name);
-                          setTokenInput('');
-                        }
+                        setTokenEditingFor(tokenEditingFor === srv.name ? null : srv.name);
+                        setTokenInput('');
                       }}
                     >
-                      <Key size={13} />
+                      <Key size={14} aria-hidden="true" />
                       <span>{srv.hasOAuthToken ? t('mcpUi.oauthStored') : t('mcpUi.setToken')}</span>
                     </button>
                   )}
@@ -539,53 +535,41 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                   {srv.type !== 'in-process' && (
                     <button
                       type="button"
-                      className="qv-btn"
-                      style={{ height: 28, padding: '0 8px' }}
+                      className="mcp-action"
                       data-testid={`mcp-check-${srv.name}`}
                       title={t('s25.mcp.check')}
                       aria-label={t('s25.mcp.checkAria', { name: srv.name })}
                       disabled={checking[srv.name]}
                       onClick={() => void runCheck(srv.name)}
                     >
-                      <Stethoscope size={13} className={checking[srv.name] ? 'spin' : undefined} />
+                      <Stethoscope size={14} className={checking[srv.name] ? 'spin' : undefined} />
                     </button>
                   )}
                   {srv.scope === 'global' && srv.config && (
                     <button
                       type="button"
-                      className="qv-btn"
-                      style={{ height: 28, padding: '0 8px' }}
+                      className="mcp-action"
                       data-testid={`mcp-edit-${srv.name}`}
                       title={t('s25.mcp.edit')}
                       aria-label={t('s25.mcp.editAria', { name: srv.name })}
                       onClick={() => startEdit(srv)}
                     >
-                      <Pencil size={13} />
+                      <Pencil size={14} />
                     </button>
                   )}
                   <button
                     type="button"
-                    className="qv-btn"
-                    style={{ height: 28, padding: '0 8px' }}
+                    className="mcp-action"
                     title={t('mcpUi.restartTitle')}
                     aria-label={t('mcpUi.restartTitle')}
                     onClick={async () => setServers(await window.qoder.mcp.restart(srv.name))}
                   >
-                    <RefreshCw size={13} />
+                    <RefreshCw size={14} />
                   </button>
-
-                  <Toggle
-                    checked={srv.enabled}
-                    testId={`mcp-toggle-${srv.name}`}
-                    ariaLabel={t('mcpUi.enableAria', { name: srv.name })}
-                    onChange={async (v) => setServers(await window.qoder.mcp.setEnabled(srv.name, v))}
-                  />
-
                   {srv.scope === 'global' && (
                     <button
                       type="button"
-                      className="qv-btn"
-                      style={{ height: 28, padding: '0 8px', color: 'var(--danger-soft)' }}
+                      className="mcp-action"
                       title={t('mcpUi.removeTitle', { name: srv.name })}
                       aria-label={t('mcpUi.removeTitle', { name: srv.name })}
                       onClick={async () => {
@@ -593,25 +577,22 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                         setServers(await window.qoder.mcp.removeServer(srv.name));
                       }}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={14} />
                     </button>
                   )}
                 </div>
+                <Toggle
+                  checked={srv.enabled}
+                  testId={`mcp-toggle-${srv.name}`}
+                  ariaLabel={t('mcpUi.enableAria', { name: srv.name })}
+                  onChange={async (v) => setServers(await window.qoder.mcp.setEnabled(srv.name, v))}
+                />
               </div>
 
               {(srv.type === 'http' || srv.type === 'sse') && srv.authMode === 'oauth' && srv.oauth?.configured && (
                 <div
                   data-testid={`mcp-oauth-panel-${srv.name}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    padding: '8px 10px',
-                    borderRadius: 9,
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-app)',
-                  }}
+                  className="mcp-sub mcp-oauth"
                 >
                   <span
                     data-testid={`mcp-oauth-status-${srv.name}`}
@@ -674,9 +655,10 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               )}
 
               {tokenEditingFor === srv.name && (
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div className="mcp-sub mcp-token">
                   <input
                     type="password"
+                    aria-label={t('mcpUi.tokenPlaceholder')}
                     className="qv-input"
                     style={{ flex: 1, height: 28 }}
                     placeholder={t('mcpUi.tokenPlaceholder')}
@@ -713,72 +695,46 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
               )}
 
               {srv.health && !srv.health.ok && srv.health.error && srv.health.error !== srv.error && (
-                <div data-testid={`mcp-health-error-${srv.name}`} style={{ fontSize: 12, color: 'var(--danger-soft)', fontFamily: 'var(--font-mono)' }}>
+                <div data-testid={`mcp-health-error-${srv.name}`} className="mcp-sub mcp-error">
                   {srv.health.error}
                 </div>
               )}
               {srv.error && (
-                <div style={{ fontSize: 12, color: 'var(--danger-soft)', fontFamily: 'var(--font-mono)' }}>
+                <div className="mcp-sub mcp-error">
                   {srv.error}
                 </div>
               )}
 
-              {srv.tools.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {srv.tools.map((tool) => (
-                    <span
-                      key={tool.fullName}
-                      title={tool.description || tool.fullName}
-                      style={{
-                        fontSize: 11.5,
-                        fontFamily: 'var(--font-mono)',
-                        padding: '3px 8px',
-                        borderRadius: 6,
-                        background: 'var(--bg-app)',
-                        border: '1px solid var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                      }}
+              <div id={detailsId} className="mcp-sub mcp-details" hidden={!open}>
+                {srv.tools.length > 0 ? (
+                  <ul className="mcp-tools">
+                    {srv.tools.map((tool) => (
+                      <li key={tool.fullName} title={tool.description || tool.fullName}>
+                        {tool.name}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span>{t('s31.extensions.noTools')}</span>
+                )}
+                {srv.logs.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="mcp-logs-toggle"
+                      aria-expanded={Boolean(expandedLogs[srv.name])}
+                      onClick={() => setExpandedLogs((prev) => ({ ...prev, [srv.name]: !prev[srv.name] }))}
                     >
-                      {tool.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {srv.logs.length > 0 && (
-                <div>
-                  <button
-                    type="button"
-                    style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
-                    onClick={() =>
-                      setExpandedLogs((prev) => ({ ...prev, [srv.name]: !prev[srv.name] }))
-                    }
-                  >
-                    {expandedLogs[srv.name] ? t('mcpUi.hideLogs') : t('mcpUi.showLogs', { count: srv.logs.length })}
-                  </button>
-                  {expandedLogs[srv.name] && (
-                    <pre
-                      style={{
-                        margin: '6px 0 0',
-                        padding: 8,
-                        borderRadius: 6,
-                        background: 'var(--bg-code)',
-                        fontSize: 11,
-                        fontFamily: 'var(--font-mono)',
-                        color: 'var(--text-muted)',
-                        maxHeight: 120,
-                        overflowY: 'auto',
-                        whiteSpace: 'pre-wrap',
-                      }}
-                    >
-                      {srv.logs.join('\n')}
-                    </pre>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+                      {expandedLogs[srv.name] ? t('mcpUi.hideLogs') : t('mcpUi.showLogs', { count: srv.logs.length })}
+                    </button>
+                    {expandedLogs[srv.name] && <pre className="mcp-logs">{srv.logs.join('\n')}</pre>}
+                  </>
+                )}
+              </div>
+            </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
