@@ -142,14 +142,25 @@ export const CLEANUP_GRACE_MS = 2500;
 
 /**
  * S29-K4: goose keeps a session (and its ~16 MCP server processes) resident until it is evicted.
- * The default limit is 100 sessions; a long-lived app opened dozens of tasks and accumulated
- * hundreds of MCP processes until new turns stalled. Keep only a few recent sessions alive.
+ * goose's own limit is 100 sessions: a long-lived app accumulated hundreds of MCP processes until new
+ * turns stalled. One session costs about 370 MB, so the limit follows the installed memory.
  */
 export const DEFAULT_MAX_ACTIVE_AGENTS = 8;
-export function gooseServeAgentLimit(env: NodeJS.ProcessEnv = process.env): string {
+const GIB = 1024 ** 3;
+
+function agentLimitForMemory(totalMemoryBytes: number): number {
+  if (totalMemoryBytes <= 9 * GIB) return 4;
+  if (totalMemoryBytes <= 17 * GIB) return 6;
+  return DEFAULT_MAX_ACTIVE_AGENTS;
+}
+
+export function gooseServeAgentLimit(
+  env: NodeJS.ProcessEnv = process.env,
+  totalMemoryBytes: number = os.totalmem(),
+): string {
   const raw = env.GOOSE_MAX_ACTIVE_AGENTS?.trim();
   if (raw && /^[1-9]\d*$/.test(raw)) return raw;
-  return String(DEFAULT_MAX_ACTIVE_AGENTS);
+  return String(agentLimitForMemory(totalMemoryBytes));
 }
 
 const fetchStatus = async (

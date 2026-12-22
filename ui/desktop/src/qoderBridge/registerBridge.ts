@@ -1307,6 +1307,7 @@ class QoderBridgeRuntime {
     if (this.lastActiveSessionId === sessionId) {
       this.lastActiveSessionId = null;
     }
+    log.info(`[sessions] deleting ${sessionId}`);
     if (strict) await host.deleteSession(sessionId);
     else await host.deleteSession(sessionId).catch(() => undefined);
     await this.checkpoints.forget(sessionId).catch(() => undefined);

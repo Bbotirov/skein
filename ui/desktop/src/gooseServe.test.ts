@@ -41,12 +41,20 @@ async function waitForFileLines(filePath: string): Promise<string[]> {
 }
 
 describe('gooseServeAgentLimit', () => {
+  const gib = 1024 ** 3;
+
   it('S29-K4: caps goose resident sessions to avoid leaking MCP processes across many tasks', () => {
-    expect(gooseServeAgentLimit({})).toBe('8');
-    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '4' })).toBe('4');
-    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '12' })).toBe('12');
-    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '0' })).toBe('8');
-    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: 'abc' })).toBe('8');
+    expect(gooseServeAgentLimit({}, 32 * gib)).toBe('8');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '4' }, 32 * gib)).toBe('4');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '12' }, 32 * gib)).toBe('12');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '0' }, 32 * gib)).toBe('8');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: 'abc' }, 32 * gib)).toBe('8');
+  });
+
+  it('keeps fewer sessions alive on computers with less memory', () => {
+    expect(gooseServeAgentLimit({}, 7.6 * gib)).toBe('4');
+    expect(gooseServeAgentLimit({}, 15.7 * gib)).toBe('6');
+    expect(gooseServeAgentLimit({ GOOSE_MAX_ACTIVE_AGENTS: '12' }, 7.6 * gib)).toBe('12');
   });
 });
 
