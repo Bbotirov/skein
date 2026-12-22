@@ -20,6 +20,16 @@ describe('SpareSession', () => {
     expect(p.remove).not.toHaveBeenCalled();
   });
 
+  it('owns the session only until a task takes it', async () => {
+    const spare = new SpareSession();
+    spare.prepare('a', port('s1'));
+    await settle();
+    expect(spare.owns('s1')).toBe(true);
+    expect(spare.owns('other')).toBe(false);
+    await spare.take('a');
+    expect(spare.owns('s1')).toBe(false);
+  });
+
   it('lets the send wait for a session that is still starting', async () => {
     const spare = new SpareSession();
     let ready: (id: string) => void = () => undefined;

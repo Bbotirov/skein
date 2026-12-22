@@ -1302,6 +1302,11 @@ class QoderBridgeRuntime {
     }
     await this.pendingLoads.get(sessionId)?.catch(() => undefined);
     const host = await this.ensureAcp();
+    // Cleared before the engine deletes it: the cleanup below takes time, and a connector added meanwhile
+    // would be attached to a session that no longer exists.
+    if (this.lastActiveSessionId === sessionId) {
+      this.lastActiveSessionId = null;
+    }
     if (strict) await host.deleteSession(sessionId);
     else await host.deleteSession(sessionId).catch(() => undefined);
     await this.checkpoints.forget(sessionId).catch(() => undefined);
@@ -1309,9 +1314,6 @@ class QoderBridgeRuntime {
     this.uiStore.deleteSessionMeta(sessionId);
     this.recaps.delete(sessionId);
     this.goals.clear(sessionId);
-    if (this.lastActiveSessionId === sessionId) {
-      this.lastActiveSessionId = null;
-    }
     const linkedWorktree = this.worktrees.list().worktrees.some((w) => w.taskId === sessionId && w.status === 'active');
     if (linkedWorktree || this.uiStore.getSettings().worktrees.autoDelete) {
       this.worktrees.cleanup({});
@@ -3043,7 +3045,7 @@ class QoderBridgeRuntime {
 
   private getTargetSessionId(host: AcpHostClient): string | null {
     if (this.lastActiveSessionId) return this.lastActiveSessionId;
-    const known = host.getKnownSessionIds();
+    const known = host.getKnownSessionIds().filter((id) => !this.spareSession.owns(id));
     return known.length > 0 ? known[known.length - 1] : null;
   }
 
@@ -5225,7 +5227,8 @@ class QoderBridgeRuntime {
             }
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            this.mcpErrors.set(serverName, msg);
+            // A task deleted while the connector was attaching says nothing about the connector itself.
+            if (host.isSessionLoaded(sid)) this.mcpErrors.set(serverName, msg);
             this.appendMcpLog(serverName, `Add session sync error: ${msg}`);
           }
         } else {

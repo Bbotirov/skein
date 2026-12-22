@@ -6,6 +6,7 @@ export interface SpareSessionPort {
 interface Spare {
   key: string;
   sessionId: Promise<string>;
+  createdId: string | null;
   port: SpareSessionPort;
   expiry: ReturnType<typeof setTimeout>;
 }
@@ -27,11 +28,21 @@ export class SpareSession {
     const sessionId = port.create();
     const expiry = setTimeout(() => void this.discard(), this.idleMs);
     expiry.unref?.();
-    const spare: Spare = { key, sessionId, port, expiry };
+    const spare: Spare = { key, sessionId, createdId: null, port, expiry };
     this.spare = spare;
-    sessionId.catch(() => {
-      if (this.spare === spare) this.forget();
-    });
+    sessionId.then(
+      (id) => {
+        spare.createdId = id;
+      },
+      () => {
+        if (this.spare === spare) this.forget();
+      },
+    );
+  }
+
+  /** True while the session is only a spare: no task of the user runs in it yet. */
+  public owns(sessionId: string): boolean {
+    return this.spare?.createdId === sessionId;
   }
 
   /** The prepared session for this setup, or null when there is none and the caller must create one. */
