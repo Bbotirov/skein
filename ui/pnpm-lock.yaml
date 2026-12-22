@@ -29,8 +29,8 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 2.9.1
         version: 2.9.1(zod@4.6.7)
-      '@fontsource-variable/golos-text':
-        specifier: 5.3.1
+      '@fontsource/instrument-sans':
+        specifier: ^5.3.1
         version: 5.3.1
       '@mcp-ui/client':
         specifier: 7.1.1
@@ -1091,8 +1091,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/golos-text@5.3.1':
-    resolution: {integrity: sha512-ECpitUEGUqJyKxKO3J3ZAMLcJ4oQmhDBamWTQ4bXgjiuKDJ8+8QsX97CdvDa8SoTGYMAz6YxSRweCnoh8xfgrA==}
+  '@fontsource/instrument-sans@5.3.1':
+    resolution: {integrity: sha512-7hsh0pFGn3jEAUkN5cxGUurdRQiUr/6RTdDbLMVpSk7Xj5gNnp2U81cwghtlzsb7cUJhZB5/ahVDzJhthaZcvg==}
 
   '@formatjs/cli-native-darwin-arm64@1.1.37':
     resolution: {integrity: sha512-1oA2iVZbteyABmG16iZ0Yv2AVnI7pOYIYYduS1TXwW5UZ7L0yOiLI5qH8Bxaw29j/t2+t4gZb9dSq0B1AIEbDQ==}
@@ -7105,7 +7105,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/golos-text@5.3.1': {}
+  '@fontsource/instrument-sans@5.3.1': {}
 
   '@formatjs/cli-native-darwin-arm64@1.1.37':
     optional: true

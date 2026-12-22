@@ -12,10 +12,10 @@
 | Шорткаты | 23 | 23 | 0 | 0 |
 | Методы window.qoder | 296 | 297 | 0 | 1 |
 | Каналы IPC | 295 | 296 | 0 | 1 |
-| Строки EN | 2453 | 2533 | 0 | 80 |
-| Строки RU | 2497 | 2577 | 0 | 80 |
+| Строки EN | 2453 | 2521 | 0 | 68 |
+| Строки RU | 2497 | 2565 | 0 | 68 |
 | Темы | 8 | 8 | 0 | 0 |
-| Контролы | 984 | 1093 | 0 | 109 |
+| Контролы | 984 | 985 | 0 | 1 |
 
 ## Экраны, страницы, окна
 
@@ -121,12 +121,12 @@
 | `assistant-video-artifacts` | components/transcript/AssistantVideoArtifacts.tsx | components/transcript/AssistantVideoArtifacts.tsx | код + parity |
 | `attachment-lightbox` | components/media/AttachmentLightbox.tsx | components/media/AttachmentLightbox.tsx | s20, s21 |
 | `attention-badge` | components/LeftRail.tsx | components/LeftRail.tsx | s16-4, s24 |
-| `attention-filter` | views/SecondaryViews.tsx | views/MyAttentionView.tsx | код + parity |
-| `attention-item` | views/SecondaryViews.tsx | views/MyAttentionView.tsx | код + parity |
-| `attention-open` | views/SecondaryViews.tsx | views/MyAttentionView.tsx | код + parity |
-| `attention-refresh` | views/SecondaryViews.tsx | views/MyAttentionView.tsx | код + parity |
-| `attention-search` | views/SecondaryViews.tsx | views/MyAttentionView.tsx | код + parity |
-| `attention-view` | views/SecondaryViews.tsx | views/MyAttentionView.tsx | код + parity |
+| `attention-filter` | views/SecondaryViews.tsx | views/SecondaryViews.tsx | код + parity |
+| `attention-item` | views/SecondaryViews.tsx | views/SecondaryViews.tsx | код + parity |
+| `attention-open` | views/SecondaryViews.tsx | views/SecondaryViews.tsx | код + parity |
+| `attention-refresh` | views/SecondaryViews.tsx | views/SecondaryViews.tsx | код + parity |
+| `attention-search` | views/SecondaryViews.tsx | views/SecondaryViews.tsx | код + parity |
+| `attention-view` | views/SecondaryViews.tsx | views/SecondaryViews.tsx | код + parity |
 | `automation-create-submit` | components/modals/CoreModals.tsx | components/modals/CoreModals.tsx | s16-3, s24 |
 | `automation-dialog-title` | components/modals/CoreModals.tsx | components/modals/CoreModals.tsx | s24 |
 | `automation-history-item` | views/AutomationsView.tsx | views/AutomationsView.tsx | s16-3 |
@@ -529,7 +529,7 @@
 | `new-task-drop-overlay` | views/NewTaskView.tsx | views/NewTaskView.tsx | код + parity |
 | `new-task-drop-zone` | components/CommandPalette.tsx<br>hooks/useGlobalShortcuts.ts<br>views/NewTaskView.tsx | components/CommandPalette.tsx<br>hooks/useGlobalShortcuts.ts<br>views/NewTaskView.tsx | s16-3-2, s16-3, s16-4, s16, s17-audit, s18, s20, s22, s22d, s24 |
 | `new-workspace-drop-zone` | components/modals/CoreModals.tsx | components/modals/CoreModals.tsx | код + parity |
-| `newtask-activity-toggle` | views/NewTaskView.tsx | components/HomeActivity.tsx | код + parity |
+| `newtask-activity-toggle` | views/NewTaskView.tsx | views/NewTaskView.tsx | код + parity |
 | `newtask-card-browser` | views/NewTaskView.tsx | views/NewTaskView.tsx | s21 |
 | `newtask-card-files` | views/NewTaskView.tsx | views/NewTaskView.tsx | код + parity |
 | `newtask-card-more` | views/NewTaskView.tsx | views/NewTaskView.tsx | код + parity |
@@ -1172,112 +1172,4 @@
 
 ## Новые контролы
 
-- `add-model-context` — components/modals/AddModelModal.tsx
-- `add-model-modal` — components/modals/AddModelModal.tsx
-- `ask-user-modal` — components/modals/AskUserModal.tsx
-- `attention-empty` — views/MyAttentionView.tsx
-- `automations-empty` — views/AutomationsView.tsx
-- `automations-history-empty` — views/AutomationsView.tsx
-- `automations-keep-awake-toggle` — views/AutomationsView.tsx
-- `automations-loading` — views/AutomationsView.tsx
-- `browser-back` — components/dock/BrowserPanel.tsx
-- `browser-expand` — components/dock/BrowserPanel.tsx
-- `browser-forward` — components/dock/BrowserPanel.tsx
-- `browser-new-tab` — components/dock/BrowserPanel.tsx
-- `browser-overflow-menu` — components/dock/BrowserPanel.tsx
-- `browser-reload` — components/dock/BrowserPanel.tsx
-- `browser-screenshot-artifact` — components/transcript/BrowserScreenshotArtifact.tsx
-- `browser-switch-preview` — components/dock/BrowserPanel.tsx
-- `canvas-clear` — components/dock/ImageAnnotator.tsx
-- `canvas-delete` — components/dock/ImageAnnotator.tsx
-- `canvas-loading` — components/dock/ImageAnnotator.tsx
-- `canvas-redo` — components/dock/ImageAnnotator.tsx
-- `canvas-tool-arrow` — components/dock/ImageAnnotator.tsx
-- `canvas-tool-freehand` — components/dock/ImageAnnotator.tsx
-- `canvas-tool-rect` — components/dock/ImageAnnotator.tsx
-- `canvas-tool-select` — components/dock/ImageAnnotator.tsx
-- `canvas-tool-text` — components/dock/ImageAnnotator.tsx
-- `canvas-undo` — components/dock/ImageAnnotator.tsx
-- `chat-boot-loading` — views/ChatView.tsx
-- `chat-task-loading` — views/ChatView.tsx
-- `checkpoints-loading` — components/modals/CheckpointsModal.tsx
-- `checkpoints-modal` — components/modals/CheckpointsModal.tsx
-- `command-palette` — components/CommandPalette.tsx
-- `connector-enabled-toggle` — settings/BrowserConnectorSettingsSection.tsx
-- `core-modal-about` — components/modals/CoreModals.tsx
-- `core-modal-createAutomation` — components/modals/CoreModals.tsx
-- `core-modal-newWorkspace` — components/modals/CoreModals.tsx
-- `core-modal-quickNotes` — components/modals/CoreModals.tsx
-- `cu-browser-toggle` — settings/ComputerUseSettingsPanel.tsx
-- `cu-enable-toggle` — settings/ComputerUseSettingsPanel.tsx
-- `file-access-risk` — components/FileAccessChip.tsx
-- `help-button` — components/HelpButton.tsx
 - `home-launching` — views/NewTaskView.tsx
-- `manage-models-modal` — components/modals/ManageModelsModal.tsx
-- `mcp-empty` — components/McpConnectorsPanel.tsx
-- `mcp-loading` — components/McpConnectorsPanel.tsx
-- `notif-automationResult` — settings/SettingsPages.tsx
-- `notif-goalLimit` — settings/SettingsPages.tsx
-- `notif-permissionRequest` — settings/SettingsPages.tsx
-- `notif-waitingForAnswer` — settings/SettingsPages.tsx
-- `permissions-loading` — settings/PermissionsSettingsPanel.tsx
-- `plugin-mcp-app-frame` — components/mcpApps/PluginAppModal.tsx
-- `plugin-mcp-app-modal` — components/mcpApps/PluginAppModal.tsx
-- `plugins-error` — components/PluginsPanel.tsx<br>views/SecondaryViews.tsx
-- `plugins-loading` — views/SecondaryViews.tsx
-- `preview-add-to-chat` — components/dock/PreviewPanel.tsx
-- `preview-annotate-toggle` — components/dock/PreviewPanel.tsx
-- `preview-close` — components/CommandPalette.tsx<br>components/WorkspaceFilesPanel.tsx<br>components/dock/PreviewPanel.tsx
-- `preview-copy-content` — components/dock/PreviewPanel.tsx
-- `preview-copy-path` — components/dock/PreviewPanel.tsx
-- `preview-line-numbers` — components/dock/PreviewPanel.tsx
-- `preview-md-source` — components/dock/PreviewPanel.tsx
-- `preview-modal` — components/dock/PreviewPanel.tsx
-- `preview-office-loading` — components/dock/OfficePreview.tsx
-- `preview-open` — components/dock/PreviewPanel.tsx
-- `preview-pdf-fit` — components/dock/PreviewPanel.tsx
-- `preview-pdf-next` — components/dock/PreviewPanel.tsx
-- `preview-pdf-prev` — components/dock/PreviewPanel.tsx
-- `preview-pdf-zoom-in` — components/dock/PreviewPanel.tsx
-- `preview-pdf-zoom-out` — components/dock/PreviewPanel.tsx
-- `preview-reveal` — components/dock/PreviewPanel.tsx
-- `preview-rotate` — components/dock/PreviewPanel.tsx
-- `preview-switch-browser` — components/dock/PreviewPanel.tsx
-- `preview-toc-toggle` — components/dock/PreviewPanel.tsx
-- `preview-wrap` — components/dock/PreviewPanel.tsx
-- `preview-zoom-fit` — components/dock/PreviewPanel.tsx
-- `preview-zoom-in` — components/dock/PreviewPanel.tsx
-- `preview-zoom-out` — components/dock/PreviewPanel.tsx
-- `right-dock-artifact-item` — components/dock/DockSections.tsx
-- `right-dock-source-item` — components/dock/DockSections.tsx
-- `right-dock-subagent-model` — components/RightDock.tsx
-- `settings-browser-allow-agent` — settings/BuiltInBrowserSettingsPanel.tsx
-- `settings-browser-allow-downloads` — settings/BuiltInBrowserSettingsPanel.tsx
-- `settings-browser-links` — settings/BuiltInBrowserSettingsPanel.tsx
-- `share-dialog` — components/modals/ShareDialog.tsx
-- `shortcuts-help-modal` — components/ShortcutsHelpModal.tsx
-- `sidebar-slow-banner` — components/Sidebar.tsx
-- `sidebar-tasks-loading` — components/Sidebar.tsx
-- `sites-loading` — components/SitesModal.tsx
-- `sites-modal` — components/SitesModal.tsx
-- `skills-empty` — views/SecondaryViews.tsx
-- `skills-loading` — views/SecondaryViews.tsx
-- `subagent-loading` — components/transcript/SubagentCard.tsx
-- `taskRuntime-recoverableSideTasks` — settings/TaskRuntimeSettingsPanel.tsx
-- `taskRuntime-skillEvolutionSuggestions` — settings/TaskRuntimeSettingsPanel.tsx
-- `tool-file-chip` — components/transcript/ToolGroup.tsx
-- `tool-input-json` — components/transcript/ToolGroup.tsx
-- `tools-card-browser` — components/WorkspaceToolsButtons.tsx
-- `tools-card-files` — components/WorkspaceToolsButtons.tsx
-- `tools-card-more` — components/WorkspaceToolsButtons.tsx
-- `tools-card-terminal` — components/WorkspaceToolsButtons.tsx
-- `usage-by-day` — settings/UsageSettingsPanel.tsx
-- `usage-by-model` — settings/UsageSettingsPanel.tsx
-- `usage-by-session` — settings/UsageSettingsPanel.tsx
-- `user-attachment` — components/transcript/UserMessage.tsx
-- `wiki-auto-update-toggle` — views/RepoWikiView.tsx
-- `wiki-error` — views/RepoWikiView.tsx
-- `wiki-loading` — views/RepoWikiView.tsx
-- `wiki-sources-toggle` — views/RepoWikiView.tsx
-- `worktrees-autodelete-toggle` — settings/CodingAndDevicesPanels.tsx
-- `worktrees-fetch-toggle` — settings/CodingAndDevicesPanels.tsx

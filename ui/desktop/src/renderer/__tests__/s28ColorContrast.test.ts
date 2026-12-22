@@ -10,8 +10,6 @@ const THEMES = [
   'bee-light',
   'forest-dark',
   'forest-light',
-  'graphite-dark',
-  'graphite-light',
   'mint-dark',
   'mint-light',
   'parchment-dark',
@@ -56,8 +54,8 @@ function contrast(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05);
 }
 
-describe('S28 color tokens and contrast (10 themes, WCAG AA + 1.4.11)', () => {
-  it('defines all 10 themes and the additive tokens', () => {
+describe('S28 color tokens and contrast (8 themes, WCAG AA + 1.4.11)', () => {
+  it('defines all 8 themes and the additive tokens', () => {
     expect(Object.keys(varsByTheme).sort()).toEqual([...THEMES].sort());
     for (const theme of THEMES) {
       for (const token of [

@@ -74,7 +74,7 @@ export const ComputerUseBannerSurface: React.FC = () => {
           alignItems: 'center',
           gap: 10,
           color: '#FFFFFF',
-          fontFamily: "'Golos Text Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+          fontFamily: "'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
           fontSize: 13,
           fontWeight: 600,
           letterSpacing: '-0.01em',

@@ -51,13 +51,6 @@ import {
 import { Select } from '../components/ui/Select';
 
 const THEME_PREVIEW_PALETTE: Record<ThemeName, { darkBg: string; lightBg: string; accent: string; cardDark: string; cardLight: string }> = {
-  graphite: {
-    darkBg: 'var(--preview-graphite-dark)',
-    lightBg: 'var(--preview-graphite-light)',
-    accent: 'var(--preview-graphite-accent)',
-    cardDark: 'var(--preview-graphite-card-dark)',
-    cardLight: 'var(--preview-graphite-card-light)',
-  },
   forest: { darkBg: '#191B1A', lightBg: '#F2F4F2', accent: '#4D9C61', cardDark: '#212622', cardLight: '#FFFFFF' },
   mint: { darkBg: '#0B110E', lightBg: '#E6F5F0', accent: '#62C9A8', cardDark: '#151E1A', cardLight: '#F9FBF9' },
   bee: { darkBg: '#10110E', lightBg: '#F3F4EA', accent: '#E6CE6A', cardDark: '#1D1F1A', cardLight: '#FFFFFF' },
@@ -299,7 +292,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             </div>
 
             <div className="s28-theme-grid">
-              {(['graphite', 'forest', 'mint', 'bee', 'parchment'] as ThemeName[]).map((themeKey) => (
+              {(['forest', 'mint', 'bee', 'parchment'] as ThemeName[]).map((themeKey) => (
                 <ThemePreviewCard
                   key={themeKey}
                   theme={themeKey}
@@ -423,7 +416,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             </button>
           </div>
         ) : (
-          <div data-testid="models-list">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="models-list">
             {safeProviders.map((p) => {
               const modelId = p.models[0] ?? '';
               const isDefault = Boolean(defaultModelId) && modelIdOf(p.id) === defaultModelId;
@@ -433,7 +426,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                   key={p.id}
                   data-testid="models-row"
                   data-provider-id={p.id}
-                  style={{ ...cardStyle, padding: '12px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+                  style={{ ...cardStyle, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
                 >
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -528,7 +521,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
         <div
           style={{
             ...cardStyle,
-            padding: '16px 0',
+            padding: '16px 18px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

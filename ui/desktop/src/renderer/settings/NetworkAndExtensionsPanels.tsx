@@ -366,7 +366,7 @@ export const ExtensionManagementPanel: React.FC<
 
       {tab === 'skills' && (
         <div style={cardStyle}>
-          <div style={{ display: 'flex', gap: 8, padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+          <div style={{ display: 'flex', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
             <button
               type="button"
               className="qv-btn"
@@ -476,7 +476,7 @@ export const ExtensionManagementPanel: React.FC<
                       <div
                         data-testid={`skill-editor-${skill.slug}`}
                         style={{
-                          padding: '10px 0 14px',
+                          padding: '10px 18px 14px',
                           background: 'var(--bg-app)',
                           borderTop: '1px solid var(--border-subtle)',
                           display: 'flex',

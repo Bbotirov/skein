@@ -11,12 +11,12 @@ import {
   Globe,
   X,
   PanelRight,
+  MessageSquareText,
   ChevronsDownUp,
   ChevronsUpDown,
 } from 'lucide-react';
 import { usePreviewStore } from '../store/previewStore';
 import { useBrowserStore } from '../store/browserStore';
-import { DockSection } from './dock/DockSection';
 import { PreviewPanel } from './dock/PreviewPanel';
 import { BrowserPanel } from './dock/BrowserPanel';
 import type { McpServerStatus } from '../../shared/mcp';
@@ -532,6 +532,7 @@ export const RightDock: React.FC = () => {
         padding: '10px 16px 14px',
         display: 'flex',
         flexDirection: 'column',
+        gap: 14,
         overflowY: 'auto',
         flexShrink: 0,
       }}
@@ -599,15 +600,22 @@ export const RightDock: React.FC = () => {
 
       {/* Background processes */}
       {isSectionVisible('backgroundProcesses') && (
-      <DockSection
-        title={t('dock.backgroundProcesses')}
-        count={taskProcesses.length}
-        collapsed={Boolean(collapsed.processes)}
-        onToggle={() => toggleSection('processes')}
-        bodyId="dock-processes-body"
-        emptyNote={taskProcesses.length === 0 ? t('dock.noProcesses') : undefined}
-      >
-            {taskProcesses.map((proc) => (
+      <section>
+        <button
+          type="button"
+          className="dock-section-toggle"
+          aria-expanded={!collapsed.processes}
+          aria-controls="dock-processes-body"
+          onClick={() => toggleSection('processes')}
+        >
+          <span>{t('dock.backgroundProcesses')}</span>
+        </button>
+        <div id="dock-processes-body" hidden={Boolean(collapsed.processes)} className="dock-section-body">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {taskProcesses.length === 0 ? (
+              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noProcesses')}</div>
+            ) : (
+              taskProcesses.map((proc) => (
                 <div
                   key={proc.id}
                   className="process-item-row"
@@ -620,6 +628,12 @@ export const RightDock: React.FC = () => {
                     type="button"
                     className="process-item-main"
                     onClick={() => setExpandedProcessId(proc.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setExpandedProcessId(proc.id);
+                      }
+                    }}
                   >
                     <Terminal size={13} className="process-item-icon" aria-hidden="true" />
                     <span className="process-item-command">{proc.command}</span>
@@ -640,8 +654,11 @@ export const RightDock: React.FC = () => {
                     <span className="process-item-dot" data-status={proc.status} aria-hidden="true" />
                   )}
                 </div>
-              ))}
-      </DockSection>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
       )}
 
       {/* Subagents */}
@@ -656,19 +673,25 @@ export const RightDock: React.FC = () => {
             })
           : subagentTools;
         return (
-        <DockSection
-          data-testid="right-dock-subagents"
-          title={t('subagents.section')}
-          count={subagentTools.length}
-          collapsed={Boolean(collapsed.subagents)}
-          onToggle={() => toggleSection('subagents')}
-          bodyId="dock-subagents-body"
-        >
+        <section data-testid="right-dock-subagents">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
+            <button
+              type="button"
+              className="dock-section-toggle"
+              aria-expanded={!collapsed.subagents}
+              aria-controls="dock-subagents-body"
+              onClick={() => toggleSection('subagents')}
+            >
+              <span>{t('subagents.section')} ({subagentTools.length})</span>
+            </button>
+          </div>
+          <div id="dock-subagents-body" hidden={Boolean(collapsed.subagents)} className="dock-section-body">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <input
                 type="search"
-                className="qv-input dock-search"
+                className="qv-input"
                 data-testid="dock-subagents-search"
-                aria-label={t('s26.subagentWindow.searchDock')}
+                style={{ height: 26, fontSize: 11.5 }}
                 placeholder={t('s26.subagentWindow.searchDock')}
                 value={dockSubFilter}
                 onChange={(e) => setDockSubFilter(e.target.value)}
@@ -688,31 +711,60 @@ export const RightDock: React.FC = () => {
                     data-subagent-color={identity}
                     data-subagent-gradient={`${identityColor.hex} ${identityColor.to}`}
                     title={subagentTaskTitle(tool, view.activity?.instructions)}
-                    className="dock-item"
+                    style={{
+                      padding: '5px 8px 5px 10px',
+                      borderRadius: 8,
+                      background: `${subagentGradient(identityColor, 'to bottom')} left / 3px 100% no-repeat, var(--bg-raised)`,
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 2,
+                      minWidth: 0,
+                    }}
                   >
-                    <span className="dock-item-line">
+                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                         <span
                           data-testid="right-dock-subagent-identity"
-                          className="dock-item-identity"
                           aria-hidden
-                          style={{ background: subagentGradient(identityColor) }}
+                          style={{ width: 8, height: 8, borderRadius: 9999, flexShrink: 0, background: subagentGradient(identityColor) }}
                         />
-                        <span className="dock-row-text">{displayTitle}</span>
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {displayTitle}
+                        </span>
+                      </span>
                       {id && activeTaskId && (
                         <button
                           type="button"
-                          className="dock-icon-btn"
+                          className="icon-btn"
                           data-testid="subagent-open-window-btn"
                           title={t('s26.subagentWindow.openInWindow')}
                           aria-label={t('s26.subagentWindow.openInWindow')}
+                          style={{ width: 20, height: 20, flexShrink: 0, color: 'var(--text-muted)' }}
                           onClick={() => void window.qoder?.subagents?.openWindow?.(activeTaskId, id, displayTitle)}
                         >
-                          <ExternalLink size={12} aria-hidden="true" />
+                          <ExternalLink size={11} />
                         </button>
                       )}
                     </span>
-                    <span className="dock-item-meta">
-                      <span aria-hidden className="dock-dot" data-status={view.status} />
+                    <span style={{ fontSize: 11, color: 'var(--text-faint)', paddingLeft: 14, display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span
+                        aria-hidden
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: 9999,
+                          flexShrink: 0,
+                          background:
+                            view.status === 'running'
+                              ? 'var(--accent)'
+                              : view.status === 'completed'
+                                ? 'var(--ok)'
+                                : view.status === 'failed'
+                                  ? 'var(--danger)'
+                                  : 'var(--text-faint)',
+                        }}
+                      />
                       {t(`subagents.${view.status}`, { sec })}
                       <span style={{ display: 'inline-flex', gap: 4, minWidth: 0 }}>
                         ·{' '}
@@ -721,7 +773,7 @@ export const RightDock: React.FC = () => {
                           actual={view.activity?.model}
                           declared={tool.subagent?.model}
                           history={id ? subagentEntries[id]?.modelHistory : undefined}
-                          data-testid="right-dock-subagent-model"
+                          testId="right-dock-subagent-model"
                           compact
                         />
                       </span>
@@ -729,24 +781,58 @@ export const RightDock: React.FC = () => {
                   </div>
                 );
               })}
-        </DockSection>
+            </div>
+          </div>
+        </section>
         );
       })()}
 
       {/* Side tasks (S22a-C) */}
       {activeTaskId && isSectionVisible('sideChats') && (
-        <DockSection
-          data-testid="right-dock-side-tasks"
-          itemCount={sideTasks.length}
-          title={t('s22a.sideTasks.dockTitle')}
-          count={sideTasks.length}
-          collapsed={Boolean(collapsed.sideTasks)}
-          onToggle={() => toggleSection('sideTasks')}
-          bodyId="dock-side-tasks-body"
-          toggleTestId="dock-side-tasks-toggle"
-          emptyNote={sideTasks.length === 0 ? t('s22a.sideTasks.dockEmpty') : undefined}
-        >
-              {sideTasks.map((st) => {
+        <section data-testid="right-dock-side-tasks" data-count={sideTasks.length}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="dock-side-tasks-toggle"
+              aria-expanded={!collapsed.sideTasks}
+              aria-controls="dock-side-tasks-body"
+              onClick={() => toggleSection('sideTasks')}
+              style={{ textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <MessageSquareText size={13} />
+              <span>{t('s22a.sideTasks.dockTitle')} · {sideTasks.length}</span>
+            </button>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="side-tasks-close-all"
+                disabled={sideTasks.length === 0}
+                title={sideTasks.length === 0 ? t('s22a.sideTasks.closeAllNone') : t('s22a.sideTasks.closeAll')}
+                onClick={() => void closeAllSideTasks(activeTaskId, sideTasks)}
+                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+              >
+                {t('s22a.sideTasks.closeAll')}
+              </button>
+              <button
+                type="button"
+                className="qv-btn"
+                data-testid="side-tasks-cleanup-expired"
+                disabled={expiredSideTasks.length === 0}
+                title={expiredSideTasks.length === 0 ? t('s22a.sideTasks.cleanupNone') : t('s22a.sideTasks.cleanupExpired')}
+                onClick={() => void cleanupExpiredSideTasks(activeTaskId, expiredSideTasks)}
+                style={{ height: 22, padding: '0 7px', fontSize: 11 }}
+              >
+                {t('s22a.sideTasks.cleanupExpired')}
+              </button>
+            </span>
+          </div>
+          <div id="dock-side-tasks-body" hidden={Boolean(collapsed.sideTasks)} className="dock-section-body">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {sideTasks.length === 0 ? (
+                <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('s22a.sideTasks.dockEmpty')}</div>
+              ) : (
+                sideTasks.map((st) => {
                   const expired = isSideTaskExpired(st.createdAt, now);
                   const running = st.status === 'running' || st.status === 'waiting';
                   const isActive = activeSideId === st.id && !st.sideClosed && !expired;
@@ -758,7 +844,17 @@ export const RightDock: React.FC = () => {
                       data-closed={st.sideClosed ? 'true' : 'false'}
                       data-running={running ? 'true' : 'false'}
                       data-active={isActive ? 'true' : 'false'}
-                      className="dock-item dock-item--action"
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 8,
+                        background: isActive ? 'var(--accent-dim)' : 'var(--bg-raised)',
+                        border: `1px solid ${isActive ? 'var(--accent-border, var(--accent))' : 'var(--border-subtle)'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        minWidth: 0,
+                      }}
                     >
                       <button
                         type="button"
@@ -779,14 +875,30 @@ export const RightDock: React.FC = () => {
                             useAppStore.getState().navigate('chat', { taskId: activeTaskId });
                           }
                         }}
-                        className="dock-item-open"
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: 2,
+                          minWidth: 0,
+                          flex: 1,
+                          textAlign: 'left',
+                          cursor: expired ? 'not-allowed' : 'pointer',
+                          opacity: expired ? 0.65 : 1,
+                        }}
                       >
-                        <span className="dock-row-text">{st.title.replace(/^Side:\s*/i, '')}</span>
-                        <span className="dock-item-meta">
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+                          {st.title.replace(/^Side:\s*/i, '')}
+                        </span>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-faint)', display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                           <span
                             aria-hidden
-                            className="dock-dot"
-                            data-status={expired ? 'failed' : running ? 'running' : st.sideClosed ? 'pending' : 'completed'}
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 9999,
+                              background: expired ? 'var(--danger)' : running ? 'var(--accent)' : st.sideClosed ? 'var(--text-faint)' : 'var(--ok)',
+                            }}
                           />
                           {expired
                             ? t('s22a.sideTasks.expired')
@@ -802,9 +914,10 @@ export const RightDock: React.FC = () => {
                       {st.sideClosed && !expired && (
                         <button
                           type="button"
-                          className="qv-btn dock-text-btn"
+                          className="qv-btn qv-btn-accent"
                           data-testid={`dock-side-task-reopen-${st.id}`}
                           onClick={() => void reopenSideTask(activeTaskId, st)}
+                          style={{ height: 22, padding: '0 7px', fontSize: 11, flexShrink: 0 }}
                         >
                           {t('s22a.sideTasks.reopen')}
                         </button>
@@ -812,59 +925,72 @@ export const RightDock: React.FC = () => {
                       {expired && (
                         <span
                           data-testid={`dock-side-task-expired-${st.id}`}
-                          className="dock-item-expired"
+                          style={{ fontSize: 10.5, padding: '1px 6px', borderRadius: 999, background: 'var(--danger-dim)', color: 'var(--danger-soft)', flexShrink: 0 }}
                         >
                           {t('s22a.sideTasks.expired')}
                         </span>
                       )}
                     </div>
                   );
-                })}
-              <div className="dock-item-actions">
-                <button
-                  type="button"
-                  className="qv-btn dock-text-btn"
-                  data-testid="side-tasks-close-all"
-                  title={t('s22a.sideTasks.closeAll')}
-                  onClick={() => void closeAllSideTasks(activeTaskId, sideTasks)}
-                >
-                  {t('s22a.sideTasks.closeAll')}
-                </button>
-                <button
-                  type="button"
-                  className="qv-btn dock-text-btn"
-                  data-testid="side-tasks-cleanup-expired"
-                  disabled={expiredSideTasks.length === 0}
-                  title={expiredSideTasks.length === 0 ? t('s22a.sideTasks.cleanupNone') : t('s22a.sideTasks.cleanupExpired')}
-                  onClick={() => void cleanupExpiredSideTasks(activeTaskId, expiredSideTasks)}
-                >
-                  {t('s22a.sideTasks.cleanupExpired')}
-                </button>
-              </div>
-        </DockSection>
+                })
+              )}
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Plan / Todos */}
       {isSectionVisible('plan') && activeTodos.length > 0 && (
-        <DockSection
-          data-testid="right-dock-todo-panel"
-          title={t('dock.planTitle')}
-          count={`${activeTodos.filter((x) => x.status === 'completed').length}/${activeTodos.length}`}
-          collapsed={Boolean(collapsed.todos)}
-          onToggle={() => toggleSection('todos')}
-          bodyId="dock-todos-body"
-        >
+        <section data-testid="right-dock-todo-panel">
+          <button
+            type="button"
+            className="dock-section-toggle"
+            aria-expanded={!collapsed.todos}
+            aria-controls="dock-todos-body"
+            onClick={() => toggleSection('todos')}
+          >
+            <span>{t('dock.planTitle')} ({activeTodos.filter((x) => x.status === 'completed').length}/{activeTodos.length})</span>
+          </button>
+          <div id="dock-todos-body" hidden={Boolean(collapsed.todos)} className="dock-section-body">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {activeTodos.map((item) => (
                 <div
                   key={item.id}
-                  className="dock-row"
-                  data-status={item.status}
+                  style={{
+                    fontSize: 12,
+                    padding: '4px 8px',
+                    borderRadius: 7,
+                    background: 'var(--bg-raised)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    color: item.status === 'completed' ? 'var(--text-muted)' : 'var(--text-secondary)',
+                    textDecoration: item.status === 'completed' ? 'line-through' : 'none',
+                  }}
                 >
-                  <span className="dock-dot" data-status={item.status} aria-hidden="true" />
-                  <span className="dock-row-text">{item.content}</span>
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 9999,
+                      background:
+                        item.status === 'completed'
+                          ? 'var(--ok)'
+                          : item.status === 'in_progress'
+                            ? 'var(--accent)'
+                            : 'var(--text-faint)',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {item.content}
+                  </span>
                 </div>
               ))}
-        </DockSection>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Skills & MCP */}
@@ -895,14 +1021,22 @@ export const RightDock: React.FC = () => {
 
       {/* Quick Notes */}
       {isSectionVisible('quickNotes') && (
-        <section className="dock-section" data-testid="right-dock-quick-notes">
+        <section data-testid="right-dock-quick-notes">
           <button
             type="button"
             onClick={() => setOpenModal('quickNotes')}
-            className="dock-section-head dock-section-link"
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 12,
+              fontWeight: 500,
+              color: 'var(--text-muted)',
+            }}
           >
-            <span className="dock-section-title">{t('dock.quickNotes')}</span>
-            <ArrowUpRight size={14} aria-hidden="true" />
+            <span>{t('dock.quickNotes')}</span>
+            <ArrowUpRight size={14} style={{ color: 'var(--text-muted)' }} />
           </button>
         </section>
       )}

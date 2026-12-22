@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, normalizeContextWindow } from './models';
 
-export const ThemeNameSchema = z.enum(['graphite', 'forest', 'mint', 'bee', 'parchment']);
+export const ThemeNameSchema = z.enum(['forest', 'mint', 'bee', 'parchment']);
 export type ThemeName = z.infer<typeof ThemeNameSchema>;
 
 export const ThemeModeSchema = z.enum(['dark', 'light']);
@@ -244,7 +244,7 @@ export const SettingsSchema = z
     appearance: z
       .object({
         themeMode: ThemeModeSchema.default('dark'),
-        theme: ThemeNameSchema.default('graphite'),
+        theme: ThemeNameSchema.default('bee'),
         terminalTheme: z.enum(['follow', 'dark', 'light']).default('follow'),
         language: LanguageSchema.default('en'),
         fontStyle: z.enum(['sans', 'serif', 'mono']).default('sans'),
@@ -255,7 +255,7 @@ export const SettingsSchema = z
       .passthrough()
       .default({
         themeMode: 'dark',
-        theme: 'graphite',
+        theme: 'bee',
         terminalTheme: 'follow',
         language: 'en',
         fontStyle: 'sans',
@@ -680,9 +680,6 @@ export const SettingsSchema = z
 
 export type AppSettings = z.infer<typeof SettingsSchema>;
 
-/** Profiles written before graphite became the default keep the look they had. */
-const THEME_BEFORE_GRAPHITE = 'bee';
-
 export const DEFAULT_SETTINGS: AppSettings = SettingsSchema.parse({});
 
 export function mergeSettingsPatch(current: AppSettings, patch: Record<string, unknown>): AppSettings {
@@ -694,8 +691,6 @@ export function mergeSettingsPatch(current: AppSettings, patch: Record<string, u
 export function restoreSettings(raw: unknown): { settings: AppSettings; droppedPaths: string[] } {
   if (!isPlainObject(raw)) throw new Error('Stored settings are not an object');
   const stored = structuredClone(raw);
-  const storedAppearance = isPlainObject(stored.appearance) ? stored.appearance : {};
-  stored.appearance = { theme: THEME_BEFORE_GRAPHITE, ...storedAppearance };
   const droppedPaths: string[] = [];
   for (;;) {
     const merged = deepMerge(DEFAULT_SETTINGS as Record<string, unknown>, stored);

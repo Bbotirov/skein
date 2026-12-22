@@ -1,71 +1,94 @@
-import { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FolderOpen, Info, Keyboard, Settings2 } from 'lucide-react';
+import { Keyboard, FolderOpen, Info } from 'lucide-react';
 import { useAppStore } from '../store/appStore';
-import { Menu, MenuItem } from './ui/Menu';
 
-export function HelpButton() {
+export const HelpButton: React.FC = () => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const setOpenModal = useAppStore((s) => s.setOpenModal);
   const navigate = useAppStore((s) => s.navigate);
 
-  const run = (action: () => void) => () => {
-    setOpen(false);
-    action();
-  };
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
 
   return (
-    <div className="help-anchor">
+    <div ref={ref}>
       <button
-        ref={triggerRef}
         type="button"
-        className="help-btn"
-        data-testid="help-button"
+        className="help-fab"
         aria-label={t('s28.a11y.floatingHelp')}
         title={t('s28.a11y.floatingHelp')}
-        aria-haspopup="menu"
-        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         ?
       </button>
 
       {open && (
-        <Menu
-          open
-          onClose={() => setOpen(false)}
-          label={t('s28.a11y.floatingHelp')}
-          anchorRef={triggerRef}
-          returnFocusRef={triggerRef}
-          className="help-menu"
-        >
-          <MenuItem
-            icon={<Keyboard size={14} aria-hidden="true" />}
-            shortcut="?"
-            onSelect={run(() => setOpenModal('shortcutsHelp'))}
+        <div className="menu-popup" style={{ right: 16, bottom: 52, minWidth: 215 }}>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
+              setOpenModal('shortcutsHelp');
+            }}
           >
-            {t('shortcutsHelp.title')}
-          </MenuItem>
-          <MenuItem
-            icon={<Settings2 size={14} aria-hidden="true" />}
-            onSelect={run(() => navigate('settings', { settingsTab: 'keyboardShortcuts' }))}
+            <span className="menu-item-left">
+              <Keyboard size={14} />
+              <span>{t('shortcutsHelp.title')}</span>
+            </span>
+            <kbd className="palette-kbd">?</kbd>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
+              navigate('settings', { settingsTab: 'keyboardShortcuts' });
+            }}
           >
-            {t('settings.pages.keyboardShortcuts')}
-          </MenuItem>
-          <MenuItem
-            icon={<FolderOpen size={14} aria-hidden="true" />}
-            onSelect={run(() => void window.qoder.app.openDataDir())}
+            <span className="menu-item-left">
+              <Keyboard size={14} />
+              <span>{t('settings.pages.keyboardShortcuts')}</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
+              void window.qoder.app.openDataDir();
+            }}
           >
-            {t('settings.general.openFolder')}
-          </MenuItem>
-          <div className="menu-separator" role="separator" />
-          <MenuItem icon={<Info size={14} aria-hidden="true" />} onSelect={run(() => setOpenModal('about'))}>
-            {t('menu.about')}
-          </MenuItem>
-        </Menu>
+            <span className="menu-item-left">
+              <FolderOpen size={14} />
+              <span>{t('settings.general.openFolder')}</span>
+            </span>
+          </button>
+          <div className="menu-separator" />
+          <button
+            type="button"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
+              setOpenModal('about');
+            }}
+          >
+            <span className="menu-item-left">
+              <Info size={14} />
+              <span>{t('menu.about')}</span>
+            </span>
+          </button>
+        </div>
       )}
     </div>
   );
-}
+};

@@ -1,24 +1,7 @@
 export const s31En = {
-  groups: {
-    waiting: 'Needs you',
-    running: 'Working',
-    pinned: 'Pinned',
-    today: 'Today',
-    yesterday: 'Yesterday',
-    week: 'This week',
-    earlier: 'Earlier',
-  },
   home: {
-    continue: 'Continue',
     launching: 'Starting the session and its tools…',
     launchingWorktree: 'Creating the worktree and starting the session…',
-  },
-  dock: {
-    none: 'none',
-  },
-  extensions: {
-    enableSkill: 'Use skill {{name}}',
-    noTools: 'No tools reported yet',
   },
   git: {
     commitHint: 'Sent to the agent with every turn and used when it writes commit messages',
@@ -105,26 +88,9 @@ export const s31En = {
 };
 
 export const s31Ru = {
-  groups: {
-    waiting: 'Ждут вас',
-    running: 'В работе',
-    pinned: 'Закреплённые',
-    today: 'Сегодня',
-    yesterday: 'Вчера',
-    week: 'На этой неделе',
-    earlier: 'Раньше',
-  },
   home: {
-    continue: 'Продолжить',
     launching: 'Запускаю сессию и инструменты…',
     launchingWorktree: 'Создаю worktree и запускаю сессию…',
-  },
-  dock: {
-    none: 'нет',
-  },
-  extensions: {
-    enableSkill: 'Использовать навык {{name}}',
-    noTools: 'Инструменты ещё не получены',
   },
   git: {
     commitHint: 'Агент получает это с каждым сообщением и учитывает, когда пишет коммиты',

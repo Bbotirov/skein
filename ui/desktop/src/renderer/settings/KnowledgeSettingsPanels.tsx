@@ -247,7 +247,7 @@ export const MemoryAndRulesPanel: React.FC<{
             data-testid="memory-form"
             onSubmit={(e) => void handleSaveMemory(e)}
             style={{
-              padding: '14px 0',
+              padding: '14px 18px',
               borderBottom: '1px solid var(--border-subtle)',
               background: 'var(--bg-app)',
               display: 'flex',
@@ -343,7 +343,7 @@ export const MemoryAndRulesPanel: React.FC<{
                 key={`${m.scope}-${m.slug}`}
                 data-testid={`memory-item-${m.slug}`}
                 style={{
-                  padding: '12px 0',
+                  padding: '12px 18px',
                   borderBottom: idx === memories.length - 1 ? 'none' : '1px solid var(--border-subtle)',
                   display: 'flex',
                   alignItems: 'center',
@@ -451,7 +451,7 @@ export const MemoryAndRulesPanel: React.FC<{
           </button>
         </div>
 
-        <div style={{ padding: '14px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <textarea
             data-testid="rules-global-textarea"
             className="qv-textarea s28-mono-textarea"
@@ -857,7 +857,7 @@ export const AgentsSettingsPanel: React.FC = () => {
             data-testid="local-subagent-form"
             onSubmit={(e) => void handleSaveAgent(e)}
             style={{
-              padding: '14px 0',
+              padding: '14px 18px',
               borderBottom: profiles && profiles.length > 0 ? '1px solid var(--border-subtle)' : 'none',
               background: 'var(--bg-app)',
               display: 'flex',

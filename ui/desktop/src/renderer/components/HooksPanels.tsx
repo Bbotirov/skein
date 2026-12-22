@@ -10,8 +10,10 @@ import { Toggle } from './Toggle';
 import { formatHookDuration } from './transcript/TurnHooks';
 
 const card = {
-  padding: '12px 0',
-  borderTop: '1px solid var(--border-default)',
+  padding: '12px 14px',
+  borderRadius: 10,
+  border: '1px solid var(--border-subtle)',
+  background: 'var(--bg-raised)',
   display: 'flex',
   flexDirection: 'column',
   gap: 8,

@@ -1,25 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, Stethoscope } from 'lucide-react';
+import { Activity, Download, Stethoscope } from 'lucide-react';
 import { buildRedactedDebugBundle } from '../../shared/diagnosticsBundle';
 import { useAppStore } from '../store/appStore';
 import type { TaskItem } from '../store/sessionStore';
 
-const formatDuration = (ms: number, locale: string): string =>
-  new Intl.NumberFormat(locale, {
-    style: 'unit',
-    unit: ms < 1000 ? 'millisecond' : 'second',
-    unitDisplay: 'short',
-    maximumFractionDigits: ms < 1000 ? 0 : 1,
-  }).format(ms < 1000 ? ms : ms / 1000);
-
-// Measurements that do not exist yet stay available to assistive tech but take no space.
-const measureClass = (hasValue: boolean): string => (hasValue ? 'status-bar-measure' : 'status-bar-secondary');
-
 const DIAG_PREF_KEY = 'skein.ui.statusBar.diagnosticsOpen';
 
 export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const [diagOpen, setDiagOpen] = useState<boolean>(() => {
     try {
@@ -131,24 +120,31 @@ export const StatusBar: React.FC<{ task: TaskItem }> = ({ task }) => {
   };
 
   const ttfbText = t('s26.diagnostics.ttfb', {
-    value: stats.lastTtfbMs !== undefined ? formatDuration(stats.lastTtfbMs, i18n.language) : '—',
+    value: stats.lastTtfbMs !== undefined ? `${stats.lastTtfbMs}ms` : '—',
   });
-  const tokensText = t('s26.diagnostics.tokens', { count: stats.totalTokens.toLocaleString(i18n.language) });
+  const tokensText = t('s26.diagnostics.tokens', { count: stats.totalTokens.toLocaleString() });
   const latencyText = t('s26.diagnostics.toolLatency', {
-    value: stats.avgToolLatencyMs !== undefined ? formatDuration(stats.avgToolLatencyMs, i18n.language) : '—',
+    value: stats.avgToolLatencyMs !== undefined ? `${stats.avgToolLatencyMs}ms` : '—',
   });
   const contextText = t('s26.diagnostics.context', { pct: task.contextPercent });
 
   return (
     <footer ref={wrapRef} data-testid="status-bar" className="status-bar" aria-label={t('s28.status.landmark')}>
       <div className="status-bar-main">
-        <span data-testid="status-bar-model" className="status-bar-secondary">
-          {task.modelId || t('s26.diagnostics.noModel')}
+        <span className="status-bar-model-wrap">
+          <Activity size={11} className="status-bar-model-icon" aria-hidden="true" />
+          <span
+            data-testid="status-bar-model"
+            className="status-bar-model"
+            title={task.modelId || t('s26.diagnostics.noModel')}
+          >
+            {task.modelId || t('s26.diagnostics.noModel')}
+          </span>
         </span>
-        <span data-testid="status-bar-context" className="status-bar-secondary">
+        <span data-testid="status-bar-context" className="status-bar-context">
           {contextText}
         </span>
-        <span data-testid="status-bar-ttfb" className={measureClass(stats.lastTtfbMs !== undefined)}>
+        <span data-testid="status-bar-ttfb" className="status-bar-secondary">
           {ttfbText}
         </span>
         <span data-testid="status-bar-tokens" className="status-bar-secondary">

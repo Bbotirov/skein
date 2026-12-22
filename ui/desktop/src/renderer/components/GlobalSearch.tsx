@@ -13,7 +13,6 @@ import type { WorkspacePreview } from '../../shared/workspaceTools';
 import type { WebSearchTestResult } from '../../shared/webSearch';
 import { useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
-import { taskFolderName } from './taskGroups';
 import { ModalShell } from './ui/Modal';
 import { ErrorState } from './ui/ErrorState';
 
@@ -417,7 +416,7 @@ export const GlobalSearch: React.FC = () => {
                       <>
                         <Hash size={13} className="search-hit-icon" />
                         <span className="search-hit-main">{hit.title}</span>
-                        <span className="search-hit-sub" title={hit.subtitle}>{taskFolderName(hit.subtitle)}</span>
+                        <span className="search-hit-sub">{hit.subtitle}</span>
                       </>
                     )}
                     {hit.kind === 'message' && (

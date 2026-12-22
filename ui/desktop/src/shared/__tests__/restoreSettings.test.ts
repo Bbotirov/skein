@@ -18,11 +18,6 @@ describe('restoreSettings', () => {
     expect(settings.appearance.language).toBe('ru');
   });
 
-  it('keeps the previous default look for profiles that never chose a theme', () => {
-    expect(restoreSettings({ appearance: { language: 'ru' } }).settings.appearance.theme).toBe('bee');
-    expect(DEFAULT_SETTINGS.appearance.theme).toBe('graphite');
-  });
-
   it('rejects a file that is not a settings object', () => {
     expect(() => restoreSettings([])).toThrow();
   });

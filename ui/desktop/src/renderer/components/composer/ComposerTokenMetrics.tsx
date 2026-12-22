@@ -12,8 +12,6 @@ export interface ComposerTokenMetricsProps {
   isStreaming: boolean;
 }
 
-const itemClass = (value: number | null): string => (value ? 'composer-token-item' : 'sr-only');
-
 export const ComposerTokenMetrics: React.FC<ComposerTokenMetricsProps> = ({
   messages,
   isStreaming,
@@ -54,7 +52,6 @@ export const ComposerTokenMetrics: React.FC<ComposerTokenMetricsProps> = ({
       aria-label={t('composer.tokenMetrics.ariaLabel')}
       title={tooltipLines.join('\n')}
     >
-      <span className={itemClass(metrics.inputTokPerSec)}>
       <span className="composer-token-sep" aria-hidden="true">·</span>
       <span
         className="composer-token-metric"
@@ -65,8 +62,6 @@ export const ComposerTokenMetrics: React.FC<ComposerTokenMetricsProps> = ({
         <span className="composer-token-num">{inText}</span>
         <span>{tokUnit}</span>
       </span>
-      </span>
-      <span className={itemClass(metrics.outputTokPerSec)}>
       <span className="composer-token-sep" aria-hidden="true">·</span>
       <span
         className="composer-token-metric"
@@ -77,8 +72,6 @@ export const ComposerTokenMetrics: React.FC<ComposerTokenMetricsProps> = ({
         <span className="composer-token-num">{outText}</span>
         <span>{tokUnit}</span>
       </span>
-      </span>
-      <span className={itemClass(metrics.totalOutputTokens)}>
       <span className="composer-token-sep" aria-hidden="true">·</span>
       <span
         className="composer-token-metric"
@@ -87,7 +80,6 @@ export const ComposerTokenMetrics: React.FC<ComposerTokenMetricsProps> = ({
       >
         <span className="composer-token-num">{totalOutText}</span>
         <span>{outUnit}</span>
-      </span>
       </span>
     </span>
   );

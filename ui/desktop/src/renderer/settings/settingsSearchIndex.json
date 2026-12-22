@@ -382,7 +382,6 @@
       "s25.mcp.updated",
       "s28.extensions.connectorsHint",
       "s28.extensions.loadingConnectors",
-      "s31.extensions.noTools",
       "settings.pages.extensionManagement"
     ],
     "keys": []
@@ -670,8 +669,7 @@
       "s24.permissions.saved",
       "s24.permissions.timeout",
       "s24.permissions.timeoutDesc",
-      "s24.permissions.toolPlaceholder",
-      "settings.pages.permissions"
+      "s24.permissions.toolPlaceholder"
     ],
     "keys": [
       "permissions.approvalTimeoutSec",

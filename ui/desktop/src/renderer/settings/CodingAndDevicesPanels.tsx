@@ -63,7 +63,7 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
             onChange={(e) => void update({ git: { branchPrefix: e.target.value } })}
           />
         </SettingRow>
-        <div style={{ padding: '14px 0' }}>
+        <div style={{ padding: '14px 18px' }}>
           <div className="s28-card-title s28-mb-1">{t('s24i.codingAndDevicesPanels.customCommitInstructions')}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
             {t('s31.git.commitHint')}
@@ -389,13 +389,13 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
         </div>
         <div style={cardStyle}>
           {!scan ? (
-            <div className="settings-empty-note">
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
               {activePath
                 ? t('s31.worktrees.pressScan', { path: activePath })
                 : t('s31.worktrees.needWorkspace')}
             </div>
           ) : scan.worktrees.length === 0 ? (
-            <div className="settings-empty-note">
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
               {t('s31.worktrees.none', { path: scan.workspacePath })}
             </div>
           ) : (
@@ -581,7 +581,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
           <div style={sectionTitleStyle}>{t('s31.codeSecurity.report', { count: scan.securityFindings.length })}</div>
           <div style={cardStyle}>
             {scan.securityFindings.length === 0 ? (
-              <div style={{ padding: '14px 0', display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontSize: 13 }}>
+              <div style={{ padding: 20, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontSize: 13 }}>
                 <CheckCircle2 size={15} />
                 <span>{t('s31.codeSecurity.clean', { count: scan.indexedFiles })}</span>
               </div>

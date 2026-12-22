@@ -47,7 +47,7 @@ export function HomeAgentSelector() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {selection?.kind === 'team' ? <Users size={14} aria-hidden="true" /> : selection ? <Bot size={14} aria-hidden="true" /> : null}
+        {selection?.kind === 'team' ? <Users size={14} aria-hidden="true" /> : selection ? <Bot size={14} aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
         <span className="home-agent-trigger-label">{label}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>

@@ -312,7 +312,7 @@ export const DesktopPetSettingsPanel: React.FC<{
               {t('s22d.petdex.empty')}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', padding: '0 0 12px', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', padding: '0 16px 12px', gap: 8 }}>
               {installedPets.map((pet) => {
                 const active = currentId === pet.id;
                 const slug = pet.slug ?? pet.id;

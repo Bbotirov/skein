@@ -12,6 +12,7 @@ import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useAttentionSync } from './hooks/useAttentionBadge';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
+import { HelpButton } from './components/HelpButton';
 import { CoreModals } from './components/modals/CoreModals';
 import { SitesModal } from './components/SitesModal';
 import { RadialQuickMenu } from './components/RadialQuickMenu';
@@ -1764,6 +1765,7 @@ export const App: React.FC = () => {
       <CheckpointsModal />
       <AskUserModal />
       <AttachmentLightbox />
+      <HelpButton />
 
       <Toasts />
       <ConfirmDialogHost />

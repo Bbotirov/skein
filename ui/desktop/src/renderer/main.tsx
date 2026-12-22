@@ -3,7 +3,6 @@ import ReactDOM from 'react-dom/client';
 import './i18n';
 import './styles/tokens.css';
 import './styles/global.css';
-import './styles/s31.css';
 import App from './App';
 import { PetSurface } from './pet/PetSurface';
 import { ComputerUseBannerSurface } from './components/ComputerUseBannerSurface';

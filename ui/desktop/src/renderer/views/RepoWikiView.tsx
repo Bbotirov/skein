@@ -719,28 +719,37 @@ export const RepoWikiView: React.FC = () => {
             )
           ) : (
           <>
-          <div className="rw-overview-head">
-            <div>
-              <h1>{t('s22d.wiki.heroName')}</h1>
-              <p>{t('s22d.wiki.heroLead')} {t('s22d.wiki.heroSub')}</p>
-            </div>
+          <div className="rw-overview-top">
             <input
               className="rw-search-input rw-project-search"
               data-testid="wiki-project-search"
-              aria-label={t('s22d.wiki.searchProjects')}
               placeholder={t('s22d.wiki.searchProjects')}
               value={projectQuery}
               onChange={(e) => setProjectQuery(e.target.value)}
             />
-            <button type="button" className="titlebar-icon-btn" title={t('s28.wiki.refresh')} aria-label={t('s28.wiki.refresh')} onClick={() => void window.qoder.repoWiki.state().then(setSnapshot)}>
-              <RefreshCw size={15} />
+            <button type="button" className="qv-btn" title={t('s28.wiki.refresh')} onClick={() => void window.qoder.repoWiki.state().then(setSnapshot)}>
+              <RefreshCw size={13} />
             </button>
+          </div>
+          <div className="rw-hero">
+            <div className="rw-hero-text">
+              <h1>
+                {t('s22d.wiki.heroLead')} <span className="rw-hero-accent"><Sparkles size={20} /> {t('s22d.wiki.heroName')}</span>
+              </h1>
+              <p>{t('s22d.wiki.heroSub')}</p>
+            </div>
+            <div className="rw-hero-art" aria-hidden="true">
+              <span className="rw-art-tile rw-art-a"><FileText size={18} /></span>
+              <span className="rw-art-tile rw-art-b"><Sparkles size={18} /></span>
+              <span className="rw-art-tile rw-art-c"><BookOpen size={18} /></span>
+            </div>
           </div>
           {snapshot.repos.length === 0 ? (
             <div className="rw-empty-state" data-testid="wiki-no-workspaces">{t('s22d.wiki.noWorkspace')}</div>
           ) : (
             <>
-              <div className="rw-filters" role="group" aria-label={t('s22d.wiki.allWorkspaces')}>
+              <div className="rw-filters">
+                <span className="rw-filter-label">{t('s22d.wiki.allWorkspaces')}</span>
                 {(
                   [
                     ['all', 's22d.wiki.filterAll'],
@@ -784,8 +793,8 @@ export const RepoWikiView: React.FC = () => {
                       <div className="rw-repo-card-name">
                         <div className="rw-repo-title">{r.name}</div>
                         <div className="rw-repo-counts">
-                          <span>{r.pagesCount} {t('s22d.wiki.pages')}</span>
-                          <span>{r.cardsCount} {t('s22d.wiki.cards')}</span>
+                          <span><FileText size={11} /> {r.pagesCount} {t('s22d.wiki.pages')}</span>
+                          <span><Sparkles size={11} /> {r.cardsCount} {t('s22d.wiki.cards')}</span>
                         </div>
                       </div>
                       <button

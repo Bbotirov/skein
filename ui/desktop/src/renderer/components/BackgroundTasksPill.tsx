@@ -1,6 +1,7 @@
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { BackgroundProcessInfo } from '../../shared/tools';
-import { isFullSidebarShown, RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../store/appStore';
+import { RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../store/appStore';
 import { useSessionStore, type TaskItem } from '../store/sessionStore';
 import { useSubagentStore, type SubagentEntry } from '../store/subagentStore';
 
@@ -31,22 +32,19 @@ export function collectBackgroundTaskDots(params: {
   return { count: dots.length, dots };
 }
 
-const NO_TASKS: TaskItem[] = [];
-
-export function BackgroundTasksPill() {
+export const BackgroundTasksPill: React.FC = () => {
   const { t } = useTranslation();
   const backgroundProcesses = useSessionStore((s) => s.backgroundProcesses);
   const tasks = useSessionStore((s) => s.tasks);
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const subagentEntries = useSubagentStore((s) => s.entries);
   const windowWidth = useAppStore((s) => s.windowWidth);
-  const tasksShownElsewhere = useAppStore((s) => s.activeView === 'new-task' || isFullSidebarShown(s));
   const setRightDockOpen = useAppStore((s) => s.setRightDockOpen);
   const setRightDockDrawerOpen = useAppStore((s) => s.setRightDockDrawerOpen);
 
   const { count, dots } = collectBackgroundTaskDots({
     backgroundProcesses,
-    tasks: tasksShownElsewhere ? NO_TASKS : tasks,
+    tasks,
     activeTaskId,
     subagentEntries,
   });
@@ -80,8 +78,8 @@ export function BackgroundTasksPill() {
             <span key={i} className="bg-tasks-dot" data-testid="bg-tasks-dot" data-dot={kind} />
           ))}
         </span>
-        <span>{fullLabel}</span>
+        <span>{compact ? count : fullLabel}</span>
       </button>
     </div>
   );
-}
+};

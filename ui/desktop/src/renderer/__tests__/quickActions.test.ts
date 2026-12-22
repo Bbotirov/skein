@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeRadialPosition,
   getQuickActionsForContext,
   isEditableOrSelectionTarget,
 } from '../../shared/quickActions';
-import { clampMenuPosition } from '../components/ui/menuPosition';
 
-const menuSize = { width: 240, height: 320 };
-const viewport = { width: 1440, height: 900 };
-
-describe('quickActions registry & menu positioning', () => {
+describe('quickActions registry & radial positioning', () => {
   it('returns file-specific actions for file context and workspace actions for empty space', () => {
     const fileActions = getQuickActionsForContext({
       kind: 'file',
@@ -35,20 +32,14 @@ describe('quickActions registry & menu positioning', () => {
     expect(busyTaskActions.map((a) => a.id)).not.toContain('compact');
   });
 
-  it('opens the menu at the pointer when it fits', () => {
-    expect(clampMenuPosition({ left: 300, top: 200 }, menuSize, viewport)).toEqual({ left: 300, top: 200 });
-  });
+  it('clamps radial position inside viewport boundaries', () => {
+    const topLeft = computeRadialPosition(5, 5, 1440, 900, 128);
+    expect(topLeft.cx).toBeGreaterThanOrEqual(152);
+    expect(topLeft.cy).toBeGreaterThanOrEqual(152);
 
-  it('keeps the menu inside the viewport at every corner', () => {
-    expect(clampMenuPosition({ left: 0, top: 0 }, menuSize, viewport)).toEqual({ left: 8, top: 8 });
-    expect(clampMenuPosition({ left: 1438, top: 898 }, menuSize, viewport)).toEqual({
-      left: 1440 - 240 - 8,
-      top: 900 - 320 - 8,
-    });
-  });
-
-  it('shows the top of a menu taller than the window', () => {
-    expect(clampMenuPosition({ left: 50, top: 100 }, { width: 240, height: 700 }, { width: 560, height: 480 }).top).toBe(8);
+    const bottomRight = computeRadialPosition(1438, 898, 1440, 900, 128);
+    expect(bottomRight.cx).toBeLessThanOrEqual(1440 - 152);
+    expect(bottomRight.cy).toBeLessThanOrEqual(900 - 152);
   });
 
   it('does not intercept native menu on inputs, textareas, or active text selection', () => {

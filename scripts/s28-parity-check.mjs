@@ -269,7 +269,7 @@ function scanTestIds() {
   for (const { file, src } of allTsx) {
     let fileHas = false;
     // DockSection passes these props straight to its elements, so the literals are real test ids.
-    const re = /data-testid|\b(?:toggleTestId|emptyTestId|testId)(?==")/g;
+    const re = /data-testid|\b(?:toggle|empty)TestId(?==")/g;
     let m;
     while ((m = re.exec(src))) {
       total += 1;

@@ -164,7 +164,17 @@ export const CoreModals: React.FC = () => {
             <button type="button" className="titlebar-icon-btn" aria-label={t('common.close')} onClick={() => setOpenModal('none')}><X size={16} /></button>
           </div>
 
-          <div className="modal-fields">
+          <div
+            style={{
+              background: 'var(--bg-settings-card)',
+              borderRadius: 10,
+              padding: 16,
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="s28-field-label">{t('dialogs.fileLocation')}</div>
               <div
@@ -362,7 +372,17 @@ export const CoreModals: React.FC = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 18 }}>
-            <div className="modal-fields">
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                background: 'var(--bg-settings-card)',
+                borderRadius: 10,
+                padding: 12,
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
               <input
                 className="qv-input"
                 data-testid="automation-name-input"

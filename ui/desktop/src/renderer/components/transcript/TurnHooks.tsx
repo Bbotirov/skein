@@ -15,7 +15,7 @@ function StatusIcon({ status }: { status: HookRunRecord['status'] }) {
 
 type Props = {
   turn: HookTurn | null;
-  /** Shown on the latest turn when there is nothing to list because hooks are off or unavailable. */
+  /** Shown on the latest turn when there is nothing to list (hooks off, unavailable, or no events). */
   emptyNote?: string;
 };
 

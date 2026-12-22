@@ -88,7 +88,6 @@ const SAME_VALUE_WHITELIST = [
   'home.beyondCoding',
   'home.roleDefault',
   'settings.pages.git',
-  'settings.appearance.themes.graphite',
   'settings.appearance.themes.forest',
   'settings.appearance.themes.mint',
   'settings.appearance.themes.bee',
