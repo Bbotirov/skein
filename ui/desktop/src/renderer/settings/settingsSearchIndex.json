@@ -669,7 +669,8 @@
       "s24.permissions.saved",
       "s24.permissions.timeout",
       "s24.permissions.timeoutDesc",
-      "s24.permissions.toolPlaceholder"
+      "s24.permissions.toolPlaceholder",
+      "settings.pages.permissions"
     ],
     "keys": [
       "permissions.approvalTimeoutSec",

@@ -52,7 +52,6 @@ export const ComposerTokenMetrics: React.FC<ComposerTokenMetricsProps> = ({
       aria-label={t('composer.tokenMetrics.ariaLabel')}
       title={tooltipLines.join('\n')}
     >
-      <span className="composer-token-sep" aria-hidden="true">·</span>
       <span
         className="composer-token-metric"
         data-testid="token-speed-in"

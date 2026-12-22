@@ -668,7 +668,7 @@
 | `process-detail-stop` | components/RightDock.tsx | components/RightDock.tsx | s24 |
 | `process-item` | components/RightDock.tsx | components/RightDock.tsx | s16-3, s24 |
 | `profile-menu-pet` | components/LeftRail.tsx | components/LeftRail.tsx | s24 |
-| `radial-menu` | components/RadialQuickMenu.tsx | components/RadialQuickMenu.tsx | s24 |
+| `radial-menu` | components/RadialQuickMenu.tsx | components/RadialQuickMenu.tsx | s24, vitest |
 | `radial-menu-backdrop` | components/RadialQuickMenu.tsx | components/RadialQuickMenu.tsx | код + parity |
 | `radial-menu-hub` | components/RadialQuickMenu.tsx | components/RadialQuickMenu.tsx | код + parity |
 | `recap-collapsed` | components/RightDock.tsx | components/RightDock.tsx | s18 |

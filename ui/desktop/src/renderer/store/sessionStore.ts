@@ -41,6 +41,7 @@ import {
 } from '../../shared/planMode';
 import { useSettingsStore } from './settingsStore';
 import { loadFallbackConfig, selectNextFallbackModel } from '../../shared/modelFallback';
+import { shortenTitle } from '../../shared/shortTitle';
 
 interface FallbackTurnContext {
   prompt: string;
@@ -951,9 +952,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     const effectiveEffort = opts?.effort || state.selectedEffort;
     const hasAttachments = Boolean(opts?.attachments && opts.attachments.length > 0);
     const fallbackTitle = hasAttachments ? opts!.attachments![0].name : 'New task';
-    const firstLine = (prompt.trim().split(/\r?\n/)[0] ?? '').trim().slice(0, 48) || fallbackTitle;
+    const firstLine = (prompt.trim().split(/\r?\n/)[0] ?? '').trim() || fallbackTitle;
     const agentName = opts?.agentLabel?.replace(/^(Agent|Team):\s*/, '');
-    const title = agentName ? `${agentName}: ${firstLine}`.slice(0, 72) : firstLine;
+    const title = agentName ? shortenTitle(`${agentName}: ${firstLine}`, 72) : shortenTitle(firstLine);
 
     let task: TaskItem;
     if (typeof window !== 'undefined' && window.qoder?.sessions) {

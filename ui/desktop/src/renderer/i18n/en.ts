@@ -691,7 +691,7 @@ export const en = {
     extensionsConnectors: 'Connectors',
     extensionsSearch: 'Search names, descriptions…',
     extensionsBannerTitle: 'Discovery · Local Extensions',
-    extensionsBannerSub: 'Plugins, Skills (SKILL.md), and MCP Connectors loaded from ~/.qoder-vibe',
+    extensionsBannerSub: 'Plugins, Skills (SKILL.md), and MCP Connectors',
     installedCount: 'Installed {{count}}',
     addPlugins: 'Add Plugins',
     addSkills: 'Add Skills',

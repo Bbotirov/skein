@@ -143,7 +143,7 @@ export const MyAttentionView: React.FC = () => {
                       <span className="attention-status" data-status={item.status}>{statusLabel(item.status)}</span>
                     </div>
                     <div className="attention-item-meta">
-                      {approval?.summary || item.cwd || new Date(item.updatedAt).toLocaleString()}
+                      {approval?.summary || (item.cwd !== '.' && item.cwd) || new Date(item.updatedAt).toLocaleString()}
                     </div>
                   </div>
                   <button
@@ -291,7 +291,7 @@ export const ExtensionsView: React.FC = () => {
                   : k === 'agents'
                     ? t('homeAgents.tab')
                     : k === 'plugins'
-                      ? `${t('tools.pluginsSection')}${pluginsSnapshot ? ` ${pluginsSnapshot.plugins.length}` : ''}`
+                      ? t('tools.pluginsSection')
                       : t('hooks.tab')}
             </button>
           ))}

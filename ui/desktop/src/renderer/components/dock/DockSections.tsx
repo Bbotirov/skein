@@ -44,14 +44,14 @@ export function formatClock(iso: string | number): string {
 
 type HeaderProps = {
   title: string;
-  count?: number;
+  count?: number | string;
   collapsed: boolean;
   onToggle: () => void;
-  testId?: string;
+  toggleTestId?: string;
   controlsId?: string;
 };
 
-export function DockSectionHeader({ title, count, collapsed, onToggle, testId, controlsId }: HeaderProps) {
+export function DockSectionHeader({ title, count, collapsed, onToggle, toggleTestId, controlsId }: HeaderProps) {
   return (
     <button
       type="button"
@@ -59,7 +59,7 @@ export function DockSectionHeader({ title, count, collapsed, onToggle, testId, c
       onClick={onToggle}
       aria-expanded={!collapsed}
       aria-controls={controlsId}
-      data-testid={testId}
+      data-testid={toggleTestId}
     >
       {collapsed ? <ChevronRight size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
       <span>{title}</span>
@@ -290,7 +290,7 @@ export function WebReadingSection({ messages, collapsed, onToggle }: SectionProp
   return (
     <section data-testid="right-dock-web-reading">
       <DockSectionHeader title={t('dock.webReading')} count={pages.length} collapsed={collapsed} onToggle={onToggle} controlsId="dock-web-body" />
-      <div id="dock-web-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div id="dock-web-body" hidden={collapsed} className="dock-section-body">
         {groups.length === 0 && <EmptyState compact title={t('s28.dock.emptyWeb')} />}
           {groups.map((g) => (
             <div key={g.domain} data-testid="right-dock-web-domain" data-domain={g.domain} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -384,7 +384,7 @@ export function SourcesSection({ messages, cwd, collapsed, onToggle }: SectionPr
   return (
     <section data-testid="right-dock-sources">
       <DockSectionHeader title={t('dock.source')} count={files.length} collapsed={collapsed} onToggle={onToggle} controlsId="dock-sources-body" />
-      <div id="dock-sources-body" hidden={collapsed} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div id="dock-sources-body" hidden={collapsed} className="dock-section-body">
         {files.length === 0 ? (
           <EmptyState compact title={t('s28.dock.emptySources')} />
         ) : (

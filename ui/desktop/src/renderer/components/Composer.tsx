@@ -96,6 +96,7 @@ import { ModelBrandIcon } from './ModelBrandIcon';
 import { activePlugins, startCreatePluginTask, usePluginsSnapshot } from '../hooks/usePlugins';
 import { cleanBridgeError } from '../utils/worktreeMessages';
 import { createSideTask, rootTaskId } from '../utils/sideTaskActions';
+import { shortenTitle } from '../../shared/shortTitle';
 
 export type ComposerAttachment = MessageAttachment;
 
@@ -845,7 +846,7 @@ export const Composer: React.FC<ComposerProps> = ({
                   whiteSpace: 'nowrap',
                 }}
               >
-                <Target size={12} /> {t('goal.chip')}: {taskGoal.text.split('\n')[0].slice(0, 48)} · {formatGoalProgress(taskGoal)}
+                <Target size={12} /> {t('goal.chip')}: {shortenTitle(taskGoal.text)} · {formatGoalProgress(taskGoal)}
               </button>
             )}
             {planMode && (

@@ -61,7 +61,7 @@ export const ContextWindowField: React.FC<Props> = ({ value, onChange, testId, c
           aria-label={t('settings.models.colContextWindow')}
           value={choice}
           onChange={(e) => pick(e.target.value as Choice)}
-          style={{ height: compact ? 28 : 32, fontSize: 12.5, minWidth: compact ? 96 : 140 }}
+          style={{ height: compact ? 28 : 32, fontSize: 12.5, minWidth: compact ? 124 : 140 }}
         >
           <option value="auto">{t('settings.models.contextAuto')}</option>
           {CONTEXT_WINDOW_PRESETS.map((p) => (
@@ -93,7 +93,7 @@ export const ContextWindowField: React.FC<Props> = ({ value, onChange, testId, c
       </div>
       <div
         data-testid={`${testId}-hint`}
-        style={{ fontSize: 11, color: customCheck && !customCheck.ok ? 'var(--danger-soft)' : 'var(--text-muted)' }}
+        style={{ fontSize: 11, maxWidth: compact ? 150 : undefined, color: customCheck && !customCheck.ok ? 'var(--danger-soft)' : 'var(--text-muted)' }}
       >
         {customCheck && !customCheck.ok
           ? t('settings.models.contextCustomError')

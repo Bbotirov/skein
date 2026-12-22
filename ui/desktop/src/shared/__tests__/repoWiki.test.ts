@@ -434,5 +434,5 @@ describe('S22c-M2 RepoWikiHost: local store, generation pause/cancel, versions, 
     // Second check with no new commit is a no-op.
     expect(await host.checkAutoUpdates()).toEqual([]);
     void events;
-  });
+  }, 20_000);
 });

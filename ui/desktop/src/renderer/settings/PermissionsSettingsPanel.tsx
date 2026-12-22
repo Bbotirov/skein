@@ -109,6 +109,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }} data-testid="settings-permissions">
+      <h1 className="s28-settings-h1">{t('settings.pages.permissions')}</h1>
       <section>
         <div style={sectionTitleStyle}>{t('s24.permissions.defaultsTitle')}</div>
         <div style={cardStyle}>
@@ -152,7 +153,7 @@ export const PermissionsSettingsPanel: React.FC<SettingsPanelProps> = ({ setting
         <div style={{ ...cardStyle, padding: 'var(--space-3) var(--space-4)' }}>
           <p style={{ margin: '0 0 var(--space-3)', fontSize: 12, color: 'var(--text-muted)' }}>{t('s24.permissions.policiesDesc')}</p>
           {policyEntries.length === 0 ? (
-            <div className="s28-empty-row" data-testid="permissions-policies-empty">
+            <div className="s28-empty-row" style={{ paddingInline: 0 }} data-testid="permissions-policies-empty">
               {t('s24.permissions.policiesEmpty')}
             </div>
           ) : (

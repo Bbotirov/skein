@@ -1032,7 +1032,7 @@ async function scenarioSideTasks(mock) {
       await poll(async () => (await page.locator('main').innerText()).includes('S22_SIDE_REPLY_SLOW'), { timeoutMs: 15000, label: 'side transcript rendered' });
       await page.locator('[data-testid="right-dock-side-tasks"]').waitFor({ state: 'visible', timeout: 8000 });
       assert.equal(await page.locator('[data-testid="right-dock-side-tasks"]').getAttribute('data-count'), '1');
-      assert.ok((await page.locator('[data-testid="right-dock-side-tasks"]').innerText()).includes('Side tasks · 1'));
+      assert.match(await page.locator('[data-testid="right-dock-side-tasks"]').innerText(), /Side tasks\s*\(1\)/);
       assert.equal(await page.locator(`[data-testid="dock-side-task-${side1.id}"]`).getAttribute('data-active'), 'true');
       assert.equal(await page.locator('[data-testid="side-tasks-cleanup-expired"]').isDisabled(), true, 'nothing expired yet');
       await shot(page, 'S22-04-side-task-tab.png');

@@ -472,8 +472,8 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                 gap: 10,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div className="mcp-server-head">
+                <div className="mcp-server-identity">
                   <span
                     title={srv.state}
                     style={{
@@ -505,7 +505,7 @@ export const McpConnectorsPanel: React.FC<McpConnectorsPanelProps> = ({
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <div className="mcp-server-actions">
                   <button
                     type="button"
                     className="qv-btn"

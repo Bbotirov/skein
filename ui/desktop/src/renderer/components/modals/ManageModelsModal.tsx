@@ -126,7 +126,7 @@ export const ManageModelsModal: React.FC = () => {
     <ModalShell
       label={t('composer.manageModels')}
       testId="manage-models-modal"
-      style={{ width: 780, maxWidth: '94vw', maxHeight: '84vh', background: 'var(--bg-modal-outer)' }}
+      style={{ width: 1020, maxWidth: '94vw', maxHeight: '84vh', background: 'var(--bg-modal-outer)' }}
       onClose={() => setOpenModal('none')}
     >
         {/* Top Tabs Header */}
@@ -247,21 +247,21 @@ export const ManageModelsModal: React.FC = () => {
               </button>
             </div>
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colModel')}</th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }} title={t('s24.models.reasoningHint')}>{t('s24.models.colReasoning')}</th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }} title={t('s24.models.visionHint')}>{t('s24.models.colVision')}</th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colThinking')}</th>
-                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500 }}>
+                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }}>{t('settings.models.colModel')}</th>
+                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }} title={t('s24.models.reasoningHint')}>{t('s24.models.colReasoning')}</th>
+                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }} title={t('s24.models.visionHint')}>{t('s24.models.colVision')}</th>
+                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }}>{t('settings.models.colThinking')}</th>
+                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <span>{t('settings.models.colThinkingEffort')}</span>
                       <HelpCircle size={12} style={{ color: 'var(--text-faint)' }} />
                     </span>
                   </th>
-                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500 }}>{t('settings.models.colVisibility')}</th>
-                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500, width: 220 }}>
+                  <th style={{ textAlign: 'center', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }}>{t('settings.models.colVisibility')}</th>
+                  <th style={{ textAlign: 'left', padding: '10px 6px', fontWeight: 500, whiteSpace: 'nowrap' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <span>{t('settings.models.colContextWindow')}</span>
                       <HelpCircle size={12} style={{ color: 'var(--text-faint)' }} />
@@ -289,7 +289,7 @@ export const ManageModelsModal: React.FC = () => {
                             size={15}
                           />
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                            <span style={{ fontWeight: 500 }}>{model.name}</span>
+                            <span style={{ fontWeight: 500, minWidth: 130, overflowWrap: 'anywhere' }}>{model.name}</span>
                             {(
                               <span
                                 style={{
@@ -352,9 +352,9 @@ export const ManageModelsModal: React.FC = () => {
                               height: 28,
                               fontSize: 12.5,
                               minWidth: 96,
-                              background: 'transparent',
+                              backgroundColor: 'transparent',
                               border: 'none',
-                              padding: '0 4px',
+                              paddingLeft: 4,
                               color: 'var(--text-secondary)',
                               cursor: 'pointer',
                             }}

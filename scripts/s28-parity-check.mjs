@@ -697,6 +697,20 @@ function gitHead() {
   }
 }
 
+/**
+ * E2E text locators rewritten on purpose. The old check may go only while its successor stays in the same file.
+ * "Side tasks · 1" → "(1)": every dock heading now shows its count the same way.
+ */
+const REPLACED_TEXT_LOCATORS = {
+  'scripts/e2e-s22.mjs | innerTextIncludes | Side tasks · 1':
+    `assert.match(await page.locator('[data-testid="right-dock-side-tasks"]').innerText(), /Side tasks\\s*\\(1\\)/)`,
+};
+
+function isReplacedLocator(key, file) {
+  const successor = REPLACED_TEXT_LOCATORS[key];
+  return successor !== undefined && read(path.join(REPO, file)).includes(successor);
+}
+
 function verify(current, baseline) {
   const errors = [];
   const info = {};
@@ -744,7 +758,7 @@ function verify(current, baseline) {
   const baseText = countBy(baseline.e2eTextLocators.map(textKey));
   for (const [key, count] of Object.entries(baseText)) {
     const now = curText[key] ?? 0;
-    if (now < count) errors.push('E2E text/structural locator missing/decreased: ' + key + ' (' + now + ' < ' + count + ')');
+    if (now < count && !isReplacedLocator(key, key.split(' | ')[0])) errors.push('E2E text/structural locator missing/decreased: ' + key + ' (' + now + ' < ' + count + ')');
   }
   const baseHashes = {};
   for (const loc of baseline.e2eTextLocators) {

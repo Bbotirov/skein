@@ -28,7 +28,8 @@ import { useAppStore } from '../store/appStore';
 import { isTaskBusy, useSessionStore } from '../store/sessionStore';
 import { executeQuickAction } from '../utils/quickActionRunner';
 
-const RADIAL_RADIUS = 114;
+// Nine Russian labels only stop overlapping from this radius up.
+const RADIAL_RADIUS = 150;
 
 function renderQuickIcon(icon: QuickActionIconName) {
   switch (icon) {
@@ -146,36 +147,41 @@ export const RadialQuickMenu: React.FC = () => {
       nodes?.[idx]?.focus();
     };
 
+    const claimKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (menu) {
         if (e.key === 'Escape') {
-          e.preventDefault();
+          claimKey(e);
           setMenu(null);
           return;
         }
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-          e.preventDefault();
+          claimKey(e);
           const next = (activeIndex + 1) % menu.items.length;
           setActiveIndex(next);
           focusNode(next);
           return;
         }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-          e.preventDefault();
+          claimKey(e);
           const prev = (activeIndex - 1 + menu.items.length) % menu.items.length;
           setActiveIndex(prev);
           focusNode(prev);
           return;
         }
         if (e.key === 'Tab') {
-          e.preventDefault();
+          claimKey(e);
           const next = (activeIndex + (e.shiftKey ? -1 : 1) + menu.items.length) % menu.items.length;
           setActiveIndex(next);
           focusNode(next);
           return;
         }
         if (e.key === 'Enter') {
-          e.preventDefault();
+          claimKey(e);
           const item = menu.items[activeIndex];
           const ctx = menu.ctx;
           setMenu(null);
@@ -205,10 +211,12 @@ export const RadialQuickMenu: React.FC = () => {
     };
 
     window.addEventListener('contextmenu', onContextMenu);
-    window.addEventListener('keydown', onKeyDown);
+    // An open menu owns the keyboard: a focused approval banner would otherwise swallow Escape.
+    const capture = menu !== null;
+    window.addEventListener('keydown', onKeyDown, capture);
     return () => {
       window.removeEventListener('contextmenu', onContextMenu);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, capture);
     };
   }, [menu, activeIndex, activeTaskId, tasks, workspaces, activeWorkspaceId, openModal]);
 

@@ -233,6 +233,7 @@ import type { GlobalSearchRequest, GlobalSearchResult } from '../shared/search';
 import { isInsideDir, isProxyImageType, MEDIA_PROXY_MAX_BYTES, MEDIA_PROXY_TIMEOUT_MS } from '../shared/imageTools';
 import type { AttentionReason } from '../shared/attention';
 import type { LocalSubagentProfileInput } from '../shared/subagents';
+import { shortenTitle } from '../shared/shortTitle';
 import { legacyE2eDefaults } from '../shared/safeDefaults';
 import { restrictPermissions, WEB_PAGE_PERMISSIONS } from '../utils/sessionPermissions';
 import { decideToolGate, GATED_GOOSE_MODE, toolPolicyKey, type PermissionPreset, type ToolPolicy } from '../shared/toolGate';
@@ -3423,7 +3424,7 @@ class QoderBridgeRuntime {
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const messageId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const uiMeta = this.uiStore.getSessionMeta(req.sessionId);
-    const title = uiMeta?.title || req.prompt.trim().slice(0, 48) || 'Task';
+    const title = uiMeta?.title || shortenTitle(req.prompt) || 'Task';
     let settleRun: () => void = () => undefined;
 
     const run: ActiveRun = {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, Cpu, Globe, Info, ShieldCheck } from 'lucide-react';
+import { Activity, Camera, Cpu, Globe, Info, MousePointerClick, ShieldCheck } from 'lucide-react';
 import type { ComputerUseRuntimeStatus } from '../../shared/computerUse';
 import { effectiveAppshotShortcut, type AppshotShortcut } from '../../shared/appshot';
 import type { AppSettings } from '../../shared/settings';
@@ -224,7 +224,8 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
             </Select>
           </div>
           <div style={lastRowStyle}>
-            <div style={{ minWidth: 0 }}>
+            <span className="settings-icon-box"><Activity size={16} /></span>
+            <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>{t('s22a.appshot.statusTitle')}</span>
                 <span
@@ -288,7 +289,8 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
         <div className="s28-section-heading">{t('s24i.computerUseSettingsPanel.computerUse2')}</div>
         <div style={cardStyle}>
           <div style={rowStyle}>
-            <div style={{ minWidth: 0 }}>
+            <span className="settings-icon-box"><MousePointerClick size={16} /></span>
+            <div style={{ minWidth: 0, flex: 1 }}>
               <div className="s28-card-title">{t('s24i.computerUseSettingsPanel.enableComputerUse')}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                 {t('s31.computerUse.enableHint')}
@@ -298,8 +300,8 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
           </div>
 
           <div style={lastRowStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-              <Cpu size={15} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+              <span className="settings-icon-box"><Cpu size={16} /></span>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span>{t('s24i.computerUseSettingsPanel.windowsNativeHelper')}</span>

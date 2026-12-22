@@ -11,7 +11,6 @@ import {
   Globe,
   X,
   PanelRight,
-  MessageSquareText,
   ChevronsDownUp,
   ChevronsUpDown,
 } from 'lucide-react';
@@ -32,6 +31,7 @@ import { subagentDisplayName, subagentTaskTitle } from './transcript/SubagentCar
 import { SubagentModelBadge } from './transcript/SubagentModelBadge';
 import {
   ArtifactsSection,
+  DockSectionHeader,
   RecapCard,
   RecapSection,
   formatClock,
@@ -601,19 +601,16 @@ export const RightDock: React.FC = () => {
       {/* Background processes */}
       {isSectionVisible('backgroundProcesses') && (
       <section>
-        <button
-          type="button"
-          className="dock-section-toggle"
-          aria-expanded={!collapsed.processes}
-          aria-controls="dock-processes-body"
-          onClick={() => toggleSection('processes')}
-        >
-          <span>{t('dock.backgroundProcesses')}</span>
-        </button>
+        <DockSectionHeader
+          title={t('dock.backgroundProcesses')}
+          collapsed={Boolean(collapsed.processes)}
+          onToggle={() => toggleSection('processes')}
+          controlsId="dock-processes-body"
+        />
         <div id="dock-processes-body" hidden={Boolean(collapsed.processes)} className="dock-section-body">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {taskProcesses.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('dock.noProcesses')}</div>
+              <div className="dock-section-empty">{t('dock.noProcesses')}</div>
             ) : (
               taskProcesses.map((proc) => (
                 <div
@@ -674,17 +671,13 @@ export const RightDock: React.FC = () => {
           : subagentTools;
         return (
         <section data-testid="right-dock-subagents">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
-            <button
-              type="button"
-              className="dock-section-toggle"
-              aria-expanded={!collapsed.subagents}
-              aria-controls="dock-subagents-body"
-              onClick={() => toggleSection('subagents')}
-            >
-              <span>{t('subagents.section')} ({subagentTools.length})</span>
-            </button>
-          </div>
+          <DockSectionHeader
+            title={t('subagents.section')}
+            count={subagentTools.length}
+            collapsed={Boolean(collapsed.subagents)}
+            onToggle={() => toggleSection('subagents')}
+            controlsId="dock-subagents-body"
+          />
           <div id="dock-subagents-body" hidden={Boolean(collapsed.subagents)} className="dock-section-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <input
@@ -790,18 +783,15 @@ export const RightDock: React.FC = () => {
       {/* Side tasks (S22a-C) */}
       {activeTaskId && isSectionVisible('sideChats') && (
         <section data-testid="right-dock-side-tasks" data-count={sideTasks.length}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              data-testid="dock-side-tasks-toggle"
-              aria-expanded={!collapsed.sideTasks}
-              aria-controls="dock-side-tasks-body"
-              onClick={() => toggleSection('sideTasks')}
-              style={{ textAlign: 'left', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-            >
-              <MessageSquareText size={13} />
-              <span>{t('s22a.sideTasks.dockTitle')} · {sideTasks.length}</span>
-            </button>
+          <div className="dock-section-row">
+            <DockSectionHeader
+              title={t('s22a.sideTasks.dockTitle')}
+              count={sideTasks.length}
+              collapsed={Boolean(collapsed.sideTasks)}
+              onToggle={() => toggleSection('sideTasks')}
+              toggleTestId="dock-side-tasks-toggle"
+              controlsId="dock-side-tasks-body"
+            />
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <button
                 type="button"
@@ -830,7 +820,7 @@ export const RightDock: React.FC = () => {
           <div id="dock-side-tasks-body" hidden={Boolean(collapsed.sideTasks)} className="dock-section-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {sideTasks.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('s22a.sideTasks.dockEmpty')}</div>
+                <div className="dock-section-empty">{t('s22a.sideTasks.dockEmpty')}</div>
               ) : (
                 sideTasks.map((st) => {
                   const expired = isSideTaskExpired(st.createdAt, now);
@@ -942,15 +932,13 @@ export const RightDock: React.FC = () => {
       {/* Plan / Todos */}
       {isSectionVisible('plan') && activeTodos.length > 0 && (
         <section data-testid="right-dock-todo-panel">
-          <button
-            type="button"
-            className="dock-section-toggle"
-            aria-expanded={!collapsed.todos}
-            aria-controls="dock-todos-body"
-            onClick={() => toggleSection('todos')}
-          >
-            <span>{t('dock.planTitle')} ({activeTodos.filter((x) => x.status === 'completed').length}/{activeTodos.length})</span>
-          </button>
+          <DockSectionHeader
+            title={t('dock.planTitle')}
+            count={`${activeTodos.filter((x) => x.status === 'completed').length}/${activeTodos.length}`}
+            collapsed={Boolean(collapsed.todos)}
+            onToggle={() => toggleSection('todos')}
+            controlsId="dock-todos-body"
+          />
           <div id="dock-todos-body" hidden={Boolean(collapsed.todos)} className="dock-section-body">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {activeTodos.map((item) => (
@@ -1024,16 +1012,8 @@ export const RightDock: React.FC = () => {
         <section data-testid="right-dock-quick-notes">
           <button
             type="button"
+            className="dock-section-header dock-section-header--link s28-group-title"
             onClick={() => setOpenModal('quickNotes')}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: 12,
-              fontWeight: 500,
-              color: 'var(--text-muted)',
-            }}
           >
             <span>{t('dock.quickNotes')}</span>
             <ArrowUpRight size={14} style={{ color: 'var(--text-muted)' }} />

@@ -19,6 +19,8 @@ import { confirmDialog } from '../components/ui/ConfirmDialog';
 import { useAppStore } from '../store/appStore';
 import { cardStyle, sectionTitleStyle } from './SettingsPrimitives';
 
+const paddedCardStyle: React.CSSProperties = { ...cardStyle, padding: '14px 16px' };
+
 const pill = (color: string): React.CSSProperties => ({
   fontSize: 11,
   padding: '1px 7px',
@@ -118,11 +120,11 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} data-testid="connector-settings-section">
       <div>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{t('s23.connector.sectionTitle')}</h2>
+        <h2 className="s28-settings-h1">{t('s23.connector.sectionTitle')}</h2>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t('s23.connector.subtitle')}</div>
       </div>
 
-      <div style={cardStyle} data-testid="connector-main-card">
+      <div style={paddedCardStyle} data-testid="connector-main-card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '2px 0' }}>
           <div
             style={{
@@ -161,7 +163,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
             {host?.installed ? t('s23.connector.hostInstalled') : t('s23.connector.hostMissing')}
           </span>
           <span style={pill('var(--text-secondary)')} data-testid="connector-version">
-            {t('s23.connector.extensionVersion', { version: '1.0.0', protocol: status?.protocolVersion ?? 2 })}
+            {t('s23.connector.extensionVersion', { version: ext?.extensionVersion || '…', protocol: status?.protocolVersion ?? 2 })}
           </span>
         </div>
 
@@ -227,7 +229,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
 
       <div>
         <div style={sectionTitleStyle}>{t('s23.connector.extInstallTitle')}</div>
-        <div style={cardStyle} data-testid="connector-extension-install-card">
+        <div style={paddedCardStyle} data-testid="connector-extension-install-card">
           <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55 }}>{t('s23.connector.extInstallDesc')}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10 }}>
             <span
@@ -299,7 +301,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
 
       <div>
         <div style={sectionTitleStyle}>{t('s23.connector.pairingTitle')}</div>
-        <div style={cardStyle} data-testid="connector-pairing-card">
+        <div style={paddedCardStyle} data-testid="connector-pairing-card">
           <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 10 }}>{t('s23.connector.pairingDesc')}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div
@@ -339,7 +341,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
 
       <div>
         <div style={sectionTitleStyle}>{t('s23.connector.browsersTitle')}</div>
-        <div style={cardStyle} data-testid="connector-instances">
+        <div style={paddedCardStyle} data-testid="connector-instances">
           {!status?.instances.length ? (
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('s23.connector.noBrowsers')}</div>
           ) : (
@@ -390,7 +392,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
 
       <div>
         <div style={sectionTitleStyle}>{t('s23.connector.sitesTitle')}</div>
-        <div style={cardStyle} data-testid="connector-sites">
+        <div style={paddedCardStyle} data-testid="connector-sites">
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{t('s23.connector.sitesDesc')}</div>
           {!status?.sitePermissions.length ? (
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t('s23.connector.noSites')}</div>
@@ -417,7 +419,7 @@ export const BrowserConnectorSettingsSection: React.FC = () => {
 
       <div>
         <div style={sectionTitleStyle}>{t('s23.connector.logTitle')}</div>
-        <div style={cardStyle} data-testid="connector-action-log">
+        <div style={paddedCardStyle} data-testid="connector-action-log">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 8 }}>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('s23.connector.logDesc')}</span>
             <button

@@ -32,6 +32,9 @@ importers:
       '@fontsource/instrument-sans':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/onest':
+        specifier: 5.3.2
+        version: 5.3.2
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
@@ -1093,6 +1096,9 @@ packages:
 
   '@fontsource/instrument-sans@5.3.1':
     resolution: {integrity: sha512-7hsh0pFGn3jEAUkN5cxGUurdRQiUr/6RTdDbLMVpSk7Xj5gNnp2U81cwghtlzsb7cUJhZB5/ahVDzJhthaZcvg==}
+
+  '@fontsource/onest@5.3.2':
+    resolution: {integrity: sha512-71KtKtNMC+9uKX7A6y4pOnfO9SKfiIb7zpOpTFme1ZnTo3V2kxgMrsw990kAogutUBUqW0kntA59ruDl/0z2pw==}
 
   '@formatjs/cli-native-darwin-arm64@1.1.37':
     resolution: {integrity: sha512-1oA2iVZbteyABmG16iZ0Yv2AVnI7pOYIYYduS1TXwW5UZ7L0yOiLI5qH8Bxaw29j/t2+t4gZb9dSq0B1AIEbDQ==}
@@ -7106,6 +7112,8 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource/instrument-sans@5.3.1': {}
+
+  '@fontsource/onest@5.3.2': {}
 
   '@formatjs/cli-native-darwin-arm64@1.1.37':
     optional: true
