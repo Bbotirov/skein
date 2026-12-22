@@ -12,10 +12,10 @@
 | Шорткаты | 23 | 23 | 0 | 0 |
 | Методы window.qoder | 296 | 297 | 0 | 1 |
 | Каналы IPC | 295 | 296 | 0 | 1 |
-| Строки EN | 2453 | 2531 | 0 | 78 |
-| Строки RU | 2497 | 2575 | 0 | 78 |
+| Строки EN | 2453 | 2533 | 0 | 80 |
+| Строки RU | 2497 | 2577 | 0 | 80 |
 | Темы | 8 | 8 | 0 | 0 |
-| Контролы | 984 | 1092 | 0 | 108 |
+| Контролы | 984 | 1093 | 0 | 109 |
 
 ## Экраны, страницы, окна
 
@@ -1212,6 +1212,7 @@
 - `cu-enable-toggle` — settings/ComputerUseSettingsPanel.tsx
 - `file-access-risk` — components/FileAccessChip.tsx
 - `help-button` — components/HelpButton.tsx
+- `home-launching` — views/NewTaskView.tsx
 - `manage-models-modal` — components/modals/ManageModelsModal.tsx
 - `mcp-empty` — components/McpConnectorsPanel.tsx
 - `mcp-loading` — components/McpConnectorsPanel.tsx

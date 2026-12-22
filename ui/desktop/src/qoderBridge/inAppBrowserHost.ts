@@ -124,6 +124,52 @@ function uniqueFilePath(dir: string, filename: string): string {
   return candidate;
 }
 
+/** Page script behind `browser_snapshot`: lists visible controls and tags each with a stable ref. */
+export function snapshotScript(generation: number): string {
+  return `(() => {
+  const gen = ${JSON.stringify(generation)};
+  const reuse = window.__skeinSnapGen === gen;
+  if (!reuse) {
+    document.querySelectorAll('[data-skein-ref]').forEach((el) => el.removeAttribute('data-skein-ref'));
+    window.__skeinSnapGen = gen;
+  }
+  const isVisible = (el) => {
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const selectors = 'a[href],button,input:not([type="hidden"]),textarea,select,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[role="menuitem"],[onclick],[tabindex]:not([tabindex="-1"])';
+  const nodes = Array.from(document.querySelectorAll(selectors)).filter(isVisible).slice(0, 150);
+  // Numbers are never reused within a document: a stale ref must miss, not hit another element.
+  let nextIdx = window.__skeinNextRef || 1;
+  const elements = nodes.map((el) => {
+    let ref = reuse ? el.getAttribute('data-skein-ref') : null;
+    if (!ref) {
+      ref = 'e' + (nextIdx++);
+      el.setAttribute('data-skein-ref', ref);
+    }
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'input' ? (el.getAttribute('type') || 'textbox') : tag);
+    const aria = el.getAttribute('aria-label') || el.getAttribute('title') || '';
+    const text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    const item = { ref, tag, role, name: aria || text, text };
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      item.type = el.getAttribute('type') || tag;
+      if (typeof el.value === 'string') item.value = el.value.slice(0, 120);
+      if (el.placeholder) item.placeholder = String(el.placeholder).slice(0, 80);
+      if (typeof el.checked === 'boolean') item.checked = el.checked;
+    }
+    if (el.disabled) item.disabled = true;
+    if (tag === 'a' && el.href) item.href = String(el.href).slice(0, 200);
+    return item;
+  });
+  window.__skeinNextRef = nextIdx;
+  const textPreview = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 4000);
+  return { title: document.title || '', url: location.href, elements, textPreview };
+})()`;
+}
+
 export class InAppBrowserHost {
   private tabs: TabRecord[] = [];
   private activeTabId: string | null = null;
@@ -1022,52 +1068,7 @@ export class InAppBrowserHost {
 
     try {
       const data = (await view.webContents.executeJavaScript(
-        `(() => {
-          const gen = ${JSON.stringify(generation)};
-          const reuse = window.__skeinSnapGen === gen;
-          if (!reuse) {
-            document.querySelectorAll('[data-skein-ref]').forEach((el) => el.removeAttribute('data-skein-ref'));
-            window.__skeinSnapGen = gen;
-          }
-          const isVisible = (el) => {
-            const st = getComputedStyle(el);
-            if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-            const r = el.getBoundingClientRect();
-            return r.width > 0 && r.height > 0;
-          };
-          const selectors = 'a[href],button,input:not([type="hidden"]),textarea,select,[role="button"],[role="link"],[role="textbox"],[role="checkbox"],[role="radio"],[role="tab"],[role="menuitem"],[onclick],[tabindex]:not([tabindex="-1"])';
-          const nodes = Array.from(document.querySelectorAll(selectors)).filter(isVisible).slice(0, 150);
-          let nextIdx = 1;
-          for (const n of nodes) {
-            const existing = n.getAttribute('data-skein-ref');
-            if (reuse && existing && /^e\\d+$/.test(existing)) {
-              nextIdx = Math.max(nextIdx, Number(existing.slice(1)) + 1);
-            }
-          }
-          const elements = nodes.map((el) => {
-            let ref = reuse ? el.getAttribute('data-skein-ref') : null;
-            if (!ref) {
-              ref = 'e' + (nextIdx++);
-              el.setAttribute('data-skein-ref', ref);
-            }
-            const tag = el.tagName.toLowerCase();
-            const role = el.getAttribute('role') || (tag === 'a' ? 'link' : tag === 'button' ? 'button' : tag === 'input' ? (el.getAttribute('type') || 'textbox') : tag);
-            const aria = el.getAttribute('aria-label') || el.getAttribute('title') || '';
-            const text = (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
-            const item = { ref, tag, role, name: aria || text, text };
-            if (tag === 'input' || tag === 'textarea' || tag === 'select') {
-              item.type = el.getAttribute('type') || tag;
-              if (typeof el.value === 'string') item.value = el.value.slice(0, 120);
-              if (el.placeholder) item.placeholder = String(el.placeholder).slice(0, 80);
-              if (typeof el.checked === 'boolean') item.checked = el.checked;
-            }
-            if (el.disabled) item.disabled = true;
-            if (tag === 'a' && el.href) item.href = String(el.href).slice(0, 200);
-            return item;
-          });
-          const textPreview = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 4000);
-          return { title: document.title || '', url: location.href, elements, textPreview };
-        })()`,
+        snapshotScript(generation),
         true,
       )) as { title: string; url: string; elements: BrowserSnapshotElement[]; textPreview: string };
 

@@ -10,6 +10,8 @@ export const s31En = {
   },
   home: {
     continue: 'Continue',
+    launching: 'Starting the session and its tools…',
+    launchingWorktree: 'Creating the worktree and starting the session…',
   },
   dock: {
     none: 'none',
@@ -114,6 +116,8 @@ export const s31Ru = {
   },
   home: {
     continue: 'Продолжить',
+    launching: 'Запускаю сессию и инструменты…',
+    launchingWorktree: 'Создаю worktree и запускаю сессию…',
   },
   dock: {
     none: 'нет',

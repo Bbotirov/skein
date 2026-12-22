@@ -350,7 +350,8 @@ export const Composer: React.FC<ComposerProps> = ({
       : allowedEfforts[0] ?? 'medium';
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
-  const draftStarted = mode === 'new-task' && taskMode !== 'worktree' && text.trim().length > 0;
+  // A send already creates a session; preparing another one next to it makes both wait.
+  const draftStarted = mode === 'new-task' && taskMode !== 'worktree' && !creatingTask && text.trim().length > 0;
   const draftCwd = activeWorkspace?.path ?? '';
   useEffect(() => {
     if (!draftStarted) return;

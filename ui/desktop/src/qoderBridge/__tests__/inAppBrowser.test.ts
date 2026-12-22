@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InAppBrowserBridgeServer } from '../inAppBrowserServer';
-import { InAppBrowserHost } from '../inAppBrowserHost';
+import { InAppBrowserHost, snapshotScript } from '../inAppBrowserHost';
 import { BROWSER_BLANK_URL } from '../../shared/inAppBrowser';
 import { callBrowserBridge } from '../../../resources/mcp-servers/browser/browser-core.mjs';
 
@@ -277,5 +277,56 @@ describe('InAppBrowserBridgeServer & MCP bridge', () => {
     expect(restored.tabs[0].url).toBe(BROWSER_BLANK_URL);
     expect(restored.tabs[0].title).toBe('New tab');
     hostB.dispose();
+  });
+});
+
+describe('snapshotScript refs', () => {
+  type SnapshotResult = { elements: Array<{ ref: string; name: string }> };
+
+  const snapshot = (generation: number): Record<string, string> => {
+    const result = window.eval(snapshotScript(generation)) as SnapshotResult;
+    return Object.fromEntries(result.elements.map(({ name, ref }) => [name, ref]));
+  };
+
+  const addButton = (label: string): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.textContent = label;
+    button.setAttribute('aria-label', label);
+    document.body.append(button);
+    return button;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  it('never gives a hidden or removed element\'s ref to another one', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 10, 10));
+    addButton('Keep');
+    const hidden = addButton('Hidden');
+    const removed = addButton('Removed');
+    const first = snapshot(1);
+
+    hidden.style.display = 'none';
+    removed.remove();
+    addButton('New');
+    const second = snapshot(1);
+
+    expect(second.Keep).toBe(first.Keep);
+    expect(Object.values(first)).not.toContain(second.New);
+
+    hidden.style.display = '';
+    expect(snapshot(1)).toEqual({ Keep: first.Keep, Hidden: first.Hidden, New: second.New });
+  });
+
+  it('does not recycle numbers when a single-page app changes the route', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 10, 10));
+    const old = addButton('Old');
+    const before = snapshot(1);
+    old.remove();
+    addButton('Next route');
+
+    expect(Object.values(before)).not.toContain(snapshot(2)['Next route']);
   });
 });

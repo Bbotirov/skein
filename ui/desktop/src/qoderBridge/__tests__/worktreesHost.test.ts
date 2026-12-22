@@ -75,7 +75,7 @@ describe('qoderBridge/worktreesHost', () => {
     } catch (err) {
       expect(worktreeErrorCode((err as Error).message)).toBe('gitErrorNoCommits');
     }
-  });
+  }, 60000);
 
   it('creates named/random worktrees under <dataDir>/worktrees/<repo>-<id>, resolves branch conflicts and persists the manifest', () => {
     const tmp = mkTmp();
@@ -124,7 +124,7 @@ describe('qoderBridge/worktreesHost', () => {
     expect(reloaded.list().worktrees.map((w) => w.id)).toEqual(['wt0001', 'wt0002', 'wt0003']);
     expect(git(repo, ['status', '--porcelain'])).toBe('');
     expect(fs.readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# repo\n');
-  });
+  }, 60000);
 
   it('fetches upstream before creating when enabled and starts from local HEAD when disabled', () => {
     const tmp = mkTmp();

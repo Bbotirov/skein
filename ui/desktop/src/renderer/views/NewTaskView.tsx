@@ -15,10 +15,17 @@ import { BackgroundTasksPill } from '../components/BackgroundTasksPill';
 import { HomeActivity } from '../components/HomeActivity';
 import { HomeAgentSelector } from '../components/HomeAgentSelector';
 import { HomeContinue } from '../components/HomeContinue';
+import { UserMessage } from '../components/transcript/UserMessage';
 import { DEFAULT_SHORTCUTS } from '../settings/VoiceAndAttentionPanels';
 import { selectionLabel, selectionSystemPrompt } from '../../shared/agents';
+import type { MessageAttachment } from '../../shared/chat';
 import type { WorktreeEligibility } from '../../shared/worktrees';
 import { cleanBridgeError, worktreeErrorMessage } from '../utils/worktreeMessages';
+
+interface LaunchingPrompt {
+  text: string;
+  attachments: MessageAttachment[];
+}
 
 export const NewTaskView: React.FC = () => {
   const { t } = useTranslation();
@@ -68,6 +75,8 @@ export const NewTaskView: React.FC = () => {
     ? t(`s22a.worktrees.reason${eligibility.reason.charAt(0).toUpperCase()}${eligibility.reason.slice(1)}`)
     : undefined;
 
+  const [launching, setLaunching] = useState<LaunchingPrompt | null>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
   const [dropActive, setDropActive] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const dropDepthRef = useRef(0);
@@ -96,7 +105,7 @@ export const NewTaskView: React.FC = () => {
   };
 
   return (
-    <div className="s28-home-view">
+    <div className="s28-home-view" data-launching={launching ? 'true' : undefined}>
       <div
         data-testid="new-task-drop-zone"
         data-drag-over={dropActive ? 'true' : 'false'}
@@ -158,7 +167,17 @@ export const NewTaskView: React.FC = () => {
               />
             </header>
 
-            <div className="s28-home-composer">
+            {launching && (
+              <div className="home-launch" data-testid="home-launching">
+                <UserMessage text={launching.text} attachments={launching.attachments} />
+                <p className="home-launch-status" role="status">
+                  <span className="thread-mark" data-state="running" aria-hidden="true" />
+                  {t(taskMode === 'worktree' ? 's31.home.launchingWorktree' : 's31.home.launching')}
+                </p>
+              </div>
+            )}
+
+            <div className="s28-home-composer" ref={composerRef} inert={launching !== null}>
               <BackgroundTasksPill />
               <Composer
                 mode="new-task"
@@ -171,6 +190,7 @@ export const NewTaskView: React.FC = () => {
                 onWorktreeNameChange={setWorktreeName}
                 onSend={async (prompt, attachments) => {
                   const selection = useAppStore.getState().homeSelection;
+                  setLaunching({ text: prompt, attachments: attachments ?? [] });
                   try {
                     const created = await createTask(prompt, {
                       ...(selection
@@ -182,6 +202,9 @@ export const NewTaskView: React.FC = () => {
                     if (selection) useAppStore.getState().setHomeSelection(null);
                     navigate('chat', { taskId: created.id });
                   } catch (err) {
+                    setLaunching(null);
+                    // `inert` took the focus away; the draft is still there, so typing must go on from it.
+                    requestAnimationFrame(() => composerRef.current?.querySelector('textarea')?.focus());
                     // S22a-A: creation failed (e.g. git worktree add) — the draft stays in the composer.
                     throw new Error(taskMode === 'worktree' ? worktreeErrorMessage(t, err) : cleanBridgeError(err), { cause: err });
                   }

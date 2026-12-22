@@ -55,7 +55,7 @@
   font-weight: 500;
 }
 .left-rail-profile[data-labelled] .left-rail-avatar:hover { background: var(--bg-hover); }
-.left-rail-profile[data-labelled] .left-rail-menu { left: 4px; bottom: calc(100% + 4px); }
+.left-rail-profile[data-labelled] .left-rail-menu { position: absolute; left: 4px; bottom: calc(100% + 4px); }
 .sidebar-foot { display: flex; align-items: center; flex-shrink: 0; padding-right: 6px; border-top: 1px solid var(--border-subtle); }
 .sidebar-foot .left-rail-profile { flex: 1; min-width: 0; border-top: 0; }
 .help-anchor { position: relative; flex: none; }
@@ -71,7 +71,8 @@
 }
 .help-btn:hover,
 .help-btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--text-primary); }
-.help-menu { left: 0; bottom: calc(100% + 6px); min-width: 230px; }
+.help-menu { position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 230px; }
+.sidebar-foot .help-menu { left: auto; right: 0; }
 .left-rail .help-menu { left: 44px; bottom: 0; }
 
 .turn-summary-metrics { opacity: 0; transition: opacity var(--transition-fast); }
@@ -636,3 +637,11 @@ button.dock-row:hover { background: var(--bg-hover); color: var(--text-primary);
 .checkpoint-row + .checkpoint-row {
   border-top: 1px solid var(--border-subtle);
 }
+
+/* The first message shows at once, in the place the chat will put it, while the engine creates the session. */
+.s28-home-view[data-launching] .s28-home-scroll { align-items: stretch; }
+.s28-home-view[data-launching] .s28-home-inner > :not(.home-launch, .s28-home-composer) { display: none; }
+.s28-home-view[data-launching] .s28-home-composer { margin-top: auto; opacity: 0.55; }
+.s28-home-view[data-launching] .s28-home-composer textarea { color: transparent !important; }
+.home-launch { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-4); }
+.home-launch-status { display: flex; align-items: center; gap: 10px; min-height: 22px; margin: 0; color: var(--text-secondary); }
