@@ -99,6 +99,8 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
     await refreshStatus();
   };
   const setBrowserConnector = async (v: boolean) => {
+    // Restarting the connector takes a moment; the switch must not look stuck meanwhile.
+    setRuntimeStatus((status) => status && { ...status, browserConnectorEnabled: v });
     try {
       await window.qoder.mcp.setEnabled('playwright', v);
       await update({ computerUse: { browser: { connectorEnabled: v } } });
