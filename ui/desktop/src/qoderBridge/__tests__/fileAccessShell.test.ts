@@ -96,6 +96,44 @@ describe('shell analyzer: command sequences and cd (S19-B)', () => {
 });
 
 describe('node fallback hook script decides like the handler (S19-A)', () => {
+  it.runIf(process.platform === 'win32')('understands Git Bash drive paths', () => {
+    const msys = (p: string) => `/${p[0].toLowerCase()}${p.slice(2).replaceAll('\\', '/')}`;
+    expect(allowed(ws, `cd ${msys(cwd)} && ls -la && find . -maxdepth 3 -name "STATE.md" -newermt "2026-12-15" 2>/dev/null | head -50`)).toBe(true);
+    expect(allowed(all, `echo hi > ${msys(cwd)}/a.txt`)).toBe(true);
+    expect(allowed(all, `rm "${msys(cwd)}/a.txt"`)).toBe(true);
+    expect(allowed(ws, `cat ${msys(base)}/secret.txt`)).toBe(false);
+    expect(allowed(all, `rm -rf ${msys(base)}/other`)).toBe(false);
+    expect(allowed(ws, `cd ${msys(cwd)}/.. && cat secret.txt`)).toBe(false);
+    expect(allowed(ws, 'cat /d/private/x.txt')).toBe(false);
+  });
+
+  it('search patterns and printed text are not paths', () => {
+    for (const command of [
+      'grep -rn "/api/users" src',
+      "rg '/api/users' src",
+      "sed -n '/^start/,/^end/p' a.txt",
+      "sed -i '/debug/d' a.txt",
+      "awk '/foo/ {print $1}' a.txt",
+      'echo "/health is up"',
+    ]) expect(allowed(ws, command), command).toBe(true);
+  });
+
+  it('files next to a pattern are still checked', () => {
+    const out = path.join(base, 'secret.txt');
+    for (const command of [
+      `grep x "${out}"`,
+      `grep -ex "${out}"`,
+      `grep -f "${out}" a.txt`,
+      `rg --files "${out}"`,
+      `sed -n 1p "${out}"`,
+      `echo x > "${out}"`,
+      'grep x /etc/passwd',
+      'grep -ex /etc/passwd',
+      `awk 'BEGIN { getline l < "/etc/passwd" }'`,
+      "sed 's/a/b/w /etc/out' a.txt",
+    ]) expect(allowed(ws, command), command).toBe(false);
+  });
+
   it('the evaluator source is self-contained', () => {
     const fromSource = (new Function(`return (${FILE_ACCESS_EVALUATOR_SOURCE})`)() as typeof createFileAccessEvaluator)(path);
     for (const c of ['cd ..\\.. && rm a', 'type C:\\x\\y.txt', 'echo hi > out.txt', 'cmd /c "del ..\\..\\z"']) {

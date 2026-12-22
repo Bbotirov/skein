@@ -78,6 +78,11 @@ export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: Realpath
   ];
   /** Parameters whose value is a written path. */
   const OUT_PARAMS = ['-outfile', '-destinationpath', '-destination', '-dest'];
+  /** The first argument is a pattern or a program such as `/api/users` or `/^#/d`, not a file. */
+  const PATTERN_CMDS = ['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk', 'findstr', 'select-string', 'sls'];
+  /** `-ePATTERN`, `-f FILE`, `rg --files`: the first plain argument is then a file after all. */
+  const PATTERN_ELSEWHERE = /^(--(regexp|expression|file)|-[a-z]*[ef][^\s]+$|-[a-z]*f$|-pattern$|-path$|-literalpath$)/i;
+  const TEXT_CMDS = ['echo', 'printf', 'write-host', 'write-output'];
   const NULL_TARGETS = ['$null', 'nul', 'nul:', '/dev/null', '/dev/stdout', '/dev/stderr'];
 
   function isInside(root: string, target: string): boolean {
@@ -112,6 +117,11 @@ export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: Realpath
     if (v === '~' || v.startsWith('~/') || v.startsWith('~\\')) v = path.join(home, v.slice(1));
     const resolved = real(path.resolve(v));
     return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  }
+
+  /** Git Bash writes `C:\\dir` as `/c/dir`; Node would read that as `C:\\c\\dir`. */
+  function fromMsys(p: string): string {
+    return process.platform === 'win32' ? p.replace(/^\/([A-Za-z])(?=\/|$)/, '$1:/') : p;
   }
 
   function isAbs(p: string): boolean {
@@ -295,7 +305,7 @@ export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: Realpath
       else segments[segments.length - 1].push(t);
     }
     const resolveIn = (raw: string): string | null => {
-      if (isAbs(raw)) return path.resolve(raw);
+      if (isAbs(raw)) return path.resolve(fromMsys(raw));
       if (dir === null) return null;
       return path.resolve(dir, raw);
     };
@@ -409,6 +419,13 @@ export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: Realpath
         if (isFlag(a)) continue;
         positional.push(a);
       }
+      const patternFirst = PATTERN_CMDS.indexOf(name) >= 0 && !args.some((a) => a !== null && PATTERN_ELSEWHERE.test(a));
+      const texts = TEXT_CMDS.indexOf(name) >= 0 ? positional.splice(0) : patternFirst ? positional.splice(0, 1) : [];
+      for (const text of texts) {
+        if (!text.startsWith('/')) continue;
+        const head = shellAbsolutePaths(text)[0];
+        if (head) seen.push(path.resolve(fromMsys(head)));
+      }
       if (isCopy) {
         // robocopy <src> <dst> [files]; the others: sources..., destination last.
         const destAt = outParamUsed ? -1 : name === 'robocopy' ? 1 : positional.length - 1;
@@ -451,7 +468,7 @@ export function createFileAccessEvaluator(path: typeof nodePath, fsIn?: Realpath
       const seen = analysis.seen.map((s) => normalize(s, home));
       const writes = SHELL_WRITE.test(command);
       for (const raw of shellAbsolutePaths(command)) {
-        const target = resolveRaw(raw);
+        const target = resolveRaw(fromMsys(raw));
         // Seen by the parser, or the head of a seen quoted path with spaces that the regex cut short.
         if (seen.some((s) => s === target || (s.startsWith(target) && s.charAt(target.length) === ' '))) continue;
         checks.push({ raw, target, write: writes });

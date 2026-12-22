@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import { PREVIEW_SCHEME } from './shared/filePreview';
+import { recoverRenderer } from './rendererRecovery';
 import { IPC_CHANNELS } from './shared/ipc';
 import {
   app,
@@ -1433,6 +1434,7 @@ const createChat = async (
   mainWindowState.manage(mainWindow);
 
   mainWindow.webContents.session.setSpellCheckerLanguages(['en-US', 'en-GB']);
+  recoverRenderer(mainWindow.webContents, log);
   mainWindow.webContents.on('context-menu', (_event, params) => {
     const menu = new Menu();
     const hasSpellingSuggestions = params.dictionarySuggestions.length > 0 || params.misspelledWord;

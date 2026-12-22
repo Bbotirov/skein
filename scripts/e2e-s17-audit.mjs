@@ -649,6 +649,13 @@ async function stubMain(electronApp) {
   });
 }
 
+/** Every step reloads the app; the old pages pile up to gigabytes and can end the renderer on an 8 GB machine. */
+async function freeReloadedPages(page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('HeapProfiler.collectGarbage');
+  await cdp.detach();
+}
+
 async function mainState(electronApp) {
   return electronApp.evaluate(() => ({ calls: globalThis.__auditCalls.length, windows: globalThis.__auditWindows(), last: globalThis.__auditCalls.slice(-3) }));
 }
@@ -861,10 +868,12 @@ async function main() {
         log(`${screen.name}: setup failed: ${err.message}`);
         continue;
       }
+      await freeReloadedPages(page);
       const controls = await collect(page, screen.scope);
       log(`${screen.name}: ${controls.length} controls`);
       for (const c of controls) {
         const row = { screen: screen.name, ...c };
+        if (c.idx % 10 === 9) await freeReloadedPages(page);
         if (c.disabled) {
           row.outcome = 'disabled';
         } else if (AUDIT_SYSTEM_SKIP_TESTIDS.has(c.testid)) {

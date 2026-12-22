@@ -927,7 +927,7 @@ async function scenarioPluginHost(ctx) {
   assert.match(await approveDialog.innerText(), /Starts an MCP server: node/, 'the dialog names the MCP command');
   await page.locator('[data-testid="confirm-ok"]').click();
   await page.locator(`[data-testid="plugin-needs-approval-${PLUGIN_ID}"]`).waitFor({ state: 'detached', timeout: 5000 });
-  assert.match(await page.locator('[data-testid="extensions-tab-plugins"]').innerText(), /1/);
+  await poll(async () => /1/.test(await page.locator('[data-testid="extensions-tab-plugins"]').innerText()), { timeoutMs: 5000, label: 'the tab counts the approved plugin' });
   await shot(page, 'S16-33-05-plugins-list.png');
   ctx.shots.push('S16-33-05-plugins-list.png');
 

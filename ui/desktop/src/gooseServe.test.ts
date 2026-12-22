@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildLocalServeUrls, findGooseBinaryPath, gooseServeAgentLimit, startGooseServe } from './gooseServe';
+import { buildLocalServeUrls, findGooseBinaryPath, gitShellDir, gooseServeAgentLimit, startGooseServe } from './gooseServe';
 import { getLoginShellPath } from './loginShellPath';
 
 const binaryName = process.platform === 'win32' ? 'goose.exe' : 'goose';
@@ -360,4 +360,18 @@ describe('startGooseServe', () => {
       }
     }
   );
+});
+
+describe.runIf(process.platform === 'win32')('gitShellDir', () => {
+  const gitBin = 'D:\\Tools\\Git\\bin';
+  const exists = (file: string) => file === `${gitBin}\\sh.exe`;
+
+  it('finds sh next to the git on PATH', () => {
+    expect(gitShellDir('C:\\Windows;D:\\Tools\\Git\\cmd', exists)).toBe(gitBin);
+  });
+
+  it('adds nothing when sh is already reachable or Git is missing', () => {
+    expect(gitShellDir(`C:\\Windows;${gitBin}`, exists)).toBeNull();
+    expect(gitShellDir('C:\\Windows', () => false)).toBeNull();
+  });
 });
