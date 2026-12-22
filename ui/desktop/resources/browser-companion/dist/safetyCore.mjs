@@ -226,3 +226,8 @@ export function describeBrowserAction(action) {
       return 'Browser action';
   }
 }
+
+// Content scripts share the extension id with the panel, so only the sender's page address tells them apart.
+export function isExtensionPageSender(sender, extensionBaseUrl) {
+  return Boolean(extensionBaseUrl) && typeof sender?.url === 'string' && sender.url.startsWith(extensionBaseUrl);
+}

@@ -48,7 +48,7 @@ import {
   upsertAgentProfile,
   validateAgentConfig,
 } from './agentCore.mjs';
-import { browserOrigin } from './safetyCore.mjs';
+import { browserOrigin, isExtensionPageSender } from './safetyCore.mjs';
 import { executeStandaloneTool, resolveSitePermission } from './standalonePolicy.mjs';
 import { createTurnRecorder } from './turnRecorder.mjs';
 import { changesPage, createPageReporter, findOpenedTab, runAndSettle, settlePage } from './pageState.mjs';
@@ -1446,12 +1446,19 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 chrome.action.onClicked.addListener((tab) => openPanel(tab));
 
+// Content scripts never touch storage, and a compromised page process must not read the model keys kept there.
+void chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })?.catch(() => undefined);
+
 // A restarted worker receives panel messages before storage has been read; answering from the
 // empty state would report a configured agent as missing and could overwrite saved profiles.
 const stateLoaded = Promise.allSettled([loadStandaloneState(), initPairingState()]);
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'skein-panel') return;
+  if (!isExtensionPageSender(port.sender, chrome.runtime.getURL(''))) {
+    port.disconnect();
+    return;
+  }
   state.panelPorts.add(port);
   if (!state.nativeConnected) connectNative();
   if (state.connection !== 'connected' && state.client) connectBridge(state.client);
@@ -1546,8 +1553,9 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return false;
+  if (!isExtensionPageSender(sender, chrome.runtime.getURL(''))) return false;
   void stateLoaded.then(() => {
     if (!handlePanelRequest(msg, sendResponse)) sendResponse();
   });

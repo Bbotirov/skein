@@ -54,3 +54,7 @@ export declare function inspectedTarget(
   inspected: Record<string, unknown> | null | undefined,
   confirmed: boolean,
 ): { ref?: string; expectLabel?: string };
+export declare function isExtensionPageSender(
+  sender: { url?: string } | null | undefined,
+  extensionBaseUrl: string,
+): boolean;

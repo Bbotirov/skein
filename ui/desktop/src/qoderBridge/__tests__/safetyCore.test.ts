@@ -6,6 +6,7 @@ import {
   browserOrigin,
   classifyBrowserAction,
   describeBrowserAction,
+  isExtensionPageSender,
   isForbiddenBrowserUrl,
   isSensitiveBrowserUrl,
   shortToolName,
@@ -90,5 +91,15 @@ describe('safetyCore (S23.2, ported from shared/browserConnector)', () => {
     expect(toolNeedsSite('connector_click')).toBe(true);
     expect(SENSITIVE_CONFIRM_LABELS['form-submit'].title).toBe('Submit this form?');
     expect(SENSITIVE_CONFIRM_LABELS['password-field'].title).toMatch(/password/i);
+  });
+
+  it('trusts messages from the extension pages only', () => {
+    const base = 'chrome-extension://gogomfoklfffplkilfddhncghhlgmcln/';
+    expect(isExtensionPageSender({ url: `${base}sidepanel.html` }, base)).toBe(true);
+    expect(isExtensionPageSender({ url: 'https://example.com/' }, base)).toBe(false);
+    expect(isExtensionPageSender({ url: `https://example.com/?${base}` }, base)).toBe(false);
+    expect(isExtensionPageSender({}, base)).toBe(false);
+    expect(isExtensionPageSender(undefined, base)).toBe(false);
+    expect(isExtensionPageSender({ url: `${base}sidepanel.html` }, '')).toBe(false);
   });
 });
