@@ -272,6 +272,10 @@ export const Sidebar: React.FC = () => {
               data-status={task.status}
               data-state={visualState}
               className="task-row task-row--thread"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenuState({ task, left: e.clientX, top: e.clientY });
+              }}
               data-active={isActive}
               role="button"
               tabIndex={0}
@@ -746,6 +750,10 @@ export const Sidebar: React.FC = () => {
                         <button
                           type="button"
                           className="task-row task-row--workspace"
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setWsMenu({ id: ws.id, left: e.clientX, top: e.clientY });
+                          }}
                           data-testid={`sidebar-workspace-${ws.id}`}
                           data-active={selected && activeView === 'new-task'}
                           role="button"

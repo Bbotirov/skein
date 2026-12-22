@@ -593,3 +593,46 @@ button.dock-row:hover { background: var(--bg-hover); color: var(--text-primary);
 
 /* A class that sets `display` would otherwise win over the hidden attribute. */
 [hidden] { display: none !important; }
+
+.quick-menu {
+  min-width: 240px;
+  max-width: 320px;
+}
+
+.quick-menu-subject {
+  overflow: hidden;
+  margin-bottom: var(--space-1);
+  padding: var(--space-1) 10px var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-menu-item {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.quick-menu-item[data-selected='true'] {
+  outline: none;
+  background: var(--bg-hover);
+}
+
+.modal-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.checkpoint-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 10px 0;
+}
+
+.checkpoint-row + .checkpoint-row {
+  border-top: 1px solid var(--border-subtle);
+}

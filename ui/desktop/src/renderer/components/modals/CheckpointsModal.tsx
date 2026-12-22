@@ -134,15 +134,7 @@ export const CheckpointsModal: React.FC = () => {
               key={cp.id}
               data-testid="checkpoint-item"
               data-checkpoint-id={cp.id}
-              style={{
-                background: 'var(--bg-settings-card)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 10,
-                padding: '10px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-              }}
+              className="checkpoint-row"
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>

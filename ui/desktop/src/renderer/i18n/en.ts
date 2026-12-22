@@ -1206,7 +1206,7 @@ export const en = {
       editedSentToast: 'Updated message sent as next turn',
     },
     radial: {
-      ariaLabel: 'Radial quick menu',
+      ariaLabel: 'Quick actions',
       hubTitle: 'Quick actions',
       actions: {
         previewFile: 'Preview',

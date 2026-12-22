@@ -194,17 +194,7 @@ export const AddModelModal: React.FC = () => {
           </button>
         </div>
 
-        <div
-          style={{
-            background: 'var(--bg-settings-card)',
-            borderRadius: 10,
-            padding: 16,
-            border: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
+        <div className="modal-fields">
           {!editing && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <span style={hintStyle}>{t('s26.opencodeGo.presetLabel')}</span>

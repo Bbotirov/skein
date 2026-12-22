@@ -1220,7 +1220,7 @@ export const ru = {
       editedSentToast: 'Обновлённое сообщение отправлено',
     },
     radial: {
-      ariaLabel: 'Радиальное меню быстрых действий',
+      ariaLabel: 'Быстрые действия',
       hubTitle: 'Действия',
       actions: {
         previewFile: 'Preview',

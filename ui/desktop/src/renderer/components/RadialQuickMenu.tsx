@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -17,7 +17,6 @@ import {
   Terminal,
 } from 'lucide-react';
 import {
-  computeRadialPosition,
   getQuickActionsForContext,
   isEditableOrSelectionTarget,
   type QuickActionContext,
@@ -27,8 +26,7 @@ import {
 import { useAppStore } from '../store/appStore';
 import { isTaskBusy, useSessionStore } from '../store/sessionStore';
 import { executeQuickAction } from '../utils/quickActionRunner';
-
-const RADIAL_RADIUS = 114;
+import { clampMenuPosition, type MenuPosition } from './ui/menuPosition';
 
 function renderQuickIcon(icon: QuickActionIconName) {
   switch (icon) {
@@ -61,20 +59,45 @@ function renderQuickIcon(icon: QuickActionIconName) {
   }
 }
 
-interface RadialState {
-  cx: number;
-  cy: number;
+interface QuickMenuState {
+  point: MenuPosition;
   ctx: QuickActionContext;
+  subject: string;
   items: QuickActionDefinition[];
 }
 
-export const RadialQuickMenu: React.FC = () => {
+const KEYBOARD_ANCHOR_OFFSET = 28;
+
+function describeTarget(element: Element | null) {
+  if (!element) return null;
+  return {
+    tagName: element.tagName,
+    isContentEditable: element instanceof HTMLElement && element.isContentEditable,
+    closest: (selector: string) => element.closest(selector),
+  };
+}
+
+function fileNameOf(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+/** Shift+F10 behaves like a right click on whatever holds focus, so rows open their own menus. */
+function openContextMenuFromKeyboard(): void {
+  const active = document.activeElement;
+  const onElement = active instanceof HTMLElement && active !== document.body;
+  const rect = onElement ? active.getBoundingClientRect() : null;
+  const clientX = rect ? rect.left + Math.min(rect.width, KEYBOARD_ANCHOR_OFFSET) : window.innerWidth / 2;
+  const clientY = rect ? rect.top + Math.min(rect.height, KEYBOARD_ANCHOR_OFFSET) : window.innerHeight / 2;
+  (active ?? document.body).dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }),
+  );
+}
+
+export function RadialQuickMenu() {
   const { t } = useTranslation();
-  const [menu, setMenu] = useState<RadialState | null>(null);
+  const [menu, setMenu] = useState<QuickMenuState | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const openedViaKeyboardRef = useRef(false);
 
   const activeTaskId = useSessionStore((s) => s.activeTaskId);
   const tasks = useSessionStore((s) => s.tasks);
@@ -83,124 +106,44 @@ export const RadialQuickMenu: React.FC = () => {
   const openModal = useAppStore((s) => s.openModal);
 
   useEffect(() => {
-    const buildContextFromElement = (target: EventTarget | null): QuickActionContext => {
-      const el = target instanceof Element ? target : null;
-      const fileEl = el?.closest?.('[data-radial-file]');
-      const filePath = fileEl?.getAttribute('data-radial-file') ?? undefined;
-      const task = activeTaskId ? tasks.find((tk) => tk.id === activeTaskId) : undefined;
-      const wsPath = workspaces.find((w) => w.id === activeWorkspaceId)?.path;
-      return {
+    const onContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented || openModal !== 'none') return;
+      const target = e.target instanceof Element ? e.target : null;
+      const selection = window.getSelection()?.toString() ?? '';
+      if (isEditableOrSelectionTarget(describeTarget(target), selection)) return;
+      if (target?.closest('.menu-popup, .qv-modal, [role="menu"], [role="dialog"]')) return;
+      e.preventDefault();
+
+      const filePath = target?.closest('[data-radial-file]')?.getAttribute('data-radial-file') ?? undefined;
+      const task = tasks.find((candidate) => candidate.id === activeTaskId);
+      const workspace = workspaces.find((candidate) => candidate.id === activeWorkspaceId);
+      const ctx: QuickActionContext = {
         kind: filePath ? 'file' : activeTaskId ? 'task' : 'workspace',
         filePath,
-        cwd: wsPath ?? task?.cwd,
+        cwd: workspace?.path ?? task?.cwd,
         taskId: activeTaskId,
         taskBusy: task ? isTaskBusy(task) : false,
       };
-    };
-
-    const openAt = (x: number, y: number, target: EventTarget | null, viaKeyboard = false) => {
-      openedViaKeyboardRef.current = viaKeyboard;
-      openerRef.current =
-        viaKeyboard && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-          ? document.activeElement
-          : null;
-      const ctx = buildContextFromElement(target);
       const items = getQuickActionsForContext(ctx);
       if (items.length === 0) return;
-      const pos = computeRadialPosition(
-        x,
-        y,
-        window.innerWidth,
-        window.innerHeight,
-        RADIAL_RADIUS + 46,
-      );
       setActiveIndex(0);
-      setMenu({ cx: pos.cx, cy: pos.cy, ctx, items });
-    };
-
-    const onContextMenu = (e: MouseEvent) => {
-      if (e.defaultPrevented || openModal !== 'none') return;
-      const sel = window.getSelection()?.toString() ?? '';
-      const tgt =
-        e.target instanceof Element
-          ? {
-              tagName: e.target.tagName,
-              isContentEditable: (e.target as HTMLElement).isContentEditable,
-              closest: (s: string) => (e.target as Element).closest(s),
-            }
-          : null;
-      if (isEditableOrSelectionTarget(tgt, sel)) return;
-      // Avoid intercepting inside popovers, dropdown menus, or sidebar item rows
-      if (
-        e.target instanceof Element &&
-        e.target.closest('.menu-popup, .qv-modal, [role="menu"], [role="dialog"]')
-      ) {
-        return;
-      }
-      e.preventDefault();
-      openAt(e.clientX, e.clientY, e.target);
-    };
-
-    const focusNode = (idx: number) => {
-      const nodes = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
-      nodes?.[idx]?.focus();
+      setMenu({
+        point: { left: e.clientX, top: e.clientY },
+        ctx,
+        subject: filePath ? fileNameOf(filePath) : (task?.title ?? workspace?.name ?? ''),
+        items,
+      });
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (menu) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          setMenu(null);
-          return;
-        }
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-          e.preventDefault();
-          const next = (activeIndex + 1) % menu.items.length;
-          setActiveIndex(next);
-          focusNode(next);
-          return;
-        }
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          const prev = (activeIndex - 1 + menu.items.length) % menu.items.length;
-          setActiveIndex(prev);
-          focusNode(prev);
-          return;
-        }
-        if (e.key === 'Tab') {
-          e.preventDefault();
-          const next = (activeIndex + (e.shiftKey ? -1 : 1) + menu.items.length) % menu.items.length;
-          setActiveIndex(next);
-          focusNode(next);
-          return;
-        }
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          const item = menu.items[activeIndex];
-          const ctx = menu.ctx;
-          setMenu(null);
-          if (item) void executeQuickAction(item.id, ctx);
-          return;
-        }
-        return;
-      }
-
       if (openModal !== 'none') return;
       if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
         if (e.defaultPrevented) return;
-        const active = document.activeElement;
-        const sel = window.getSelection()?.toString() ?? '';
-        const tgt =
-          active instanceof Element
-            ? {
-                tagName: active.tagName,
-                isContentEditable: (active as HTMLElement).isContentEditable,
-                closest: (s: string) => active.closest(s),
-              }
-            : null;
-        if (isEditableOrSelectionTarget(tgt, sel)) return;
+        const selection = window.getSelection()?.toString() ?? '';
+        if (isEditableOrSelectionTarget(describeTarget(document.activeElement), selection)) return;
+        if (document.activeElement?.closest('[role="menu"], [role="dialog"]')) return;
         e.preventDefault();
-        openAt(window.innerWidth / 2, window.innerHeight / 2, active, true);
+        openContextMenuFromKeyboard();
       }
     };
 
@@ -210,98 +153,102 @@ export const RadialQuickMenu: React.FC = () => {
       window.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [menu, activeIndex, activeTaskId, tasks, workspaces, activeWorkspaceId, openModal]);
+  }, [activeTaskId, tasks, workspaces, activeWorkspaceId, openModal]);
 
   useEffect(() => {
     if (!menu) return undefined;
-    const menuEl = menuRef.current;
-    const viaKeyboard = openedViaKeyboardRef.current;
-    const timer = viaKeyboard
-      ? window.setTimeout(() => {
-          menuEl?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-        }, 0)
-      : null;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const step = (next: number) => setActiveIndex((next + menu.items.length) % menu.items.length);
+      const keyActions: Record<string, () => void> = {
+        Escape: () => setMenu(null),
+        ArrowRight: () => step(activeIndex + 1),
+        ArrowDown: () => step(activeIndex + 1),
+        ArrowLeft: () => step(activeIndex - 1),
+        ArrowUp: () => step(activeIndex - 1),
+        Tab: () => step(activeIndex + (e.shiftKey ? -1 : 1)),
+        Home: () => step(0),
+        End: () => step(menu.items.length - 1),
+        Enter: () => run(menu, menu.items[activeIndex]),
+        ' ': () => run(menu, menu.items[activeIndex]),
+      };
+      const action = keyActions[e.key];
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      action();
+    };
+    // Capture: panels that hold focus (the approval banner, for one) stop Escape from bubbling.
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [menu, activeIndex]);
+
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (!menu || !element) return undefined;
+    const opener = document.activeElement;
+    const { left, top } = clampMenuPosition(
+      menu.point,
+      { width: element.offsetWidth, height: element.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    element.style.left = `${left}px`;
+    element.style.top = `${top}px`;
     return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      if (!viaKeyboard) return;
       const active = document.activeElement;
-      if (!active || active === document.body || (menuEl && menuEl.contains(active))) {
-        openerRef.current?.focus();
-      }
+      const focusIsLost = !active || active === document.body || element.contains(active);
+      if (focusIsLost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [menu]);
 
+  useEffect(() => {
+    if (!menu) return;
+    menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')[activeIndex]?.focus();
+  }, [menu, activeIndex]);
+
+  const run = (source: QuickMenuState, item: QuickActionDefinition | undefined) => {
+    setMenu(null);
+    if (item) void executeQuickAction(item.id, source.ctx);
+  };
+
   if (!menu) return null;
 
-  const activeItem = menu.items[activeIndex] ?? menu.items[0];
-  const containerSize = (RADIAL_RADIUS + 54) * 2;
-  const center = containerSize / 2;
-
   return createPortal(
-    <div
-      data-testid="radial-menu-backdrop"
-      className="radial-backdrop"
-      onMouseDown={() => setMenu(null)}
-      onContextMenu={(e) => e.preventDefault()}
-    >
+    <div data-testid="radial-menu-backdrop" className="radial-backdrop" onMouseDown={() => setMenu(null)}>
       <div
         ref={menuRef}
         role="menu"
         aria-label={t('s26.radial.ariaLabel')}
         data-testid="radial-menu"
         data-context={menu.ctx.kind}
-        className="radial-menu-ring"
+        className="menu-popup quick-menu"
+        style={{ left: menu.point.left, top: menu.point.top }}
         onMouseDown={(e) => e.stopPropagation()}
-        style={{
-          position: 'fixed',
-          left: menu.cx - center,
-          top: menu.cy - center,
-          width: containerSize,
-          height: containerSize,
-        }}
+        onContextMenu={(e) => e.preventDefault()}
       >
-        <div className="radial-menu-hub" data-testid="radial-menu-hub">
-          {activeItem && renderQuickIcon(activeItem.icon)}
-          <span className="radial-hub-label">
-            {activeItem ? t(activeItem.labelKey) : t('s26.radial.hubTitle')}
-          </span>
-          {activeItem?.shortcut && (
-            <span className="radial-hub-shortcut">{activeItem.shortcut}</span>
-          )}
+        <div className="quick-menu-subject" data-testid="radial-menu-hub" title={menu.ctx.filePath ?? menu.subject}>
+          {menu.subject || t('s26.radial.hubTitle')}
         </div>
-
-        {menu.items.map((item, idx) => {
-          const angle = (2 * Math.PI * idx) / menu.items.length - Math.PI / 2;
-          const x = center + Math.cos(angle) * RADIAL_RADIUS;
-          const y = center + Math.sin(angle) * RADIAL_RADIUS;
-          const selected = idx === activeIndex;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              data-testid={`radial-item-${item.id}`}
-              data-selected={selected}
-              className="radial-menu-node"
-              title={item.shortcut ? `${t(item.labelKey)} (${item.shortcut})` : t(item.labelKey)}
-              style={{
-                left: x,
-                top: y,
-              }}
-              onMouseEnter={() => setActiveIndex(idx)}
-              onClick={() => {
-                const ctx = menu.ctx;
-                setMenu(null);
-                void executeQuickAction(item.id, ctx);
-              }}
-            >
+        {menu.items.map((item, idx) => (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            data-testid={`radial-item-${item.id}`}
+            data-selected={idx === activeIndex}
+            className="menu-item quick-menu-item"
+            onMouseEnter={() => setActiveIndex(idx)}
+            onClick={() => run(menu, item)}
+          >
+            <span className="s28-menu-icon" aria-hidden="true">
               {renderQuickIcon(item.icon)}
-              <span className="radial-node-label">{t(item.labelKey)}</span>
-            </button>
-          );
-        })}
+            </span>
+            <span className="s28-menu-label">{t(item.labelKey)}</span>
+            {item.shortcut && <span className="s28-menu-shortcut">{item.shortcut}</span>}
+          </button>
+        ))}
       </div>
     </div>,
     document.body,
   );
-};
+}

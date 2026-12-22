@@ -175,11 +175,8 @@ export const ManageModelsModal: React.FC = () => {
             flex: 1,
             minHeight: 0,
             overflowY: 'auto',
-            margin: '0 12px',
-            borderRadius: 12,
-            background: 'var(--bg-settings-card)',
-            border: '1px solid var(--border-subtle)',
-            padding: '6px 16px',
+            borderTop: '1px solid var(--border-subtle)',
+            padding: '6px 20px',
           }}
         >
           {tab === 'default' ? (

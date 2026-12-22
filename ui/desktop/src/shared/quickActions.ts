@@ -150,24 +150,6 @@ export function getQuickActionsForContext(ctx: QuickActionContext): QuickActionD
   return QUICK_ACTIONS.filter((a) => a.enabled(ctx)).slice(0, 10);
 }
 
-export function computeRadialPosition(
-  clientX: number,
-  clientY: number,
-  viewportWidth: number,
-  viewportHeight: number,
-  radius = 128,
-): { cx: number; cy: number } {
-  const margin = radius + 24;
-  const minX = Math.min(margin, Math.max(24, viewportWidth / 2));
-  const maxX = Math.max(minX, viewportWidth - minX);
-  const minY = Math.min(margin, Math.max(24, viewportHeight / 2));
-  const maxY = Math.max(minY, viewportHeight - minY);
-  return {
-    cx: Math.round(Math.max(minX, Math.min(maxX, clientX))),
-    cy: Math.round(Math.max(minY, Math.min(maxY, clientY))),
-  };
-}
-
 export function isEditableOrSelectionTarget(
   target: { tagName?: string; isContentEditable?: boolean; closest?: (sel: string) => unknown } | null,
   selectionText?: string,

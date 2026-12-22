@@ -47,8 +47,6 @@ const WORKSPACE_ICONS = [
 ] as const;
 
 
-const DEFAULT_AUTOMATION_PROMPT = '#Objective\nWhat should Skein complete on this schedule?\n#Context\nWho is this work for? What constraints matter?\n#Steps\n1. ...\n2. ...';
-
 /** ISO time → the value of an <input type="datetime-local"> in local time. */
 function toLocalInputValue(iso: string): string {
   const d = new Date(iso);
@@ -81,7 +79,8 @@ export const CoreModals: React.FC = () => {
 
   // Create automation state
   const [autoName, setAutoName] = useState('');
-  const [autoPrompt, setAutoPrompt] = useState(DEFAULT_AUTOMATION_PROMPT);
+  const [autoPromptDraft, setAutoPrompt] = useState<string | null>(null);
+  const autoPrompt = autoPromptDraft ?? t('s31.misc.automationTemplate');
   const filledFromEditRef = React.useRef(false);
   const [autoScheduleType, setAutoScheduleType] = useState<AutomationScheduleType>('daily');
   const [autoTime, setAutoTime] = useState('09:00');
@@ -109,7 +108,7 @@ export const CoreModals: React.FC = () => {
       if (filledFromEditRef.current) {
         filledFromEditRef.current = false;
         setAutoName('');
-        setAutoPrompt(DEFAULT_AUTOMATION_PROMPT);
+        setAutoPrompt(null);
       }
       setAutoWorkspaceId(activeWorkspaceId || workspaces[0]?.id || '');
       setAutoModelId(selectedModelId || defaultModelId);
@@ -165,17 +164,7 @@ export const CoreModals: React.FC = () => {
             <button type="button" className="titlebar-icon-btn" aria-label={t('common.close')} onClick={() => setOpenModal('none')}><X size={16} /></button>
           </div>
 
-          <div
-            style={{
-              background: 'var(--bg-settings-card)',
-              borderRadius: 10,
-              padding: 16,
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 14,
-            }}
-          >
+          <div className="modal-fields">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="s28-field-label">{t('dialogs.fileLocation')}</div>
               <div
@@ -373,17 +362,7 @@ export const CoreModals: React.FC = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 18 }}>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-                background: 'var(--bg-settings-card)',
-                borderRadius: 10,
-                padding: 12,
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
+            <div className="modal-fields">
               <input
                 className="qv-input"
                 data-testid="automation-name-input"

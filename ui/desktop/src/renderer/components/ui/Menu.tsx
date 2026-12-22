@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { clampMenuPosition } from './menuPosition';
 
 export type MenuCloseReason = 'escape' | 'outside' | 'tab' | 'select';
 
@@ -266,6 +267,19 @@ export function Menu({
 }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   useMenuKeyboard(ref, { enabled: open, onClose, anchorRef, anchorSelector, returnFocusRef, initialFocus, autoFocus });
+  const { left, top } = rest.style ?? {};
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!open || !element || typeof left !== 'number' || typeof top !== 'number') return;
+    if (getComputedStyle(element).position !== 'fixed') return;
+    const fitted = clampMenuPosition(
+      { left, top },
+      { width: element.offsetWidth, height: element.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    element.style.left = `${fitted.left}px`;
+    element.style.top = `${fitted.top}px`;
+  }, [open, left, top]);
   if (!open) return null;
   return (
     <div

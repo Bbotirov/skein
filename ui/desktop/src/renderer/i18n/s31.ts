@@ -92,6 +92,8 @@ export const s31En = {
   },
   misc: {
     reasoning: 'Reasoning',
+    automationTemplate:
+      '# Goal\nWhat should be done on each run?\n# Context\nWho is it for, what are the limits?\n# Steps\n1. …\n2. …',
     copiedPath: 'Path copied: {{path}}',
     cannotOpen: 'Cannot open the file',
     toolSignals: 'tool calls: {{calls}} · different tools: {{unique}}',
@@ -194,6 +196,8 @@ export const s31Ru = {
   },
   misc: {
     reasoning: 'Ход мысли',
+    automationTemplate:
+      '# Цель\nЧто нужно сделать при каждом запуске?\n# Контекст\nДля кого это и какие есть ограничения?\n# Шаги\n1. …\n2. …',
     copiedPath: 'Путь скопирован: {{path}}',
     cannotOpen: 'Не удалось открыть файл',
     toolSignals: 'вызовов: {{calls}} · разных инструментов: {{unique}}',

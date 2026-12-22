@@ -37,7 +37,7 @@ const OVERLAY_SELECTOR = [
   '[role="dialog"][aria-modal="true"]',
   '[role="menu"]',
   '.tools-popover',
-  '.radial-quick-menu',
+  '.radial-backdrop',
   '.modal-backdrop',
   '.file-menu',
 ].join(',');
