@@ -330,7 +330,7 @@
   const coverNote = (coveredBy) => (coveredBy ? { coveredBy: labelOf(coveredBy) || coveredBy.tagName.toLowerCase() } : {});
 
   function findSearchField() {
-    const nodes = [...document.querySelectorAll('input, textarea, [role="searchbox"], [contenteditable="true"], [contenteditable=""]')];
+    const nodes = queryAll('input, textarea, [role="searchbox"], [contenteditable="true"], [contenteditable=""]');
     let best = null;
     let bestScore = 0;
     for (const el of nodes) {
@@ -364,6 +364,67 @@
       }
     }
     return bestScore >= 4 ? best : null;
+  }
+
+  const SEARCH_WORD = /search|поиск|найти|искать/i;
+
+  /** Many sites show only a button, and the field comes after a click on it. Links are left out: they lead to another page. */
+  function findSearchOpener() {
+    let best = null;
+    let bestScore = 0;
+    for (const el of queryAll('button, summary, [role="button"], input[readonly]')) {
+      if (!visible(el) || input.isDisabled(el)) continue;
+      const label = labelOf(el);
+      const marks = [el.id, el.className, el.getAttribute('title'), el.getRootNode().host?.localName].filter((v) => typeof v === 'string').join(' ');
+      if (label.length > 60 || !SEARCH_WORD.test(`${label} ${marks}`)) continue;
+      const rect = el.getBoundingClientRect();
+      let score = 1;
+      if (SEARCH_WORD.test(label)) score += 3;
+      if (el.closest('header, nav, [role="search"], [role="banner"]')) score += 3;
+      if (rect.top >= 0 && rect.top < 120) score += 2;
+      if (/clear|close|advanced|filter|очист|закры|фильтр/i.test(`${label} ${marks}`)) score -= 6;
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+    return best;
+  }
+
+  async function reachSearchField() {
+    const field = findSearchField();
+    if (field) return field;
+    const opener = findSearchOpener();
+    if (!opener) return null;
+    highlight(opener);
+    const { point, target } = input.hitTarget(opener, INTERACTIVE);
+    await cursor.moveTo(point);
+    cursor.press();
+    input.click(target, point);
+    for (const deadline = Date.now() + 2500; Date.now() < deadline; ) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const opened = findSearchField();
+      if (opened) return opened;
+    }
+    return null;
+  }
+
+  const textIn = (el) => (el.isContentEditable ? el.innerText : el.value) ?? '';
+
+  /** Pages often swap a plain field for a live one on first focus, so the text is checked in the field that stayed. */
+  async function typeQuery(query) {
+    let el = await reachSearchField();
+    if (!el) throw new Error('No search field found on this page');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      highlight(el);
+      await cursor.moveTo(input.centerOf(el));
+      cursor.press();
+      await input.typeText(el, query);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      if (el.isConnected && textIn(el).trim() === query) return el;
+      el = findSearchField() ?? el;
+    }
+    throw new Error('The search field did not keep the text. Take a connector_snapshot and type into it with connector_type.');
   }
 
   function pressEnter(el) {
@@ -800,6 +861,7 @@
       input.click(target, point);
       if (!el.isConnected) throw new Error('The field was replaced when it got focus. Take a new connector_snapshot.');
       await input.typeText(el, String(params.text ?? ''));
+      if (!el.isConnected) throw new Error('The page replaced the field while the text was typed, so part of it may be lost. Take a new connector_snapshot and check the field.');
       const typed = describe(el);
       if (params.submit && pressEnter(el)) el.closest('form')?.requestSubmit();
       return { typed, ...where() };
@@ -807,12 +869,7 @@
     'page/search_site': async (params) => {
       const query = String(params.query ?? '').trim();
       if (!query) throw new Error('query is required');
-      const el = findSearchField();
-      if (!el) throw new Error('No search field found on this page');
-      highlight(el);
-      await cursor.moveTo(input.centerOf(el));
-      cursor.press();
-      await input.typeText(el, query);
+      const el = await typeQuery(query);
       const via = submitSearch(el);
       return { searched: query, field: describe(el), via, ...where() };
     },
