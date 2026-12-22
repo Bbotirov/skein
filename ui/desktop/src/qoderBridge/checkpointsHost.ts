@@ -388,11 +388,11 @@ export class CheckpointsHost {
 
     const commitArgs = ['commit-tree', tree, '-m', reason];
     if (prev) commitArgs.push('-p', prev.commit);
-    const commit = (await this.run(env, commitArgs)).trim();
-    const diffArgs = prev
-      ? ['diff-tree', '-r', '--name-only', '--no-commit-id', prev.commit, commit]
-      : ['ls-tree', '-r', '--name-only', commit];
-    const changed = (await this.run(env, diffArgs)).split('\n').filter(Boolean);
+    const listArgs = prev ? ['diff-tree', '-r', '--name-only', prev.tree, tree] : ['ls-tree', '-r', '--name-only', tree];
+    // The prompt waits for this snapshot and every git start is slow on Windows, so independent steps overlap.
+    const [commitOut, listOut] = await Promise.all([this.run(env, commitArgs), this.run(env, listArgs)]);
+    const commit = commitOut.trim();
+    const changed = listOut.split('\n').filter(Boolean);
 
     const createdAt = new Date(this.now()).toISOString();
     const record: CheckpointRecord = {
@@ -407,12 +407,12 @@ export class CheckpointsHost {
       files: changed.slice(0, MAX_LISTED_FILES),
       initial: !prev,
     };
-    await this.run(env, ['update-ref', `refs/skein/${record.id}`, commit]);
     state.checkpoints.push(record);
-    while (state.checkpoints.length > MAX_CHECKPOINTS_PER_SESSION) {
-      const dropped = state.checkpoints.shift();
-      if (dropped) await this.run(env, ['update-ref', '-d', `refs/skein/${dropped.id}`]).catch(() => undefined);
-    }
+    const dropped = state.checkpoints.splice(0, Math.max(0, state.checkpoints.length - MAX_CHECKPOINTS_PER_SESSION));
+    await Promise.all([
+      this.run(env, ['update-ref', `refs/skein/${record.id}`, commit]),
+      ...dropped.map((cp) => this.run(env, ['update-ref', '-d', `refs/skein/${cp.id}`]).catch(() => undefined)),
+    ]);
     this.writeSession(sessionId, state);
     return record;
   }

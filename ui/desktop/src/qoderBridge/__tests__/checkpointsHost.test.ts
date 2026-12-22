@@ -77,7 +77,8 @@ describe('qoderBridge/checkpointsHost (shadow git)', () => {
     expect(list[0].reason).toBe(`rev ${MAX_CHECKPOINTS_PER_SESSION + 2}`);
     expect(await host.snapshot('s3', os.homedir(), 'home')).toBeNull();
     expect(await host.snapshot('s3', path.join(work, 'missing'), 'missing')).toBeNull();
-  }, 60000);
+    // About 260 git starts; a loaded Windows machine needs 0.3 s for each.
+  }, 180000);
   it('forget waits for a running snapshot and removes the session checkpoints without throwing', async () => {
     const work = mkTmp();
     const dataDir = mkTmp();
