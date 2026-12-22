@@ -561,7 +561,7 @@ try {
     const card = await panelEval(() => ({ state: document.querySelector('[data-testid="task-card"]').dataset.state, hidden: document.querySelector('[data-testid="task-card"]').classList.contains('hidden') }));
     return !card.hidden && card.state === 'done';
   }, { label: 'task card done' });
-  const toolPills = await panelEval(() => [...document.querySelectorAll('[data-testid="tool-pill"]')].map((el) => ({ name: el.querySelector('.tool-name')?.textContent || '', status: el.dataset.status || '' })));
+  const toolPills = await panelEval(() => [...document.querySelectorAll('[data-testid="tool-pill"]')].map((el) => ({ name: el.dataset.tool || '', status: el.dataset.status || '' })));
   assert.deepEqual(toolPills.slice(-2), [
     { name: 'connector_snapshot', status: 'ok' },
     { name: 'connector_click', status: 'ok' },
@@ -631,7 +631,7 @@ try {
   }, { timeoutMs: 15000, label: 'answer after denied click' });
   assert.equal(await pageB.locator('#message').innerText(), 'Ready', 'denied click did not change the page');
   const deniedPill = await poll(async () => {
-    const pills = await panelEval(() => [...document.querySelectorAll('[data-testid="tool-pill"]')].map((el) => ({ name: el.querySelector('.tool-name')?.textContent || '', status: el.dataset.status || '', text: el.innerText || '' })));
+    const pills = await panelEval(() => [...document.querySelectorAll('[data-testid="tool-pill"]')].map((el) => ({ name: el.dataset.tool || '', status: el.dataset.status || '', text: el.innerText || '' })));
     return pills.find((p) => p.status === 'error');
   }, { label: 'denied tool pill shows error' });
   assert.match(deniedPill.name, /connector_click/);

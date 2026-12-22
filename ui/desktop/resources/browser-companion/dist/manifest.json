@@ -15,7 +15,8 @@
     "alarms",
     "sidePanel",
     "nativeMessaging",
-    "tabGroups"
+    "tabGroups",
+    "contextMenus"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -28,6 +29,15 @@
   },
   "action": {
     "default_title": "Skein Browser Companion"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+K" }
+    },
+    "stop-agent": {
+      "suggested_key": { "default": "Alt+Shift+X" },
+      "description": "__MSG_commandStop__"
+    }
   },
   "side_panel": {
     "default_path": "sidepanel.html"
@@ -51,6 +61,8 @@
         "https://*/*"
       ],
       "js": [
+        "agentCursor.js",
+        "pageInput.js",
         "content.js"
       ],
       "run_at": "document_start",

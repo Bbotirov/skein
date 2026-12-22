@@ -105,6 +105,10 @@
       </main>
 
       <div class="composer-wrap">
+        <div id="queueRow" class="queue-row hidden" data-testid="queue-row">
+          <span id="queueLabel" class="queue-label">Next up</span>
+          <ol id="queueItems" class="queue-items"></ol>
+        </div>
         <div class="composer" id="composerBox">
           <textarea id="composer" data-testid="composer" rows="1" placeholder="Ask Skein about this page…" aria-label="Message Skein"></textarea>
           <div class="composer-bar">
@@ -148,6 +152,7 @@
           </button>
         </div>
         <div class="sheet-body">
+          <nav id="settingsNav" class="sheet-nav" data-testid="settings-nav"></nav>
           <section class="sheet-section">
             <h3 id="secConnection">Connection</h3>
             <div class="row">
@@ -226,8 +231,6 @@
             <p class="fine-print agent-status" id="agentStatus" data-testid="agent-status" data-state="idle" role="status" aria-live="polite"></p>
           </section>
 
-          
-
           <section class="sheet-section">
             <h3 id="secScope">Tabs</h3>
             <div class="row switch-row">
@@ -237,6 +240,16 @@
               </div>
               <label class="switch" for="scopeGroupToggle">
                 <input id="scopeGroupToggle" data-testid="scope-group-toggle" type="checkbox" checked />
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+            <div class="row switch-row">
+              <div class="row-main">
+                <div class="row-title" id="cursorToggleTitle">Show Skein's cursor</div>
+                <div class="row-sub" id="cursorToggleSub">Skein moves its own yellow cursor on the page. Your mouse stays free.</div>
+              </div>
+              <label class="switch" for="agentCursorToggle">
+                <input id="agentCursorToggle" data-testid="agent-cursor-toggle" type="checkbox" checked aria-labelledby="cursorToggleTitle" />
                 <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
               </label>
             </div>
@@ -281,7 +294,7 @@
 
           <section class="sheet-section">
             <h3 id="secAbout">About</h3>
-            <p class="fine-print"><span id="aboutVersion">Skein Browser Connector 1.1.0</span><br />Local-only: loopback + native messaging. No cloud, no telemetry.</p>
+            <p class="fine-print"><span id="aboutVersion">Skein Browser Connector</span><br />Local-only: loopback + native messaging. No cloud, no telemetry.</p>
           </section>
         </div>
       </section>

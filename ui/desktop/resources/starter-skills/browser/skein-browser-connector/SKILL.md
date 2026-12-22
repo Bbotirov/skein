@@ -43,6 +43,9 @@ part of the companion session and will be rejected.
 - Use `connector_list_tabs` to see open `http(s)` tabs and their ids. `connector_switch_tab` activates one,
   `connector_close_tab` closes it, and `connector_navigate` with `newTab: true` opens a fresh tab (it joins the
   group, and the URL becomes the active page).
+- You work in your own tab with your own on-page cursor; the user keeps their mouse and may look at another tab.
+  A tab you open or switch to stays behind the one they are looking at, and `connector_list_tabs` marks yours with
+  `← you work here`. When the user should see a page, tell them which tab it is.
 - The user can add or remove tabs from the group by hand in the side panel or by dragging chips; do not fight a
   tab that left the group. If an action lands on an unexpected page, list tabs and re-read the active one.
 - Web results opened from Sources join the same scope, so following a citation keeps the working set together.

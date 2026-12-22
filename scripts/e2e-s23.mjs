@@ -202,7 +202,7 @@ async function runSidepanel() {
   await page.locator('[data-testid="send"]').click();
   await page.locator('[data-testid="task-card"]:not(.hidden)').waitFor({ timeout: 3000 });
   await poll(async () => (await page.locator('[data-testid="task-card"]').getAttribute('data-state')) === 'running', { label: 'task card running' });
-  await poll(async () => /Running · connector_/.test(await page.locator('#taskCardMeta').innerText()), { label: 'task card frame shows tool step' });
+  await poll(async () => /Running · (?!connector_)\S/.test(await page.locator('#taskCardMeta').innerText()), { label: 'task card frame shows tool step' });
   assert.ok(await page.locator('[data-testid="task-card-stop"]').isVisible(), 'task card has Stop while running');
   await shot(page, 'S23-13-panel-v2-auto.png');
   await poll(async () => !(await page.locator('[data-testid="stop"]').isVisible()), { label: 'auto reply finished' });
@@ -353,7 +353,7 @@ async function runContentScript() {
   });
   try {
     await page.goto(`http://127.0.0.1:${port}/page`);
-    await page.addScriptTag({ path: path.join(DIST, 'content.js') });
+    for (const script of ['agentCursor.js', 'pageInput.js', 'content.js']) await page.addScriptTag({ path: path.join(DIST, script) });
     await page.waitForFunction(() => typeof window.__skeinListener === 'function');
     const send = (type, params = {}) =>
       page.evaluate(

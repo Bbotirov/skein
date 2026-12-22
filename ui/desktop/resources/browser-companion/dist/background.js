@@ -52,11 +52,14 @@ import { browserOrigin, isExtensionPageSender } from './safetyCore.mjs';
 import { executeStandaloneTool, resolveSitePermission } from './standalonePolicy.mjs';
 import { createTurnRecorder } from './turnRecorder.mjs';
 import { changesPage, createPageReporter, findOpenedTab, runAndSettle, settlePage } from './pageState.mjs';
+import { actionNotes, createWorkingTab, userIsWatching } from './workingTab.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
 const STANDALONE_SITES_KEY = 'skeinStandaloneSites';
 const ALLOW_ALL_SITES_KEY = 'skeinAllowAllSites';
+const AGENT_CURSOR_KEY = 'skeinAgentCursor';
+const PAGE_SCRIPTS = ['agentCursor.js', 'pageInput.js', 'content.js'];
 const STANDALONE_LOG_KEY = 'skeinStandaloneLog';
 const STANDALONE_LOG_MAX = 200;
 
@@ -90,6 +93,9 @@ const state = {
   scopeLoaded: null,
   scopeGrouping: true,
   allowAllSites: false,
+  agentCursor: true,
+  cursorAt: new Map(),
+  workingTab: createWorkingTab(),
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -212,6 +218,7 @@ function publicState() {
     clientId: state.client?.id || '',
     scopeGrouping: state.scopeGrouping,
     allowAllSites: state.allowAllSites,
+    agentCursor: state.agentCursor,
     paired: state.hasToken,
     pairedAt: state.pairedAt,
     agent: agentPublic(),
@@ -471,8 +478,9 @@ async function clearAllScope({ ungroup = true } = {}) {
   state.scope = emptyScope();
   await saveScope();
   state.scopeActiveRequests.clear();
-  state.pendingPermission.clear();
-  state.pendingConfirm.clear();
+  // A dropped question would leave the agent that asked it waiting for good.
+  for (const id of [...state.pendingPermission.keys()]) settlePendingPermission(id, { decision: 'deny', always: false, readOnly: false });
+  for (const id of [...state.pendingConfirm.keys()]) settlePendingConfirm(id, false);
   for (const timer of state.pendingTimers.values()) clearTimeout(timer);
   state.pendingTimers.clear();
   state.scopeStatus = 'idle';
@@ -634,6 +642,7 @@ async function loadStandaloneState() {
       AGENT_PROFILES_KEY,
       AGENT_ACTIVE_PROFILE_KEY,
       ALLOW_ALL_SITES_KEY,
+      AGENT_CURSOR_KEY,
       STANDALONE_SITES_KEY,
       STANDALONE_LOG_KEY,
     ]);
@@ -654,6 +663,7 @@ async function loadStandaloneState() {
     state.standaloneSites = sanitizeStandaloneSites(data[STANDALONE_SITES_KEY]);
     state.standaloneLog = Array.isArray(data[STANDALONE_LOG_KEY]) ? data[STANDALONE_LOG_KEY].slice(-STANDALONE_LOG_MAX) : [];
     state.allowAllSites = Boolean(data[ALLOW_ALL_SITES_KEY]);
+    state.agentCursor = data[AGENT_CURSOR_KEY] !== false;
   } catch {
     state.agentProfiles = normalizeAgentProfiles(undefined, null);
     state.activeAgentProfileId = '';
@@ -818,7 +828,8 @@ async function startStandaloneTurn(msg) {
   let pageNow = null;
   const deps = {
     invoke: async (method, params) => {
-      const { result, page } = await runAndObserve(method, params, mayRead);
+      const { result, page } = await runAndObserve(method, params, mayRead, workingTabId);
+      if (method === 'tabs/activate' && result?.ok) workingTabId = result.data.tab.id;
       if (page) {
         pageNow = page;
         workingTabId = page.tab.id;
@@ -1061,6 +1072,7 @@ function handleServerMessage(msg, ws) {
       const eventType = msg.event?.type;
       if (eventType === 'done' || eventType === 'aborted' || eventType === 'error') {
         if (msg.requestId) state.scopeActiveRequests.delete(msg.requestId);
+        state.workingTab.forget();
         void refreshScopeStatus();
       }
       broadcastTurnEvent(msg.requestId, msg.event);
@@ -1121,16 +1133,25 @@ function forbidden(url) {
 }
 
 async function sendToTab(tabId, type, params = {}) {
+  const message = { type, params, cursor: { enabled: state.agentCursor, at: state.cursorAt.get(tabId) } };
   try {
-    return await chrome.tabs.sendMessage(tabId, { type, params });
+    return rememberCursor(tabId, await chrome.tabs.sendMessage(tabId, message));
   } catch {
     try {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
-      return await chrome.tabs.sendMessage(tabId, { type, params });
+      await chrome.scripting.executeScript({ target: { tabId }, files: PAGE_SCRIPTS });
+      return rememberCursor(tabId, await chrome.tabs.sendMessage(tabId, message));
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
+}
+
+// The cursor carries on from where it was when an action opens the next page in the same tab.
+function rememberCursor(tabId, reply) {
+  if (!reply || typeof reply !== 'object' || !('cursorAt' in reply)) return reply;
+  const { cursorAt, ...rest } = reply;
+  if (cursorAt) state.cursorAt.set(tabId, cursorAt);
+  return rest;
 }
 
 function settleTab(tabId, options = {}) {
@@ -1147,15 +1168,19 @@ function settleTab(tabId, options = {}) {
  * so the model does not spend a request on asking for it.
  * @returns {Promise<{result: object, page: {tab: object, opened: boolean, elements?: string} | null}>}
  */
-async function runAndObserve(method, params, mayRead) {
-  if (!changesPage(method)) return { result: await runBrowserMethod(method, params), page: null };
+async function runAndObserve(method, params, mayRead, workingTabId = 0) {
+  if (!changesPage(method)) return { result: await runBrowserMethod(method, params, workingTabId), page: null };
+  const front = await activeTab();
   const before = await chrome.tabs.query({});
-  const result = await runBrowserMethod(method, params);
+  const result = await runBrowserMethod(method, params, workingTabId);
   const actedId = result?.data?.tab?.id;
   if (!result?.ok || !actedId) return { result, page: null };
   let tab = await settleTab(actedId, { limitMs: method.startsWith('tabs/') ? 2000 : 6000 });
   const openedTab = method.startsWith('page/') ? findOpenedTab(before, await chrome.tabs.query({}), actedId) : null;
-  if (openedTab) tab = await settleTab(openedTab.id);
+  if (openedTab) {
+    if (front && !userIsWatching(actedId, front.id)) await chrome.tabs.update(front.id, { active: true }).catch(() => undefined);
+    tab = await settleTab(openedTab.id);
+  }
   if (!tab || tab.incognito) return { result, page: null };
   const page = { tab: { ...tabInfo(tab), status: tab.status }, opened: Boolean(openedTab) };
   if (forbidden(tab.url) || !mayRead(tab.url)) return { result, page };
@@ -1200,12 +1225,22 @@ function pageForServer(page) {
   };
 }
 
+async function connectedWorkingTab() {
+  const id = state.workingTab.current();
+  const tab = id ? await chrome.tabs.get(id).catch(() => null) : null;
+  if (id && !tab) state.workingTab.forget(id);
+  return tab;
+}
+
 async function executeInvoke(id, method, params) {
   const epoch = state.actionEpoch;
   let result;
   try {
-    const observed = await runAndObserve(method, params, () => true);
+    const working = await connectedWorkingTab();
+    const observed = await runAndObserve(method, params, () => true, working?.id);
     result = observed.result;
+    if (method === 'tabs/activate' && result.ok) state.workingTab.use(result.data.tab.id);
+    if (observed.page) state.workingTab.use(observed.page.tab.id);
     if (observed.page) result = { ...result, data: { ...result.data, page: pageForServer(observed.page) } };
   } catch (err) {
     result = { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -1222,8 +1257,11 @@ async function executeInvoke(id, method, params) {
   });
 }
 
-async function runBrowserMethod(method, params) {
-  const tab = await activeTab();
+/** @param {number} workingTabId the agent's own tab, 0 while it has none and the tab in front counts */
+async function runBrowserMethod(method, params, workingTabId = 0) {
+  const front = await activeTab();
+  const tab = (workingTabId && (await chrome.tabs.get(workingTabId).catch(() => null))) || front;
+  const watching = userIsWatching(workingTabId, front?.id);
   const tabId = Number(params.tabId) || tab?.id;
   switch (method) {
     case 'tabs/list': {
@@ -1231,7 +1269,7 @@ async function runBrowserMethod(method, params) {
       const list = tabs
         .filter((t) => !t.incognito && !forbidden(t.url))
         .map((t) => ({ id: t.id, title: t.title || '', url: t.url || '', active: Boolean(t.active) }));
-      const lines = list.map((t) => `${t.active ? '*' : '-'} [${t.id}] ${t.title || 'Untitled'} (${t.url})`);
+      const lines = list.map((t) => `${t.active ? '*' : '-'} [${t.id}] ${t.title || 'Untitled'} (${t.url})${t.id === workingTabId ? ' ← you work here' : ''}`);
       return { ok: true, text: `Tabs (${list.length}):\n${lines.join('\n') || '(none)'}`, data: { tabs: list } };
     }
     case 'tab/info': {
@@ -1249,7 +1287,7 @@ async function runBrowserMethod(method, params) {
         trigger: async () => {
           const opened =
             params.newTab || !tabId
-              ? await chrome.tabs.create({ url, active: params.active !== false })
+              ? await chrome.tabs.create({ url, active: params.active !== false && watching, ...(tab ? { windowId: tab.windowId } : {}) })
               : await chrome.tabs.update(tabId, { url });
           return opened.id;
         },
@@ -1265,9 +1303,10 @@ async function runBrowserMethod(method, params) {
     }
     case 'tabs/activate': {
       const id = Number(params.tabId);
-      const updated = await chrome.tabs.update(id, { active: true });
+      const updated = watching ? await chrome.tabs.update(id, { active: true }) : await chrome.tabs.get(id);
       await sendContextUpdate();
-      return { ok: true, text: `Switched to tab ${id}: ${updated?.title || ''}`, data: { tab: tabInfo(updated) } };
+      const aside = watching ? '' : ' (kept behind the tab the user is looking at)';
+      return { ok: true, text: `Switched to tab ${id}: ${updated?.title || ''}${aside}`, data: { tab: tabInfo(updated) } };
     }
     case 'tabs/close': {
       if (!tabId) throw new Error('No active tab');
@@ -1301,13 +1340,13 @@ async function runBrowserMethod(method, params) {
     }
     case 'tab/screenshot': {
       if (!tab) throw new Error('No active tab');
-      if (tabId !== tab.id) throw new Error('That tab is not in front, so it cannot be captured. Call connector_switch_tab first.');
-      if (forbidden(tab.url)) throw new Error('This page cannot be captured');
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+      const target = await chrome.tabs.get(tabId);
+      if (target.incognito || forbidden(target.url)) throw new Error('This page cannot be captured');
+      const dataUrl = await captureTab(target);
       return {
         ok: true,
-        text: `Screenshot of ${tab.title || tab.url} (${dataUrl.length} bytes base64)`,
-        data: { dataUrl, title: tab.title, url: tab.url },
+        text: `Screenshot of ${target.title || target.url} (${dataUrl.length} bytes base64)`,
+        data: { dataUrl, title: target.title, url: target.url },
       };
     }
     case 'page/search_site': {
@@ -1354,6 +1393,7 @@ async function runBrowserMethod(method, params) {
       const res = await sendToTab(tabId, method, { ...params, tabId });
       if (!res?.ok) throw new Error(res?.error || 'Page action failed');
       const { ok, ...rest } = res;
+      const notes = actionNotes(rest);
       let text;
       if (method === 'page/snapshot') text = rest.refs;
       else if (method === 'page/extract') text = rest.text_summary || rest.text || 'extract ok';
@@ -1363,12 +1403,30 @@ async function runBrowserMethod(method, params) {
       else text = `${method.replace('page/', '')} ok`;
       return {
         ok: true,
-        text,
+        text: [text, ...notes].join('\n'),
         data: { ...rest, tab: tabInfo(target) },
       };
     }
     default:
       throw new Error(`Unknown connector method: ${method}`);
+  }
+}
+
+// Chrome captures only the tab in front, so a tab behind it comes forward for the moment of the picture.
+async function captureTab(target) {
+  const [shown] = await chrome.tabs.query({ active: true, windowId: target.windowId });
+  const behind = shown?.id !== target.id;
+  if (behind) {
+    await chrome.tabs.update(target.id, { active: true });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  try {
+    const dataUrl = await chrome.tabs.captureVisibleTab(target.windowId, { format: 'png' });
+    const after = await chrome.tabs.get(target.id);
+    if (!after.active || after.url !== target.url) throw new Error('The tab changed while it was being captured. Try again.');
+    return dataUrl;
+  } finally {
+    if (behind && shown) await chrome.tabs.update(shown.id, { active: true }).catch(() => undefined);
   }
 }
 
@@ -1432,7 +1490,77 @@ function openPanel(tab) {
   }
 }
 
+const PENDING_ASK_KEY = 'skeinPendingAsk';
+const PENDING_ASK_TTL_MS = 60000;
+
+const PAGE_MENU = [
+  { id: 'skein-ask', kind: 'ask', message: 'menuAskSelection', contexts: ['selection'] },
+  { id: 'skein-explain', kind: 'explain', message: 'menuExplainSelection', contexts: ['selection'] },
+  { id: 'skein-translate', kind: 'translate', message: 'menuTranslateSelection', contexts: ['selection'] },
+  { id: 'skein-summarize', kind: 'summarize', message: 'menuSummarizePage', contexts: ['page'] },
+];
+
+function createPageMenu() {
+  chrome.contextMenus.removeAll(() => {
+    for (const { id, message, contexts } of PAGE_MENU) {
+      chrome.contextMenus.create({ id, contexts, title: chrome.i18n.getMessage(message) });
+    }
+  });
+}
+
+async function rememberAsk(ask) {
+  await chrome.storage.session.set({ [PENDING_ASK_KEY]: ask });
+  broadcast({ type: 'ask' });
+}
+
+let askTaken = Promise.resolve(null);
+
+// The opening panel and the 'ask' event can both collect the same ask; one at a time means only one gets it.
+function takeAsk() {
+  askTaken = askTaken.then(readAndClearAsk, readAndClearAsk);
+  return askTaken;
+}
+
+async function readAndClearAsk() {
+  const { [PENDING_ASK_KEY]: ask } = await chrome.storage.session.get(PENDING_ASK_KEY);
+  if (!ask) return null;
+  await chrome.storage.session.remove(PENDING_ASK_KEY);
+  return Date.now() - ask.at < PENDING_ASK_TTL_MS ? { kind: ask.kind, text: ask.text } : null;
+}
+
+function stopTurn(requestId) {
+  const turn = state.agentTurns.get(requestId);
+  if (turn) {
+    turn.controller.abort();
+    for (const [id, pending] of [...state.pendingPermission.entries()]) {
+      if (pending.resolveLocal && pending.requestId === requestId) {
+        settlePendingPermission(id, { decision: 'deny', always: false, readOnly: false });
+      }
+    }
+    for (const [id, pending] of [...state.pendingConfirm.entries()]) {
+      if (pending.resolveLocal && pending.requestId === requestId) settlePendingConfirm(id, false);
+    }
+  }
+  sendToServer({ type: 'chat/stop', requestId });
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  const item = PAGE_MENU.find(({ id }) => id === info.menuItemId);
+  if (!item || !tab) return;
+  // Chrome opens the panel only while the click is still being handled, so nothing may be awaited first.
+  openPanel(tab);
+  rememberAsk({ kind: item.kind, text: info.selectionText || '', at: Date.now() }).catch(() => undefined);
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== 'stop-agent') return;
+  const running = new Set([...state.agentTurns.keys(), ...state.scopeActiveRequests]);
+  for (const requestId of running) stopTurn(requestId);
+  broadcast({ type: 'stop-request' });
+});
+
 chrome.runtime.onInstalled.addListener(() => {
+  createPageMenu();
   chrome.alarms.create('skein-connector-keepalive', { periodInMinutes: 1 });
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined);
   connectNative();
@@ -1479,7 +1607,10 @@ chrome.runtime.onConnect.addListener((port) => {
         state.scopeActiveRequests.add(msg.requestId);
         void refreshScopeStatus();
       }
-      if (msg.tab?.id) void addToScope(Number(msg.tab.id), 'agent').catch(() => undefined);
+      if (msg.tab?.id) {
+        state.workingTab.use(msg.tab.id);
+        void addToScope(Number(msg.tab.id), 'agent').catch(() => undefined);
+      }
       const sent = sendToServer({
         type: 'chat/send',
         requestId: msg.requestId,
@@ -1503,21 +1634,7 @@ chrome.runtime.onConnect.addListener((port) => {
         }
       }
     }
-    if (msg.type === 'panel/stop') {
-      const turn = state.agentTurns.get(msg.requestId);
-      if (turn) {
-        turn.controller.abort();
-        for (const [id, pending] of [...state.pendingPermission.entries()]) {
-          if (pending.resolveLocal && pending.requestId === msg.requestId) {
-            settlePendingPermission(id, { decision: 'deny', always: false, readOnly: false });
-          }
-        }
-        for (const [id, pending] of [...state.pendingConfirm.entries()]) {
-          if (pending.resolveLocal && pending.requestId === msg.requestId) settlePendingConfirm(id, false);
-        }
-      }
-      sendToServer({ type: 'chat/stop', requestId: msg.requestId });
-    }
+    if (msg.type === 'panel/stop') stopTurn(msg.requestId);
     if (msg.type === 'panel/confirm') {
       settlePendingConfirm(msg.id, Boolean(msg.approved));
     }
@@ -1641,6 +1758,20 @@ function handlePanelRequest(msg, sendResponse) {
     broadcastState();
     sendResponse({ ok: true, value: state.allowAllSites });
     return false;
+  }
+  if (msg.type === 'panel/agent-cursor') {
+    state.agentCursor = Boolean(msg.value);
+    void storageSet({ [AGENT_CURSOR_KEY]: state.agentCursor });
+    broadcastState();
+    sendResponse({ ok: true, value: state.agentCursor });
+    return false;
+  }
+  if (msg.type === 'panel/take-ask') {
+    takeAsk().then(
+      (ask) => sendResponse({ ok: true, ask }),
+      () => sendResponse({ ok: false, ask: null }),
+    );
+    return true;
   }
   if (msg.type === 'panel/connect-native') {
     if (!state.nativeConnected) connectNative();
@@ -1824,6 +1955,8 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   }
 });
 chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
+  state.cursorAt.delete(tabId);
+  state.workingTab.forget(tabId);
   void forgetRemovedTab(tabId, removeInfo?.windowId ?? -1);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {

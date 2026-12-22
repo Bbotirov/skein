@@ -10,5 +10,25 @@
   "actionTitle": {
     "message": "Skein Browser Companion",
     "description": "Toolbar button title"
+  },
+  "menuAskSelection": {
+    "message": "Ask Skein about \"%s\"",
+    "description": "Context menu item for selected text; %s is the selection."
+  },
+  "menuExplainSelection": {
+    "message": "Explain with Skein",
+    "description": "Context menu item for selected text."
+  },
+  "menuTranslateSelection": {
+    "message": "Translate with Skein",
+    "description": "Context menu item for selected text."
+  },
+  "menuSummarizePage": {
+    "message": "Summarize this page with Skein",
+    "description": "Context menu item for the page."
+  },
+  "commandStop": {
+    "message": "Stop the running Skein task",
+    "description": "Keyboard command that stops the running task."
   }
 }

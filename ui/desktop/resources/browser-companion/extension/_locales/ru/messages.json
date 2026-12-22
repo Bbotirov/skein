@@ -10,5 +10,25 @@
   "actionTitle": {
     "message": "Skein Browser Companion",
     "description": "Подпись кнопки на панели"
+  },
+  "menuAskSelection": {
+    "message": "Спросить Skein о «%s»",
+    "description": "Context menu item for selected text; %s is the selection."
+  },
+  "menuExplainSelection": {
+    "message": "Объяснить в Skein",
+    "description": "Context menu item for selected text."
+  },
+  "menuTranslateSelection": {
+    "message": "Перевести в Skein",
+    "description": "Context menu item for selected text."
+  },
+  "menuSummarizePage": {
+    "message": "Пересказать страницу в Skein",
+    "description": "Context menu item for the page."
+  },
+  "commandStop": {
+    "message": "Остановить задачу Skein",
+    "description": "Keyboard command that stops the running task."
   }
 }

@@ -1,6 +1,8 @@
 // S23.1: Skein Browser Companion v2 side panel (bee-dark, always dark).
 // Talks to background.js over a runtime port; the service worker owns the authenticated WebSocket and tab scope.
+import { validateAgentConfig } from './agentCore.mjs';
 import { newestChats, parseChats, requestHistory, restoredMessages, storedMessages } from './chatHistory.mjs';
+import { blocksHtml, chatFileName, chatMarkdown, chooseModel, outcomeLabel, toolLabel } from './panelText.mjs';
 
 const IS_E2E = new URLSearchParams(location.search).has('e2e');
 
@@ -176,6 +178,23 @@ const I18N = {
     tabsLoading: 'Loading…',
     composerAddTab: 'Add a tab',
     clear: 'clear',
+    copyAnswer: 'Copy',
+    answerCopied: 'Answer copied',
+    copyFailed: 'Could not copy the answer',
+    retryAnswer: 'Retry',
+    queueSend: 'Send after the current task',
+    queueLabel: 'Next up',
+    queueRemove: 'Remove from queue',
+    exportChat: 'Save chat as a file',
+    settingsNav: 'Settings sections',
+    cursorToggleTitle: "Show Skein's cursor",
+    cursorToggleSub: 'Skein moves its own yellow cursor on the page. Your mouse stays free.',
+    clearAllTitle: 'Delete all chats?',
+    clearAllDescription: 'Every chat saved in this browser will be deleted. This cannot be undone.',
+    clearAllConfirm: 'Delete all',
+    promptExplain: 'Explain the selected text in plain words.',
+    promptTranslate: 'Translate the selected text into English. If it is already in English, translate it into Russian.',
+    promptSummarize: 'Summarize this page: the main point first, then the key facts.',
   },
   ru: {
     connecting: 'Подключение…',
@@ -349,6 +368,23 @@ const I18N = {
     tabsLoading: 'Загрузка…',
     composerAddTab: 'Добавить вкладку',
     clear: 'сбросить',
+    copyAnswer: 'Копировать',
+    answerCopied: 'Ответ скопирован',
+    copyFailed: 'Не удалось скопировать ответ',
+    retryAnswer: 'Повторить',
+    queueSend: 'Отправить после текущей задачи',
+    queueLabel: 'Дальше',
+    queueRemove: 'Убрать из очереди',
+    exportChat: 'Сохранить чат в файл',
+    settingsNav: 'Разделы настроек',
+    cursorToggleTitle: 'Показывать курсор Skein',
+    cursorToggleSub: 'Skein водит по странице своим жёлтым курсором. Ваша мышь остаётся свободной.',
+    clearAllTitle: 'Удалить все чаты?',
+    clearAllDescription: 'Все чаты, сохранённые в этом браузере, будут удалены. Вернуть их нельзя.',
+    clearAllConfirm: 'Удалить все',
+    promptExplain: 'Объясни выделенный текст простыми словами.',
+    promptTranslate: 'Переведи выделенный текст на русский. Если он уже на русском, переведи на английский.',
+    promptSummarize: 'Перескажи эту страницу: сначала главное, потом ключевые факты.',
   },
 };
 
@@ -375,6 +411,8 @@ const S = {
   scopeStatus: 'idle',
   scopeGrouping: true,
   allowAllSites: false,
+  agentCursor: true,
+  queue: [],
   chats: [],
   chatId: '',
   mode: 'ask',
@@ -418,7 +456,10 @@ function showToast(message) {
 
 function formatTime(at) {
   try {
-    return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const date = new Date(at);
+  const time = date.toLocaleTimeString(currentLang(), { hour: '2-digit', minute: '2-digit' });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString(currentLang(), { day: 'numeric', month: 'short' })}, ${time}`;
   } catch {
     return '';
   }
@@ -438,10 +479,7 @@ function markdown(text) {
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" data-open-url="$2">$1</a>')
       .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" data-open-url="$2">$2</a>');
-    html += part
-      .split(/\n{2,}/)
-      .map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`)
-      .join('');
+    html += blocksHtml(part);
   });
   return html;
 }
@@ -459,6 +497,7 @@ class MockTransport {
     this.connected = true;
     this.scopeGrouping = true;
     this.allowAllSites = false;
+    this.agentCursor = true;
     this.tabDefs = [
       { id: 1, title: 'Example Domain', url: 'https://example.com/' },
       { id: 2, title: 'Hacker News', url: 'https://news.ycombinator.com/' },
@@ -513,6 +552,7 @@ class MockTransport {
       clients: [{ id: 'skein-1', name: 'Skein', port: 41234 }],
       scopeGrouping: this.scopeGrouping,
       allowAllSites: this.allowAllSites,
+      agentCursor: this.agentCursor,
     };
   }
   scopeTabs() {
@@ -588,6 +628,11 @@ class MockTransport {
       this.allowAllSites = Boolean(payload?.value);
       this.emit({ type: 'state', state: this.publicState() });
       return { ok: true, value: this.allowAllSites };
+    }
+    if (type === 'panel/agent-cursor') {
+      this.agentCursor = Boolean(payload?.value);
+      this.emit({ type: 'state', state: this.publicState() });
+      return { ok: true, value: this.agentCursor };
     }
     if (type === 'panel/pair') return { ok: true };
     if (type === 'panel/disconnect') {
@@ -792,12 +837,11 @@ function applyState(next) {
   S.clients = Array.isArray(next.clients) ? next.clients : S.clients;
   if (typeof next.scopeGrouping === 'boolean') S.scopeGrouping = next.scopeGrouping;
   if (typeof next.allowAllSites === 'boolean') S.allowAllSites = next.allowAllSites;
+  if (typeof next.agentCursor === 'boolean') S.agentCursor = next.agentCursor;
   if (typeof next.paired === 'boolean') S.paired = next.paired;
   if (typeof next.pairedAt === 'number') S.pairedAt = next.pairedAt;
   if (next.agent && typeof next.agent === 'object') S.agent = next.agent;
-  if (!S.modelId && S.models.length) {
-    S.modelId = (S.models.find((m) => m.isDefault) || S.models[0]).id;
-  }
+  if (S.models.length) S.modelId = chooseModel(S.models, S.modelId || savedModelId());
   renderConnection();
   renderModels();
   renderSites();
@@ -811,7 +855,7 @@ function standaloneReady() {
 }
 
 function needsPairingCode() {
-  return S.connection === 'pairing' || S.connection === 'revoked' || !S.paired;
+  return S.connection !== 'connected' && (S.connection === 'pairing' || S.connection === 'revoked' || !S.paired);
 }
 
 function statusInfo() {
@@ -854,7 +898,6 @@ function renderConnection() {
   else if (info.state === 'pairing') subText = t('pairingSub');
   else if (info.state === 'revoked') subText = t('revokedSub');
   else if (info.state === 'error') subText = S.lastError || t('offlineSub');
-  else if (standaloneReady()) subText = t('standaloneSub');
   else if (S.paired) subText = t('offlinePairedSub');
   else subText = t('offlineSub');
   $('settingsConnState').textContent = info.full;
@@ -862,6 +905,7 @@ function renderConnection() {
   const hidePair = !needsPairingCode();
   $('pairFields').classList.toggle('hidden', hidePair);
   $('pairBtn').classList.toggle('hidden', hidePair);
+  $('disconnectBtn').classList.toggle('hidden', !S.paired && S.connection !== 'connected');
   renderOnboarding();
 }
 
@@ -901,6 +945,19 @@ function renderModels() {
       if (model.id === current) opt.selected = true;
       select.appendChild(opt);
     }
+    return;
+  }
+  const usableProfiles = S.agentProfiles.filter((profile) => validateAgentConfig(profile).ok);
+  if (standaloneReady() && usableProfiles.length > 1) {
+    select.disabled = false;
+    select.title = t('modelTitle');
+    for (const profile of usableProfiles) {
+      const option = document.createElement('option');
+      option.value = profile.id;
+      option.textContent = profile.name || profile.model;
+      select.appendChild(option);
+    }
+    select.value = S.activeProfileId || usableProfiles[0].id;
     return;
   }
   select.disabled = true;
@@ -954,7 +1011,7 @@ function renderToolRows(tools) {
       const status = toolStatus(tool);
       const glyph = status === 'error' ? '✕' : status === 'ok' ? '✓' : status === 'stopped' ? '–' : '<span class="spinner" aria-hidden="true"></span>';
       const detail = tool.detail ? `<span class="tool-arg">· ${escapeHtml(tool.detail)}</span>` : '';
-      return `<div class="tool-pill" data-status="${status}" data-testid="tool-pill"><span class="tool-glyph" aria-hidden="true">${glyph}</span><span class="tool-name">${escapeHtml(tool.name || t('browserTool'))}</span>${detail}</div>`;
+      return `<div class="tool-pill" data-status="${status}" data-tool="${escapeHtml(tool.name || '')}" title="${escapeHtml(tool.name || '')}" data-testid="tool-pill"><span class="tool-glyph" aria-hidden="true">${glyph}</span><span class="tool-name">${escapeHtml(tool.name ? toolLabel(tool.name, currentLang()) : t('browserTool'))}</span>${detail}</div>`;
     })
     .join('');
 }
@@ -962,6 +1019,14 @@ function renderToolRows(tools) {
 function sourceChip(source, i) {
   const url = escapeHtml(source.url);
   return `<button class="source-chip" data-source-index="${i}" data-url="${url}" data-testid="source-chip" title="${url}">${i + 1}. ${escapeHtml(source.title || source.url)}</button>`;
+}
+
+function messageActions(msg) {
+  if (msg.role !== 'assistant' || msg.status === 'streaming') return '';
+  const copy = msg.text
+    ? `<button class="msg-action" data-msg-action="copy" data-testid="msg-copy" type="button">${escapeHtml(t('copyAnswer'))}</button>`
+    : '';
+  return `<div class="msg-actions">${copy}<button class="msg-action msg-retry" data-msg-action="retry" data-testid="msg-retry" type="button">${escapeHtml(t('retryAnswer'))}</button></div>`;
 }
 
 function messageHtml(msg) {
@@ -979,6 +1044,7 @@ function messageHtml(msg) {
     failed && `<div class="msg-error" data-testid="msg-error">${escapeHtml(msg.error || t('unknownError'))}</div>`,
     ...(msg.images || []).map((src) => `<img class="answer-image" alt="${t('screenshotAlt')}" src="${src}" />`),
     sources && `<div class="sources" data-testid="sources">${sources}</div>`,
+    messageActions(msg),
   ]
     .filter(Boolean)
     .join('');
@@ -1063,6 +1129,7 @@ function renderScopeTabs() {
 function renderScopeToggle() {
   const input = $('scopeGroupToggle');
   if (input) input.checked = Boolean(S.scopeGrouping);
+  $('agentCursorToggle').checked = S.agentCursor;
   const allowAll = $('allowAllSitesToggle');
   if (allowAll) allowAll.checked = Boolean(S.allowAllSites);
 }
@@ -1079,7 +1146,7 @@ function renderLog() {
     .map(
       (entry) => `<div class="log-entry" data-testid="log-entry">
         <div class="log-action">${escapeHtml(entry.action)}</div>
-        <span class="log-outcome" data-outcome="${escapeHtml(entry.outcome)}">${escapeHtml(entry.outcome)}</span>
+        <span class="log-outcome" data-outcome="${escapeHtml(entry.outcome)}">${escapeHtml(outcomeLabel(entry.outcome, currentLang()))}</span>
         <div class="log-meta">${formatTime(entry.at)} · ${escapeHtml(entry.tabTitle || entry.detail || '')}</div>
       </div>`,
     )
@@ -1134,6 +1201,7 @@ function renderChats() {
           <span class="row-title chat-title">${escapeHtml(chat.title || t('newChat'))}</span>
           <span class="row-sub">${formatTime(chat.updatedAt)} · ${escapeHtml(tf('chatMessages', count))}</span>
         </button>
+        <button class="chat-export" data-export-chat="${escapeHtml(chat.id)}" data-testid="chat-export" type="button" aria-label="${escapeHtml(t('exportChat'))}" title="${escapeHtml(t('exportChat'))}">↓</button>
         <button class="chat-delete" data-delete-chat="${escapeHtml(chat.id)}" type="button" aria-label="${escapeHtml(t('deleteChat'))}" title="${escapeHtml(t('deleteChat'))}">×</button>
       </div>`;
     })
@@ -1229,7 +1297,6 @@ function applyLanguage() {
   $('clearLogBtn').textContent = t('clearLog');
   $('clearHistorySettingsBtn').textContent = t('clearHistory');
   $('privacyText').textContent = t('privacyText');
-  $('aboutVersion').nextSibling;
   $('aboutVersion').parentElement.innerHTML = `<span id="aboutVersion"></span><br />${escapeHtml(t('aboutLine'))}`;
   $('tabsTitle').textContent = t('openTabsTitle');
   $('tabsSub').textContent = t('openTabsSub');
@@ -1243,11 +1310,31 @@ function applyLanguage() {
     closeBtn.setAttribute('aria-label', t('close'));
     closeBtn.setAttribute('title', t('close'));
   }
-  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '1.1.0';
-  $('aboutVersion').textContent = `Skein Browser Connector ${version}`;
+  const version = typeof chrome !== 'undefined' && chrome.runtime?.getManifest ? chrome.runtime.getManifest().version : '';
+  $('aboutVersion').textContent = `Skein Browser Connector ${version}`.trimEnd();
+  $('cursorToggleTitle').textContent = t('cursorToggleTitle');
+  $('cursorToggleSub').textContent = t('cursorToggleSub');
+  $('queueLabel').textContent = t('queueLabel');
+  renderSettingsNav();
   renderMode();
   renderAll();
+  renderQueue();
   document.documentElement.classList.remove('i18n-pending');
+}
+
+function renderSettingsNav() {
+  const nav = $('settingsNav');
+  nav.setAttribute('aria-label', t('settingsNav'));
+  nav.innerHTML = [...document.querySelectorAll('#settingsSheet .sheet-section h3[id]')]
+    .map((heading) => `<button type="button" class="sheet-nav-item" data-goto="${heading.id}">${escapeHtml(heading.textContent)}</button>`)
+    .join('');
+}
+
+function goToSettingsSection(event) {
+  const item = event.target.closest('[data-goto]');
+  if (!item) return;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $(item.dataset.goto).scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
 }
 
 function renderMode() {
@@ -1269,7 +1356,7 @@ function renderTaskCard() {
   card.dataset.state = state;
   $('taskCardTitle').textContent = S.task.title || t('taskFallbackTitle');
   let meta = '';
-  if (state === 'running') meta = `${t('taskRunning')}${S.task.step ? ` · ${S.task.step}` : ''}`;
+  if (state === 'running') meta = `${t('taskRunning')}${S.task.step ? ` · ${toolLabel(S.task.step, currentLang())}` : ''}`;
   else if (state === 'waiting') meta = t('taskWaiting');
   else if (state === 'done') meta = t('taskDone');
   else if (state === 'stopped') meta = t('taskStopped');
@@ -1421,17 +1508,59 @@ function handleChatEvent(requestId, event) {
   renderBusy();
   renderTaskCard();
   renderMessages();
+  if (event.type === 'done') sendNextQueued();
+  if (event.type === 'aborted' || event.type === 'error') returnQueueToComposer();
+}
+
+function sendNextQueued() {
+  const [next, ...rest] = S.queue;
+  if (!next) return;
+  S.queue = rest;
+  renderQueue();
+  sendPrompt(next);
+}
+
+function returnQueueToComposer() {
+  if (!S.queue.length) return;
+  const composer = $('composer');
+  composer.value = [...S.queue, composer.value.trim()].filter(Boolean).join('\n\n');
+  S.queue = [];
+  renderQueue();
+  autoResizeComposer();
+  updateComposerState();
+}
+
+function renderQueue() {
+  $('queueRow').classList.toggle('hidden', !S.queue.length);
+  $('queueItems').innerHTML = S.queue
+    .map(
+      (prompt, index) =>
+        `<li class="queue-item" data-testid="queue-item"><span class="queue-text" title="${escapeHtml(prompt)}">${escapeHtml(prompt)}</span><button type="button" class="queue-remove" data-unqueue="${index}" aria-label="${escapeHtml(t('queueRemove'))}" title="${escapeHtml(t('queueRemove'))}">×</button></li>`,
+    )
+    .join('');
+}
+
+function removeQueued(event) {
+  const button = event.target.closest('[data-unqueue]');
+  if (!button) return;
+  const removed = Number(button.dataset.unqueue);
+  S.queue = S.queue.filter((_, index) => index !== removed);
+  renderQueue();
+  $('composer').focus();
 }
 
 function updateComposerState() {
   const send = $('sendBtn');
   const hasText = Boolean($('composer').value.trim());
-  send.disabled = S.busy || !hasText;
+  send.disabled = !hasText;
+  send.classList.toggle('hidden', S.busy && !hasText);
+  const sendTitle = t(S.busy ? 'queueSend' : 'send');
+  send.title = sendTitle;
+  send.setAttribute('aria-label', sendTitle);
   $('composer').disabled = false;
 }
 
 function renderBusy() {
-  $('sendBtn').classList.toggle('hidden', S.busy);
   $('stopBtn').classList.toggle('hidden', !S.busy);
   updateComposerState();
 }
@@ -1484,6 +1613,12 @@ function onEvent(event) {
       break;
     case 'scope-changed':
       applyScopeSnapshot(event);
+      break;
+    case 'ask':
+      void takePendingAsk();
+      break;
+    case 'stop-request':
+      stopPrompt();
       break;
     default:
       break;
@@ -1792,7 +1927,7 @@ function closeSheets() {
 
 function showConfirm(request) {
   S.confirm = request;
-  setTaskWaiting(true);
+  if (!request.onAnswer) setTaskWaiting(true);
   if (!modalReturnFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
     modalReturnFocus = document.activeElement;
   }
@@ -1812,8 +1947,10 @@ function showConfirm(request) {
   root.classList.add('open');
   modal.querySelectorAll('[data-confirm]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      transport.send({ type: 'panel/confirm', id: request.id, approved: btn.dataset.confirm === '1' });
+      const approved = btn.dataset.confirm === '1';
+      if (!request.onAnswer) transport.send({ type: 'panel/confirm', id: request.id, approved });
       closeModal();
+      if (request.onAnswer) request.onAnswer(approved);
     });
   });
   const cancel = modal.querySelector('[data-testid="confirm-cancel"]');
@@ -1981,10 +2118,22 @@ async function openTabsForPrompt() {
   return Array.isArray(tabs) ? tabs : undefined;
 }
 
+function clearComposer() {
+  $('composer').value = '';
+  autoResizeComposer();
+}
+
 function sendPrompt(text) {
   const prompt = String(text ?? $('composer').value).trim();
   if (!prompt) return;
-  if (S.busy) return;
+  const fromComposer = text === undefined;
+  if (S.busy) {
+    S.queue = [...S.queue, prompt];
+    if (fromComposer) clearComposer();
+    renderQueue();
+    updateComposerState();
+    return;
+  }
   if (!S.chatId) S.chatId = newChatId();
   const requestId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const request = {
@@ -2004,8 +2153,7 @@ function sendPrompt(text) {
   S.messages.push({ role: 'assistant', text: '', tools: [], sources: [], images: [], status: 'streaming' });
   S.busy = true;
   S.task = { state: 'running', title: prompt.length > 64 ? `${prompt.slice(0, 63)}…` : prompt, step: '' };
-  $('composer').value = '';
-  autoResizeComposer();
+  if (fromComposer) clearComposer();
   renderMessages({ follow: true });
   renderBusy();
   renderTaskCard();
@@ -2022,6 +2170,118 @@ function stopPrompt() {
   const requestId = S.requestId;
   transport.send({ type: 'panel/stop', requestId });
   handleChatEvent(requestId, { type: 'aborted' });
+}
+
+function dropQueue() {
+  S.queue = [];
+  renderQueue();
+}
+
+async function handleMessageAction(event) {
+  const button = event.target.closest('[data-msg-action]');
+  if (!button) return;
+  const element = button.closest('.msg');
+  const index = S.messages.findIndex((m) => renderedMessages.get(m)?.el === element);
+  if (index < 0) return;
+  if (button.dataset.msgAction === 'copy') {
+    try {
+      await navigator.clipboard.writeText(S.messages[index].text);
+      showToast(t('answerCopied'));
+    } catch {
+      showToast(t('copyFailed'));
+    }
+    return;
+  }
+  retryFrom(index);
+}
+
+function retryFrom(index) {
+  if (S.busy) return;
+  const asked = S.messages.slice(0, index).findLastIndex((m) => m.role === 'user');
+  if (asked < 0) return;
+  const { text } = S.messages[asked];
+  S.messages = S.messages.slice(0, asked);
+  sendPrompt(text);
+}
+
+function exportChat(id) {
+  const current = id === S.chatId && S.messages.length > 0;
+  const chat = S.chats.find((item) => item.id === id);
+  const messages = current ? S.messages : chat?.messages;
+  if (!messages?.length) return;
+  const title = chat?.title || chatTitleFrom(messages);
+  const url = URL.createObjectURL(
+    new Blob([chatMarkdown(messages, { title, lang: currentLang() })], { type: 'text/markdown' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = chatFileName(title);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function askToClearHistory() {
+  showConfirm({
+    title: t('clearAllTitle'),
+    description: t('clearAllDescription'),
+    confirmLabel: t('clearAllConfirm'),
+    onAnswer: (approved) => {
+      if (approved) clearHistory();
+    },
+  });
+}
+
+async function takePendingAsk() {
+  const answer = await transport.request('panel/take-ask').catch(() => null);
+  if (!answer?.ask) return;
+  const { kind, text } = answer.ask;
+  closeSheets();
+  await refreshTab().catch(() => undefined);
+  S.attachPage = true;
+  if (text) {
+    S.selection = text;
+    S.context = { ...S.context, selection: text };
+  }
+  renderAll();
+  const prompt = { explain: t('promptExplain'), translate: t('promptTranslate'), summarize: t('promptSummarize') }[kind];
+  const ready = S.connection === 'connected' || standaloneReady();
+  if (prompt && ready) {
+    sendPrompt(prompt);
+    return;
+  }
+  if (prompt) $('composer').value = prompt;
+  autoResizeComposer();
+  updateComposerState();
+  $('composer').focus();
+}
+
+function savedModelId() {
+  try {
+    return localStorage.getItem('skeinModel') || '';
+  } catch {
+    return '';
+  }
+}
+
+function chooseComposerModel(event) {
+  if (S.connection !== 'connected') {
+    void selectAgentProfile(event.target.value);
+    return;
+  }
+  S.modelId = event.target.value;
+  try {
+    localStorage.setItem('skeinModel', S.modelId);
+  } catch {
+    // Storage can be blocked; the choice then lasts for this session only.
+  }
+}
+
+async function loadAgentProfiles() {
+  const answer = await transport.request('panel/agent-profiles-get').catch(() => null);
+  if (!answer?.ok || !Array.isArray(answer.profiles)) return;
+  S.agentProfiles = answer.profiles;
+  S.activeProfileId = answer.activeProfileId || '';
+  renderModels();
 }
 
 // ---------- A turn that outlives the panel ----------
@@ -2170,6 +2430,7 @@ function loadHistory() {
 }
 
 function newChat() {
+  dropQueue();
   if (S.busy) stopPrompt();
   saveHistory();
   S.messages = [];
@@ -2184,6 +2445,7 @@ function newChat() {
 }
 
 function clearHistory() {
+  dropQueue();
   if (S.busy) stopPrompt();
   S.messages = [];
   S.chats = [];
@@ -2209,6 +2471,7 @@ function openChat(id) {
     closeSheets();
     return;
   }
+  dropQueue();
   if (S.busy) stopPrompt();
   saveHistory();
   const chat = S.chats.find((entry) => entry.id === id);
@@ -2225,6 +2488,7 @@ function openChat(id) {
 }
 
 function deleteChat(id) {
+  if (S.chatId === id) dropQueue();
   if (S.busy && S.chatId === id) stopPrompt();
   S.chats = S.chats.filter((chat) => chat.id !== id);
   if (S.chatId === id) {
@@ -2265,7 +2529,14 @@ function wire() {
     // ignore
   }
   transport.onEvent(onEvent);
-  transport.request('panel/state').then(applyState).catch(() => undefined);
+  transport
+    .request('panel/state')
+    .then((state) => {
+      applyState(state);
+      void loadAgentProfiles();
+      void takePendingAsk();
+    })
+    .catch(() => undefined);
   void refreshTab();
   void refreshScope();
   loadHistory();
@@ -2277,6 +2548,9 @@ function wire() {
   void resumeRunningTurn();
 
   $('messages').addEventListener('click', openMessageLink);
+  $('messages').addEventListener('click', handleMessageAction);
+  $('queueItems').addEventListener('click', removeQueued);
+  $('settingsNav').addEventListener('click', goToSettingsSection);
   $('sendBtn').addEventListener('click', () => sendPrompt());
   $('stopBtn').addEventListener('click', stopPrompt);
   $('taskCardStop').addEventListener('click', stopPrompt);
@@ -2286,7 +2560,7 @@ function wire() {
     closeSheets();
   });
   $('composer').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       sendPrompt();
     }
@@ -2357,9 +2631,7 @@ function wire() {
     close.addEventListener('click', closeSheets);
   }
   $('sheetBackdrop').addEventListener('click', closeSheets);
-  $('modelSelect').addEventListener('change', (event) => {
-    S.modelId = event.target.value;
-  });
+  $('modelSelect').addEventListener('change', chooseComposerModel);
   $('modeBtn').addEventListener('click', () => setMode(S.mode === 'auto' ? 'ask' : 'auto'));
   $('reconnectBtn').addEventListener('click', () => {
     transport.request('panel/connect-native').catch(() => undefined);
@@ -2406,6 +2678,10 @@ function wire() {
       renderScopeToggle();
     }
   });
+  $('agentCursorToggle').addEventListener('change', (event) => {
+    S.agentCursor = event.target.checked;
+    transport.request('panel/agent-cursor', { value: S.agentCursor }).catch(() => undefined);
+  });
   const allowAllToggle = $('allowAllSitesToggle');
   if (allowAllToggle) allowAllToggle.addEventListener('change', async (event) => {
     const enabled = Boolean(event.target.checked);
@@ -2427,8 +2703,8 @@ function wire() {
     S.actionLog = [];
     renderLog();
   });
-  $('clearHistoryBtn').addEventListener('click', clearHistory);
-  $('clearHistorySettingsBtn').addEventListener('click', clearHistory);
+  $('clearHistoryBtn').addEventListener('click', () => deleteChat(S.chatId));
+  $('clearHistorySettingsBtn').addEventListener('click', askToClearHistory);
   $('scopeTabs').addEventListener('click', (event) => {
     const remove = event.target.closest('[data-scope-remove]');
     if (remove) {
@@ -2452,6 +2728,11 @@ function wire() {
     void activateScopeTab(Number(chip.dataset.tabId));
   });
   $('chatsList').addEventListener('click', (event) => {
+    const exported = event.target.closest('[data-export-chat]');
+    if (exported) {
+      exportChat(exported.dataset.exportChat);
+      return;
+    }
     const del = event.target.closest('[data-delete-chat]');
     if (del) {
       event.stopPropagation();
