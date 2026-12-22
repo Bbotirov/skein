@@ -1,6 +1,8 @@
 # STATUS — Skein / Qoder (vibe) on Goose Desktop v1.62.0 (`qoder-goose-shell`)
 
-Последнее обновление: 2026-12-20
+Последнее обновление: 2026-12-22
+
+S30 · 2026-12-22 — локально обновлены Skein 1.2.0 и файлы расширения. DeepSeek 6/6, Chrome подключён. Перезагрузка расширения в основном профиле не подтверждена. Ограничения обхода см. в docs/S30-AUDIT/REPORT.md.
 
 Текущий этап: **Релиз 1.2.0 (2026-12-20) — Browser Companion: Allow all sites + поиск по сайту** — тег `v1.2.0`, GitHub Release «Skein 1.2.0». В расширении: тумблер «Разрешать все сайты без спроса» (Settings → Allowed sites; `chrome.storage.local.skeinAllowAllSites`; авто-allow и в standalone, и в connected-режиме, sensitive-confirm-диалоги сохраняются) и 25-й инструмент `connector_search_site` (пишет запрос в родную поисковую строку страницы и отправляет её, не открывая внешние поисковики; `page/search_site` в content script, `act`-право, промпты агентов и стартовый скилл обновлены). Release notes — [docs/RELEASE-NOTES-1.2.0.md](./docs/RELEASE-NOTES-1.2.0.md).
 
