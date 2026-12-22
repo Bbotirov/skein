@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Activity, AlertTriangle, ListPlus, Loader2, RotateCw, Stethoscope, TerminalSquare } from 'lucide-react';
 import type { EngineStatusDto } from '../../shared/ipc';
-import { RIGHT_DOCK_MIN_WIDTH, useAppStore } from '../store/appStore';
+import { RIGHT_DOCK_MIN_WIDTH, SNAP_WIDTH, useAppStore } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 
 export type StatusPillState = 'down' | 'restarting' | 'busy' | 'idle';
@@ -90,6 +90,7 @@ export function TitleBarStatusPill() {
     };
   }, [open]);
 
+  const windowWidth = useAppStore((state) => state.windowWidth);
   const summary = summarizeStatus(tasks, processes, engine);
   const activeTasks = tasks.filter((x) => x.status === 'running' || x.status === 'waiting' || x.queuedPrompts.length > 0);
 
@@ -107,6 +108,8 @@ export function TitleBarStatusPill() {
               .filter(Boolean)
               .join(' · ')
           : t('s25.statusPill.ready');
+  const showCountOnly = windowWidth < SNAP_WIDTH && summary.state === 'busy';
+  const activeCount = summary.running + summary.queued + summary.processes;
 
   const icon =
     summary.state === 'down' ? (
@@ -143,10 +146,11 @@ export function TitleBarStatusPill() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={t('s25.statusPill.aria', { status: label })}
+        title={showCountOnly ? label : undefined}
         onClick={() => setOpen((v) => !v)}
       >
         {icon}
-        <span>{label}</span>
+        <span>{showCountOnly ? activeCount : label}</span>
       </button>
       {open && (
         <div ref={popRef} className="menu-popup status-pill-pop" role="dialog" aria-label={t('s25.statusPill.title')} data-testid="titlebar-status-pop">

@@ -27,7 +27,7 @@ import {
   BarChart3,
   ShieldHalf,
 } from 'lucide-react';
-import { useAppStore, type SettingsPageId } from '../store/appStore';
+import { SNAP_WIDTH, useAppStore, type SettingsPageId } from '../store/appStore';
 import { useSessionStore } from '../store/sessionStore';
 import { SettingsPageContent } from './SettingsPages';
 import { useSettingsStore } from '../store/settingsStore';
@@ -101,8 +101,8 @@ export const SettingsLayout: React.FC = () => {
   const lastActiveView = useAppStore((s) => s.lastActiveView);
   const lastActiveTaskId = useAppStore((s) => s.lastActiveTaskId);
   const windowWidth = useAppStore((s) => s.windowWidth);
-  const snapSettings = windowWidth < 780;
-  const compactSettings = windowWidth >= 780 && windowWidth < 1040;
+  const snapSettings = windowWidth < SNAP_WIDTH;
+  const compactSettings = windowWidth >= SNAP_WIDTH && windowWidth < 1040;
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [hitIndex, setHitIndex] = useState(0);

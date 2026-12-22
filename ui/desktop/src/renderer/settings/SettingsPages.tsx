@@ -377,7 +377,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
               value={a.fileIcons}
               onChange={(e) => void update({ appearance: { fileIcons: e.target.value } })}
             >
-              <option value="qoder">Qoder</option>
+              <option value="qoder">Skein</option>
               <option value="seti">Seti</option>
             </Select>
           </SettingRow>

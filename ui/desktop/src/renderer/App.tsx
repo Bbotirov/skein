@@ -2,7 +2,7 @@ import i18n from './i18n';
 import { Toasts } from './components/ui/Toasts';
 import { ConfirmDialogHost } from './components/ui/ConfirmDialog';
 import React, { useEffect, useRef } from 'react';
-import { useAppStore, type ModalId, type SettingsPageId } from './store/appStore';
+import { SNAP_WIDTH, useAppStore, type ModalId, type SettingsPageId } from './store/appStore';
 import { useSettingsStore } from './store/settingsStore';
 import { useSessionStore } from './store/sessionStore';
 import type { TranscriptMessage } from '../shared/chat';
@@ -1701,7 +1701,7 @@ export const App: React.FC = () => {
   };
 
   const viewportTier =
-    windowWidth >= 1400 ? 'wide' : windowWidth >= 1100 ? 'medium' : windowWidth >= 780 ? 'compact' : 'snap';
+    windowWidth >= 1400 ? 'wide' : windowWidth >= 1100 ? 'medium' : windowWidth >= SNAP_WIDTH ? 'compact' : 'snap';
 
   return (
     <div className="app-shell" data-viewport={viewportTier}>

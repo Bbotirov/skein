@@ -80,7 +80,7 @@ export function BackgroundTasksPill() {
             <span key={i} className="bg-tasks-dot" data-testid="bg-tasks-dot" data-dot={kind} />
           ))}
         </span>
-        <span>{compact ? count : fullLabel}</span>
+        <span>{fullLabel}</span>
       </button>
     </div>
   );

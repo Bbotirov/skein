@@ -259,7 +259,7 @@
   gap: 2px;
   width: auto;
   max-width: none;
-  margin: 0 -8px;
+  margin: 0 0 0 -8px;
 }
 .s28-home-tools .s28-home-tool-card {
   width: auto;
@@ -509,8 +509,11 @@ button.dock-row:hover { background: var(--bg-hover); color: var(--text-primary);
   .skill-row-open { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .skill-row-origin,
   .mcp-origin { display: none; }
-  .mcp-row { flex-wrap: wrap; padding-block: 4px; }
-  .mcp-row-open { flex-basis: 60%; min-height: 32px; }
+  .mcp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding-block: 4px; }
+  .mcp-row-open { min-height: 32px; }
+  .mcp-row > .mcp-health { justify-self: end; }
+  .mcp-row > .mcp-actions { grid-column: 1; justify-self: start; padding-left: 24px; }
+  .mcp-row > :last-child { grid-column: 2; justify-self: end; }
 }
 
 /* Palette and search: the input row carries the focus, not a box inside it */
@@ -529,6 +532,16 @@ button.dock-row:hover { background: var(--bg-hover); color: var(--text-primary);
 .models-name-title { overflow-wrap: anywhere; font-weight: 500; }
 .models-name-provider { color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; }
 .models-effort { min-width: 104px; height: 28px; }
+@media (max-width: 780px) {
+  .models-table,
+  .models-table tbody { display: block; }
+  .models-table thead { display: none; }
+  .models-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; padding: 8px 0 10px; border-bottom: 1px solid var(--border-subtle); }
+  .models-table tbody th { grid-column: 1 / -1; padding: 4px 0 6px; border: 0; }
+  .models-table td,
+  .models-table .models-cell-center { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; padding: 2px 0; border: 0; text-align: left; }
+  .models-table td::before { content: attr(data-label); color: var(--text-secondary); font-size: var(--text-sm); }
+}
 
 /* Keyboard shortcuts: a sheet to scan, not a list to scroll */
 .keys-card { width: min(860px, 94vw); }
@@ -554,6 +567,7 @@ button.dock-row:hover { background: var(--bg-hover); color: var(--text-primary);
 .automations-keepawake { padding: 8px 0; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; background: none; color: var(--text-secondary); }
 .automations-keepawake strong { color: var(--text-primary); font-weight: 600; }
 .automations-keepawake-text > svg { display: none; }
+.automations-keepawake .automations-keepawake-text { color: var(--text-secondary); }
 
 /* Narrow header: the folder and title win over chip words. The words stay for screen readers. */
 .task-header { container: task-header / inline-size; }

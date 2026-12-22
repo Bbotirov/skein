@@ -3,6 +3,8 @@ import type { HomeSelection } from '../../shared/agents';
 
 /** Below this window width the right dock collapses to icons and opens as a drawer. */
 export const RIGHT_DOCK_MIN_WIDTH = 1400;
+/** Below this the shell uses its narrowest layout (`data-viewport="snap"`). */
+export const SNAP_WIDTH = 780;
 
 const VIEWS_WITH_SIDEBAR: ReadonlySet<MainView> = new Set<MainView>(['new-task', 'chat', 'automations']);
 

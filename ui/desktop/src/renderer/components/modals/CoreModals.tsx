@@ -47,7 +47,7 @@ const WORKSPACE_ICONS = [
 ] as const;
 
 
-const DEFAULT_AUTOMATION_PROMPT = '#Objective\nWhat should Qoder complete on this schedule?\n#Context\nWho is this work for? What constraints matter?\n#Steps\n1. ...\n2. ...';
+const DEFAULT_AUTOMATION_PROMPT = '#Objective\nWhat should Skein complete on this schedule?\n#Context\nWho is this work for? What constraints matter?\n#Steps\n1. ...\n2. ...';
 
 /** ISO time → the value of an <input type="datetime-local"> in local time. */
 function toLocalInputValue(iso: string): string {

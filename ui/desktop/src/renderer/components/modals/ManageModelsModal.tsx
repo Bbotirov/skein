@@ -280,7 +280,7 @@ export const ManageModelsModal: React.FC = () => {
                         </div>
                       </th>
 
-                      <td className="models-cell-center">
+                      <td className="models-cell-center" data-label={t('s24.models.colVision')}>
                         <Toggle
                           checked={cap.vision}
                           ariaLabel={`${t('s24.models.colVision')}: ${model.name}`}
@@ -288,7 +288,7 @@ export const ManageModelsModal: React.FC = () => {
                           onChange={(v) => setCaps((prev) => ({ ...prev, [model.id]: { ...cap, vision: v } }))}
                         />
                       </td>
-                      <td className="models-cell-center">
+                      <td className="models-cell-center" data-label={t('s24.models.colReasoning')}>
                         <Toggle
                           checked={cap.thinking}
                           ariaLabel={`${t('s24.models.colReasoning')}: ${model.name}`}
@@ -299,7 +299,7 @@ export const ManageModelsModal: React.FC = () => {
                           }}
                         />
                       </td>
-                      <td className="models-cell-center">
+                      <td className="models-cell-center" data-label={t('settings.models.colThinking')}>
                         {cap.thinking ? (
                           <Toggle
                             checked={row.thinking}
@@ -316,7 +316,7 @@ export const ManageModelsModal: React.FC = () => {
                         )}
                       </td>
 
-                      <td>
+                      <td data-label={t('settings.models.colThinkingEffort')}>
                         {cap.thinking && row.thinking ? (
                           <Select
                             className="qv-select models-effort"
@@ -341,7 +341,7 @@ export const ManageModelsModal: React.FC = () => {
                         )}
                       </td>
 
-                      <td>
+                      <td data-label={t('settings.models.colContextWindow')}>
                         <ContextWindowField
                           value={model.defaultContextWindow}
                           onChange={(tokens) => updateRow(model.id, { contextWindow: tokens ?? 0 })}
@@ -349,7 +349,7 @@ export const ManageModelsModal: React.FC = () => {
                           compact
                         />
                       </td>
-                      <td className="models-cell-center">
+                      <td className="models-cell-center" data-label={t('settings.models.colVisibility')}>
                         <Toggle
                           checked={row.visible}
                           ariaLabel={`${t('settings.models.colVisibility')}: ${model.name}`}
