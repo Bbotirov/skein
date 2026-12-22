@@ -385,6 +385,7 @@ function useThrottledContent(content: string, streaming: boolean): string {
 }
 
 const MarkdownContentImpl: React.FC<{ content: string; streaming?: boolean }> = ({ content: liveContent, streaming = false }) => {
+  const { t } = useTranslation();
   const pushToast = useAppStore((s) => s.pushToast);
   const content = useThrottledContent(liveContent, streaming);
 
@@ -401,7 +402,7 @@ const MarkdownContentImpl: React.FC<{ content: string; streaming?: boolean }> = 
     const abs = parsed && task?.cwd ? resolveFileRef(task.cwd, parsed.path) : null;
     if (!abs || !task) {
       void navigator.clipboard.writeText(ref);
-      pushToast(`Copied path reference: ${ref}`);
+      pushToast(t('s31.misc.copiedPath', { path: ref }));
       return;
     }
     void usePreviewStore.getState().openPreview(abs, task.id, parsed?.line);

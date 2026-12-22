@@ -164,6 +164,8 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
     const active = overrides[item.id] || item.defaultCombo;
     return (
       item.label.toLowerCase().includes(q) ||
+      t(`s28.shortcuts.labels.${item.id}`, { defaultValue: item.label }).toLowerCase().includes(q) ||
+      t(`shortcutsHelp.categories.${item.category}`, { defaultValue: item.category }).toLowerCase().includes(q) ||
       item.category.toLowerCase().includes(q) ||
       active.toLowerCase().includes(q)
     );
@@ -257,7 +259,7 @@ export const KeyboardShortcutsPanel: React.FC<SettingsPanelProps> = ({ settings,
                 key={item.id}
                 testId={`shortcut-row-${item.id}`}
                 title={label}
-                desc={item.category}
+                desc={t(`shortcutsHelp.categories.${item.category}`, { defaultValue: item.category })}
                 last={idx === filtered.length - 1}
               >
                 {isRecording ? (

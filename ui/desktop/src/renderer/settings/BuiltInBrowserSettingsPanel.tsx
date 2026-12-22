@@ -105,7 +105,7 @@ export const BuiltInBrowserSettingsPanel: React.FC<BuiltInBrowserSettingsPanelPr
       <div
         style={{
           ...cardStyle,
-          padding: '12px 16px',
+          padding: '12px 0',
           display: 'flex',
           alignItems: 'flex-start',
           gap: 10,

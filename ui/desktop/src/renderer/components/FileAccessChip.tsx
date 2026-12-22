@@ -87,7 +87,7 @@ export function FileAccessChip({ task }: { task: TaskItem }) {
         onClick={() => setOpen((v) => !v)}
       >
         {mode === 'all' ? <FolderOpen size={12} /> : <FolderLock size={12} />}
-        {mode === 'all' ? t('fileAccess.chipAll') : t('fileAccess.chipWorkspace')}
+        <span className="chip-label">{mode === 'all' ? t('fileAccess.chipAll') : t('fileAccess.chipWorkspace')}</span>
       </button>
       {open && (
         <div className="menu-popup" role="menu" data-testid="file-access-menu" style={{ position: 'absolute', right: 0, top: 30, minWidth: 280, zIndex: 120 }}>

@@ -235,16 +235,14 @@ export const NetworkSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, u
 };
 
 interface BuiltinPluginDef {
-  id: string;
-  name: string;
-  description: string;
-  badge: string;
+  id: 'local-fs' | 'git-tools' | 'computer-use';
+  badge: 'core' | 'native';
 }
 
 const BUILTIN_PLUGINS: BuiltinPluginDef[] = [
-  { id: 'local-fs', name: 'Workspace Filesystem', description: 'Read, Edit, Write, Glob, and Grep tools', badge: 'Core' },
-  { id: 'git-tools', name: 'Git & Worktrees', description: 'Status, diff, commit helpers, and worktree inspection', badge: 'Core' },
-  { id: 'computer-use', name: 'Windows Computer Use & AppShot', description: 'Screen capture, UIA tree, and native window actions', badge: 'Native' },
+  { id: 'local-fs', badge: 'core' },
+  { id: 'git-tools', badge: 'core' },
+  { id: 'computer-use', badge: 'native' },
 ];
 
 const BUILTIN_COMMANDS = [
@@ -329,13 +327,17 @@ export const ExtensionManagementPanel: React.FC<
 
       {tab === 'plugins' && (
         <div style={cardStyle}>
-          {BUILTIN_PLUGINS.filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(q)).map((plugin, idx, arr) => (
+          {BUILTIN_PLUGINS.map((p) => ({
+            ...p,
+            name: t(`s31.builtin.${p.id}.name`),
+            description: t(`s31.builtin.${p.id}.description`),
+          })).filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(q)).map((plugin, idx, arr) => (
             <SettingRow
               key={plugin.id}
               title={
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   <span>{plugin.name}</span>
-                  <span className="qv-badge-beta">{plugin.badge}</span>
+                  <span className="qv-badge-beta">{t(`s31.builtin.${plugin.badge}`)}</span>
                 </span>
               }
               desc={plugin.description}
@@ -364,7 +366,7 @@ export const ExtensionManagementPanel: React.FC<
 
       {tab === 'skills' && (
         <div style={cardStyle}>
-          <div style={{ display: 'flex', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+          <div style={{ display: 'flex', gap: 8, padding: '10px 0', borderBottom: '1px solid var(--border-subtle)' }}>
             <button
               type="button"
               className="qv-btn"
@@ -474,7 +476,7 @@ export const ExtensionManagementPanel: React.FC<
                       <div
                         data-testid={`skill-editor-${skill.slug}`}
                         style={{
-                          padding: '10px 18px 14px',
+                          padding: '10px 0 14px',
                           background: 'var(--bg-app)',
                           borderTop: '1px solid var(--border-subtle)',
                           display: 'flex',

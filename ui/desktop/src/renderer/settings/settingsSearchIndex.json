@@ -139,6 +139,9 @@
       "s24i.misc.scanDone",
       "s24i.misc.scanPickFolder",
       "s24i.misc.scanning",
+      "s31.codeSecurity.clean",
+      "s31.codeSecurity.report",
+      "s31.codeSecurity.subtitle",
       "settings.pages.codeSecurity"
     ],
     "keys": [
@@ -237,7 +240,15 @@
       "s24i.misc.cuUnavailable",
       "s25.cu.browserMissing",
       "s25.cu.browserToggle",
-      "s25.cu.online"
+      "s25.cu.online",
+      "s31.computerUse.browserOff",
+      "s31.computerUse.browserOn",
+      "s31.computerUse.checkHelper",
+      "s31.computerUse.enableHint",
+      "s31.computerUse.guard",
+      "s31.computerUse.missing",
+      "s31.computerUse.ready",
+      "s31.computerUse.subtitle"
     ],
     "keys": [
       "computerUse.appshot",
@@ -270,6 +281,10 @@
       "s24i.desktopPetSettingsPanel.onDesktop",
       "s24i.desktopPetSettingsPanel.petSize",
       "s24i.desktopPetSettingsPanel.showFloatingPet",
+      "s31.pet.bubbleHint",
+      "s31.pet.showHint",
+      "s31.pet.sizeHint",
+      "s31.pet.subtitle",
       "settings.pages.desktopPet"
     ],
     "keys": [
@@ -418,6 +433,15 @@
       "s24i.codingAndDevicesPanels.repositoryStatus",
       "s24i.codingAndDevicesPanels.sentToTheAgentWith",
       "s24i.codingAndDevicesPanels.useConventionalCommitsFeatFix",
+      "s31.git.check",
+      "s31.git.checking",
+      "s31.git.commitHint",
+      "s31.git.needWorkspace",
+      "s31.git.noRepo",
+      "s31.git.noWorkspace",
+      "s31.git.openToCheck",
+      "s31.git.pressCheck",
+      "s31.git.status",
       "settings.pages.git"
     ],
     "keys": [
@@ -646,7 +670,8 @@
       "s24.permissions.saved",
       "s24.permissions.timeout",
       "s24.permissions.timeoutDesc",
-      "s24.permissions.toolPlaceholder"
+      "s24.permissions.toolPlaceholder",
+      "settings.pages.permissions"
     ],
     "keys": [
       "permissions.approvalTimeoutSec",
@@ -772,6 +797,17 @@
     "i18n": [
       "s24i.codingAndDevicesPanels.enableLocalWorkspaceIndex",
       "s24i.codingAndDevicesPanels.maintainAFastLocalSymbol",
+      "s31.git.needWorkspace",
+      "s31.index.files",
+      "s31.index.idle",
+      "s31.index.indexing",
+      "s31.index.noWorkspace",
+      "s31.index.off",
+      "s31.index.openToIndex",
+      "s31.index.pressReindex",
+      "s31.index.reindex",
+      "s31.index.result",
+      "s31.index.snapshot",
       "settings.pages.workspaceIndex"
     ],
     "keys": [
@@ -807,6 +843,11 @@
       "s24i.codingAndDevicesPanels.maximumTrackedWorktreesPerRepository",
       "s24i.codingAndDevicesPanels.pruneEphemeralTaskWorktreesWhen",
       "s24i.codingAndDevicesPanels.worktreeLimit",
+      "s31.worktrees.needWorkspace",
+      "s31.worktrees.none",
+      "s31.worktrees.pressScan",
+      "s31.worktrees.scan",
+      "s31.worktrees.scanning",
       "settings.pages.worktrees"
     ],
     "keys": [

@@ -20,6 +20,8 @@ import { useSessionStore } from '../store/sessionStore';
 import { cleanBridgeError, worktreeErrorMessage } from '../utils/worktreeMessages';
 import { cardStyle, sectionTitleStyle, SettingRow, type SettingsPanelProps } from './SettingsPrimitives';
 
+const BRANCH_PREFIX_EXAMPLE = 'skein/';
+
 function useActiveWorkspacePath(): { activePath: string; workspaceName: string } {
   const workspaces = useSessionStore((s) => s.workspaces);
   const activeId = useSessionStore((s) => s.activeWorkspaceId);
@@ -55,16 +57,16 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
           <input
             className="qv-input"
             style={{ width: 200 }}
-            placeholder="qoder/"
+            placeholder={BRANCH_PREFIX_EXAMPLE}
             data-testid="settings-git-branch-prefix"
             value={settings.git.branchPrefix}
             onChange={(e) => void update({ git: { branchPrefix: e.target.value } })}
           />
         </SettingRow>
-        <div style={{ padding: '14px 18px' }}>
+        <div style={{ padding: '14px 0' }}>
           <div className="s28-card-title s28-mb-1">{t('s24i.codingAndDevicesPanels.customCommitInstructions')}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-            Sent to the agent with every turn and used when it writes commit messages
+            {t('s31.git.commitHint')}
           </div>
           <textarea
             className="qv-textarea"
@@ -85,21 +87,21 @@ export const GitSettingsPanel: React.FC<SettingsPanelProps> = ({ settings, updat
             type="button"
             className="qv-btn"
             disabled={!activePath || checking}
-            title={activePath ? undefined : 'Open a task in a workspace first'}
+            title={activePath ? undefined : t('s31.git.needWorkspace')}
             onClick={() => void runCheck()}
           >
-            <RefreshCw size={13} /> {checking ? 'Checking…' : 'Check active repo'}
+            <RefreshCw size={13} /> {checking ? t('s31.git.checking') : t('s31.git.check')}
           </button>
         </div>
         <div style={cardStyle}>
           <SettingRow
-            title={activePath || 'No workspace selected'}
+            title={activePath || t('s31.git.noWorkspace')}
             desc={
               scan
-                ? `Branch: ${scan.gitBranch || '(non-git)'} • Modified entries: ${scan.gitDirtyCount}`
+                ? t('s31.git.status', { branch: scan.gitBranch || t('s31.git.noRepo'), dirty: scan.gitDirtyCount })
                 : !activePath
-                  ? 'Open a task in a workspace to check its repository'
-                  : 'Click "Check active repo" to inspect current branch and working tree status'
+                  ? t('s31.git.openToCheck')
+                  : t('s31.git.pressCheck')
             }
             last
           >
@@ -382,19 +384,19 @@ export const WorktreesSettingsPanel: React.FC<SettingsPanelProps> = ({ settings,
             disabled={!activePath || scanning}
             onClick={() => void handleScan()}
           >
-            <RefreshCw size={13} /> {scanning ? 'Scanning…' : 'Scan worktrees'}
+            <RefreshCw size={13} /> {scanning ? t('s31.worktrees.scanning') : t('s31.worktrees.scan')}
           </button>
         </div>
         <div style={cardStyle}>
           {!scan ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+            <div className="settings-empty-note">
               {activePath
-                ? `Click "Scan worktrees" to list git worktrees for ${activePath}`
-                : 'Select or add a workspace first to scan git worktrees.'}
+                ? t('s31.worktrees.pressScan', { path: activePath })
+                : t('s31.worktrees.needWorkspace')}
             </div>
           ) : scan.worktrees.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
-              No git worktrees detected in {scan.workspacePath}
+            <div className="settings-empty-note">
+              {t('s31.worktrees.none', { path: scan.workspacePath })}
             </div>
           ) : (
             scan.worktrees.map((item, idx) => (
@@ -451,34 +453,38 @@ export const WorkspaceIndexSettingsPanel: React.FC<SettingsPanelProps> = ({ sett
 
       <div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>Index snapshot ({workspaceName})</span>
+          <span style={{ ...sectionTitleStyle, marginBottom: 0 }}>{t('s31.index.snapshot', { name: workspaceName })}</span>
           <button
             type="button"
             className="qv-btn qv-btn-accent"
             disabled={!activePath || scanning || !settings.workspaceIndex.enabled}
-            title={!activePath ? 'Open a task in a workspace first' : !settings.workspaceIndex.enabled ? 'Workspace indexing is turned off' : undefined}
+            title={!activePath ? t('s31.git.needWorkspace') : !settings.workspaceIndex.enabled ? t('s31.index.off') : undefined}
             onClick={() => void handleReindex()}
           >
-            <Database size={13} /> {scanning ? 'Indexing…' : 'Re-index now'}
+            <Database size={13} /> {scanning ? t('s31.index.indexing') : t('s31.index.reindex')}
           </button>
         </div>
 
         <div style={cardStyle}>
           <SettingRow
-            title={activePath || 'No active workspace'}
+            title={activePath || t('s31.index.noWorkspace')}
             desc={
               scan
-                ? `Indexed ${scan.indexedFiles} file(s) (${Math.round(scan.totalBytes / 1024)} KB) • Scanned ${new Date(scan.scannedAt).toLocaleTimeString()}`
+                ? t('s31.index.result', {
+                    files: scan.indexedFiles,
+                    kb: Math.round(scan.totalBytes / 1024),
+                    time: new Date(scan.scannedAt).toLocaleTimeString(),
+                  })
                 : !activePath
-                  ? 'Open a task in a workspace to index it'
+                  ? t('s31.index.openToIndex')
                   : settings.workspaceIndex.enabled
-                  ? 'Click "Re-index now" to count local files and refresh index stats'
-                  : 'Workspace indexing is currently disabled'
+                  ? t('s31.index.pressReindex')
+                  : t('s31.index.off')
             }
             last
           >
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {scan ? `${scan.indexedFiles} files` : 'Idle'}
+              {scan ? t('s31.index.files', { count: scan.indexedFiles }) : t('s31.index.idle')}
             </span>
           </SettingRow>
         </div>
@@ -524,7 +530,7 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
           </button>
         </div>
         <p className="s28-page-subtitle">
-          Qoder embeds security into your development workflow with three-tier progressive scanning and automatic fixes.
+          {t('s31.codeSecurity.subtitle')}
         </p>
       </div>
 
@@ -572,12 +578,12 @@ export const CodeSecuritySettingsPanel: React.FC<SettingsPanelProps> = ({ settin
 
       {scan && (
         <div>
-          <div style={sectionTitleStyle}>Scan report ({scan.securityFindings.length} findings)</div>
+          <div style={sectionTitleStyle}>{t('s31.codeSecurity.report', { count: scan.securityFindings.length })}</div>
           <div style={cardStyle}>
             {scan.securityFindings.length === 0 ? (
-              <div style={{ padding: 20, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontSize: 13 }}>
+              <div style={{ padding: '14px 0', display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontSize: 13 }}>
                 <CheckCircle2 size={15} />
-                <span>No issues detected across {scan.indexedFiles} scanned files.</span>
+                <span>{t('s31.codeSecurity.clean', { count: scan.indexedFiles })}</span>
               </div>
             ) : (
               scan.securityFindings.map((f, idx) => (

@@ -18,13 +18,16 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
   const [expanded, setExpanded] = useState(false);
   const animation = useSettingsStore((s) => s.settings.taskRuntime.thinkingStatus.animation);
 
-  const label = phrase || t('transcript.thinking');
+  if (!active && !text) return null;
+
+  const label = active ? phrase || t('transcript.thinking') : t('s31.misc.reasoning');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <button
         type="button"
         onClick={() => text && setExpanded((v) => !v)}
+        aria-expanded={text ? expanded : undefined}
         data-thinking-animation={animation}
         style={{
           display: 'inline-flex',
@@ -35,7 +38,7 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
           fontSize: 13,
         }}
       >
-        {animation === 'matrix' && (
+        {active && animation === 'matrix' && (
           <span
             style={{
               display: 'grid',
@@ -46,49 +49,46 @@ export const ThinkingIndicator: React.FC<ThinkingIndicatorProps> = ({
             {Array.from({ length: 9 }).map((_, idx) => (
               <span
                 key={idx}
-                className={active ? 'matrix-dot' : undefined}
+                className="matrix-dot"
                 style={{
                   width: 3,
                   height: 3,
                   borderRadius: 1,
                   background: 'var(--text-muted)',
-                  opacity: active ? undefined : 0.45,
-                  animationDelay: active ? `${(idx % 5) * 140}ms` : undefined,
+                  animationDelay: `${(idx % 5) * 140}ms`,
                 }}
               />
             ))}
           </span>
         )}
 
-        {animation === 'dots' && (
+        {active && animation === 'dots' && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             {[0, 1, 2].map((idx) => (
               <span
                 key={idx}
-                className={active ? 'matrix-dot' : undefined}
+                className="matrix-dot"
                 style={{
                   width: 4,
                   height: 4,
                   borderRadius: 9999,
                   background: 'var(--accent)',
-                  opacity: active ? undefined : 0.45,
-                  animationDelay: active ? `${idx * 180}ms` : undefined,
+                  animationDelay: `${idx * 180}ms`,
                 }}
               />
             ))}
           </span>
         )}
 
-        {animation === 'pulse' && (
+        {active && animation === 'pulse' && (
           <span
-            className={active ? 'matrix-dot' : undefined}
+            className="matrix-dot"
             style={{
               width: 9,
               height: 9,
               borderRadius: 9999,
               border: '2px solid var(--accent)',
-              background: 'rgba(230, 206, 106, 0.25)',
-              opacity: active ? undefined : 0.45,
+              background: 'var(--accent-dim)',
             }}
           />
         )}

@@ -21,7 +21,7 @@ const UsageChart: React.FC<{ rows: UsageAggregateRow[] }> = ({ rows }) => {
   if (days.length === 0) return null;
   const max = Math.max(1, ...days.map((d) => d.inputTokens + d.outputTokens));
   const W = 640;
-  const H = 120;
+  const H = days.some((d) => d.inputTokens + d.outputTokens > 0) ? 120 : 24;
   const gap = 4;
   const bw = Math.max(4, Math.min(28, (W - gap * (days.length - 1)) / days.length));
   const total = days.reduce((a, d) => a + d.inputTokens + d.outputTokens, 0);
@@ -34,7 +34,7 @@ const UsageChart: React.FC<{ rows: UsageAggregateRow[] }> = ({ rows }) => {
           <span><span className="usage-swatch usage-swatch--out" /> {t('s25.usage.output')}</span>
         </span>
       </div>
-      <div style={{ ...cardStyle, padding: '12px 14px 8px' }}>
+      <div style={{ ...cardStyle, padding: '12px 0 8px' }}>
         <svg
           data-testid="usage-chart"
           data-days={days.length}
@@ -53,7 +53,11 @@ const UsageChart: React.FC<{ rows: UsageAggregateRow[] }> = ({ rows }) => {
                 <rect x={x} y={H - inH - outH} width={bw} height={Math.max(outH, d.outputTokens ? 1 : 0)} rx={2} className="usage-bar-out" />
                 <rect x={x} y={H - inH} width={bw} height={Math.max(inH, d.inputTokens ? 1 : 0)} rx={2} className="usage-bar-in" />
                 {(days.length <= 10 || i % Math.ceil(days.length / 8) === 0 || i === days.length - 1) && (
-                  <text x={x + bw / 2} y={H + 13} textAnchor="middle" className="usage-chart-label">
+                  <text
+                    x={i === 0 ? x : i === days.length - 1 && days.length > 10 ? x + bw : x + bw / 2}
+                    y={H + 13}
+                    textAnchor={i === 0 ? 'start' : i === days.length - 1 && days.length > 10 ? 'end' : 'middle'}
+                    className="usage-chart-label">
                     {fmtDay(d.key, lng())}
                   </text>
                 )}
@@ -70,14 +74,14 @@ type TotalTile = { id: string; label: string; value: string };
 
 const tileStyle: React.CSSProperties = {
   ...cardStyle,
-  padding: '12px 14px',
+  padding: '12px 0',
   display: 'flex',
   flexDirection: 'column',
   gap: 4,
   minWidth: 0,
 };
 
-const cellStyle: React.CSSProperties = { padding: '7px 10px', fontSize: 12.5, textAlign: 'right', whiteSpace: 'nowrap' };
+const cellStyle: React.CSSProperties = { padding: '7px 0 7px 16px', fontSize: 12.5, textAlign: 'right', whiteSpace: 'nowrap' };
 
 const AggregateTable: React.FC<{ title: string; rows: UsageAggregateRow[]; testId: string; showCost: boolean }> = ({
   title,
@@ -143,7 +147,7 @@ const PriceEditor: React.FC<{
   const outValue = Number(output);
   const valid = input.trim() !== '' && output.trim() !== '' && inValue >= 0 && outValue >= 0;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderTop: '1px solid var(--border-subtle)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--border-subtle)' }}>
       <div style={{ flex: 1, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis' }} title={modelKey}>
         {modelKey}
       </div>
@@ -294,7 +298,7 @@ export const UsageSettingsPanel: React.FC = () => {
             <div style={sectionTitleStyle}>{t('s25.usage.prices')}</div>
             <div style={{ ...cardStyle, padding: 0 }}>
               {report.models.length === 0 ? (
-                <div style={{ padding: 14, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <div style={{ padding: '14px 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
                   {t('s25.usage.noModels')}
                 </div>
               ) : (

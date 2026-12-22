@@ -230,7 +230,7 @@ export const ToolGroup: React.FC<ToolGroupProps> = ({ status, startedAt, tools, 
                           <div key={`${tool.id}-img-${i}`} className="tool-detail-image-wrap">
                             <img
                               src={img.url}
-                              alt={img.label || 'Computer Use screenshot'}
+                              alt={img.label || t('s31.misc.computerScreenshot')}
                               className="tool-detail-image"
                             />
                             {(img.width || img.height) && (

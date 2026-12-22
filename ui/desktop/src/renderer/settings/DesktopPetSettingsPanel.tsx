@@ -138,7 +138,7 @@ export const DesktopPetSettingsPanel: React.FC<{
       <div>
         <h1 className="s28-settings-h1">{t('settings.pages.desktopPet')}</h1>
         <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
-          Qoduck, the desktop companion, floats above your windows and shows what your tasks are doing.
+          {t('s31.pet.subtitle')}
         </p>
       </div>
 
@@ -156,7 +156,7 @@ export const DesktopPetSettingsPanel: React.FC<{
               <div>
                 <div className="s28-card-title">{t('s24i.desktopPetSettingsPanel.showFloatingPet')}</div>
                 <div className="s28-card-desc">
-                  Show a transparent always-on-top pet on your desktop and drag it into place.
+                  {t('s31.pet.showHint')}
                 </div>
               </div>
             </div>
@@ -203,7 +203,7 @@ export const DesktopPetSettingsPanel: React.FC<{
               <div>
                 <div className="s28-card-title">{t('s24i.desktopPetSettingsPanel.petSize')}</div>
                 <div className="s28-card-desc">
-                  Scale floating companion sprite (50% – 150%)
+                  {t('s31.pet.sizeHint')}
                 </div>
               </div>
             </div>
@@ -239,7 +239,7 @@ export const DesktopPetSettingsPanel: React.FC<{
               <div>
                 <div className="s28-card-title">{t('s24i.desktopPetSettingsPanel.chatBubbleWidth')}</div>
                 <div className="s28-card-desc">
-                  Adjust width of activity and response bubbles near the pet.
+                  {t('s31.pet.bubbleHint')}
                 </div>
               </div>
             </div>
@@ -312,7 +312,7 @@ export const DesktopPetSettingsPanel: React.FC<{
               {t('s22d.petdex.empty')}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', padding: '0 16px 12px', gap: 8 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', padding: '0 0 12px', gap: 8 }}>
               {installedPets.map((pet) => {
                 const active = currentId === pet.id;
                 const slug = pet.slug ?? pet.id;

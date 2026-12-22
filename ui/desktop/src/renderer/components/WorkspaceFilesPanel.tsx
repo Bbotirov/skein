@@ -173,7 +173,7 @@ export function WorkspaceFilesPanel({ cwd, onClose }: Props) {
   const act = async (kind: 'open' | 'reveal' | 'copy', rel: string) => {
     if (kind === 'open') {
       const r = await window.qoder.files.openDefault(cwd, rel);
-      if (!r.ok) pushToast(r.error ?? 'Cannot open file', 'error');
+      if (!r.ok) pushToast(r.error ?? t('s31.misc.cannotOpen'), 'error');
     } else if (kind === 'reveal') {
       await window.qoder.files.reveal(cwd, rel);
     } else {

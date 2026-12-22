@@ -393,7 +393,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
     const refresh = async () => setSafeProviders((await window.qoder.models.list()).providers);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }} data-testid="settings-page-models">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
           <div>
             <h1 className="s28-settings-h1">{t('settings.models.title')}</h1>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
@@ -404,6 +404,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             type="button"
             className="qv-btn qv-btn-accent"
             data-testid="settings-add-model"
+            style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
             onClick={() => setOpenModal('addModel')}
           >
             {t('settings.models.addModel')}
@@ -422,7 +423,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
             </button>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="models-list">
+          <div data-testid="models-list">
             {safeProviders.map((p) => {
               const modelId = p.models[0] ?? '';
               const isDefault = Boolean(defaultModelId) && modelIdOf(p.id) === defaultModelId;
@@ -432,7 +433,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
                   key={p.id}
                   data-testid="models-row"
                   data-provider-id={p.id}
-                  style={{ ...cardStyle, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+                  style={{ ...cardStyle, padding: '12px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
                 >
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -527,7 +528,7 @@ export const SettingsPageContent: React.FC<{ page: SettingsPageId }> = ({ page }
         <div
           style={{
             ...cardStyle,
-            padding: '16px 18px',
+            padding: '16px 0',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

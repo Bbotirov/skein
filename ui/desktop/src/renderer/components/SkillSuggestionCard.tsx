@@ -167,7 +167,7 @@ export const SkillSuggestionCard: React.FC<{ task: TaskItem }> = ({ task }) => {
           <div className="skill-suggestion-subtitle">{t('s22d.skillEvolution.subtitle')}</div>
         </div>
         <span className="skill-suggestion-signals">
-          {suggestion.signals.toolCalls} tools · {suggestion.signals.uniqueTools} unique
+          {t('s31.misc.toolSignals', { calls: suggestion.signals.toolCalls, unique: suggestion.signals.uniqueTools })}
         </span>
       </div>
       <div className="skill-suggestion-fields">

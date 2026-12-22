@@ -9,10 +9,7 @@ export interface SettingsPanelProps {
 }
 
 export const cardStyle: React.CSSProperties = {
-  borderRadius: 12,
-  border: '1px solid var(--border-subtle)',
-  background: 'var(--bg-settings-card)',
-  overflow: 'hidden',
+  borderTop: '1px solid var(--border-default)',
 };
 
 export const rowStyle: React.CSSProperties = {
@@ -21,7 +18,7 @@ export const rowStyle: React.CSSProperties = {
   justifyContent: 'space-between',
   gap: 16,
   minHeight: 52,
-  padding: '12px 16px',
+  padding: '11px 0',
   borderBottom: '1px solid var(--border-subtle)',
 };
 
@@ -31,9 +28,9 @@ export const lastRowStyle: React.CSSProperties = {
 };
 
 export const sectionTitleStyle: React.CSSProperties = {
-  fontSize: 13,
+  fontSize: 'var(--text-base)',
   fontWeight: 600,
-  marginBottom: 8,
+  marginBottom: 6,
   color: 'var(--text-primary)',
 };
 

@@ -27,32 +27,32 @@ function chips(p: PluginInfo, t: TFunction): string[] {
 }
 
 /** S25 L-P1: what turning a plugin on will run, shown before the user approves it. */
-function approvalItems(p: PluginInfo): string[] {
+function approvalItems(p: PluginInfo, t: TFunction): string[] {
   const out: string[] = [];
   const mcp = p.manifest?.mcp;
   if (mcp) {
     const line = [mcp.command, ...(mcp.args ?? [])].join(' ');
     out.push(
       pluginMcpCommandAllowed(mcp.command)
-        ? `Starts an MCP server: ${line}`
-        : `Starts an MCP server with a command outside the usual runtimes — check it: ${line}`,
+        ? t('s31.plugins.startsMcp', { line })
+        : t('s31.plugins.startsUnusualMcp', { line }),
     );
   }
-  if (p.hasHooks) out.push('Adds hooks that run on agent events');
-  if (p.skills.length) out.push(`Adds ${p.skills.length} skill${p.skills.length > 1 ? 's' : ''}: ${p.skills.join(', ')}`);
-  if (p.hasUi) out.push('Has a UI window');
-  if (!out.length) out.push('Adds commands only');
+  if (p.hasHooks) out.push(t('s31.plugins.addsHooks'));
+  if (p.skills.length) out.push(t('s31.plugins.addsSkills', { count: p.skills.length, names: p.skills.join(', ') }));
+  if (p.hasUi) out.push(t('s31.plugins.hasUi'));
+  if (!out.length) out.push(t('s31.plugins.commandsOnly'));
   return out;
 }
 
-async function confirmPlugin(p: PluginInfo, action: 'register' | 'enable'): Promise<boolean> {
+async function confirmPlugin(p: PluginInfo, action: 'register' | 'enable', t: TFunction): Promise<boolean> {
   return confirmDialog({
-    title: action === 'register' ? `Register plugin ${p.id}?` : `Turn on plugin ${p.id}?`,
+    title: action === 'register' ? t('s31.plugins.registerTitle', { id: p.id }) : t('s31.plugins.enableTitle', { id: p.id }),
     body: p.needsApproval
-      ? 'This plugin is on in settings.json, but its files were written or changed outside Skein. Nothing of it runs until you approve it.'
-      : `From ${p.dir}`,
-    items: approvalItems(p),
-    confirmLabel: action === 'register' ? 'Register' : 'Turn on',
+      ? t('s31.plugins.changedOutside')
+      : t('s31.plugins.from', { dir: p.dir }),
+    items: approvalItems(p, t),
+    confirmLabel: action === 'register' ? t('s31.plugins.register') : t('s31.plugins.enable'),
     testId: `plugin-approve-dialog-${p.id}`,
   });
 }
@@ -164,7 +164,7 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                   style={{ height: 30 }}
                   data-testid={`plugin-approve-${p.id}`}
                   disabled={busy === p.id}
-                  onClick={() => void run(p.id, async () => ((await confirmPlugin(p, 'enable')) ? window.qoder.plugins.setEnabled(p.id, true) : undefined))}
+                  onClick={() => void run(p.id, async () => ((await confirmPlugin(p, 'enable', t)) ? window.qoder.plugins.setEnabled(p.id, true) : undefined))}
                 >
                   {t('s28.plugins.reviewApprove')}
                 </button>
@@ -174,13 +174,13 @@ export function PluginsPanel({ snapshot, error, onChanged }: Props) {
                   checked={p.enabled && !p.needsApproval}
                   disabled={busy === p.id || (!p.valid && !p.enabled)}
                   onChange={(v: boolean) =>
-                    void run(p.id, async () => (v && !(await confirmPlugin(p, 'enable')) ? undefined : window.qoder.plugins.setEnabled(p.id, v)))
+                    void run(p.id, async () => (v && !(await confirmPlugin(p, 'enable', t)) ? undefined : window.qoder.plugins.setEnabled(p.id, v)))
                   }
                   ariaLabel={t('s28.plugins.registerToggleAria', { id: p.id })}
                   testId={`plugin-toggle-${p.id}`}
                 />
               ) : (
-                <button type="button" className="qv-btn qv-btn-accent" style={{ height: 30 }} data-testid={`plugin-register-${p.id}`} disabled={busy === p.id} onClick={() => void run(p.id, async () => ((await confirmPlugin(p, 'register')) ? window.qoder.plugins.register(p.id) : undefined))}>
+                <button type="button" className="qv-btn qv-btn-accent" style={{ height: 30 }} data-testid={`plugin-register-${p.id}`} disabled={busy === p.id} onClick={() => void run(p.id, async () => ((await confirmPlugin(p, 'register', t)) ? window.qoder.plugins.register(p.id) : undefined))}>
                   {t('s28.plugins.register')}
                 </button>
               )}

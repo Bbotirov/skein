@@ -333,6 +333,7 @@ export const Composer: React.FC<ComposerProps> = ({
   }, [fallbackModelId, sessionHydrated, settingsLoaded, setSelectedModel]);
 
   const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null;
+  const hasMeasuredTurns = (activeTask?.messages ?? []).some((m) => m.role === 'assistant' && ((m.usage?.inputTokens ?? 0) > 0 || (m.usage?.outputTokens ?? 0) > 0));
   const acpEfforts = activeTask ? activeTask.availableEfforts : activeAvailableEfforts;
   const activeModelOverride = activeModel ? settings.model.overrides[activeModel.id] : undefined;
   const effortSupported =
@@ -1335,6 +1336,7 @@ export const Composer: React.FC<ComposerProps> = ({
               <button
                 type="button"
                 className="composer-metrics-toggle"
+                hidden={!hasMeasuredTurns || undefined}
                 data-testid="composer-token-metrics-toggle"
                 aria-expanded={!metricsCollapsed}
                 aria-controls="composer-token-metrics-popover"
@@ -1344,7 +1346,7 @@ export const Composer: React.FC<ComposerProps> = ({
               >
                 <ChevronDown size={12} aria-hidden="true" />
               </button>
-              {metricsCollapsed && (() => {
+              {metricsCollapsed && hasMeasuredTurns && (() => {
                 const m = computeTaskTokenMetrics(activeTask?.messages ?? [], Date.now());
                 return (
                   <span

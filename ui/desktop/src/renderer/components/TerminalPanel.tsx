@@ -417,7 +417,7 @@ export function TerminalPanel({ cwd }: Props) {
                 <span>{tab.title}</span>
                 {tab.profile && tab.profile !== 'default' && <span className="terminal-profile-badge">{tab.profile}</span>}
                 {!tab.pty && <span className="terminal-limited">{t('tools.limitedTerminal')}</span>}
-                {tab.exitCode !== undefined && <span className="terminal-limited">exit {tab.exitCode}</span>}
+                {tab.exitCode !== undefined && <span className="terminal-limited">{t('s31.misc.exitCode', { code: tab.exitCode })}</span>}
               </button>
               <button type="button" className="terminal-tab-close" aria-label={t('tools.killTerminal')} title={t('tools.killTerminal')} data-testid="terminal-tab-kill" onClick={() => void killTab(tab.id)}>
                 <X size={11} aria-hidden="true" />

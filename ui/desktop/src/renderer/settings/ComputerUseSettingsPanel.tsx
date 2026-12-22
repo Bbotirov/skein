@@ -127,7 +127,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
       <div>
         <h1 className="s28-settings-h1">{t('s24i.computerUseSettingsPanel.computerUse')}</h1>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
-          Manage computer use capabilities available to local Agents, including browser connections.
+          {t('s31.computerUse.subtitle')}
         </div>
       </div>
 
@@ -159,8 +159,8 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                     {runtimeStatus && !runtimeStatus.browserConnectorConfigured
                       ? t('s25.cu.browserMissing')
                       : (runtimeStatus?.browserConnectorEnabled ?? cu.browser.connectorEnabled)
-                        ? 'Browser Playwright MCP bridge enabled.'
-                        : 'Browser connector disabled.'}
+                        ? t('s31.computerUse.browserOn')
+                        : t('s31.computerUse.browserOff')}
                   </span>
                 </div>
               </div>
@@ -291,7 +291,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
             <div style={{ minWidth: 0 }}>
               <div className="s28-card-title">{t('s24i.computerUseSettingsPanel.enableComputerUse')}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                Allow Qoder to inspect and operate desktop apps via PrintWindow/WGC, UI Automation, and SendInput.
+                {t('s31.computerUse.enableHint')}
               </div>
             </div>
             <Toggle checked={runtimeStatus?.enabled ?? cu.enabled} testId="cu-enable-toggle" ariaLabel={t('s24i.computerUseSettingsPanel.enableComputerUse')} onChange={(v) => void setComputerUse(v)} />
@@ -314,7 +314,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                       color: runtimeStatus?.helperAvailable ? 'var(--ok)' : 'var(--danger-soft)',
                     }}
                   >
-                    {runtimeStatus?.helperAvailable ? 'Ready' : 'Missing'}
+                    {runtimeStatus?.helperAvailable ? t('s31.computerUse.ready') : t('s31.computerUse.missing')}
                   </span>
                   <span
                     style={{
@@ -328,7 +328,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
                       gap: 4,
                     }}
                   >
-                    <ShieldCheck size={11} /> Deny-list &amp; Always-Confirm active
+                    <ShieldCheck size={11} /> {t('s31.computerUse.guard')}
                   </span>
                 </div>
                 <div data-testid="cu-helper-detail" className="s28-settings-hint">
@@ -337,7 +337,7 @@ export const ComputerUseSettingsPanel: React.FC<ComputerUseSettingsPanelProps> =
               </div>
             </div>
             <button type="button" className="qv-btn" data-testid="cu-check-helper" onClick={() => void handleCheckHelper()} style={{ flexShrink: 0 }}>
-              Check helper
+              {t('s31.computerUse.checkHelper')}
             </button>
           </div>
         </div>

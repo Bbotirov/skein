@@ -234,7 +234,7 @@ export const TaskHeader: React.FC<TaskHeaderProps> = ({ task }) => {
             onClick={togglePlanMode}
           >
             <ListTodo size={12} aria-hidden="true" />
-            {!ultraTight && t('planCard.chip')}
+            <span className="chip-label">{t('planCard.chip')}</span>
           </button>
           <span
             className="task-status-chip"

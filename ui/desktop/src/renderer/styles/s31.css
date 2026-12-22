@@ -554,3 +554,28 @@ button.dock-row:hover { background: var(--bg-hover); color: var(--text-primary);
 .automations-keepawake { padding: 8px 0; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; background: none; color: var(--text-secondary); }
 .automations-keepawake strong { color: var(--text-primary); font-weight: 600; }
 .automations-keepawake-text > svg { display: none; }
+
+/* Narrow header: the folder and title win over chip words. The words stay for screen readers. */
+.task-header { container: task-header / inline-size; }
+.task-header-folder { flex-shrink: 0; }
+@container task-header (max-width: 900px) {
+  .chip-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* One line of guidance where a list is still empty. */
+.settings-empty-note {
+  padding: 14px 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A class that sets `display` would otherwise win over the hidden attribute. */
+[hidden] { display: none !important; }
