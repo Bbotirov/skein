@@ -53,7 +53,7 @@ describe('taskState.mjs (Stage 7 SW recovery, alarm guard & 1000-entry log)', ()
   });
 
   it('rotates action log at 1000 entries and strips secret query params', () => {
-    let entries: any[] = [];
+    let entries: Array<Record<string, unknown>> = [];
     for (let i = 0; i < 1010; i += 1) {
       entries = appendActionLog(entries, {
         action: 'click',
