@@ -291,11 +291,17 @@ try {
   await poll(() => panelEval(() => !document.querySelector('#fullAccessToggle').disabled), { label: 'full access available' });
   await panelEval(() => document.querySelector('#fullAccessToggle').click());
   await poll(() => panelEval(async () => (await chrome.storage.local.get('skeinFullAccess')).skeinFullAccess), { label: 'full access saved' });
+  // v2 policy change: even with Full Access enabled, sensitive confirmations (e.g. Enter/submit,
+  // payments, transfers, deletions, passwords, uploads) MUST still require one-time user approval.
   bridge.sendConfirm({ id: 'test-enter', kind: 'dangerous-action', title: 'Press Enter', description: 'Test', expiresAt: Date.now() + 60000 });
-  await poll(() => bridge.confirmResults.some((r) => r.id === 'test-enter' && r.approved), { label: 'connected Enter approved' });
+  await sleep(350);
+  assert.equal(bridge.confirmResults.some((r) => r.id === 'test-enter'), false, 'Enter must NOT be auto-approved under v2 Full Access policy');
+  await panel.waitForSelector('[data-testid="confirm-allow"]', { state: 'visible', timeout: 10000 });
+  await panelClick('[data-testid="confirm-allow"]');
+  await poll(() => bridge.confirmResults.some((r) => r.id === 'test-enter' && r.approved), { label: 'connected Enter approved after explicit confirm' });
   await panelEval(() => document.querySelector('#allowAllSitesToggle').click());
   await poll(() => panelEval(async () => (await chrome.storage.local.get('skeinFullAccess')).skeinFullAccess === false), { label: 'full access reset' });
-  log('connected full access and reset PASS');
+  log('connected full access v2 policy (sensitive confirm preserved) and reset PASS');
 
   // 2. Active tab context reaches the real panel.
   await pageA.bringToFront();

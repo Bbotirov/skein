@@ -69,6 +69,7 @@ import {
   userIsWatching,
 } from './workingTab.mjs';
 import { CompanionError, ERROR_CODES, classifyError, makeError } from './errorsCore.mjs';
+import { createConfirmTokenStore, evaluateCommandPolicy } from './policyEngine.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -115,6 +116,8 @@ const state = {
   workingTab: createWorkingTab(),
   targetState: createTargetState(),
   targetStateLoaded: null,
+  confirmTokens: createConfirmTokenStore(),
+  pendingWaitForUser: new Map(),
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -873,7 +876,9 @@ async function startStandaloneTurn(msg) {
       return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
     },
     requestPermission: (request, meta) => requestStandalonePermission(request, meta, { requestId, signal }),
-    requestConfirm: (request) => state.fullAccess && state.allowAllSites ? Promise.resolve(true) : waitForPanelConfirm(request, requestId, signal),
+    // Full Access v2: sensitive confirmations (payment, transfer, delete, submit, password, upload)
+    // are ALWAYS shown to the user and never bypassed.
+    requestConfirm: (request) => waitForPanelConfirm(request, requestId, signal),
     logAction: (entry) => logStandaloneAction(entry),
   };
   const executeTool = async (name, args) => {
@@ -1111,10 +1116,8 @@ function handleServerMessage(msg, ws) {
       state.actionEpoch += 1;
       break;
     case 'confirm/request':
-      if (state.fullAccess && state.allowAllSites) {
-        sendToServer({ type: 'confirmResult', id: msg.request.id, approved: true });
-        break;
-      }
+      // Full Access v2: never auto-approve sensitive confirmations (payment, transfer, delete,
+      // submit, password, upload). Always prompt the user with domain, target and operation kind.
       state.pendingConfirm.set(msg.request.id, { request: msg.request });
       armPendingExpiry('confirm', msg.request.id, msg.request.expiresAt);
       void refreshScopeStatus();
@@ -1414,13 +1417,74 @@ async function executeInvoke(id, method, params) {
   });
 }
 
+function waitForUserAction({ tabId = 0, reason = 'LOGIN_REQUIRED', message = '', requestId = '', signal = null } = {}) {
+  const id = randomId('waituser');
+  const payload = { id, tabId, reason, message: message || `Waiting for user (${reason})`, at: Date.now() };
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (action) => {
+      if (settled) return;
+      settled = true;
+      state.pendingWaitForUser.delete(id);
+      signal?.removeEventListener?.('abort', onAbort);
+      void refreshScopeStatus();
+      broadcast({ type: 'wait-for-user-resolved', id, action });
+      resolve({ action, id });
+    };
+    const onAbort = () => done('cancel');
+    if (signal?.aborted) {
+      done('cancel');
+      return;
+    }
+    state.pendingWaitForUser.set(id, { payload, requestId, resolve: done });
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    void refreshScopeStatus();
+    broadcast({ type: 'wait-for-user', request: payload });
+  });
+}
+
+function settleWaitForUser(id, action) {
+  const entry = state.pendingWaitForUser.get(id);
+  if (!entry) return false;
+  entry.resolve(action === 'continue' ? 'continue' : 'cancel');
+  return true;
+}
+
+// Re-checks unified v2 policy right before native/DOM input executes.
+function enforceActionPolicy({ method, params, tab, actionInfo = {}, frameUrl = '', docState = {}, confirmToken = '' }) {
+  const siteRules = state.connection === 'connected'
+    ? Object.fromEntries((state.sites || []).map((s) => [s.origin, s]))
+    : state.standaloneSites;
+  const target = getTarget(state.targetState, params?.taskKey || DEFAULT_TARGET_KEY);
+  return evaluateCommandPolicy({
+    method,
+    params,
+    topUrl: tab?.url || '',
+    frameUrl: frameUrl || tab?.url || '',
+    allowAllSites: state.allowAllSites,
+    fullAccess: state.fullAccess,
+    siteRules,
+    actionInfo,
+    docState,
+    confirmStore: state.confirmTokens,
+    confirmToken,
+    tabId: tab?.id || 0,
+    documentId: target?.documentId || '',
+    frameId: target?.frameId || 0,
+  });
+}
+
 const nativeMethods = new Set(['page/click', 'page/double_click', 'page/right_click', 'page/hover', 'page/type', 'page/press_key']);
 
 // A fixed set of input events, scoped to the inspected tab. Never replay an action after dispatch.
 async function nativeInput(tab, method, params) {
   const debuggee = { tabId: tab.id };
   const epoch = state.actionEpoch;
-  if (tab.incognito || forbidden(tab.url)) throw new Error('Blocked tab');
+  if (tab.incognito || forbidden(tab.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Blocked tab', { retryable: false });
+  const preCheck = enforceActionPolicy({ method, params, tab, confirmToken: params?.confirmToken || '' });
+  if (!preCheck.allowed) {
+    throw new CompanionError(preCheck.error.code, preCheck.error.error, { hint: preCheck.error.hint, retryable: preCheck.error.retryable, data: preCheck.error.data });
+  }
   try {
     await chrome.debugger.attach(debuggee, '1.3');
   } catch {
@@ -1563,6 +1627,13 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
       if (settled.url && forbidden(settled.url)) {
         throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, `Navigation redirected to a protected URL: ${settled.url}`, { retryable: false });
       }
+      const postOrigin = browserOrigin(settled.url || url);
+      const postRule = state.connection === 'connected'
+        ? (state.sites || []).find((s) => s.origin === postOrigin)
+        : state.standaloneSites[postOrigin];
+      if (postRule?.decision === 'deny') {
+        throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Navigation redirected to a denied origin: ${postOrigin}`, { retryable: false });
+      }
       state.targetState = bindTarget(state.targetState, params.taskKey || DEFAULT_TARGET_KEY, {
         targetTabId: settled.id,
         windowId: settled.windowId ?? null,
@@ -1647,6 +1718,32 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
         data: { ...rest, query, tab: tabInfo(after || target) },
       };
     }
+    case 'page/wait_for_user': {
+      const reason = String(params.reason || ERROR_CODES.LOGIN_REQUIRED);
+      const message = String(params.message || '');
+      const waitRes = await waitForUserAction({ tabId, reason, message, requestId: params.requestId || '' });
+      if (waitRes.action !== 'continue') {
+        throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, 'Cancelled by the user', { retryable: false });
+      }
+      // Re-verify the target tab and policy after the user resumes.
+      const recheckTab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+      if (tabId && !recheckTab) {
+        throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed while waiting for user`, { retryable: false });
+      }
+      if (recheckTab && (recheckTab.incognito || forbidden(recheckTab.url))) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page cannot be controlled', { retryable: false });
+      }
+      if (recheckTab) {
+        const recheckOrigin = browserOrigin(recheckTab.url || '');
+        const rule = state.connection === 'connected'
+          ? (state.sites || []).find((s) => s.origin === recheckOrigin)
+          : state.standaloneSites[recheckOrigin];
+        if (rule?.decision === 'deny') {
+          throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Access to ${recheckOrigin} is denied`, { retryable: false });
+        }
+      }
+      return { ok: true, text: 'Resumed after user confirmation', data: { resumed: true, tab: tabInfo(recheckTab) } };
+    }
     case 'page/inspect':
     case 'page/click':
     case 'page/type':
@@ -1664,11 +1761,23 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
     case 'page/extract':
     case 'page/console':
     case 'page/network': {
-      if (!tabId) throw new Error('No active tab');
-      const target = await chrome.tabs.get(tabId);
-      if (forbidden(target.url)) throw new Error('This page cannot be controlled');
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This page cannot be controlled', { retryable: false });
+      const targetOrigin = browserOrigin(target.url || '');
+      const siteRule = state.connection === 'connected'
+        ? (state.sites || []).find((s) => s.origin === targetOrigin)
+        : state.standaloneSites[targetOrigin];
+      const isMutatingPage = ['page/click', 'page/type', 'page/select', 'page/double_click', 'page/right_click', 'page/drag', 'page/press_key', 'page/search_site', 'page/upload'].includes(method);
+      if (siteRule?.decision === 'deny') {
+        throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Access to ${targetOrigin} is denied`, { retryable: false });
+      }
+      if (isMutatingPage && siteRule?.decision === 'allow' && siteRule.readOnly) {
+        throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `${targetOrigin} is allowed for reading only`, { retryable: false });
+      }
       await addToScope(target, 'agent').catch(() => undefined);
-      if (target.incognito) throw new Error('Private tabs cannot be controlled');
+      if (target.incognito) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
       const native = state.fullAccess && state.allowAllSites && nativeMethods.has(method)
         ? await nativeInput(target, method, params) : null;
       const res = native ?? await sendToTab(tabId, method, { ...params, tabId });
@@ -1918,6 +2027,12 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === 'panel/stop') stopTurn(msg.requestId);
     if (msg.type === 'panel/confirm') {
       settlePendingConfirm(msg.id, Boolean(msg.approved));
+    }
+    if (msg.type === 'panel/user-continue') {
+      settleWaitForUser(msg.id, 'continue');
+    }
+    if (msg.type === 'panel/user-cancel') {
+      settleWaitForUser(msg.id, 'cancel');
     }
     if (msg.type === 'panel/permission') {
       settlePendingPermission(msg.id, {
@@ -2246,12 +2361,16 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
   state.cursorAt.delete(tabId);
   state.workingTab.forget(tabId);
+  state.confirmTokens.invalidateForTab(tabId);
   state.targetState = forgetRemovedTargetTab(state.targetState, tabId);
   void saveTargetState();
   void forgetRemovedTab(tabId, removeInfo?.windowId ?? -1);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) void sendContextUpdate();
+  if (details.frameId === 0) {
+    state.confirmTokens.invalidateForTab(details.tabId);
+    void sendContextUpdate();
+  }
 });
 
 async function initPairingState() {
@@ -2269,7 +2388,7 @@ async function initPairingState() {
 }
 
 // Service-worker internals for extension E2E tests (not reachable from web pages).
-globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState };
+globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState, enforceActionPolicy, runBrowserMethod, waitForUserAction, settleWaitForUser };
 
 void loadScope();
 connectNative();

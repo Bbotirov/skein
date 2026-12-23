@@ -77,6 +77,17 @@
         </button>
       </div>
 
+      <div id="waitUserBanner" class="task-card hidden" data-testid="wait-user-banner" data-state="waiting" role="alert" aria-live="assertive">
+        <div class="task-card-main">
+          <div id="waitUserTitle" class="task-card-title">Waiting for you</div>
+          <div id="waitUserMessage" class="task-card-sub"></div>
+        </div>
+        <div class="modal-actions" style="margin:0;gap:6px;flex-shrink:0">
+          <button id="waitUserCancel" class="btn small ghost" data-testid="wait-user-cancel" type="button">Cancel</button>
+          <button id="waitUserContinue" class="btn small primary" data-testid="wait-user-continue" type="button">Continue</button>
+        </div>
+      </div>
+
       <main id="messages" class="messages" data-testid="messages" aria-live="polite">
         <div id="emptyState" class="empty">
           <span class="empty-mark" aria-hidden="true">
