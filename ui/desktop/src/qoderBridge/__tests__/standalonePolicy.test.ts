@@ -64,7 +64,7 @@ describe('standalonePolicy (S23.2)', () => {
       requestPermission: vi.fn(async () => ({ decision: 'deny' as const, always: false, readOnly: false })),
     });
     const res = await executeStandaloneTool({ name: 'connector_click', args: { selector: '#act' }, deps });
-    expect(res).toEqual({ ok: false, error: 'Action cancelled by the user' });
+    expect(res).toMatchObject({ ok: false, code: 'NO_HOST_PERMISSION', error: 'Action cancelled by the user', text: 'Action cancelled by the user' });
     expect(calls).toHaveLength(0);
   });
 
@@ -76,7 +76,7 @@ describe('standalonePolicy (S23.2)', () => {
     }));
     const { deps, calls } = makeDeps({ requestPermission });
     const click = await executeStandaloneTool({ name: 'connector_click', args: { selector: '#act' }, deps });
-    expect(click).toEqual({ ok: false, error: `${ORIGIN} is allowed for reading only` });
+    expect(click).toMatchObject({ ok: false, code: 'NO_HOST_PERMISSION', error: `${ORIGIN} is allowed for reading only`, text: `${ORIGIN} is allowed for reading only` });
     expect(calls).toHaveLength(0);
     const read = await executeStandaloneTool({ name: 'connector_read_tab', args: {}, deps });
     expect(read.ok).toBe(true);
@@ -165,7 +165,7 @@ describe('standalonePolicy (S23.2)', () => {
     const requestConfirm = vi.fn(async () => false);
     const { deps, calls } = makeDeps({ requestConfirm });
     const login = await executeStandaloneTool({ name: 'connector_navigate', args: { url: 'https://example.com/login' }, deps });
-    expect(login).toEqual({ ok: false, error: 'Action cancelled by the user' });
+    expect(login).toMatchObject({ ok: false, code: 'CONFIRM_REQUIRED', error: 'Action cancelled by the user', text: 'Action cancelled by the user' });
     expect((requestConfirm as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ kind: 'sensitive-navigation' });
     expect(calls).toHaveLength(0);
 
@@ -263,10 +263,11 @@ describe('standalonePolicy (S23.2)', () => {
       expect(calls).toEqual([{ method: 'page/scroll', params: { deltaY: 5, deltaX: undefined, tabId: TAB.id } }]);
     });
 
-    it.each(['connector_screenshot', 'connector_back', 'connector_forward', 'connector_reload'])('%s is checked against the active tab', async (name) => {
+    // v2 policy: explicit tabId always takes priority across all tools, including screenshot/back/forward/reload.
+    it.each(['connector_screenshot', 'connector_back', 'connector_forward', 'connector_reload'])('%s respects explicit tabId', async (name) => {
       const { deps } = makeDeps({ getTab: vi.fn(async (id: number) => (id === SHOP.id ? SHOP : TAB)) });
       await executeStandaloneTool({ name, args: { tabId: 9 }, deps });
-      expect((deps.requestPermission as ReturnType<typeof vi.fn>).mock.calls[0][1].origin).toBe(ORIGIN);
+      expect((deps.requestPermission as ReturnType<typeof vi.fn>).mock.calls[0][1].origin).toBe('https://shop.example');
     });
 
     it('does not write the site search query to the action log', async () => {

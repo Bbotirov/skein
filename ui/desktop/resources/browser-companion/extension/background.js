@@ -52,7 +52,23 @@ import { browserOrigin, isExtensionPageSender } from './safetyCore.mjs';
 import { executeStandaloneTool, resolveSitePermission } from './standalonePolicy.mjs';
 import { createTurnRecorder } from './turnRecorder.mjs';
 import { changesPage, createPageReporter, findOpenedTab, runAndSettle, settlePage } from './pageState.mjs';
-import { actionNotes, createWorkingTab, userIsWatching } from './workingTab.mjs';
+import {
+  DEFAULT_TARGET_KEY,
+  TARGET_STATE_KEY,
+  actionNotes,
+  bindTarget,
+  createTargetState,
+  createWorkingTab,
+  detachTarget,
+  forgetRemovedTargetTab,
+  getTarget,
+  isNewTabUrl,
+  resolveTargetTabId,
+  sanitizeTargetState,
+  updateTargetDocument,
+  userIsWatching,
+} from './workingTab.mjs';
+import { CompanionError, ERROR_CODES, classifyError, makeError } from './errorsCore.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -97,6 +113,8 @@ const state = {
   agentCursor: true,
   cursorAt: new Map(),
   workingTab: createWorkingTab(),
+  targetState: createTargetState(),
+  targetStateLoaded: null,
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -1180,6 +1198,57 @@ function settleTab(tabId, options = {}) {
  * so the model does not spend a request on asking for it.
  * @returns {Promise<{result: object, page: {tab: object, opened: boolean, elements?: string} | null}>}
  */
+async function loadTargetState() {
+  if (!state.targetStateLoaded) {
+    state.targetStateLoaded = (async () => {
+      try {
+        const data = await sessionGet(TARGET_STATE_KEY);
+        state.targetState = sanitizeTargetState(data[TARGET_STATE_KEY]);
+      } catch {
+        state.targetState = createTargetState();
+      }
+    })();
+  }
+  return state.targetStateLoaded;
+}
+
+async function saveTargetState() {
+  try {
+    await sessionSet({ [TARGET_STATE_KEY]: state.targetState });
+  } catch {
+    // storage.session may be unavailable in older test shims
+  }
+}
+
+async function attachTargetTab(tabId, taskKey = DEFAULT_TARGET_KEY) {
+  await loadTargetState();
+  const id = Number(tabId);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new CompanionError(ERROR_CODES.DETACHED, 'Invalid tabId', { retryable: false });
+  }
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  if (!tab) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${id} was closed or not found`, { retryable: false });
+  if (tab.incognito) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
+  state.targetState = bindTarget(state.targetState, taskKey, {
+    targetTabId: tab.id,
+    windowId: tab.windowId ?? null,
+    frameId: 0,
+    origin: browserOrigin(tab.url || '') || '',
+  });
+  state.workingTab.use(tab.id);
+  await saveTargetState();
+  return { tab, target: getTarget(state.targetState, taskKey) };
+}
+
+async function detachTargetTab(taskKey = DEFAULT_TARGET_KEY) {
+  await loadTargetState();
+  const prev = getTarget(state.targetState, taskKey);
+  state.targetState = detachTarget(state.targetState, taskKey);
+  if (prev?.targetTabId) state.workingTab.forget(prev.targetTabId);
+  await saveTargetState();
+  return prev;
+}
+
 async function runAndObserve(method, params, mayRead, workingTabId = 0) {
   const epoch = state.actionEpoch;
   const started = Date.now();
@@ -1192,12 +1261,41 @@ async function runAndObserve(method, params, mayRead, workingTabId = 0) {
   };
   hook('PreToolUse', 'started');
   try {
-    if (!/^(tabs?|page)\/[a-z_]+$/.test(method)) throw new Error('Unknown browser method');
-    if (params?.tabId && changesPage(method)) {
-      const tab = await chrome.tabs.get(Number(params.tabId));
-      if (tab.incognito || forbidden(tab.url)) throw new Error('Protected tab');
+    if (!/^(tabs?|page)\/[a-z_]+$/.test(method)) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Unknown browser method', { retryable: false });
+    if (method === 'tabs/open') {
+      const destUrl = String(params?.url || '').trim();
+      let parsed;
+      try {
+        parsed = new URL(destUrl);
+      } catch {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (parsed.protocol === 'chrome:' || parsed.protocol === 'edge:' || parsed.protocol === 'file:' || parsed.protocol === 'about:') {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (forbidden(destUrl)) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      }
+      if (params?.tabId && !params?.newTab) {
+        const sourceTab = await chrome.tabs.get(Number(params.tabId)).catch(() => null);
+        if (sourceTab && sourceTab.incognito) {
+          throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
+        }
+        if (sourceTab && forbidden(sourceTab.url) && !isNewTabUrl(sourceTab.url)) {
+          // Do not mutate a protected non-newtab page; force creating a new tab instead.
+          params = { ...params, newTab: true };
+          delete params.tabId;
+        }
+      }
+    } else if (params?.tabId && changesPage(method)) {
+      const tab = await chrome.tabs.get(Number(params.tabId)).catch(() => null);
+      if (!tab) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${params.tabId} was closed or detached`, { retryable: false });
+      if (tab.incognito || forbidden(tab.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected tab', { retryable: false });
     }
-    if (epoch !== state.actionEpoch) throw new Error('Cancelled');
+    if (epoch !== state.actionEpoch) throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, 'Cancelled', { retryable: false });
     const observed = await observeBrowserAction(method, params, mayRead, workingTabId);
     hook('PostToolUse', observed.result?.ok ? 'ok' : 'error');
     return observed;
@@ -1290,18 +1388,26 @@ async function executeInvoke(id, method, params) {
     const working = await connectedWorkingTab();
     const observed = await runAndObserve(method, params, () => true, working?.id);
     result = observed.result;
-    if (method === 'tabs/activate' && result.ok) state.workingTab.use(result.data.tab.id);
+    if ((method === 'tabs/activate' || method === 'tabs/attach') && result.ok && result.data?.tab?.id) state.workingTab.use(result.data.tab.id);
+    if (method === 'tabs/detach' && result.ok) state.workingTab.forget();
     if (observed.page) state.workingTab.use(observed.page.tab.id);
     if (observed.page) result = { ...result, data: { ...result.data, page: pageForServer(observed.page) } };
   } catch (err) {
-    result = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    result = classifyError(err);
   }
-  if (epoch !== state.actionEpoch) result = { ok: false, error: 'Cancelled by the user' };
+  if (epoch !== state.actionEpoch) result = makeError({ code: ERROR_CODES.CONFIRM_REQUIRED, error: 'Cancelled by the user', retryable: false });
   const tab = await activeTab();
   sendToServer({
     type: 'result',
     id,
     ok: Boolean(result?.ok),
+    ...(result?.ok === false
+      ? {
+          code: result.code,
+          hint: result.hint,
+          retryable: result.retryable,
+        }
+      : {}),
     text: result?.text,
     error: result?.error,
     data: { ...(result?.data || {}), tab: result?.data?.tab || tabInfo(tab) },
@@ -1358,30 +1464,66 @@ async function nativeInput(tab, method, params) {
 }
 
 /** @param {number} workingTabId the agent's own tab, 0 while it has none and the tab in front counts */
-async function runBrowserMethod(method, params, workingTabId = 0) {
+async function runBrowserMethod(method, params = {}, workingTabId = 0) {
+  await loadTargetState();
   const front = await activeTab();
-  const tab = (workingTabId && (await chrome.tabs.get(workingTabId).catch(() => null))) || front;
-  const watching = userIsWatching(workingTabId, front?.id);
-  const tabId = Number(params.tabId) || tab?.id;
+  const boundEntry = getTarget(state.targetState, DEFAULT_TARGET_KEY);
+  const boundTabId = boundEntry?.targetTabId || workingTabId || 0;
+  const allowActiveFallback = method === 'tabs/list' || method === 'tabs/open' || method === 'tabs/search' || method === 'tabs/attach' || method === 'tabs/detach';
+  const resolved = resolveTargetTabId({
+    explicitTabId: params.tabId,
+    boundTabId,
+    activeTabId: front?.id,
+    allowActiveFallback: allowActiveFallback || !boundTabId,
+  });
+  const tabId = resolved.tabId || 0;
+  const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  if ((resolved.source === 'explicit' || resolved.source === 'bound') && !tab && method !== 'tabs/list' && method !== 'tabs/open' && method !== 'tabs/search' && method !== 'tabs/detach') {
+    throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+  }
+  const watching = userIsWatching(boundTabId, front?.id);
   switch (method) {
     case 'tabs/list': {
       const tabs = await chrome.tabs.query({});
       const list = tabs
-        .filter((t) => !t.incognito && !forbidden(t.url))
-        .map((t) => ({ id: t.id, title: t.title || '', url: t.url || '', active: Boolean(t.active) }));
-      const lines = list.map((t) => `${t.active ? '*' : '-'} [${t.id}] ${t.title || 'Untitled'} (${t.url})${t.id === workingTabId ? ' ← you work here' : ''}`);
+        .filter((t) => !t.incognito)
+        .map((t) => ({
+          id: t.id,
+          title: t.title || '',
+          url: t.url || '',
+          active: Boolean(t.active),
+          isProtected: forbidden(t.url),
+        }));
+      const lines = list.map((t) => `${t.active ? '*' : '-'} [${t.id}] ${t.title || 'Untitled'} (${t.url})${t.isProtected ? ' [protected]' : ''}${t.id === boundTabId ? ' ← attached' : ''}`);
       return { ok: true, text: `Tabs (${list.length}):\n${lines.join('\n') || '(none)'}`, data: { tabs: list } };
+    }
+    case 'tabs/attach': {
+      const wanted = Number(params.tabId);
+      const { tab: attached, target } = await attachTargetTab(wanted, params.taskKey || DEFAULT_TARGET_KEY);
+      return {
+        ok: true,
+        text: `Attached to tab ${attached.id}: ${attached.title || ''}`,
+        data: { tab: { ...tabInfo(attached), isProtected: forbidden(attached.url) }, target },
+      };
+    }
+    case 'tabs/detach': {
+      const prev = await detachTargetTab(params.taskKey || DEFAULT_TARGET_KEY);
+      return {
+        ok: true,
+        text: prev ? `Detached from tab ${prev.targetTabId}` : 'No tab was attached',
+        data: { detachedTabId: prev?.targetTabId || null },
+      };
     }
     case 'tab/info': {
       const wanted = Number(params.tabId) || tab?.id;
       const target = wanted ? await chrome.tabs.get(wanted).catch(() => null) : tab;
-      if (!target) throw new Error('Tab was not found');
-      return { ok: true, text: target?.title || '', data: { tab: tabInfo(target) } };
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, 'Tab was not found', { retryable: false });
+      return { ok: true, text: target?.title || '', data: { tab: { ...tabInfo(target), isProtected: forbidden(target.url) } } };
     }
     case 'tabs/search': {
       const text = String(params.query || '').trim();
       if (!text || text.length > 2000) throw new Error('Expected a search query of 1–2000 characters');
-      const target = await chrome.tabs.create({ url: 'about:blank', active: watching, ...(tab ? { windowId: tab.windowId } : {}) });
+      const target = await chrome.tabs.create({ url: 'about:blank', active: watching, ...(front ? { windowId: front.windowId } : {}) });
       try {
         await chrome.search.query({ text, tabId: target.id });
       } catch (error) {
@@ -1393,25 +1535,48 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
     }
     case 'tabs/open': {
       const url = String(params.url || '').trim();
-      if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
-      if (forbidden(url)) throw new Error('This URL is blocked');
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (parsed.protocol === 'chrome:' || parsed.protocol === 'edge:' || parsed.protocol === 'file:' || parsed.protocol === 'about:') {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (forbidden(url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      const forceNew = Boolean(params.newTab) || !tabId || (tab && forbidden(tab.url) && !isNewTabUrl(tab.url));
+      const windowRef = tab?.windowId ?? front?.windowId;
       const settled = await runAndSettle({
         tabs: chrome.tabs,
         trigger: async () => {
-          const opened =
-            params.newTab || !tabId
-              ? await chrome.tabs.create({ url, active: params.active !== false && watching, ...(tab ? { windowId: tab.windowId } : {}) })
-              : await chrome.tabs.update(tabId, { url });
+          const opened = forceNew
+            ? await chrome.tabs.create({ url, active: params.active !== false && watching, ...(Number.isInteger(windowRef) ? { windowId: windowRef } : {}) })
+            : await chrome.tabs.update(tabId, { url });
           return opened.id;
         },
       });
-      if (!settled) throw new Error('The tab was closed before the page opened');
+      if (!settled) throw new CompanionError(ERROR_CODES.DETACHED, 'The tab was closed before the page opened', { retryable: false });
+      if (settled.url && forbidden(settled.url)) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, `Navigation redirected to a protected URL: ${settled.url}`, { retryable: false });
+      }
+      state.targetState = bindTarget(state.targetState, params.taskKey || DEFAULT_TARGET_KEY, {
+        targetTabId: settled.id,
+        windowId: settled.windowId ?? null,
+        frameId: 0,
+        origin: browserOrigin(settled.url || url) || '',
+      });
+      state.workingTab.use(settled.id);
+      await saveTargetState();
       await addToScope(settled.id, 'agent').catch(() => undefined);
       await sendContextUpdate();
       return {
         ok: true,
         text: `Opened ${settled.url || url}\nTitle: ${settled.title || '(untitled)'}\nTab: ${settled.id}`,
-        data: { tab: tabInfo(settled) },
+        data: { tab: tabInfo(settled), targetTabId: settled.id },
       };
     }
     case 'tabs/activate': {
@@ -2081,6 +2246,8 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
   state.cursorAt.delete(tabId);
   state.workingTab.forget(tabId);
+  state.targetState = forgetRemovedTargetTab(state.targetState, tabId);
+  void saveTargetState();
   void forgetRemovedTab(tabId, removeInfo?.windowId ?? -1);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {

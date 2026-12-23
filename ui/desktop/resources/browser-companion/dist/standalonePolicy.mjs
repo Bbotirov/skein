@@ -1,7 +1,9 @@
 // S23.2: policy layer for standalone connector_* tools (no chrome.* calls here — all I/O is injected).
 // Mirrors Skein's server runTool: site permission (read/act, read-only), sensitive-action confirmations and action log.
 
+import { ERROR_CODES, classifyError, makeError } from './errorsCore.mjs';
 import { isStandaloneTool } from './agentTools.mjs';
+import { isNewTabUrl } from './workingTab.mjs';
 import {
   CONFIRM_KIND_BY_REASON,
   SENSITIVE_CONFIRM_LABELS,
@@ -37,8 +39,6 @@ function actionLogLabel(short, action) {
   if (short === 'back' || short === 'forward' || short === 'reload') return short;
   return describeBrowserAction(action);
 }
-
-const ACTIVE_TAB_ONLY_TOOLS = new Set(['screenshot', 'back', 'forward', 'reload']);
 
 /**
  * Answer a site permission without asking, or null when the user has to be asked.
@@ -94,6 +94,16 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       return await invoke('tabs/search', { query });
     }
     if (short === 'list_tabs') return await invoke('tabs/list', {});
+    if (short === 'attach') {
+      const targetId = Number(a.tabId);
+      if (!Number.isInteger(targetId) || targetId <= 0) {
+        return makeError({ code: ERROR_CODES.DETACHED, error: 'tabId is required to attach', retryable: false });
+      }
+      return await invoke('tabs/attach', { tabId: targetId });
+    }
+    if (short === 'detach') {
+      return await invoke('tabs/detach', { tabId: a.tabId });
+    }
 
     let active = null;
     try {
@@ -107,29 +117,60 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
     let origin = '';
     if (short === 'navigate') {
       const url = String(a.url ?? '').trim();
-      if (!url) return { ok: false, error: 'url is required' };
-      if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'Only http(s) URLs can be opened' };
-      if (isForbiddenBrowserUrl(url)) return { ok: false, error: FORBIDDEN_MESSAGE };
+      if (!url) return makeError({ code: ERROR_CODES.SCHEME_NOT_ALLOWED, error: 'url is required', retryable: false });
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(url);
+      } catch {
+        return makeError({ code: ERROR_CODES.SCHEME_NOT_ALLOWED, error: 'Only http(s) URLs can be opened', retryable: false });
+      }
+      if (parsedUrl.protocol === 'chrome:' || parsedUrl.protocol === 'edge:' || parsedUrl.protocol === 'file:' || parsedUrl.protocol === 'about:') {
+        return makeError({ code: ERROR_CODES.PROTECTED_PAGE, error: FORBIDDEN_MESSAGE, retryable: false });
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return makeError({ code: ERROR_CODES.SCHEME_NOT_ALLOWED, error: 'Only http(s) URLs can be opened', retryable: false });
+      }
+      if (isForbiddenBrowserUrl(url)) {
+        return makeError({ code: ERROR_CODES.PROTECTED_PAGE, error: FORBIDDEN_MESSAGE, retryable: false });
+      }
       targetUrl = url;
       origin = browserOrigin(url);
-      if (!origin) return { ok: false, error: 'This URL is blocked' };
+      if (!origin) return makeError({ code: ERROR_CODES.PROTECTED_PAGE, error: 'This URL is blocked', retryable: false });
     } else {
-      const wanted = ACTIVE_TAB_ONLY_TOOLS.has(short) ? NaN : Number(a.tabId);
-      const tabId = Number.isInteger(wanted) && wanted > 0 ? wanted : active?.id;
-      if (!tabId) return { ok: false, error: 'No active tab' };
-      try {
-        targetTab = deps.getTab ? await deps.getTab(tabId) : null;
-      } catch {
-        targetTab = null;
+      const hasExplicitTabId = a.tabId !== undefined && a.tabId !== null && a.tabId !== '';
+      const wanted = hasExplicitTabId ? Number(a.tabId) : NaN;
+      if (hasExplicitTabId) {
+        if (!Number.isInteger(wanted) || wanted <= 0) {
+          return makeError({ code: ERROR_CODES.DETACHED, error: 'Tab was not found', retryable: false });
+        }
+        try {
+          targetTab = deps.getTab ? await deps.getTab(wanted) : null;
+        } catch {
+          targetTab = null;
+        }
+        if (!targetTab) {
+          return makeError({ code: ERROR_CODES.DETACHED, error: 'Tab was closed or detached', retryable: false });
+        }
+        a.tabId = wanted;
+      } else {
+        const tabId = active?.id;
+        if (!tabId) return makeError({ code: ERROR_CODES.DETACHED, error: 'No active tab', retryable: false });
+        try {
+          targetTab = deps.getTab ? await deps.getTab(tabId) : null;
+        } catch {
+          targetTab = null;
+        }
+        if (!targetTab && active && active.id === tabId) targetTab = active;
+        if (!targetTab) return makeError({ code: ERROR_CODES.DETACHED, error: 'Tab was not found', retryable: false });
+        // Pin the tab that is being checked: the user may switch tabs while a dialog is open.
+        a.tabId = tabId;
       }
-      if (!targetTab && active && active.id === tabId) targetTab = active;
-      if (!targetTab) return { ok: false, error: 'Tab was not found' };
       targetUrl = String(targetTab.url || '');
-      if (isForbiddenBrowserUrl(targetUrl)) return { ok: false, error: FORBIDDEN_MESSAGE };
+      if (isForbiddenBrowserUrl(targetUrl)) {
+        return makeError({ code: ERROR_CODES.PROTECTED_PAGE, error: FORBIDDEN_MESSAGE, retryable: false });
+      }
       origin = browserOrigin(targetUrl);
-      if (!origin) return { ok: false, error: 'This page cannot be controlled' };
-      // Pin the tab that is being checked: the user may switch tabs while a dialog is open.
-      a.tabId = tabId;
+      if (!origin) return makeError({ code: ERROR_CODES.PROTECTED_PAGE, error: 'This page cannot be controlled', retryable: false });
     }
 
     const needsAct = toolNeedsAct(short);
@@ -157,10 +198,10 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       }
       if (!decision || decision.decision !== 'allow') {
         logAction('Permission denied', origin, 'denied', targetTab);
-        return { ok: false, error: 'Action cancelled by the user' };
+        return makeError({ code: ERROR_CODES.NO_HOST_PERMISSION, error: 'Action cancelled by the user', retryable: false });
       }
       if (mode === 'act' && decision.readOnly) {
-        return { ok: false, error: `${origin} is allowed for reading only` };
+        return makeError({ code: ERROR_CODES.NO_HOST_PERMISSION, error: `${origin} is allowed for reading only`, retryable: false });
       }
     }
 
@@ -383,8 +424,20 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
       const url = String(a.url ?? '').trim();
       const action = { kind: 'navigate', url };
       const classification = classifyBrowserAction(action);
-      if (!(await askConfirm(action, classification))) return { ok: false, error: 'Action cancelled by the user' };
-      const res = await invoke('tabs/open', { url, newTab: Boolean(a.newTab), active: a.active !== false, tabId: active?.id });
+      if (!(await askConfirm(action, classification))) {
+        return makeError({ code: ERROR_CODES.CONFIRM_REQUIRED, error: 'Action cancelled by the user', retryable: false });
+      }
+      const openInNewTab = Boolean(a.newTab) || !active?.id || isNewTabUrl(active?.url || '');
+      const openParams = {
+        url,
+        newTab: openInNewTab,
+        active: a.active !== false,
+        ...(a.waitUntil ? { waitUntil: a.waitUntil } : {}),
+      };
+      if (!openInNewTab && active?.id && !isForbiddenBrowserUrl(active.url || '')) {
+        openParams.tabId = active.id;
+      }
+      const res = await invoke('tabs/open', openParams);
       return finish(res, describeBrowserAction(action), res?.data?.tab || targetTab);
     }
 
@@ -403,6 +456,6 @@ export async function executeStandaloneTool({ name, args = {}, deps = {} }) {
 
     return { ok: false, error: `Unsupported browser tool: ${name}` };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return classifyError(err);
   }
 }
