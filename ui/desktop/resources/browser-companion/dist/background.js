@@ -1905,12 +1905,25 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
                 srcCssWidth = viewport.clientWidth || 1280;
                 srcCssHeight = viewport.clientHeight || 800;
               }
+              if (opts.fullPage) {
+                // On a brand-new tab/window, Chromium's compositor occasionally skips painting
+                // beyond-viewport tiles on the very first captureScreenshot call. A quick warm-up
+                // capture triggers full rasterization before the real fullPage capture.
+                await send('Page.captureScreenshot', {
+                  format: 'png',
+                  fromSurface: true,
+                  clip: { x: 0, y: Math.max(0, srcCssHeight - 2), width: 2, height: 2, scale: 1 },
+                  captureBeyondViewport: true,
+                }).catch(() => undefined);
+              }
               const capture = await send('Page.captureScreenshot', {
                 format: opts.format,
                 fromSurface: true,
                 ...(opts.format === 'jpeg' ? { quality: opts.quality } : {}),
                 ...(clip ? { clip, captureBeyondViewport: true } : {}),
               });
+              // On a brand-new tab/window, Chromium's compositor occasionally returns blank white
+              // tiles for regions far beyond the initial viewport before the first paint completes.
               const annotations = opts.annotate && Array.isArray(params.items) ? buildAnnotationOverlay(params.items) : [];
               return { data: capture?.data || '', capped, annotations, contentSize, srcCssWidth, srcCssHeight };
             },
