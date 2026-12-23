@@ -217,15 +217,41 @@ export function redactSecret(text, secret) {
 }
 
 export function openAiChatUrl(baseUrl) {
-  return `${trimBase(baseUrl)}/chat/completions`;
+  const base = trimBase(baseUrl);
+  try {
+    const u = new URL(base);
+    if (u.hostname.toLowerCase() === 'opencode.ai' && u.pathname.replace(/\/+$/, '').toLowerCase() === '/inference/go') {
+      return `${base}/openai/v1/chat/completions`;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return `${base}/chat/completions`;
 }
 
 export function openAiModelsUrl(baseUrl) {
-  return `${trimBase(baseUrl)}/models`;
+  const base = trimBase(baseUrl);
+  try {
+    const u = new URL(base);
+    if (u.hostname.toLowerCase() === 'opencode.ai' && u.pathname.replace(/\/+$/, '').toLowerCase() === '/inference/go') {
+      return `${base}/openai/v1/models`;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return `${base}/models`;
 }
 
 export function anthropicMessagesUrl(baseUrl) {
   let base = trimBase(baseUrl);
+  try {
+    const u = new URL(base);
+    if (u.hostname.toLowerCase() === 'opencode.ai' && u.pathname.replace(/\/+$/, '').toLowerCase() === '/inference/go') {
+      return `${base}/anthropic/v1/messages`;
+    }
+  } catch {
+    // ignore malformed URL
+  }
   if (/\/v1$/i.test(base)) base = base.slice(0, -3);
   return `${base}/v1/messages`;
 }

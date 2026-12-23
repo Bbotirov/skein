@@ -797,6 +797,12 @@ describe('agentCore connection test and model list', () => {
     expect(hdrs['x-opencode-session']).toMatch(/^ses_[0-9a-f]{24}$/);
   });
 
+  it('maps bare OpenCode Go base URL to protocol sub-routes (SK-QA-006)', () => {
+    expect(openAiChatUrl('https://opencode.ai/inference/go')).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions');
+    expect(openAiChatUrl('https://opencode.ai/inference/go/openai/v1')).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions');
+    expect(anthropicMessagesUrl('https://opencode.ai/inference/go')).toBe('https://opencode.ai/inference/go/anthropic/v1/messages');
+  });
+
   it('allows normal text explaining what DSML is without blocking', async () => {
     const ocConfig = {
       provider: 'openai' as const,
