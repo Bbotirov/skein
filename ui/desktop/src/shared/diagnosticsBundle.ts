@@ -19,6 +19,7 @@ const SECRET_PATTERNS: RegExp[] = [
   /\bAIza[A-Za-z0-9_-]{10,}\b/g,
   /\b(Bearer\s+)[A-Za-z0-9._-]{8,}/gi,
   /((?:x-api-key|authorization|api_key|apiKey|token)\s*[:=]\s*["']?)[A-Za-z0-9._-]{6,}/gi,
+  /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{24,}(\/p\/)/gi,
 ];
 
 export function redactSecrets(input: string, extraSecrets: readonly string[] = []): string {
@@ -35,6 +36,7 @@ export function redactSecrets(input: string, extraSecrets: readonly string[] = [
   out = out.replace(SECRET_PATTERNS[3], '[REDACTED]');
   out = out.replace(SECRET_PATTERNS[4], '$1[REDACTED]');
   out = out.replace(SECRET_PATTERNS[5], '$1[REDACTED]');
+  out = out.replace(SECRET_PATTERNS[6], '$1[REDACTED]$2');
   return out;
 }
 

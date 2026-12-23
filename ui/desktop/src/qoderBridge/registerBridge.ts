@@ -221,7 +221,7 @@ import { ShareHost } from './shareHost';
 import { archivedIdsToDelete, withoutArchivedHits } from '../shared/archive';
 import { branchCutIndex, branchTitle, buildBranchImport, type GooseConversationMessage } from '../shared/branch';
 import type { ShareDoc, ShareFormat, ShareSaveRequest } from '../shared/shareExport';
-import { redactSecrets } from '../shared/shareExport';
+import { redactSecrets, sanitizeInternalProxyUrls } from '../shared/shareExport';
 import type { WebSearchProvider, WebSearchStatus, WebSearchTestResult } from '../shared/webSearch';
 import { ActionsHost } from './actionsHost';
 import { evaluateFileAccess, isInside, type FileAccessPolicy } from '../shared/fileAccess';
@@ -315,16 +315,16 @@ interface InternalTurnOptions {
 
 /** S25: a socket ErrorEvent stringifies to "[object ErrorEvent]"; the user gets what happened instead. */
 export function describeTurnError(err: unknown): string {
-  if (err instanceof Error) return err.message;
+  if (err instanceof Error) return sanitizeInternalProxyUrls(err.message);
   if (err && typeof err === 'object') {
     const e = err as { message?: unknown; type?: unknown; error?: unknown };
-    if (e.error instanceof Error && e.error.message) return e.error.message;
-    if (typeof e.message === 'string' && e.message) return e.message;
+    if (e.error instanceof Error && e.error.message) return sanitizeInternalProxyUrls(e.error.message);
+    if (typeof e.message === 'string' && e.message) return sanitizeInternalProxyUrls(e.message);
     if (e.type === 'error' || e.type === 'close') {
       return 'The connection to the Goose engine was lost during this turn. Skein restarts the engine automatically; queued prompts continue.';
     }
   }
-  return String(err);
+  return sanitizeInternalProxyUrls(String(err));
 }
 
 export const TURN_ACTIVE_ERROR = 'TURN_ACTIVE: a turn is already running in this task';
@@ -2137,7 +2137,12 @@ class QoderBridgeRuntime {
 
   private emitToRenderer(channel: string, payload: unknown): void {
     if (channel === IPC_CHANNELS.CHAT_STREAM_EVENT) {
-      const ev = payload as StreamEvent;
+      let ev = payload as StreamEvent;
+      if (ev.type === 'error' && typeof ev.error === 'string' && ev.error.includes('/p/')) {
+        ev = { ...ev, error: sanitizeInternalProxyUrls(ev.error) };
+      } else if (ev.type === 'text_delta' && typeof ev.delta === 'string' && ev.delta.includes('/p/')) {
+        ev = { ...ev, delta: sanitizeInternalProxyUrls(ev.delta) };
+      }
       const run = 'runId' in ev ? this.activeRuns.get(ev.sessionId) : undefined;
       this.streamCoalescer.push(run && run.runId === (ev as { runId: string }).runId ? run.replay.record(ev) : ev);
       return;

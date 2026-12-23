@@ -106,6 +106,14 @@ describe('secret filtering', () => {
     expect(redactSecrets('value custom-vault-value-42 end', ['custom-vault-value-42'])).toBe(`value ${REDACTED} end`);
   });
 
+  it('SK-QA-007: redacts internal ModelProxy loopback URL run token', () => {
+    const raw =
+      'Ran into this error: Server error (500) at http://127.0.0.1:10862/5afa09e1c9e22f22e5308fcab7934bb6409d8a8a6c4ff0b1/p/model-p_test/chat/completions: boom';
+    const out = redactSecrets(raw);
+    expect(out).not.toContain('5afa09e1c9e22f22e5308fcab7934bb6409d8a8a6c4ff0b1');
+    expect(out).toContain(`http://127.0.0.1:10862/${REDACTED}/p/model-p_test/chat/completions`);
+  });
+
   it('every serializer output is free of the canary', () => {
     const doc = prepareShareDoc(buildShareDoc(task, sources), true, [KEY]);
     for (const out of [shareToJson(doc), shareToMarkdown(doc), shareToHtml(doc)]) {

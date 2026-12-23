@@ -145,8 +145,16 @@ const SECRET_PATTERNS: RegExp[] = [
 
 export const REDACTED = '[redacted]';
 
+const INTERNAL_PROXY_URL_RE = /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{24,}(\/p\/)/gi;
+
+/** SK-QA-007: strip the loopback ModelProxy secret run token from any user-visible text/error. */
+export function sanitizeInternalProxyUrls(text: string): string {
+  if (!text.includes('/p/')) return text;
+  return text.replace(INTERNAL_PROXY_URL_RE, `$1${REDACTED}$2`);
+}
+
 export function redactSecrets(text: string, knownSecrets: readonly string[] = []): string {
-  let out = text;
+  let out = sanitizeInternalProxyUrls(text);
   for (const secret of knownSecrets) {
     if (secret && secret.length >= 6) out = out.split(secret).join(REDACTED);
   }
