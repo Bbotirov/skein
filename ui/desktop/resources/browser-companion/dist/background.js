@@ -1844,7 +1844,16 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
       const native = state.fullAccess && state.allowAllSites && nativeMethods.has(method)
         ? await nativeInput(target, method, params) : null;
       const res = native ?? await sendToTab(tabId, method, { ...params, tabId });
-      if (!res?.ok) throw new Error(res?.error || 'Page action failed');
+      if (!res?.ok) {
+        if (res?.code) {
+          throw new CompanionError(res.code, res.error || 'Page action failed', {
+            hint: res.hint,
+            retryable: res.retryable,
+            data: res.obstacle ? { obstacle: res.obstacle } : undefined,
+          });
+        }
+        throw new Error(res?.error || 'Page action failed');
+      }
       const { ok, ...rest } = res;
       const notes = actionNotes(rest);
       let text;

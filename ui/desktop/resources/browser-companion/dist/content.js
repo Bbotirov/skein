@@ -127,10 +127,34 @@
     return String(ref).trim().replace(/^@/, '');
   }
 
+  function makeCodedError(code, message, { hint = '', retryable = false, obstacle = undefined } = {}) {
+    const err = new Error(message);
+    err.code = code;
+    err.hint = hint;
+    err.retryable = retryable;
+    if (obstacle !== undefined) err.obstacle = obstacle;
+    return err;
+  }
+
+  function safeObstacleInfo(el) {
+    if (!el || !(el instanceof HTMLElement)) return null;
+    return {
+      tag: el.tagName.toLowerCase(),
+      role: el.getAttribute('role') || '',
+      label: (el.getAttribute('aria-label') || el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80),
+    };
+  }
+
   function findElement({ ref, selector, text }) {
     if (ref) {
       const el = elementByRef(ref);
-      if (!el) throw new Error(`Element ${cleanRef(ref)} is no longer on this page. Take a new connector_snapshot and use a ref from it.`);
+      if (!el) {
+        throw makeCodedError(
+          'ELEMENT_STALE',
+          `Element ${cleanRef(ref)} is no longer on this page. Take a new connector_snapshot and use a ref from it.`,
+          { hint: 'Take a fresh snapshot and retry with the new ref.', retryable: true },
+        );
+      }
       return el;
     }
     if (selector) {
@@ -323,7 +347,27 @@
   }
 
   function refuseDisabled(el) {
-    if (input.isDisabled(el)) throw new Error(`"${labelOf(el)}" is disabled, so nothing was done.`);
+    if (input.isDisabled(el)) {
+      throw makeCodedError('NOT_INTERACTIVE', `"${labelOf(el)}" is disabled, so nothing was done.`, {
+        hint: 'Wait until the element is enabled before interacting.',
+        retryable: false,
+      });
+    }
+  }
+
+  function refuseOccluded(coveredBy) {
+    if (!coveredBy) return;
+    const obstacle = safeObstacleInfo(coveredBy);
+    const desc = obstacle?.label || obstacle?.role || obstacle?.tag || 'overlay';
+    throw makeCodedError(
+      'ELEMENT_OCCLUDED',
+      `Target element is occluded by "${desc}". No click was dispatched.`,
+      {
+        hint: 'Dismiss or close the covering banner/modal before clicking the target.',
+        retryable: false,
+        obstacle,
+      },
+    );
   }
 
   const where = () => ({ url: location.href, title: document.title });
@@ -495,41 +539,63 @@
   }
 
   async function waitForCondition(params) {
-    const state = params.state === 'hidden' ? 'hidden' : 'visible';
+    const state = params.state === 'gone' ? 'gone' : params.state === 'hidden' ? 'hidden' : 'visible';
     const timeoutMs = Math.min(Math.max(Number(params.timeoutMs) || 5000, 100), 25000);
     const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
     const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
     const text = typeof params.text === 'string' ? params.text : '';
-    if (!selector && !ref && !text.trim()) throw new Error('wait_for needs a selector, ref or text');
+    if (!selector && !ref && !text.trim()) throw makeCodedError('ELEMENT_NOT_FOUND', 'wait_for needs a selector, ref or text');
     if (selector) {
       try {
         document.querySelector(selector);
       } catch {
-        throw new Error('Invalid selector');
+        throw makeCodedError('ELEMENT_NOT_FOUND', 'Invalid selector');
       }
     }
     const started = Date.now();
     const check = () => {
       if (selector) {
         const el = queryFirst(selector);
+        if (state === 'gone') return !el;
         const present = Boolean(el && visible(el));
         return state === 'visible' ? present : !present;
       }
       if (ref) {
         const el = elementByRef(ref);
+        if (state === 'gone') return !el;
         const present = Boolean(el && visible(el));
         return state === 'visible' ? present : !present;
       }
       const found = visibleTextMatch(text);
       return state === 'visible' ? found : !found;
     };
-    while (Date.now() - started <= timeoutMs) {
-      if (check()) {
-        return { condition: state, target: selector || ref || text.slice(0, 80), waitedMs: Date.now() - started, url: location.href, title: document.title };
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    if (check()) {
+      return { condition: state, target: selector || ref || text.slice(0, 80), waitedMs: Date.now() - started, url: location.href, title: document.title };
     }
-    throw new Error(`Timed out after ${timeoutMs} ms waiting for ${state}: ${selector || ref || text.slice(0, 80)}`);
+    return await new Promise((resolve, reject) => {
+      let done = false;
+      const cleanup = () => {
+        done = true;
+        observer.disconnect();
+        clearInterval(poller);
+        clearTimeout(timer);
+      };
+      const test = () => {
+        if (done) return;
+        if (check()) {
+          cleanup();
+          resolve({ condition: state, target: selector || ref || text.slice(0, 80), waitedMs: Date.now() - started, url: location.href, title: document.title });
+        }
+      };
+      const observer = new MutationObserver(test);
+      observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+      const poller = setInterval(test, 100);
+      const timer = setTimeout(() => {
+        if (done) return;
+        cleanup();
+        reject(makeCodedError('TIMEOUT', `Timed out after ${timeoutMs} ms waiting for ${state}: ${selector || ref || text.slice(0, 80)}`, { retryable: true }));
+      }, timeoutMs);
+    });
   }
 
   const QUIET_MS = 150;
@@ -865,7 +931,7 @@
       const typing = params.method === 'page/type';
       const { el, point, coveredBy } = await approach(typing ? { ...params, text: undefined } : params);
       refuseDisabled(el);
-      if (coveredBy) throw new Error('Another element covers the target. Take a new snapshot.');
+      refuseOccluded(coveredBy);
       if (typing) {
         if (!(input.isTextField(el) || el.isContentEditable) || el.readOnly) throw new Error('Not an editable field');
         el.focus();
@@ -884,22 +950,33 @@
     'page/click': async (params) => {
       const { el, point, target, coveredBy } = await approach(params);
       refuseDisabled(el);
+      refuseOccluded(coveredBy);
       cursor.press();
       const clicked = describe(el);
       input.click(target, point);
-      return { clicked, ...coverNote(coveredBy), ...where() };
+      return { clicked, ...where() };
     },
     'page/type': async (params) => {
       const field = { ref: params.ref, selector: params.selector, expectLabel: params.expectLabel };
-      const { el, point, target } = await approach(field, 'Field');
-      if (!(input.isTextField(el) || el.isContentEditable)) throw new Error('Target is not a text field');
+      const { el, point, target, coveredBy } = await approach(field, 'Field');
+      if (!(input.isTextField(el) || el.isContentEditable)) {
+        throw makeCodedError('NOT_INTERACTIVE', 'Target is not a text field');
+      }
       refuseDisabled(el);
-      if (el.readOnly) throw new Error(`"${labelOf(el)}" is read-only, so nothing was typed.`);
+      refuseOccluded(coveredBy);
+      if (el.readOnly) throw makeCodedError('NOT_INTERACTIVE', `"${labelOf(el)}" is read-only, so nothing was typed.`);
       cursor.press();
       input.click(target, point);
-      if (!el.isConnected) throw new Error('The field was replaced when it got focus. Take a new connector_snapshot.');
-      await input.typeText(el, String(params.text ?? ''));
-      if (!el.isConnected) throw new Error('The page replaced the field while the text was typed, so part of it may be lost. Take a new connector_snapshot and check the field.');
+      if (!el.isConnected) {
+        throw makeCodedError('ELEMENT_STALE', 'The field was replaced when it got focus. Take a new connector_snapshot.', { retryable: true });
+      }
+      const nextText = params.clear === false && input.isTextField(el)
+        ? `${el.value || ''}${String(params.text ?? '')}`
+        : String(params.text ?? '');
+      await input.typeText(el, nextText);
+      if (!el.isConnected) {
+        throw makeCodedError('ELEMENT_STALE', 'The page replaced the field while the text was typed, so part of it may be lost. Take a new connector_snapshot and check the field.', { retryable: false });
+      }
       const typed = describe(el);
       if (params.submit && pressEnter(el)) el.closest('form')?.requestSubmit();
       return { typed, ...where() };
@@ -942,10 +1019,11 @@
     'page/double_click': async (params) => {
       const { el, point, target, coveredBy } = await approach(params);
       refuseDisabled(el);
+      refuseOccluded(coveredBy);
       cursor.press();
       const doubleClicked = describe(el);
       input.doubleClick(target, point);
-      return { doubleClicked, ...coverNote(coveredBy), ...where() };
+      return { doubleClicked, ...where() };
     },
     'page/right_click': async (params) => {
       const { el, point, target } = await approach(params);
@@ -994,7 +1072,17 @@
     cursor.configure(msg.cursor);
     Promise.resolve(HANDLERS[msg.type](msg.params || {}))
       .then((result) => sendResponse({ ok: true, ...result, cursorAt: cursor.position() }))
-      .catch((err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        const payload = { ok: false, error: message, text: message };
+        if (err && typeof err === 'object') {
+          if (err.code) payload.code = err.code;
+          if (err.hint) payload.hint = err.hint;
+          if (typeof err.retryable === 'boolean') payload.retryable = err.retryable;
+          if (err.obstacle) payload.obstacle = err.obstacle;
+        }
+        sendResponse(payload);
+      });
     return true;
   });
 })();
