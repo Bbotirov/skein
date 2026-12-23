@@ -1568,6 +1568,8 @@ async function saveTaskState() {
 
 async function restoreTaskStateOnStartup() {
   try {
+    await stateLoaded;
+    await loadTargetState();
     const data = await sessionGet(TASK_STATE_KEY);
     const saved = data[TASK_STATE_KEY];
     if (!saved || typeof saved !== 'object') return null;
@@ -1581,6 +1583,7 @@ async function restoreTaskStateOnStartup() {
       : state.standaloneSites[tabOrigin];
     const hasPermission = Boolean(tab && !forbidden(tab.url) && rule?.decision !== 'deny' && (state.allowAllSites || rule?.decision === 'allow'));
     state.lastRecoveryDecision = evaluateRecovery(saved, { tabExists: Boolean(tab), sameOrigin, hasPermission });
+    broadcast({ type: 'task/recovery', decision: state.lastRecoveryDecision, taskState: state.taskState });
     return state.lastRecoveryDecision;
   } catch {
     return null;
