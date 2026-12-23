@@ -72,6 +72,7 @@ import { CompanionError, ERROR_CODES, classifyError, makeError } from './errorsC
 import { createConfirmTokenStore, evaluateCommandPolicy } from './policyEngine.mjs';
 import { createCdpManager } from './cdp.mjs';
 import { createRefRegistry, diffSnapshots, normalizeAxNodes, normalizeFrameTree } from './snapshot.mjs';
+import { LOG_MAX_ENTRIES, appendActionLog, createAlarmGuard } from './taskState.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -80,7 +81,8 @@ const ALLOW_ALL_SITES_KEY = 'skeinAllowAllSites';
 const AGENT_CURSOR_KEY = 'skeinAgentCursor';
 const PAGE_SCRIPTS = ['agentCursor.js', 'pageInput.js', 'content.js'];
 const STANDALONE_LOG_KEY = 'skeinStandaloneLog';
-const STANDALONE_LOG_MAX = 200;
+const STANDALONE_LOG_MAX = LOG_MAX_ENTRIES;
+const keepaliveAlarmGuard = createAlarmGuard();
 
 const browserType = (() => {
   const ua = navigator.userAgent || '';
@@ -713,19 +715,13 @@ async function saveStandaloneSites() {
 }
 
 function logStandaloneAction(entry) {
-  const full = {
+  state.standaloneLog = appendActionLog(state.standaloneLog, {
     id: randomId('act'),
     at: Date.now(),
     instanceId: 'standalone',
     browserType,
-    tabTitle: '',
-    tabUrl: '',
-    action: 'Browser action',
-    detail: '',
-    outcome: 'ok',
     ...entry,
-  };
-  state.standaloneLog = [...state.standaloneLog, full].slice(-STANDALONE_LOG_MAX);
+  });
   void storageSet({ [STANDALONE_LOG_KEY]: state.standaloneLog });
   broadcast({ type: 'action-log', entries: state.standaloneLog });
 }
@@ -1022,7 +1018,7 @@ async function connectBridge(client) {
         browserType,
         browserClientId: await browserClientId(),
         displayName: `${browserType === 'edge' ? 'Microsoft Edge' : 'Google Chrome'} · ${client.name}`,
-        capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chrome-search', 'chat'],
+        capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chrome-search', 'chat', 'companion-v2'],
         relayToken: token,
       }),
     );
@@ -2030,9 +2026,14 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => connectNative());
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== 'skein-connector-keepalive') return;
-  if (!state.nativeConnected) connectNative();
-  if (state.connection !== 'connected' && state.client) connectBridge(state.client);
-  if (state.ws && state.ws.readyState === WebSocket.OPEN) sendToServer({ type: 'ping' });
+  if (!keepaliveAlarmGuard.tryAcquire()) return;
+  try {
+    if (!state.nativeConnected) connectNative();
+    if (state.connection !== 'connected' && state.client) connectBridge(state.client);
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) sendToServer({ type: 'ping' });
+  } finally {
+    keepaliveAlarmGuard.release();
+  }
 });
 chrome.action.onClicked.addListener((tab) => openPanel(tab));
 
