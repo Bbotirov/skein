@@ -48,14 +48,16 @@ export function capCaptureClip({ width, height, dpr = 1, maxPixels = MAX_CAPTURE
 }
 
 /**
- * Computes a CDP capture clip rectangle in page CSS pixels for an element bounding box.
- * Chrome's Page.captureScreenshot `clip` expects CSS pixels relative to the page origin.
+ * Computes a CDP capture clip rectangle for an element bounding box.
+ * Chrome's Page.captureScreenshot `clip` expects unzoomed DIP coordinates when
+ * `captureBeyondViewport: true` is set, while getBoundingClientRect() returns zoomed CSS px.
  */
-export function computeCropClip({ bbox, scrollX = 0, scrollY = 0 } = {}) {
-  const x = Math.max(0, Number(bbox?.left ?? bbox?.x ?? 0) + Number(scrollX || 0));
-  const y = Math.max(0, Number(bbox?.top ?? bbox?.y ?? 0) + Number(scrollY || 0));
-  const width = Math.max(1, Number(bbox?.width || 1));
-  const height = Math.max(1, Number(bbox?.height || 1));
+export function computeCropClip({ bbox, scrollX = 0, scrollY = 0, zoom = 1 } = {}) {
+  const z = Number.isFinite(Number(zoom)) && Number(zoom) > 0.25 ? Number(zoom) : 1;
+  const x = Math.max(0, (Number(bbox?.left ?? bbox?.x ?? 0) + Number(scrollX || 0)) * z);
+  const y = Math.max(0, (Number(bbox?.top ?? bbox?.y ?? 0) + Number(scrollY || 0)) * z);
+  const width = Math.max(1, Number(bbox?.width || 1) * z);
+  const height = Math.max(1, Number(bbox?.height || 1) * z);
   return { x, y, width, height, scale: 1 };
 }
 

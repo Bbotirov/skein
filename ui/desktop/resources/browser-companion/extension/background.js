@@ -1798,15 +1798,16 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
       return { ok: true, text: `Switched to tab ${id}: ${updated?.title || ''}${aside}`, data: { tab: tabInfo(updated) } };
     }
     case 'tabs/close': {
-      if (!tabId) throw new Error('No active tab');
-      const closing = await chrome.tabs.get(tabId);
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const closing = await chrome.tabs.get(tabId).catch(() => null);
+      if (!closing) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was already closed`, { retryable: false });
       await chrome.tabs.remove(tabId);
       return { ok: true, text: `Closed tab ${tabId}`, data: { tab: tabInfo(closing) } };
     }
     case 'tabs/back':
     case 'tabs/forward':
     case 'tabs/reload': {
-      if (!tabId) throw new Error('No active tab');
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
       const move = { 'tabs/back': 'goBack', 'tabs/forward': 'goForward', 'tabs/reload': 'reload' }[method];
       const settled = await runAndSettle({
         tabs: chrome.tabs,
@@ -1815,14 +1816,17 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
           return tabId;
         },
       });
-      if (!settled) throw new Error('The tab was closed');
+      if (!settled) throw new CompanionError(ERROR_CODES.DETACHED, 'The tab was closed', { retryable: false });
       const text = { 'tabs/back': 'Went back', 'tabs/forward': 'Went forward', 'tabs/reload': 'Reloaded' }[method];
       return { ok: true, text, data: { tab: tabInfo(settled) } };
     }
     case 'tab/context': {
-      if (!tabId) throw new Error('No active tab');
-      const target = await chrome.tabs.get(tabId);
-      if (forbidden(target.url)) throw new Error('This page cannot be read (chrome://, Web Store, file:// or an internal page)');
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (target.incognito || forbidden(target.url)) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This page cannot be read (chrome://, Web Store, file:// or an internal page)', { retryable: false });
+      }
       const ctx = await contextForTab(target);
       const text = `Title: ${ctx.title}\nURL: ${ctx.url}\n\n${ctx.markdown || ctx.text}`;
       return { ok: true, text: text.slice(0, 52000), data: ctx };
@@ -1851,10 +1855,12 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
               let srcCssWidth = contentSize.width;
               let srcCssHeight = contentSize.height;
               if (opts.ref && rectInfo?.bbox) {
+                const tabZoom = await chrome.tabs.getZoom(target.id).catch(() => 1);
                 clip = computeCropClip({
                   bbox: rectInfo.bbox,
                   scrollX: rectInfo.scrollX,
                   scrollY: rectInfo.scrollY,
+                  zoom: tabZoom,
                 });
                 srcCssWidth = clip.width;
                 srcCssHeight = clip.height;
@@ -1870,6 +1876,7 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
               }
               const capture = await send('Page.captureScreenshot', {
                 format: opts.format,
+                fromSurface: true,
                 ...(opts.format === 'jpeg' ? { quality: opts.quality } : {}),
                 ...(clip ? { clip, captureBeyondViewport: true } : {}),
               });
