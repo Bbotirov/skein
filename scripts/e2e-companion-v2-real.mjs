@@ -450,19 +450,20 @@ async function main() {
       assert.equal(await p.evaluate(() => document.getElementById('file-input').files.length), 0);
       assert.equal(servers.uploads.length, 0);
 
-      // Issue one-time token and upload for real via CDP DOM.querySelector + DOM.setFileInputFiles
+      // Issue one-time token bound to BOTH selector AND exact filePath (SK-QA-012)
+      const normPath = samplePath.replace(/\\/g, '/').toLowerCase();
       const issued = await sw.evaluate(
-        ([tabId, origin, sel, filePath]) =>
+        ([tabId, origin, sel, filePart]) =>
           globalThis.__skeinBackground.state.confirmTokens.issue({
             tabId,
             documentId: '',
             frameId: 0,
             actionKind: 'upload',
-            target: sel,
-            paramsHash: sel,
+            target: `${sel} <- ${filePart}`.slice(0, 120),
+            paramsHash: `${sel}|${filePart}`.slice(0, 240),
             origin,
           }).token,
-        [tid, servers.urlA(''), '#file-input', samplePath],
+        [tid, servers.urlA(''), '#file-input', normPath],
       );
       const okUp = await callBg(sw, 'page/upload', {
         tabId: tid,

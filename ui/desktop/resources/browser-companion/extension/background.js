@@ -1933,14 +1933,15 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
               }
               if (opts.fullPage) {
                 // On a brand-new tab/window, Chromium's compositor occasionally skips painting
-                // beyond-viewport tiles on the very first captureScreenshot call. A quick warm-up
-                // capture triggers full rasterization before the real fullPage capture.
+                // beyond-viewport tiles on the very first captureScreenshot call. A full-strip
+                // warm-up capture + short compositor settle triggers rasterization reliably.
                 await send('Page.captureScreenshot', {
                   format: 'png',
                   fromSurface: true,
-                  clip: { x: 0, y: Math.max(0, srcCssHeight - 2), width: 2, height: 2, scale: 1 },
+                  clip: { x: 0, y: Math.max(0, srcCssHeight - 64), width: Math.max(2, Math.min(srcCssWidth, 256)), height: Math.min(64, srcCssHeight), scale: 1 },
                   captureBeyondViewport: true,
                 }).catch(() => undefined);
+                await new Promise((r) => setTimeout(r, 80));
               }
               const capture = await send('Page.captureScreenshot', {
                 format: opts.format,
