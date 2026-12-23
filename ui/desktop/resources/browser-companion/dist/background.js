@@ -876,7 +876,7 @@ async function startStandaloneTurn(msg) {
     return Boolean(origin) && resolveSitePermission({ allowAllSites: state.allowAllSites, existing, mode: 'read' })?.decision === 'allow';
   };
   // The turn stays on its own tab: the user may look at another one while the agent works.
-  let workingTabId = Number(msg.tab?.id) || 0;
+  let workingTabId = msg.tab?.id && !isOwnExtensionUrl(msg.tab?.url) ? Number(msg.tab.id) : 0;
   let pageNow = null;
   const deps = {
     invoke: async (method, params) => {
@@ -890,7 +890,8 @@ async function startStandaloneTurn(msg) {
       return result;
     },
     getActiveTab: async () => {
-      const own = workingTabId ? await chrome.tabs.get(workingTabId).catch(() => null) : null;
+      let own = workingTabId ? await chrome.tabs.get(workingTabId).catch(() => null) : null;
+      if (own && (own.incognito || isOwnExtensionUrl(own.url))) own = null;
       const tab = own || (await activeTab());
       workingTabId = tab?.id || 0;
       return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
@@ -1172,10 +1173,37 @@ function sendToServer(msg) {
   }
 }
 
+function isOwnExtensionUrl(url) {
+  const ownPrefix = chrome.runtime.getURL('');
+  return typeof url === 'string' && Boolean(ownPrefix) && url.startsWith(ownPrefix);
+}
+
 async function activeTab() {
-  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  const tab = tabs[0] || (await chrome.tabs.query({ active: true }))[0] || null;
-  return tab && !tab.incognito ? tab : null;
+  const isUsable = (t) => Boolean(t && !t.incognito && !isOwnExtensionUrl(t.url || t.pendingUrl));
+  const focusedActive = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const direct = focusedActive.find(isUsable);
+  if (direct) return direct;
+
+  // When our own sidepanel.html is open as a tab and focused, never treat the extension page
+  // itself as the user's target page.
+  const otherActive = (await chrome.tabs.query({ active: true })).find(isUsable);
+  if (otherActive) return otherActive;
+
+  await loadTargetState();
+  const bound = getTarget(state.targetState, DEFAULT_TARGET_KEY);
+  if (bound?.targetTabId) {
+    const boundTab = await chrome.tabs.get(bound.targetTabId).catch(() => null);
+    if (isUsable(boundTab)) return boundTab;
+  }
+
+  const all = await chrome.tabs.query({}).catch(() => []);
+  const webTabs = all
+    .filter((t) => isUsable(t) && /^https?:\/\//i.test(t.url || ''))
+    .sort((a, b) => (Number(b.lastAccessed) || 0) - (Number(a.lastAccessed) || 0));
+  if (webTabs[0]) return webTabs[0];
+
+  const anyUsable = all.find(isUsable);
+  return anyUsable || null;
 }
 
 function forbidden(url) {
@@ -2573,8 +2601,24 @@ chrome.runtime.onConnect.addListener((port) => {
         state.scopeActiveRequests.add(msg.requestId);
         void refreshScopeStatus();
       }
-      if (msg.tab?.id) {
+      await loadTargetState();
+      if (!msg.tab?.id || isOwnExtensionUrl(msg.tab?.url)) {
+        const realTab = await activeTab();
+        if (realTab) {
+          msg.tab = tabInfo(realTab);
+          if (!msg.pageText && !forbidden(realTab.url)) {
+            const ctx = await contextForTab(realTab).catch(() => null);
+            if (ctx) msg.pageText = ctx.markdown || ctx.text || '';
+          }
+        }
+      }
+      if (msg.tab?.id && !isOwnExtensionUrl(msg.tab?.url)) {
         state.workingTab.use(msg.tab.id);
+        state.targetState = bindTarget(state.targetState, DEFAULT_TARGET_KEY, {
+          targetTabId: Number(msg.tab.id),
+          origin: browserOrigin(msg.tab.url || '') || '',
+        });
+        void saveTargetState();
         void addToScope(Number(msg.tab.id), 'agent').catch(() => undefined);
       }
       const sent = sendToServer({
@@ -2673,7 +2717,12 @@ function handlePanelRequest(msg, sendResponse) {
   }
   if (msg.type === 'panel/tab-context') {
     (async () => {
-      const tab = msg.tabId ? await chrome.tabs.get(msg.tabId).catch(() => null) : await activeTab();
+      let tab = msg.tabId ? await chrome.tabs.get(msg.tabId).catch(() => null) : await activeTab();
+      if (tab && isOwnExtensionUrl(tab.url || tab.pendingUrl)) {
+        tab = await activeTab();
+        sendResponse({ tab: tabInfo(tab), context: await contextForTab(tab) });
+        return;
+      }
       if (tab?.incognito || (msg.tabId && tab?.url !== msg.url)) {
         sendResponse({ tab: null, context: null });
         return;

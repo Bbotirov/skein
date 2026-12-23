@@ -676,10 +676,17 @@ async function main() {
       const panel = await ctx.newPage();
       await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
       await panel.waitForSelector('[data-testid="composer"]', { timeout: 10000 });
-      await sleep(400);
-      // Bind target tab to /model-page explicitly so the agent reads it instead of the panel tab itself.
-      await callBg(sw, 'tabs/attach', { tabId: tid });
-      await panel.fill('[data-testid="composer"]', `Read tab ${tid} (${servers.urlA('/model-page')}) using connector_read_tab and reply with ONLY the exact NONCE text shown on the page.`);
+      // Honest check: NO manual tabs/attach, NO tabId/URL in prompt!
+      // Verify the side panel itself sees /model-page even while sidepanel.html is focused as a tab.
+      await poll(
+        async () => {
+          const title = await panel.locator('#contextTitle').innerText().catch(() => '');
+          const meta = await panel.locator('#contextMeta').innerText().catch(() => '');
+          return /Model Check/i.test(title) && /\/model-page/.test(meta);
+        },
+        { timeoutMs: 8000, label: 'sidepanel context shows Model Check (/model-page)' },
+      );
+      await panel.fill('[data-testid="composer"]', 'Use connector_read_tab or connector_snapshot to inspect the current page and reply with ONLY the exact NONCE text shown on it.');
       await panel.click('[data-testid="send"]');
       try {
         await poll(
@@ -694,6 +701,8 @@ async function main() {
         const errs = await panel.locator('.msg-error, [data-testid="agent-status"], [role="alert"]').allInnerTexts().catch(() => []);
         throw new Error(`${err.message} | provider=${cfg.name} model=${cfg.model} | assistant=${JSON.stringify(msgs)} | alerts=${JSON.stringify(errs)}`);
       }
+      const allAssistant = (await panel.locator('[data-testid="msg-assistant"]').allInnerTexts()).join('\n');
+      assert.equal(allAssistant.includes('Skein cannot read or control'), false, `unexpected forbidden-page tool error: ${allAssistant}`);
       const logDump = await sw.evaluate(async () => {
         const d = await chrome.storage.local.get(['skeinStandaloneLog', 'skeinChats']);
         return JSON.stringify(d);
@@ -701,7 +710,7 @@ async function main() {
       assert.equal(logDump.includes(cfg.apiKey), false, 'API key must NEVER appear in logs or chat history');
       await panel.close().catch(() => undefined);
       void tid;
-      return `provider=${cfg.name} model=${cfg.model} returned exact ${servers.nonce}; 0 key leaks`;
+      return `provider=${cfg.name} model=${cfg.model} saw Model Check & returned exact ${servers.nonce} (0 forbidden errors, 0 key leaks)`;
     });
 
     // 8. Real Chrome search via default search engine
