@@ -490,31 +490,48 @@ export class ModelProxy {
       if (body !== undefined) {
         const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
         sendHeaders['content-length'] = buf.length;
-        const upReq = transport.request(
-          upstream,
-          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
-          (upRes) => {
-            const outHeaders: http.OutgoingHttpHeaders = {};
-            for (const [k, v] of Object.entries(upRes.headers)) {
-              if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
-                outHeaders[k] = v;
+        let retriedStaleSocket = false;
+        const dispatch = (): void => {
+          let watchdog: ReturnType<typeof attachIdleWatchdog> | undefined;
+          const upReq = transport.request(
+            upstream,
+            { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
+            (upRes) => {
+              watchdog?.attachResponse(upRes);
+              const outHeaders: http.OutgoingHttpHeaders = {};
+              for (const [k, v] of Object.entries(upRes.headers)) {
+                if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
+                  outHeaders[k] = v;
+                }
               }
+              forwardGuardedResponse(
+                upReq,
+                upRes,
+                res,
+                upRes.statusCode ?? 502,
+                outHeaders,
+                [],
+                CHAT_COMPLETIONS_PATH.test(upstream.pathname),
+              );
+            },
+          );
+          watchdog = attachIdleWatchdog(upReq, res, upstream.host, this.streamIdleTimeoutMs);
+          upstreamReq = upReq;
+          upReq.on('timeout', () => upReq.destroy(new Error('upstream timeout')));
+          upReq.on('error', (err) => {
+            watchdog?.clear();
+            if (!retriedStaleSocket && upReq.reusedSocket && !res.headersSent && !res.writableEnded) {
+              retriedStaleSocket = true;
+              dispatch();
+              return;
             }
-            forwardGuardedResponse(
-              upReq,
-              upRes,
-              res,
-              upRes.statusCode ?? 502,
-              outHeaders,
-              [],
-              CHAT_COMPLETIONS_PATH.test(upstream.pathname),
-            );
-          },
-        );
-        upstreamReq = upReq;
-        this.attachUpstreamErrors(upReq, res, upstream);
-        observeRequest(upReq, buf.length);
-        upReq.end(buf);
+            if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
+            else res.destroy();
+          });
+          observeRequest(upReq, buf.length);
+          upReq.end(buf);
+        };
+        dispatch();
         return;
       }
       const upReq = transport.request(

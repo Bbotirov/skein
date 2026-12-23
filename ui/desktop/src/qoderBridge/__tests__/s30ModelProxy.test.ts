@@ -243,6 +243,38 @@ describe('Upstream idle timeout watchdog', () => {
     expect(text).toContain('skein_upstream_idle_timeout');
   });
 
+  it('applies idle timeout watchdog on non-chat/completions paths without resolveEffort', async () => {
+    const server = http.createServer((_req, res) => {
+      const timer = setTimeout(() => {
+        if (!res.writableEnded) reply(res, 200, { ok: true });
+      }, 1500);
+      res.once('close', () => clearTimeout(timer));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => listenOnLoopback(server, resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const proxy = new ModelProxy({
+      resolve: (id) => (id === 'p' ? { baseUrl: base, apiKey: 'sk-test', protocol: 'openai' } : null),
+      streamIdleTimeoutMs: 150,
+    });
+    proxies.push(proxy);
+    await proxy.start();
+    const ep = proxy.endpointFor('p', 'openai');
+    const token = ep.basePath.split('/p/')[0];
+    const t0 = Date.now();
+    const r = await fetch(`${ep.apiUrl}/${token}/p/p/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'm', input: 'hi' }),
+      signal: AbortSignal.timeout(4000),
+    });
+    const elapsed = Date.now() - t0;
+    expect(r.status).toBe(504);
+    expect(elapsed).toBeLessThan(1000);
+    const body = (await r.json()) as { error?: { type?: string } };
+    expect(body.error?.type).toBe('skein_upstream_idle_timeout');
+  });
+
   it('resets the timer on every incoming chunk so active streams complete', async () => {
     const up = await setup(
       (_b, res) => {
