@@ -152,6 +152,7 @@ export class AcpHostClient {
   /** Forgets the connection and everything bound to it; pending approvals are cancelled. */
   private dropConnection(): void {
     this.activeSessionIds.clear();
+    this.sessionConfigOptions.clear();
     for (const pending of this.pendingPermissions.values()) {
       pending.resolve({ outcome: { outcome: 'cancelled' } });
     }
@@ -318,6 +319,7 @@ export class AcpHostClient {
   private async requestSessionLoad(sessionId: string, cwd: string, mcpServers: McpServer[]): Promise<LoadedSession> {
     const client = await this.getClient();
     const buffer: Record<string, unknown>[] = [];
+    this.sessionConfigOptions.delete(sessionId);
     this.replayBuffers.set(sessionId, buffer);
     try {
       const response = await client.connection.agent.request(methods.agent.session.load, {
@@ -430,24 +432,32 @@ export class AcpHostClient {
     const client = await this.getClient();
     let latestOptions: SessionConfigOption[] | undefined = this.sessionConfigOptions.get(sessionId);
 
-    const provRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
-      sessionId,
-      configId: 'provider',
-      value: providerId,
-    });
-    if (Array.isArray(provRes?.configOptions)) {
-      latestOptions = provRes.configOptions;
-      this.sessionConfigOptions.set(sessionId, latestOptions);
-    }
+    // Changing providers reloads the engine. Reuse only an exact pair confirmed
+    // by the current session. Effort is handled separately below.
+    const current = (id: string) =>
+      latestOptions?.find((entry) => entry.id === id && entry.type === 'select')?.currentValue;
+    if (current('provider') !== providerId || current('model') !== modelName) {
+      this.sessionConfigOptions.delete(sessionId);
+      latestOptions = undefined;
+      const provRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
+        sessionId,
+        configId: 'provider',
+        value: providerId,
+      });
+      if (Array.isArray(provRes?.configOptions)) {
+        latestOptions = provRes.configOptions;
+        this.sessionConfigOptions.set(sessionId, latestOptions);
+      }
 
-    const modelRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
-      sessionId,
-      configId: 'model',
-      value: modelName,
-    });
-    if (Array.isArray(modelRes?.configOptions)) {
-      latestOptions = modelRes.configOptions;
-      this.sessionConfigOptions.set(sessionId, latestOptions);
+      const modelRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
+        sessionId,
+        configId: 'model',
+        value: modelName,
+      });
+      if (Array.isArray(modelRes?.configOptions)) {
+        latestOptions = modelRes.configOptions;
+        this.sessionConfigOptions.set(sessionId, latestOptions);
+      }
     }
 
     if (thinkingEffort) {
@@ -641,6 +651,7 @@ export class AcpHostClient {
 
   public close(): void {
     this.activeSessionIds.clear();
+    this.sessionConfigOptions.clear();
     for (const pending of this.pendingPermissions.values()) {
       pending.resolve({ outcome: { outcome: 'cancelled' } });
     }

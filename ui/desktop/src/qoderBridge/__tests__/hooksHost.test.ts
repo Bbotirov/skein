@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gitShellDir } from '../../gitShellDir';
 import { describe, expect, it } from 'vitest';
 import { GOOSE_HOOK_EVENTS } from '../../shared/hooks';
 import {
@@ -189,7 +190,8 @@ describe('long-lived hook handler (S17)', () => {
       // Async spawn: the handler lives in this process, so spawnSync would block it.
       const shRun = (command: string, input: string) =>
         new Promise<{ status: number | null; stdout: string }>((resolve, reject) => {
-          const child = spawn('sh', ['-c', command], { windowsHide: true });
+          const bin = gitShellDir(process.env.PATH ?? '');
+          const child = spawn(bin ? path.join(bin, 'sh.exe') : 'sh', ['-c', command], { windowsHide: true });
           let stdout = '';
           child.stdout.on('data', (d) => (stdout += String(d)));
           child.on('error', reject);

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { textOnlyBody } from './textOnlyBody';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -40,6 +41,8 @@ export interface ModelProxyOptions {
   /** Looks the provider up at request time, so edits and deletions apply without restarting goose. */
   resolve: (providerId: string) => ProxyTarget | null;
   upstreamTimeoutMs?: number;
+  conversationPrompt?: (sessionId: string) => string | undefined;
+  onModelRequest?: (sessionId: string, bytes: number, status?: number) => void;
   /** Returns stable `ses_…` identifier for the current Skein task (used only for OpenCode Go). */
   getOpenCodeSessionId?: () => string | null;
   /** Allow loopback mock `/inference/go/*` in `QODER_E2E=1` runs. */
@@ -151,7 +154,13 @@ export class ModelProxy {
   private port = 0;
   private starting: Promise<number> | undefined;
 
+  private readonly onModelRequest?: ModelProxyOptions['onModelRequest'];
+
+  private readonly conversationPrompt?: ModelProxyOptions['conversationPrompt'];
+
   constructor(options: ModelProxyOptions) {
+    this.conversationPrompt = options.conversationPrompt;
+    this.onModelRequest = options.onModelRequest;
     this.resolve = options.resolve;
     this.upstreamTimeoutMs = options.upstreamTimeoutMs ?? 10 * 60_000;
     this.getOpenCodeSessionId = options.getOpenCodeSessionId;
@@ -273,6 +282,7 @@ export class ModelProxy {
         );
         upstreamReq = upReq;
         this.attachUpstreamErrors(upReq, res, upstream);
+        observeRequest(upReq, buf.length);
         upReq.end(buf);
         return;
       }
@@ -304,6 +314,11 @@ export class ModelProxy {
       req.method === 'POST' &&
       MODEL_REQUEST_PATH.test(upstream.pathname) &&
       String(req.headers['content-type'] || '').toLowerCase().includes('json');
+    const observeRequest = (request: http.ClientRequest, bytes: number): void => {
+      if (!sessionId || !this.onModelRequest) return;
+      this.onModelRequest(sessionId, bytes);
+      request.once('response', (response) => this.onModelRequest?.(sessionId, bytes, response.statusCode));
+    };
     const canPatchEffort =
       Boolean(this.resolveEffort) &&
       isModelRequest &&
@@ -324,7 +339,10 @@ export class ModelProxy {
     req.on('end', () => {
       const received = Buffer.concat(chunks);
       const original = received.toString('utf8');
-      const compacted = compactSkillsInBody(original);
+      const prompt = sessionId && CHAT_COMPLETIONS_PATH.test(upstream.pathname) && isOpenCodeGoUrl(upstream, { allowLoopbackE2E: this.allowLoopbackOpenCodeGo })
+        ? this.conversationPrompt?.(sessionId)
+        : undefined;
+      const compacted = (prompt ? textOnlyBody(original, prompt) : null) ?? compactSkillsInBody(original);
       if (!canPatchEffort) {
         sendUpstream(compacted ?? received);
         return;
@@ -458,6 +476,7 @@ export class ModelProxy {
           if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
           else res.destroy();
         });
+        observeRequest(upReq, buf.length);
         upReq.end(buf);
       };
       sendAttempt();

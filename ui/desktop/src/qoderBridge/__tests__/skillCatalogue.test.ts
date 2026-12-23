@@ -26,6 +26,17 @@ describe('shortenSkillDescription', () => {
 });
 
 describe('compactSkillCatalogue', () => {
+  it('bounds large catalogues without dropping names or mandatory activation rules', () => {
+    const rows = Array.from({ length: 450 }, (_, i) => '- task-' + i + ': ' + LONG);
+    const input = '# Skills\n- core: ALWAYS use this before tasks.\n' + rows.join('\n') + '\n# Other\nunchanged';
+    const output = compactSkillCatalogue(input);
+    expect(output.length).toBeLessThan(32_000);
+    expect(output).toContain('ALWAYS use this before tasks.');
+    expect(output.endsWith('# Other\nunchanged')).toBe(true);
+    for (let i = 0; i < 450; i++) expect(output).toContain('- task-' + i + ': Reviews things');
+    expect(compactSkillCatalogue(output)).toBe(output);
+  });
+
   it('keeps every name, touches nothing outside the section and is stable', () => {
     const before = prompt(LONG);
     const after = compactSkillCatalogue(before);

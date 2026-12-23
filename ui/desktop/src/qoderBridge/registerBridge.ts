@@ -290,6 +290,7 @@ interface ActiveRun {
   messageId: string;
   title: string;
   aborted: boolean;
+  conversationPrompt?: string;
   streamState: AcpTurnStreamState;
   compactions: { total: number; manual: number };
   retry?: { attempt: number; max: number; reason: string };
@@ -499,6 +500,13 @@ class QoderBridgeRuntime {
     this.keyVault = new KeyVault(path.join(uiDir, 'key-vault.json'), safeStorage);
     this.modelProxy = new ModelProxy({
       resolve: (id) => this.resolveProxyTarget(id),
+      conversationPrompt: (id) => this.activeRuns.get(id)?.conversationPrompt,
+      onModelRequest: (id, bytes, status) => {
+        const start = this.sendStartedAt.get(id);
+        if (start !== undefined) {
+          log.info(`[latency] ${status ? 'headers ' + status : 'upstream'} bytes=${bytes} elapsedMs=${Date.now() - start}`);
+        }
+      },
       getOpenCodeSessionId: () => this.getOpenCodeSessionId(),
       allowLoopbackOpenCodeGo: process.env.QODER_E2E === '1',
       resolveEffort: (providerId, sessionId, model) => this.resolveProxyEffort(providerId, sessionId, model),
@@ -2170,6 +2178,7 @@ class QoderBridgeRuntime {
     if (t0 === undefined) return;
     this.sendStartedAt.delete(sessionId);
     const ms = Date.now() - t0;
+    log.info(`[latency] first=${ev.type} elapsedMs=${ms}`);
     streamPerf.firstTokenMs.push(ms);
     if (streamPerf.firstTokenMs.length > 50) streamPerf.firstTokenMs.shift();
     if (process.env.SKEIN_DEBUG_PERF === '1') console.info(`[perf] send -> first token ${ms} ms (session ${sessionId.slice(0, 8)})`);
@@ -3573,6 +3582,12 @@ class QoderBridgeRuntime {
         if (!toolsWaitForBase) await turnBase;
         // S25 reliability: Stop pressed while the turn was being prepared never reaches goose as a prompt
         if (run.aborted) throw new Error('Stopped before the prompt was sent');
+        log.info(`[latency] engine elapsedMs=${Date.now() - usageTurn.startedAt} asyncSnapshot=${toolsWaitForBase}`);
+        if (!internal.source && !req.attachments?.length && !req.planMode && !req.approvedPlan &&
+            !req.systemPrompt && !uiMeta?.systemPrompt && !uiMeta?.sideTask && !goal &&
+            this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd) === this.defaultWorkingDir) {
+          run.conversationPrompt = req.prompt;
+        }
         const response = await host.promptSession(req.sessionId, promptBlocks);
         usageTurn.inputTokens = response.usage?.inputTokens ?? 0;
         usageTurn.outputTokens = response.usage?.outputTokens ?? 0;
@@ -3671,6 +3686,7 @@ class QoderBridgeRuntime {
       } finally {
         if (run.plan) this.hooks?.setPlanLock(req.sessionId, false);
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
+          this.sendStartedAt.delete(req.sessionId);
           this.activeRuns.delete(req.sessionId);
           this.attention.setBusy(this.activeRuns.size > 0);
         }
@@ -4348,6 +4364,7 @@ class QoderBridgeRuntime {
           wtRecord = this.worktrees.createWorktree({ repoPath: cwd, name: input.worktree.name }).record;
           cwd = wtRecord.path;
         }
+        const creationStart = Date.now();
         let host: AcpHostClient;
         let sessionId: string;
         try {
@@ -4383,6 +4400,7 @@ class QoderBridgeRuntime {
             .catch(() => undefined);
         }
         await this.injectRulesIntoSession(host, sessionId, cwd, input.systemPrompt);
+        log.info(`[latency] create elapsedMs=${Date.now() - creationStart}`);
         const configOptions = host.getSessionConfigOptions(sessionId);
         const availableEfforts = configOptions
           ? extractThinkingEffortOptions(configOptions).values

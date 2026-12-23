@@ -11,6 +11,7 @@ const proxies: ModelProxy[] = [];
 
 async function setup(handler: Handler, protocol: ProxyTarget['protocol'] = 'openai') {
   const efforts: Array<unknown> = [];
+  const stages: unknown[][] = [];
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => {
@@ -28,6 +29,7 @@ async function setup(handler: Handler, protocol: ProxyTarget['protocol'] = 'open
   const proxy = new ModelProxy({
     resolve: (id) => (id === 'p' ? { baseUrl: base, apiKey: 'sk-test', protocol } : null),
     resolveEffort: () => 'max',
+    onModelRequest: (...args) => stages.push(args),
   });
   proxies.push(proxy);
   await proxy.start();
@@ -40,7 +42,7 @@ async function setup(handler: Handler, protocol: ProxyTarget['protocol'] = 'open
       body: JSON.stringify({ model: 'm', messages: [] }),
       signal: AbortSignal.timeout(4000),
     });
-  return { efforts, send };
+  return { efforts, send, stages };
 }
 
 const reply = (res: http.ServerResponse, status: number, body: unknown) => {
@@ -128,4 +130,10 @@ describe('S30 model proxy: broken connections', () => {
     expect((await up.send('v1/chat/completions', '%E0%A4%A')).status).toBe(404);
     expect((await up.send()).status).toBe(200);
   });
+});
+
+it('reports only the session, sent byte count and HTTP status for latency tracking', async () => {
+  const { send, stages } = await setup((_body, res) => reply(res, 200, { ok: true }));
+  await (await send()).text();
+  expect(stages).toEqual([['s1', expect.any(Number)], ['s1', stages[0][1], 200]]);
 });

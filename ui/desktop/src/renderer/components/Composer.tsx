@@ -348,7 +348,14 @@ export const Composer: React.FC<ComposerProps> = ({
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
   // A send already creates a session; preparing another one next to it makes both wait.
-  const draftStarted = mode === 'new-task' && taskMode !== 'worktree' && !creatingTask && text.trim().length > 0;
+  // A folderless chat can start its local engine before the first keystroke.
+  // A workspace may change while the user picks a folder, so wait for input there.
+  const draftStarted =
+    mode === 'new-task' &&
+    taskMode !== 'worktree' &&
+    !creatingTask &&
+    hasModel &&
+    (!activeWorkspace || text.trim().length > 0);
   const draftCwd = activeWorkspace?.path ?? '';
   useEffect(() => {
     if (!draftStarted) return;

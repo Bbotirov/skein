@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { gitShellDir } from '../gitShellDir';
 import {
   GOOSE_HOOK_EVENTS,
   USER_HOOK_EVENTS,
@@ -376,6 +377,10 @@ export function readPluginHooks(dir: string): { name: string; events: string[]; 
 }
 
 function findOnPath(exe: string): string | null {
+  if (exe === 'sh' && process.platform === 'win32') {
+    const dir = gitShellDir(process.env.PATH ?? '');
+    if (dir) return path.join(dir, 'sh.exe');
+  }
   try {
     const out = execFileSync(process.platform === 'win32' ? 'where' : 'which', [exe], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
     return out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? null;

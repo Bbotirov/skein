@@ -40,13 +40,18 @@ export function compactSkillCatalogue(system: string): string {
   const section = system.slice(start, end);
   if (section.length <= COMPACT_ABOVE_CHARS) return system;
 
+  // Keep the whole index stable for prompt caching, but cap the description budget
+  // when hundreds of skills are installed. The skill loader still has the full text.
+  const entries = section.split('\n').filter((line) => ENTRY.test(line)).length;
+  const limit = entries >= 120 ? Math.max(48, Math.floor(24_000 / entries)) : null;
   let shortened = false;
   let noteAt = -1;
   const lines = section.split('\n').map((line, index) => {
     const entry = ENTRY.exec(line);
     if (!entry) return line;
     if (noteAt === -1) noteAt = index;
-    const description = shortenSkillDescription(entry[2]);
+    const summary = shortenSkillDescription(entry[2]);
+    const description = limit && !/\b(?:ALWAYS|MUST)\b/.test(entry[2]) ? clip(summary, limit) : summary;
     if (description !== entry[2]) shortened = true;
     return `- ${entry[1]}: ${description}`;
   });

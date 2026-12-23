@@ -53,3 +53,31 @@ describe('AcpHostClient.loadSession', () => {
     expect(loads()).toBe(2);
   });
 });
+
+describe('AcpHostClient.setSessionProviderModel', () => {
+  it('only skips the provider and model when both match the current session', async () => {
+    const { host, loads } = hostWithHistory([]);
+    const internals = host as unknown as HostInternals;
+    const confirm = () => internals.handleSessionNotification({
+      sessionId: 'one',
+      update: {
+        sessionUpdate: 'config_option_update',
+        configOptions: [
+          { type: 'select', id: 'provider', currentValue: 'p' },
+          { type: 'select', id: 'model', currentValue: 'm' },
+        ],
+      },
+    });
+    await confirm();
+    await host.setSessionProviderModel('one', 'p', 'm');
+    expect(loads()).toBe(0);
+    await host.setSessionProviderModel('other', 'p', 'm');
+    expect(loads()).toBe(2);
+    await host.setSessionProviderModel('one', 'p', 'different');
+    expect(loads()).toBe(4);
+    await confirm();
+    await host.loadSession('one', '.');
+    await host.setSessionProviderModel('one', 'p', 'm');
+    expect(loads()).toBe(7);
+  });
+});
