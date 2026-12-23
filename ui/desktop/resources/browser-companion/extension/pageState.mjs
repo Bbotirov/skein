@@ -108,6 +108,66 @@ export function findOpenedTab(before, after, openerId) {
   return after.find((tab) => !known.has(tab.id) && tab.openerTabId === openerId && tab.active) || null;
 }
 
+export const DEFAULT_WAIT_READY_TIMEOUT_MS = 20_000;
+export const DEFAULT_DOM_QUIET_MS = 300;
+export const DEFAULT_NETWORK_QUIET_MS = 500;
+
+/**
+ * Detects login wall / 2FA or CAPTCHA / human verification states from lightweight page signals.
+ * Never reads or returns credential values.
+ */
+export function detectPageGate({ url = '', title = '', hasPasswordField = false, hasLoginText = false, hasTwoFactor = false, hasCaptcha = false } = {}) {
+  if (hasCaptcha || /\/sorry\/|captcha|challenge|verify you are human|cloudflare|turnstile|recaptcha|hcaptcha/i.test(`${url} ${title}`)) {
+    return { blocked: true, code: 'CAPTCHA_DETECTED', reason: 'Human verification (CAPTCHA) detected' };
+  }
+  if (hasTwoFactor || /\/(2fa|mfa|verify|otp)(\/|$|\?)/i.test(url)) {
+    return { blocked: true, code: 'LOGIN_REQUIRED', reason: 'Two-factor verification required' };
+  }
+  if (hasPasswordField && (hasLoginText || /\/(login|signin|sign-in|auth)(\/|$|\?)/i.test(url))) {
+    return { blocked: true, code: 'LOGIN_REQUIRED', reason: 'Login wall detected' };
+  }
+  return { blocked: false, code: null, reason: '' };
+}
+
+/**
+ * Waits for commit, DOM readiness, meaningful nodes, and dynamic SPA quiet windows
+ * (300 ms DOM quiet + 500 ms significant network quiet, ignoring WebSocket/SSE/long-polling).
+ * Simple pages (even 1 heading/button) succeed without requiring 9 controls.
+ * LOGIN_REQUIRED and CAPTCHA_DETECTED terminate immediately.
+ */
+export async function waitReady({
+  probe,
+  timeoutMs = DEFAULT_WAIT_READY_TIMEOUT_MS,
+  domQuietMs = DEFAULT_DOM_QUIET_MS,
+  networkQuietMs = DEFAULT_NETWORK_QUIET_MS,
+  pollMs = 100,
+  sleep = defaultSleep,
+  now = Date.now,
+}) {
+  const started = now();
+  const deadline = started + Math.max(200, Number(timeoutMs) || DEFAULT_WAIT_READY_TIMEOUT_MS);
+  while (now() <= deadline) {
+    const snap = await probe();
+    if (!snap) {
+      return { ok: false, code: 'DETACHED', error: 'Tab closed while waiting for page', waitedMs: now() - started };
+    }
+    const gate = detectPageGate(snap.gate || snap);
+    if (gate.blocked) {
+      return { ok: false, code: gate.code, error: gate.reason, waitedMs: now() - started };
+    }
+    const domReady = snap.readyState === 'interactive' || snap.readyState === 'complete';
+    const hasContent = Number(snap.meaningfulNodes ?? 0) >= 1;
+    const domCalm = snap.lastMutationAt === undefined || now() - snap.lastMutationAt >= domQuietMs;
+    const netCalm = snap.lastSignificantRequestAt === undefined || now() - snap.lastSignificantRequestAt >= networkQuietMs;
+    const noActiveSignificantNet = !Number(snap.inFlightSignificantRequests ?? 0);
+    if (domReady && hasContent && domCalm && netCalm && noActiveSignificantNet) {
+      return { ok: true, waitedMs: now() - started, url: snap.url || '', title: snap.title || '' };
+    }
+    await sleep(pollMs);
+  }
+  return { ok: false, code: 'TIMEOUT', error: `Page did not become ready within ${timeoutMs} ms`, waitedMs: now() - started };
+}
+
 /** Turns page states into the text the model reads after an action, for one turn. */
 export function createPageReporter() {
   const lastElements = new Map();

@@ -70,6 +70,8 @@ import {
 } from './workingTab.mjs';
 import { CompanionError, ERROR_CODES, classifyError, makeError } from './errorsCore.mjs';
 import { createConfirmTokenStore, evaluateCommandPolicy } from './policyEngine.mjs';
+import { createCdpManager } from './cdp.mjs';
+import { createRefRegistry, diffSnapshots, normalizeAxNodes, normalizeFrameTree } from './snapshot.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -118,6 +120,8 @@ const state = {
   targetStateLoaded: null,
   confirmTokens: createConfirmTokenStore(),
   pendingWaitForUser: new Map(),
+  cdp: null,
+  lastSnapshots: new Map(),
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -1474,11 +1478,21 @@ function enforceActionPolicy({ method, params, tab, actionInfo = {}, frameUrl = 
   });
 }
 
+function getCdp() {
+  if (!state.cdp) {
+    state.cdp = createCdpManager({
+      debuggerApi: chrome.debugger,
+      tabsApi: chrome.tabs,
+    });
+  }
+  return state.cdp;
+}
+
 const nativeMethods = new Set(['page/click', 'page/double_click', 'page/right_click', 'page/hover', 'page/type', 'page/press_key']);
 
-// A fixed set of input events, scoped to the inspected tab. Never replay an action after dispatch.
+// A fixed set of input events, scoped to the inspected tab via lazy cdp.mjs session.
+// Never replay an action after dispatch.
 async function nativeInput(tab, method, params) {
-  const debuggee = { tabId: tab.id };
   const epoch = state.actionEpoch;
   if (tab.incognito || forbidden(tab.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Blocked tab', { retryable: false });
   const preCheck = enforceActionPolicy({ method, params, tab, confirmToken: params?.confirmToken || '' });
@@ -1486,44 +1500,47 @@ async function nativeInput(tab, method, params) {
     throw new CompanionError(preCheck.error.code, preCheck.error.error, { hint: preCheck.error.hint, retryable: preCheck.error.retryable, data: preCheck.error.data });
   }
   try {
-    await chrome.debugger.attach(debuggee, '1.3');
-  } catch {
-    return null; // DevTools or another debugger owns the tab. No event has been sent.
-  }
-  try {
-    const info = await sendToTab(tab.id, 'page/native_target', { ...params, method });
-    if (!info?.ok) throw new Error(info?.error || 'Target not found');
-    const current = await chrome.tabs.get(tab.id);
-    if (info.url !== tab.url || current.url !== tab.url || current.pendingUrl || !state.fullAccess || epoch !== state.actionEpoch) {
-      throw new Error('Tab or permissions changed before input');
+    return await getCdp().withSession(
+      tab.id,
+      async ({ send }) => {
+        const info = await sendToTab(tab.id, 'page/native_target', { ...params, method });
+        if (!info?.ok) throw new Error(info?.error || 'Target not found');
+        const current = await chrome.tabs.get(tab.id);
+        if (info.url !== tab.url || current.url !== tab.url || current.pendingUrl || !state.fullAccess || epoch !== state.actionEpoch) {
+          throw new Error('Tab or permissions changed before input');
+        }
+        const key = async ({ key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey }) => {
+          const modifiers = (altKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (metaKey ? 4 : 0) | (shiftKey ? 8 : 0);
+          const common = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
+          const text = ctrlKey || metaKey || altKey ? '' : key === 'Enter' ? '\r' : key.length === 1 ? key : '';
+          await send('Input.dispatchKeyEvent', { ...common, type: text ? 'keyDown' : 'rawKeyDown', text });
+          await send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
+        };
+        if (method === 'page/press_key') await key(info);
+        else if (method === 'page/type') {
+          await send('Input.insertText', { text: String(params.text ?? '') });
+          if (params.submit && (await chrome.tabs.get(tab.id)).url === tab.url && state.fullAccess && epoch === state.actionEpoch) {
+            await key({ key: 'Enter', code: 'Enter', keyCode: 13 });
+          }
+        } else {
+          const button = method === 'page/right_click' ? 'right' : 'left';
+          const mouse = (type, extra) => send('Input.dispatchMouseEvent', { type, ...info.point, ...extra });
+          await mouse('mouseMoved', {});
+          const count = method === 'page/hover' ? 0 : method === 'page/double_click' ? 2 : 1;
+          for (let clickCount = 1; clickCount <= count; clickCount++) {
+            await mouse('mousePressed', { button, clickCount });
+            await mouse('mouseReleased', { button, clickCount });
+          }
+        }
+        return { ok: true, nativeInput: true };
+      },
+      { owner: 'nativeInput' },
+    );
+  } catch (err) {
+    if (err instanceof CompanionError && err.code === ERROR_CODES.DETACHED) {
+      return null; // DevTools or another debugger owns the tab. No event has been sent.
     }
-    const send = (command, options) => chrome.debugger.sendCommand(debuggee, command, options);
-    const key = async ({ key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey }) => {
-      const modifiers = (altKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (metaKey ? 4 : 0) | (shiftKey ? 8 : 0);
-      const common = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
-      const text = ctrlKey || metaKey || altKey ? '' : key === 'Enter' ? '\r' : key.length === 1 ? key : '';
-      await send('Input.dispatchKeyEvent', { ...common, type: text ? 'keyDown' : 'rawKeyDown', text });
-      await send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
-    };
-    if (method === 'page/press_key') await key(info);
-    else if (method === 'page/type') {
-      await send('Input.insertText', { text: String(params.text ?? '') });
-      if (params.submit && (await chrome.tabs.get(tab.id)).url === tab.url && state.fullAccess && epoch === state.actionEpoch) {
-        await key({ key: 'Enter', code: 'Enter', keyCode: 13 });
-      }
-    } else {
-      const button = method === 'page/right_click' ? 'right' : 'left';
-      const mouse = (type, extra) => send('Input.dispatchMouseEvent', { type, ...info.point, ...extra });
-      await mouse('mouseMoved', {});
-      const count = method === 'page/hover' ? 0 : method === 'page/double_click' ? 2 : 1;
-      for (let clickCount = 1; clickCount <= count; clickCount++) {
-        await mouse('mousePressed', { button, clickCount });
-        await mouse('mouseReleased', { button, clickCount });
-      }
-    }
-    return { ok: true, nativeInput: true };
-  } finally {
-    await chrome.debugger.detach(debuggee).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -1716,6 +1733,52 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
         ok: true,
         text: `Typed "${query}" into the page search field (${fieldLabel}) and submitted it.`,
         data: { ...rest, query, tab: tabInfo(after || target) },
+      };
+    }
+    case 'page/ax_snapshot': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const snap = await getCdp().withSession(
+        target.id,
+        async ({ send }) => {
+          const [frameTreeRes, axRes] = await Promise.all([
+            send('Page.getFrameTree', {}),
+            send('Accessibility.getFullAXTree', {}),
+          ]);
+          const framesInfo = normalizeFrameTree(frameTreeRes, {});
+          const prev = state.lastSnapshots.get(target.id) || null;
+          const docKey = target.url || '';
+          const docGen = prev && prev.url === docKey ? prev.docGen : (prev?.docGen || 0) + 1;
+          const snapshotVersion = (prev?.snapshotVersion || 0) + 1;
+          const norm = normalizeAxNodes(axRes?.nodes || [], {
+            docGen,
+            frameKey: '0',
+            maxNodes: params.maxNodes,
+            includeBbox: Boolean(params.bbox),
+          });
+          const next = {
+            documentId: `${target.id}:${docGen}`,
+            docGen,
+            url: docKey,
+            snapshotVersion,
+            ...norm,
+            frames: framesInfo.frames,
+            inaccessibleFrames: framesInfo.inaccessibleFrames,
+          };
+          state.lastSnapshots.set(target.id, next);
+          if (params.diff) {
+            return { ...diffSnapshots(prev, next), frames: next.frames, inaccessibleFrames: next.inaccessibleFrames };
+          }
+          return next;
+        },
+        { owner: 'axSnapshot' },
+      );
+      return {
+        ok: true,
+        text: `AX snapshot v${snap.snapshotVersion} (${snap.totalCount} nodes${snap.truncated ? ', truncated' : ''})`,
+        data: { ...snap, tab: tabInfo(target) },
       };
     }
     case 'page/wait_for_user': {
