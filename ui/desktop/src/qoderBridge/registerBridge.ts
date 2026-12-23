@@ -775,7 +775,21 @@ class QoderBridgeRuntime {
       this.sessionRulesText.delete(sessionId);
       await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
     }
-    const messages = liveTurn ? (this.detailCache.get(sessionId) ?? []) : reconstructMessagesFromReplay(sessionId, replayUpdates);
+    const rawMessages = liveTurn ? (this.detailCache.get(sessionId) ?? []) : reconstructMessagesFromReplay(sessionId, replayUpdates);
+    const messages = liveTurn
+      ? rawMessages
+      : rawMessages.map((m) =>
+          m.role === 'assistant'
+            ? {
+                ...m,
+                blocks: m.blocks.map((b) =>
+                  b.type === 'text' && typeof b.text === 'string' && b.text.includes('/p/')
+                    ? { ...b, text: sanitizeInternalProxyUrls(b.text) }
+                    : b,
+                ),
+              }
+            : m,
+        );
     if (!liveTurn) this.detailCache.set(sessionId, messages);
     this.preview.registerVisibleValue(sessionId, messages);
     this.preview.registerVisible(
