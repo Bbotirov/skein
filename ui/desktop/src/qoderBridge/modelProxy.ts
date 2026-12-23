@@ -119,6 +119,24 @@ const MODEL_REQUEST_PATH = /\/(?:chat\/completions|responses|messages)\/?$/i;
 /** Statuses a provider uses to reject a request body; auth, quota and routing errors are not about effort. */
 const EFFORT_REJECTION_STATUSES = new Set([400, 422]);
 
+const KEEP_ALIVE_HTTP_AGENT = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 30_000,
+  maxSockets: 16,
+  maxFreeSockets: 8,
+});
+
+const KEEP_ALIVE_HTTPS_AGENT = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 30_000,
+  maxSockets: 16,
+  maxFreeSockets: 8,
+});
+
+function agentFor(upstream: URL): http.Agent | https.Agent {
+  return upstream.protocol === 'https:' ? KEEP_ALIVE_HTTPS_AGENT : KEEP_ALIVE_HTTP_AGENT;
+}
+
 function isSseContentType(headers: http.IncomingHttpHeaders): boolean {
   return String(headers['content-type'] ?? '').toLowerCase().includes('text/event-stream');
 }
@@ -393,7 +411,7 @@ export class ModelProxy {
         sendHeaders['content-length'] = buf.length;
         const upReq = transport.request(
           upstream,
-          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs },
+          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
           (upRes) => {
             const outHeaders: http.OutgoingHttpHeaders = {};
             for (const [k, v] of Object.entries(upRes.headers)) {
@@ -420,7 +438,7 @@ export class ModelProxy {
       }
       const upReq = transport.request(
         upstream,
-        { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs },
+        { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
         (upRes) => {
           const outHeaders: http.OutgoingHttpHeaders = {};
           for (const [k, v] of Object.entries(upRes.headers)) {
@@ -548,7 +566,7 @@ export class ModelProxy {
         };
         const upReq = transport.request(
           upstream,
-          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs },
+          { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
           (upRes) => {
             const status = upRes.statusCode ?? 502;
             if (seq !== attempt) {

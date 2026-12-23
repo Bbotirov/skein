@@ -383,6 +383,7 @@ class QoderBridgeRuntime {
   private companionRequests = new Map<string, string>();
   private companionAuthorizedSessions = new Set<string>();
   private sessionsWithRules = new Set<string>();
+  private sessionRulesText = new Map<string, string>();
   private sideBootCleaned = false;
   private pendingLoads = new Map<string, Promise<SessionDetail | null>>();
   private automations: AutomationsHost;
@@ -770,7 +771,10 @@ class QoderBridgeRuntime {
       )).replayUpdates;
     }
     this.lastActiveSessionId = sessionId;
-    if (!liveTurn) await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
+    if (!liveTurn) {
+      this.sessionRulesText.delete(sessionId);
+      await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
+    }
     const messages = liveTurn ? (this.detailCache.get(sessionId) ?? []) : reconstructMessagesFromReplay(sessionId, replayUpdates);
     if (!liveTurn) this.detailCache.set(sessionId, messages);
     this.preview.registerVisibleValue(sessionId, messages);
@@ -2722,13 +2726,18 @@ class QoderBridgeRuntime {
     if (!composed && !this.sessionsWithRules.has(sessionId)) {
       return;
     }
+    if (this.sessionRulesText.get(sessionId) === composed) {
+      return;
+    }
     await host
       .setSessionSystemPrompt(sessionId, composed, 'append', 'skein_rules')
       .catch(() => undefined);
     if (composed) {
       this.sessionsWithRules.add(sessionId);
+      this.sessionRulesText.set(sessionId, composed);
     } else {
       this.sessionsWithRules.delete(sessionId);
+      this.sessionRulesText.delete(sessionId);
     }
   }
 
@@ -3530,9 +3539,12 @@ class QoderBridgeRuntime {
           .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
         // The model may start answering while the snapshot runs; its tools may not touch files before it is done.
         const toolsWaitForBase = this.hooks?.holdTools(req.sessionId, turnBase) ?? false;
-        await this.applyGoalNote(host, req.sessionId);
-        await this.applyGitNote(host, req.sessionId);
-        await this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd));
+        const effectiveCwd = this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd);
+        await Promise.all([
+          this.applyGoalNote(host, req.sessionId),
+          this.applyGitNote(host, req.sessionId),
+          this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', effectiveCwd),
+        ]);
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);

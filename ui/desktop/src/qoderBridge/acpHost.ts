@@ -80,6 +80,8 @@ export class AcpHostClient {
   private pendingPermissions = new Map<string, PendingPermission>();
   private pendingElicitations = new Map<string, PendingElicitation>();
   private sessionConfigOptions = new Map<string, SessionConfigOption[]>();
+  private sessionModes = new Map<string, string>();
+  private sessionEfforts = new Map<string, string>();
   private activeSessionIds = new Set<string>();
 
   constructor(acpUrl: string, listeners: AcpHostListeners) {
@@ -364,6 +366,8 @@ export class AcpHostClient {
   public async deleteSession(sessionId: string): Promise<void> {
     this.cancelPermissionsForSession(sessionId);
     this.sessionConfigOptions.delete(sessionId);
+    this.sessionModes.delete(sessionId);
+    this.sessionEfforts.delete(sessionId);
     this.activeSessionIds.delete(sessionId);
     const client = await this.getClient();
     await client.connection.agent.request(methods.agent.session.delete, { sessionId });
@@ -416,11 +420,13 @@ export class AcpHostClient {
     sessionId: string,
     modeId: 'auto' | 'approve' | 'smart_approve',
   ): Promise<void> {
+    if (this.sessionModes.get(sessionId) === modeId) return;
     const client = await this.getClient();
     await client.connection.agent.request(methods.agent.session.setMode, {
       sessionId,
       modeId,
     });
+    this.sessionModes.set(sessionId, modeId);
   }
 
   public async setSessionProviderModel(
@@ -438,6 +444,7 @@ export class AcpHostClient {
       latestOptions?.find((entry) => entry.id === id && entry.type === 'select')?.currentValue;
     if (current('provider') !== providerId || current('model') !== modelName) {
       this.sessionConfigOptions.delete(sessionId);
+      this.sessionEfforts.delete(sessionId);
       latestOptions = undefined;
       const provRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
         sessionId,
@@ -470,18 +477,21 @@ export class AcpHostClient {
         gooseMaskedEffort ? undefined : effortOpt.supported ? effortOpt.values : latestOptions ? [] : undefined,
       );
       if (validEffort) {
-        try {
-          const effRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
-            sessionId,
-            configId: 'thinking_effort',
-            value: validEffort,
-          });
-          if (Array.isArray(effRes?.configOptions)) {
-            latestOptions = effRes.configOptions;
-            this.sessionConfigOptions.set(sessionId, latestOptions);
+        if (this.sessionEfforts.get(sessionId) !== validEffort) {
+          try {
+            const effRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
+              sessionId,
+              configId: 'thinking_effort',
+              value: validEffort,
+            });
+            this.sessionEfforts.set(sessionId, validEffort);
+            if (Array.isArray(effRes?.configOptions)) {
+              latestOptions = effRes.configOptions;
+              this.sessionConfigOptions.set(sessionId, latestOptions);
+            }
+          } catch {
+            // Not all models/providers expose thinking_effort config option
           }
-        } catch {
-          // Not all models/providers expose thinking_effort config option
         }
       }
     }
