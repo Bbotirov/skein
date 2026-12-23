@@ -163,6 +163,40 @@ function formatIdleMessage(host: string, idleMs: number, midStream: boolean): st
     : `Provider ${host} did not respond within ${secs}s (no data received). Please retry.`;
 }
 
+function isMeaningfulSseDataPayload(payload: string): boolean {
+  const trimmed = payload.trim();
+  if (!trimmed) return false;
+  if (trimmed === '[DONE]') return true;
+  if (trimmed[0] !== '{') return true;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(trimmed);
+  } catch {
+    return true;
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return true;
+  const rec = obj as Record<string, unknown>;
+  if (rec.error !== undefined) return true;
+  // Anthropic / Responses / generic SSE progress events
+  if (typeof rec.type === 'string' && rec.type !== 'ping') return true;
+  if (!Array.isArray(rec.choices)) return true;
+  for (const choice of rec.choices) {
+    if (!choice || typeof choice !== 'object') continue;
+    const c = choice as Record<string, unknown>;
+    if (c.finish_reason !== null && c.finish_reason !== undefined) return true;
+    if (typeof c.text === 'string' && c.text.length > 0) return true;
+    const d = c.delta;
+    if (d && typeof d === 'object' && !Array.isArray(d)) {
+      const delta = d as Record<string, unknown>;
+      if (typeof delta.content === 'string' && delta.content.length > 0) return true;
+      if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) return true;
+      if (typeof delta.reasoning === 'string' && delta.reasoning.length > 0) return true;
+      if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) return true;
+    }
+  }
+  return false;
+}
+
 function attachIdleWatchdog(
   upReq: http.ClientRequest,
   res: http.ServerResponse,
@@ -173,6 +207,7 @@ function attachIdleWatchdog(
   let fired = false;
   let cleared = false;
   let activeRes: http.IncomingMessage | null = null;
+  let sseLineBuf = '';
 
   const clear = (): void => {
     cleared = true;
@@ -211,9 +246,26 @@ function attachIdleWatchdog(
     timer.unref?.();
   };
 
+  const onSseData = (chunk: Buffer | string): void => {
+    sseLineBuf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    let nl = sseLineBuf.indexOf('\n');
+    while (nl !== -1) {
+      const line = sseLineBuf.slice(0, nl).replace(/\r$/, '');
+      sseLineBuf = sseLineBuf.slice(nl + 1);
+      if (line.startsWith('data:') && isMeaningfulSseDataPayload(line.slice(5))) {
+        touch();
+      }
+      nl = sseLineBuf.indexOf('\n');
+    }
+  };
+
   const attachResponse = (upRes: http.IncomingMessage): void => {
     activeRes = upRes;
-    upRes.on('data', touch);
+    if (isSseContentType(upRes.headers)) {
+      upRes.on('data', onSseData);
+    } else {
+      upRes.on('data', touch);
+    }
     upRes.once('end', clear);
     upRes.once('close', clear);
     upRes.once('error', clear);

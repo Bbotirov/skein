@@ -297,4 +297,50 @@ describe('Upstream idle timeout watchdog', () => {
     expect(text).toContain('c5 ');
     expect(text).not.toContain('skein_upstream_idle_timeout');
   });
+
+  it('SK-QA-008: times out when provider sends only SSE : keepalive comments forever', async () => {
+    const up = await setup(
+      (_b, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(': keepalive\n\n');
+        const iv = setInterval(() => {
+          if (!res.writableEnded) res.write(': keepalive\n\n');
+        }, 50);
+        res.once('close', () => clearInterval(iv));
+      },
+      'openai',
+      { streamIdleTimeoutMs: 180 },
+    );
+    const t0 = Date.now();
+    const r = await up.send();
+    const text = await r.text();
+    const elapsed = Date.now() - t0;
+    expect(elapsed).toBeLessThan(1200);
+    expect(r.status).toBe(504);
+    expect(text).toContain('skein_upstream_idle_timeout');
+  });
+
+  it('SK-QA-008: times out when provider sends only empty delta: {} SSE frames forever', async () => {
+    const up = await setup(
+      (_b, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const empty = `data: ${JSON.stringify({ id: '1', choices: [{ index: 0, delta: {}, finish_reason: null }] })}\n\n`;
+        res.write(empty);
+        const iv = setInterval(() => {
+          if (!res.writableEnded) res.write(empty);
+        }, 50);
+        res.once('close', () => clearInterval(iv));
+      },
+      'openai',
+      { streamIdleTimeoutMs: 180 },
+    );
+    const t0 = Date.now();
+    const r = await up.send();
+    const text = await r.text();
+    const elapsed = Date.now() - t0;
+    expect(elapsed).toBeLessThan(1200);
+    expect(r.status).toBe(200);
+    expect(text).toContain('event: error');
+    expect(text).toContain('skein_upstream_idle_timeout');
+  });
 });
