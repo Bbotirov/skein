@@ -11,6 +11,7 @@ export const ALLOWED_CDP_COMMANDS = Object.freeze(
     'Page.captureScreenshot',
     'Page.getLayoutMetrics',
     'DOM.getDocument',
+    'DOM.querySelector',
     'DOM.getNodeForLocation',
     'DOM.setFileInputFiles',
     'DOM.describeNode',

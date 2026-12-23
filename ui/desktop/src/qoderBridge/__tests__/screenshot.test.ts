@@ -29,12 +29,13 @@ describe('screenshot.mjs (Stage 5)', () => {
     expect(capped.height).toBeLessThan(20000);
   });
 
-  it('accounts for 125% DPR/zoom on crop and annotation boxes', () => {
+  it('computes CSS-pixel crop clips and scaled annotation boxes at 125% DPR/zoom', () => {
     const clip = computeCropClip({ bbox: { x: 100, y: 200, width: 80, height: 40 }, scrollX: 0, scrollY: 50, dpr: 1.25, zoom: 1.25 });
-    expect(clip.x).toBe(125);
-    expect(clip.y).toBe(312.5);
-    expect(clip.width).toBe(100);
-    expect(clip.height).toBe(50);
+    expect(clip.x).toBe(100);
+    expect(clip.y).toBe(250);
+    expect(clip.width).toBe(80);
+    expect(clip.height).toBe(40);
+    expect(clip.scale).toBe(1);
 
     const boxes = buildAnnotationOverlay([{ ref: 'd1_f0_n1', name: 'Send', bbox: { x: 100, y: 200, width: 80, height: 40 } }], { scaleX: 1.25, scaleY: 1.25 });
     expect(boxes[0]).toEqual({ index: 1, ref: 'd1_f0_n1', label: 'Send', x: 125, y: 250, width: 100, height: 50 });

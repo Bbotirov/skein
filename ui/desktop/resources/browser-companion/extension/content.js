@@ -12,6 +12,15 @@
   let refSeq = (1 + Math.floor(Math.random() * 999)) * 1000;
   const OBS = { console: [], network: [] };
   const OBS_LIMIT = 160;
+  let lastMutationAt = Date.now();
+  try {
+    const readyObs = new MutationObserver((changes) => {
+      if (changes.some((m) => !cursor?.isOwn?.(m.target))) lastMutationAt = Date.now();
+    });
+    readyObs.observe(document.documentElement || document, { childList: true, subtree: true });
+  } catch {
+    // document may not be ready in minimal test shims
+  }
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
     const data = event.data;
@@ -1086,6 +1095,29 @@
           }
         }
         return { masked: mask, count };
+      }),
+    'page/probe_ready': () =>
+      reply(() => {
+        const bodyText = (document.body?.innerText ?? '').slice(0, 4000);
+        const pwVisible = queryAll('input[type="password"]').some(visible);
+        const hasLoginText = /\b(sign in|log in|login|войти|вход)\b/i.test(`${document.title} ${bodyText}`);
+        const hasTwoFactor = /\b(2fa|two-factor|one-time code|verification code|код подтверждения|двухфактор)\b/i.test(bodyText);
+        const hasCaptcha =
+          /\/sorry\//i.test(location.href) ||
+          queryAll('iframe[src*="recaptcha" i], iframe[src*="hcaptcha" i], iframe[src*="turnstile" i], .g-recaptcha, .h-captcha, .cf-turnstile').length > 0 ||
+          /\b(verify you are human|captcha|checking your browser|подтвердите, что вы не робот)\b/i.test(bodyText);
+        const meaningfulNodes = queryAll('h1, h2, h3, p, button, a[href], input, select, textarea, [role="button"], [role="main"]').filter(visible).length;
+        return {
+          url: location.href,
+          title: document.title,
+          readyState: document.readyState,
+          meaningfulNodes,
+          lastMutationAt,
+          hasPasswordField: pwVisible,
+          hasLoginText,
+          hasTwoFactor,
+          hasCaptcha,
+        };
       }),
     'page/element_rect': (params) =>
       reply(() => {
