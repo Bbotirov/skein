@@ -1407,7 +1407,7 @@ export class BrowserConnectorServer {
         const ref = typeof args.ref === 'string' ? args.ref : undefined;
         const text = typeof args.text === 'string' ? args.text : undefined;
         if (!selector && !ref && !text) throw new Error('selector, ref or text is required');
-        const state = args.state === 'hidden' ? 'hidden' : 'visible';
+        const state = args.state === 'hidden' || args.state === 'gone' ? args.state : 'visible';
         const action: BrowserActionDescriptor = { kind: 'wait_for', url: targetUrl, selector, label: text };
         const res = await this.invoke(conn, 'page/wait_for', { selector, ref, text, state, timeoutMs: args.timeoutMs, tabId: args.tabId });
         this.logAction({

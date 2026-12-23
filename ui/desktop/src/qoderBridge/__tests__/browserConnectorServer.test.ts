@@ -747,4 +747,37 @@ describe('S23 BrowserConnectorServer', () => {
     expect(xml.text).toContain("version='" + distManifest.version + "'");
     expect(fs.existsSync(path.join(h.dir, 'browser-connector', 'extension-update.json'))).toBe(true);
   });
+
+  it('forwards wait_for state="gone" without coercing it to visible (SK-QA-002)', async () => {
+    const h = await harness();
+    const { ws } = await pairAndConnect(h);
+    h.server.setSitePermission('https://example.test', 'allow', false);
+    const seen: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const seenIdx = new Set<number>();
+    const pump = setInterval(() => {
+      for (let i = 0; i < ws.messages.length; i += 1) {
+        if (seenIdx.has(i)) continue;
+        seenIdx.add(i);
+        const m = ws.messages[i];
+        if (m.type === 'invoke') {
+          const id = String(m.id);
+          const method = String(m.method);
+          const params = (m.params || {}) as Record<string, unknown>;
+          seen.push({ method, params });
+          if (method === 'tab/info') {
+            ws.send({ type: 'result', id, ok: true, data: { tab: { id: 7, title: 'T', url: 'https://example.test/page' } } });
+          } else if (method === 'page/wait_for') {
+            ws.send({ type: 'result', id, ok: true, text: 'gone ok', data: { tab: { id: 7, title: 'T', url: 'https://example.test/page' }, condition: 'gone' } });
+          }
+        }
+      }
+    }, 5);
+    cleanup.push(async () => clearInterval(pump));
+    ws.send({ type: 'context/update', context: { title: 'T', url: 'https://example.test/page', id: 7 } });
+    const res = await h.server.invokeFromProvider('wait_for', { selector: '#spinner', state: 'gone', timeoutMs: 2000 });
+    expect(res.ok).toBe(true);
+    const waitCall = seen.find((c) => c.method === 'page/wait_for');
+    expect(waitCall?.params.state).toBe('gone');
+    ws.close();
+  });
 });
