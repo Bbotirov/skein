@@ -72,7 +72,27 @@ import { CompanionError, ERROR_CODES, classifyError, makeError } from './errorsC
 import { createConfirmTokenStore, evaluateCommandPolicy } from './policyEngine.mjs';
 import { createCdpManager } from './cdp.mjs';
 import { createRefRegistry, diffSnapshots, normalizeAxNodes, normalizeFrameTree } from './snapshot.mjs';
-import { LOG_MAX_ENTRIES, appendActionLog, createAlarmGuard } from './taskState.mjs';
+import {
+  LOG_MAX_ENTRIES,
+  PERSISTED_PLAN_KEY,
+  TASK_STATE_KEY,
+  appendActionLog,
+  cancelTask,
+  commitCheckpoint,
+  createAlarmGuard,
+  createTaskState,
+  evaluateRecovery,
+  markInFlight,
+  sanitizePlanForLocalStorage,
+} from './taskState.mjs';
+import { createDiagnosticsStore } from './diagnostics.mjs';
+import {
+  buildAnnotationOverlay,
+  capCaptureClip,
+  computeCropClip,
+  normalizeScreenshotOptions,
+} from './screenshot.mjs';
+import { createOffscreenGuard, sanitizeFilename, validateUploadSpec } from './localFiles.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
@@ -124,6 +144,9 @@ const state = {
   pendingWaitForUser: new Map(),
   cdp: null,
   lastSnapshots: new Map(),
+  diagnostics: createDiagnosticsStore(),
+  taskState: null,
+  lastRecoveryDecision: null,
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -1264,7 +1287,7 @@ async function runAndObserve(method, params, mayRead, workingTabId = 0) {
   };
   hook('PreToolUse', 'started');
   try {
-    if (!/^(tabs?|page)\/[a-z_]+$/.test(method)) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Unknown browser method', { retryable: false });
+    if (!/^(tabs?|page|file|clipboard|task)\/[a-z_]+$/.test(method)) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Unknown browser method', { retryable: false });
     if (method === 'tabs/open') {
       const destUrl = String(params?.url || '').trim();
       let parsed;
@@ -1479,9 +1502,103 @@ function getCdp() {
     state.cdp = createCdpManager({
       debuggerApi: chrome.debugger,
       tabsApi: chrome.tabs,
+      onSessionDetached: (tabId) => {
+        state.diagnostics.clearTab(tabId);
+      },
     });
   }
   return state.cdp;
+}
+
+const offscreenGuard = createOffscreenGuard({
+  hasDocument: async () => {
+    if (typeof chrome.runtime.getContexts !== 'function') return false;
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    return Array.isArray(contexts) && contexts.length > 0;
+  },
+  createDocument: (opts) => chrome.offscreen.createDocument(opts),
+});
+
+function sendToOffscreen(msg) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(msg, (response) => {
+      const err = chrome.runtime.lastError?.message;
+      if (err) resolve({ ok: false, error: err });
+      else resolve(response || { ok: false, error: 'No offscreen response' });
+    });
+  });
+}
+
+async function saveTaskState() {
+  try {
+    await sessionSet({ [TASK_STATE_KEY]: state.taskState });
+  } catch {
+    // storage.session may be unavailable in older test shims
+  }
+}
+
+async function restoreTaskStateOnStartup() {
+  try {
+    const data = await sessionGet(TASK_STATE_KEY);
+    const saved = data[TASK_STATE_KEY];
+    if (!saved || typeof saved !== 'object') return null;
+    state.taskState = saved;
+    const tabId = Number(saved.target?.tabId || 0);
+    const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    const tabOrigin = tab?.url ? browserOrigin(tab.url) : '';
+    const sameOrigin = Boolean(tabOrigin && (!saved.target?.origin || tabOrigin === saved.target.origin));
+    const rule = state.connection === 'connected'
+      ? (state.sites || []).find((s) => s.origin === tabOrigin)
+      : state.standaloneSites[tabOrigin];
+    const hasPermission = Boolean(tab && !forbidden(tab.url) && rule?.decision !== 'deny' && (state.allowAllSites || rule?.decision === 'allow'));
+    state.lastRecoveryDecision = evaluateRecovery(saved, { tabExists: Boolean(tab), sameOrigin, hasPermission });
+    return state.lastRecoveryDecision;
+  } catch {
+    return null;
+  }
+}
+
+// Per-tab CDP diagnostics event routing (only records for tabs explicitly enabled).
+if (chrome.debugger?.onEvent?.addListener) {
+  chrome.debugger.onEvent.addListener((source, method, params) => {
+    const tabId = Number(source?.tabId);
+    if (!Number.isInteger(tabId) || !state.diagnostics.isNetworkEnabled(tabId)) return;
+    if (method === 'Network.requestWillBeSent') {
+      state.diagnostics.recordNetwork(tabId, {
+        requestId: params?.requestId || '',
+        method: params?.request?.method || 'GET',
+        url: params?.request?.url || '',
+        type: params?.type || 'other',
+        status: null,
+        at: Date.now(),
+      });
+    } else if (method === 'Network.responseReceived') {
+      state.diagnostics.recordNetwork(tabId, {
+        requestId: params?.requestId || '',
+        method: params?.response?.requestHeaders?.[':method'] || 'GET',
+        url: params?.response?.url || '',
+        type: params?.type || 'other',
+        status: params?.response?.status ?? null,
+        mimeType: params?.response?.mimeType || '',
+        at: Date.now(),
+      });
+    } else if (method === 'Runtime.consoleAPICalled') {
+      const text = (params?.args || []).map((a) => String(a?.value ?? a?.description ?? a?.type ?? '')).join(' ');
+      const stack = (params?.stackTrace?.callFrames || [])
+        .slice(0, 8)
+        .map((f) => `at ${f.functionName || '(anonymous)'} (${f.url || ''}:${(f.lineNumber ?? 0) + 1})`)
+        .join('\n');
+      state.diagnostics.recordConsole(tabId, { level: params?.type || 'log', text, stack, at: Date.now() });
+    } else if (method === 'Runtime.exceptionThrown') {
+      const details = params?.exceptionDetails || {};
+      const text = details.exception?.description || details.text || 'Uncaught exception';
+      const stack = (details.stackTrace?.callFrames || [])
+        .slice(0, 8)
+        .map((f) => `at ${f.functionName || '(anonymous)'} (${f.url || ''}:${(f.lineNumber ?? 0) + 1})`)
+        .join('\n');
+      state.diagnostics.recordConsole(tabId, { level: 'error', text, stack, at: Date.now() });
+    }
+  });
 }
 
 const nativeMethods = new Set(['page/click', 'page/double_click', 'page/right_click', 'page/hover', 'page/type', 'page/press_key']);
@@ -1585,6 +1702,10 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
     }
     case 'tabs/detach': {
       const prev = await detachTargetTab(params.taskKey || DEFAULT_TARGET_KEY);
+      if (prev?.targetTabId) {
+        state.diagnostics.clearTab(prev.targetTabId);
+        await getCdp().release(prev.targetTabId, { force: true }).catch(() => undefined);
+      }
       return {
         ok: true,
         text: prev ? `Detached from tab ${prev.targetTabId}` : 'No tab was attached',
@@ -1701,15 +1822,269 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
       return { ok: true, text: text.slice(0, 52000), data: ctx };
     }
     case 'tab/screenshot': {
-      if (!tab) throw new Error('No active tab');
-      const target = await chrome.tabs.get(tabId);
-      if (target.incognito || forbidden(target.url)) throw new Error('This page cannot be captured');
+      if (!tab) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This page cannot be captured', { retryable: false });
+      const opts = normalizeScreenshotOptions(params);
+      if (opts.fullPage || opts.ref || opts.annotate || opts.format === 'jpeg') {
+        await sendToTab(target.id, 'page/mask_secrets', { mask: true }).catch(() => undefined);
+        try {
+          const rectInfo = opts.ref ? await sendToTab(target.id, 'page/element_rect', { ref: opts.ref }) : null;
+          if (opts.ref && !rectInfo?.ok) {
+            throw new CompanionError(rectInfo?.code || ERROR_CODES.ELEMENT_NOT_FOUND, rectInfo?.error || 'Crop target not found', { retryable: false });
+          }
+          const shot = await getCdp().withSession(
+            target.id,
+            async ({ send }) => {
+              const metrics = await send('Page.getLayoutMetrics', {});
+              const contentSize = metrics?.cssContentSize || metrics?.contentSize || { width: 1280, height: 800 };
+              let clip = null;
+              let capped = false;
+              if (opts.ref && rectInfo?.bbox) {
+                clip = computeCropClip({
+                  bbox: rectInfo.bbox,
+                  scrollX: rectInfo.scrollX,
+                  scrollY: rectInfo.scrollY,
+                  dpr: rectInfo.dpr,
+                  zoom: rectInfo.zoom,
+                });
+              } else if (opts.fullPage) {
+                const c = capCaptureClip({ width: contentSize.width, height: contentSize.height, dpr: 1 });
+                clip = { x: c.x, y: c.y, width: c.width, height: c.height, scale: c.scale };
+                capped = c.capped;
+              }
+              const capture = await send('Page.captureScreenshot', {
+                format: opts.format,
+                ...(opts.format === 'jpeg' ? { quality: opts.quality } : {}),
+                ...(clip ? { clip, captureBeyondViewport: true } : {}),
+              });
+              const annotations = opts.annotate && Array.isArray(params.items) ? buildAnnotationOverlay(params.items) : [];
+              return { data: capture?.data || '', capped, annotations, contentSize };
+            },
+            { owner: 'screenshot' },
+          );
+          const mime = opts.format === 'jpeg' ? 'image/jpeg' : 'image/png';
+          const dataUrl = `data:${mime};base64,${shot.data}`;
+          return {
+            ok: true,
+            text: `Screenshot (${opts.format}${opts.fullPage ? ', fullPage' : ''}${opts.ref ? ', crop' : ''}) of ${target.title || target.url}`,
+            data: { dataUrl, format: opts.format, capped: shot.capped, annotations: shot.annotations, title: target.title, url: target.url },
+          };
+        } finally {
+          await sendToTab(target.id, 'page/mask_secrets', { mask: false }).catch(() => undefined);
+        }
+      }
       const dataUrl = await captureTab(target);
       return {
         ok: true,
         text: `Screenshot of ${target.title || target.url} (${dataUrl.length} bytes base64)`,
         data: { dataUrl, title: target.title, url: target.url },
       };
+    }
+    case 'page/network_enable': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const origin = browserOrigin(target.url || '');
+      state.diagnostics.enableNetwork(target.id, origin);
+      await getCdp().withSession(
+        target.id,
+        async ({ send }) => {
+          await send('Network.enable', {});
+          await send('Runtime.enable', {});
+        },
+        { owner: 'diagnostics', keepAlive: true },
+      );
+      return { ok: true, text: `Diagnostics enabled for tab ${target.id}`, data: { tabId: target.id, enabled: true } };
+    }
+    case 'page/network_disable': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      state.diagnostics.disableNetwork(tabId);
+      state.diagnostics.clearTab(tabId);
+      await getCdp().release(tabId, { force: true }).catch(() => undefined);
+      return { ok: true, text: `Diagnostics disabled for tab ${tabId}`, data: { tabId, enabled: false } };
+    }
+    case 'page/network_body': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const requestId = String(params.requestId || '');
+      if (!requestId) return makeError({ code: ERROR_CODES.ELEMENT_NOT_FOUND, error: 'requestId is required', retryable: false });
+      const existing = state.diagnostics.getBody(target.id, requestId);
+      if (existing.ok) return { ok: true, text: existing.body, data: existing };
+      const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(target.url || '');
+      const allowed = Boolean(isLocal || params.siteAllowedForBody === true);
+      if (!allowed) return { ok: false, code: ERROR_CODES.CONFIRM_REQUIRED, hint: 'Body capture requires a localhost test site or explicit consent.', retryable: false, error: 'Consent required for response body' };
+      const resBody = await getCdp().withSession(
+        target.id,
+        async ({ send }) => send('Network.getResponseBody', { requestId }),
+        { owner: 'diagnostics' },
+      );
+      const stored = state.diagnostics.storeBody(target.id, requestId, {
+        body: resBody?.body || '',
+        mimeType: String(params.mimeType || 'text/plain'),
+        isBinary: Boolean(resBody?.base64Encoded),
+        siteAllowedForBody: allowed,
+      });
+      if (!stored.ok) return { ok: false, code: ERROR_CODES.NOT_INTERACTIVE, hint: stored.reason || 'Body unavailable', retryable: false, error: stored.reason || 'Body unavailable' };
+      const loaded = state.diagnostics.getBody(target.id, requestId);
+      return { ok: true, text: loaded.body, data: loaded };
+    }
+    case 'file/save_text': {
+      const check = sanitizeFilename(params.filename, 'export.txt');
+      if (!check.ok) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, `Invalid filename: ${check.reason}`, { retryable: false });
+      await offscreenGuard.ensure();
+      const blobRes = await sendToOffscreen({
+        type: 'offscreen/create-blob',
+        id: randomId('blob'),
+        text: String(params.text ?? ''),
+        mimeType: String(params.mimeType || 'text/plain;charset=utf-8'),
+      });
+      if (!blobRes?.ok || !blobRes.url) {
+        throw new Error(blobRes?.error || 'Could not create UTF-8 Blob in offscreen document');
+      }
+      try {
+        const downloadId = await chrome.downloads.download({
+          url: blobRes.url,
+          filename: check.filename,
+          saveAs: params.saveAs === true,
+          conflictAction: 'uniquify',
+        });
+        const finalItem = await new Promise((resolve) => {
+          const done = (item) => {
+            chrome.downloads.onChanged.removeListener(onChange);
+            clearTimeout(timer);
+            resolve(item);
+          };
+          const onChange = (delta) => {
+            if (delta.id !== downloadId) return;
+            if (delta.state?.current === 'complete' || delta.state?.current === 'interrupted') {
+              chrome.downloads.search({ id: downloadId }, (items) => done(items?.[0] || { id: downloadId, state: delta.state.current }));
+            }
+          };
+          chrome.downloads.onChanged.addListener(onChange);
+          const timer = setTimeout(() => {
+            chrome.downloads.search({ id: downloadId }, (items) => done(items?.[0] || { id: downloadId, state: 'in_progress' }));
+          }, 15_000);
+        });
+        return {
+          ok: true,
+          text: `Saved ${check.filename} (${blobRes.bytes} bytes, state=${finalItem?.state || 'complete'})`,
+          data: { downloadId, filename: check.filename, bytes: blobRes.bytes, state: finalItem?.state || 'unknown' },
+        };
+      } finally {
+        await sendToOffscreen({ type: 'offscreen/revoke-blob', id: blobRes.id, url: blobRes.url }).catch(() => undefined);
+      }
+    }
+    case 'file/download': {
+      const url = String(params.url || '').trim();
+      if (!/^https?:\/\//i.test(url)) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be downloaded', { retryable: false });
+      if (forbidden(url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      const dlOrigin = browserOrigin(url);
+      const dlRule = state.connection === 'connected'
+        ? (state.sites || []).find((s) => s.origin === dlOrigin)
+        : state.standaloneSites[dlOrigin];
+      if (dlRule?.decision === 'deny') throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Access to ${dlOrigin} is denied`, { retryable: false });
+      const downloadOpts = { url, conflictAction: 'uniquify' };
+      if (params.filename) {
+        const fn = sanitizeFilename(params.filename);
+        if (!fn.ok) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, `Invalid filename: ${fn.reason}`, { retryable: false });
+        downloadOpts.filename = fn.filename;
+      }
+      const downloadId = await chrome.downloads.download(downloadOpts);
+      const items = await new Promise((resolve) => chrome.downloads.search({ id: downloadId }, resolve));
+      const item = items?.[0];
+      return {
+        ok: true,
+        text: `Download started (id=${downloadId}, state=${item?.state || 'in_progress'})`,
+        data: { downloadId, state: item?.state || 'in_progress', filename: item?.filename || '' },
+      };
+    }
+    case 'clipboard/read': {
+      if (params.explicitUserRequest !== true) {
+        throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, 'Clipboard read requires explicit user request', { retryable: false });
+      }
+      await offscreenGuard.ensure();
+      const res = await sendToOffscreen({ type: 'offscreen/read-clipboard', explicitUserRequest: true });
+      if (!res?.ok) throw new Error(res?.error || 'Clipboard read failed');
+      return { ok: true, text: res.text, data: { length: String(res.text || '').length } };
+    }
+    case 'page/upload': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const validation = validateUploadSpec({
+        filePath: params.filePath,
+        mimeType: params.mimeType,
+        sizeBytes: params.sizeBytes,
+        allowedTypes: params.allowedTypes,
+      });
+      if (!validation.ok) throw new CompanionError(ERROR_CODES.NOT_INTERACTIVE, `Upload rejected: ${validation.reason}`, { retryable: false });
+      const policy = enforceActionPolicy({
+        method: 'page/upload',
+        params,
+        tab: target,
+        actionInfo: { fileUpload: true, label: params.selector || 'input[type=file]' },
+        confirmToken: params.confirmToken || '',
+      });
+      if (!policy.allowed) {
+        throw new CompanionError(policy.error.code, policy.error.error, { hint: policy.error.hint, retryable: false, data: policy.error.data });
+      }
+      const selector = String(params.selector || 'input[type="file"]');
+      await getCdp().withSession(
+        target.id,
+        async ({ send }) => {
+          const doc = await send('DOM.getDocument', { depth: 1 });
+          if (!doc?.root?.nodeId) throw new CompanionError(ERROR_CODES.ELEMENT_NOT_FOUND, 'Document root not found', { retryable: false });
+          await send('DOM.setFileInputFiles', {
+            files: [String(params.filePath)],
+            nodeId: params.backendNodeId ? undefined : Number(params.nodeId || doc.root.nodeId),
+            ...(params.backendNodeId ? { backendNodeId: Number(params.backendNodeId) } : {}),
+          });
+        },
+        { owner: 'upload' },
+      );
+      return { ok: true, text: `Attached file to ${selector}`, data: { uploaded: true, selector } };
+    }
+    case 'task/start': {
+      state.taskState = createTaskState({
+        taskId: params.taskId,
+        target: params.target || { tabId, origin: tab?.url ? browserOrigin(tab.url) : '' },
+        taskNotes: params.taskNotes,
+        next: params.next,
+      });
+      await saveTaskState();
+      return { ok: true, text: `Task ${state.taskState.taskId} started`, data: { task: state.taskState } };
+    }
+    case 'task/in_flight': {
+      if (!state.taskState) state.taskState = createTaskState({ target: { tabId, origin: tab?.url ? browserOrigin(tab.url) : '' } });
+      state.taskState = markInFlight(state.taskState, params);
+      await saveTaskState();
+      return { ok: true, text: `Step ${state.taskState.stepId} marked in-flight`, data: { task: state.taskState } };
+    }
+    case 'task/checkpoint': {
+      if (!state.taskState) state.taskState = createTaskState({ target: { tabId, origin: tab?.url ? browserOrigin(tab.url) : '' } });
+      state.taskState = commitCheckpoint(state.taskState, params);
+      await saveTaskState();
+      if (params.persistForRestart === true) {
+        await storageSet({ [PERSISTED_PLAN_KEY]: sanitizePlanForLocalStorage(state.taskState) });
+      }
+      return { ok: true, text: `Checkpoint ${state.taskState.stepId} committed`, data: { task: state.taskState } };
+    }
+    case 'task/cancel': {
+      state.taskState = cancelTask(state.taskState || createTaskState());
+      await saveTaskState();
+      await storageSet({ [PERSISTED_PLAN_KEY]: null });
+      return { ok: true, text: 'Task cancelled', data: { task: state.taskState } };
+    }
+    case 'task/recover': {
+      const decision = await restoreTaskStateOnStartup();
+      return { ok: true, text: `Recovery: ${decision?.action || 'ignore'}`, data: { decision, task: state.taskState } };
+    }
+    case 'task/status': {
+      if (!state.taskState) await restoreTaskStateOnStartup();
+      return { ok: true, text: state.taskState ? `Task ${state.taskState.taskId}: ${state.taskState.status}` : 'No active task', data: { task: state.taskState, decision: state.lastRecoveryDecision } };
     }
     case 'page/search_site': {
       if (!tabId) throw new Error('No active tab');
@@ -1837,6 +2212,24 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
       }
       await addToScope(target, 'agent').catch(() => undefined);
       if (target.incognito) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
+      if (method === 'page/network' && state.diagnostics.isNetworkEnabled(target.id)) {
+        const net = state.diagnostics.getNetwork(target.id, { type: params.type, limit: params.limit });
+        const lines = net.entries.map((e) => `${e.method} ${e.status ?? '?'} ${e.type} ${e.url}`);
+        return {
+          ok: true,
+          text: lines.join('\n') || '(no network entries captured)',
+          data: { ...net, count: net.entries.length, tab: tabInfo(target) },
+        };
+      }
+      if (method === 'page/console' && state.diagnostics.isNetworkEnabled(target.id)) {
+        const con = state.diagnostics.getConsole(target.id, { level: params.level, limit: params.limit });
+        const lines = con.entries.map((e) => `[${e.level}] ${e.text}${e.stack ? `\n${e.stack}` : ''}`);
+        return {
+          ok: true,
+          text: lines.join('\n') || '(no console entries captured)',
+          data: { ...con, count: con.entries.length, tab: tabInfo(target) },
+        };
+      }
       const native = state.fullAccess && state.allowAllSites && nativeMethods.has(method)
         ? await nativeInput(target, method, params) : null;
       const res = native ?? await sendToTab(tabId, method, { ...params, tabId });
@@ -2424,8 +2817,13 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.status === 'complete' || info.active) void sendContextUpdate();
   if (info.groupId !== undefined) void handleTabGroupChange(tabId, info.groupId, tab?.windowId);
   if (info.url !== undefined && isForbiddenTabUrl(info.url)) {
+    state.diagnostics.clearTab(tabId);
     void removeFromScope(tabId, { ungroup: false });
   } else if (info.url !== undefined || info.title !== undefined || info.favIconUrl !== undefined) {
+    if (info.url !== undefined) {
+      const newOrigin = browserOrigin(info.url);
+      if (newOrigin) state.diagnostics.onOriginChange(tabId, newOrigin);
+    }
     void loadScope().then(() => {
       if (isTabInScope(state.scope, tabId)) void broadcastScope();
     });
@@ -2433,6 +2831,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
   state.cursorAt.delete(tabId);
+  state.diagnostics.clearTab(tabId);
   state.workingTab.forget(tabId);
   state.confirmTokens.invalidateForTab(tabId);
   state.targetState = forgetRemovedTargetTab(state.targetState, tabId);
@@ -2461,7 +2860,20 @@ async function initPairingState() {
 }
 
 // Service-worker internals for extension E2E tests (not reachable from web pages).
-globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState, enforceActionPolicy, runBrowserMethod, waitForUserAction, settleWaitForUser };
+globalThis.__skeinBackground = {
+  state,
+  connectBridge,
+  disconnect,
+  pair,
+  publicState,
+  enforceActionPolicy,
+  runBrowserMethod,
+  waitForUserAction,
+  settleWaitForUser,
+  restoreTaskStateOnStartup,
+  getCdp,
+};
 
 void loadScope();
+void restoreTaskStateOnStartup();
 connectNative();

@@ -1061,6 +1061,47 @@
     'page/extract': (params) => reply(() => extractData(params)),
     'page/console': (params) => reply(() => readConsole(params)),
     'page/network': (params) => reply(() => readNetwork(params)),
+    'page/mask_secrets': (params) =>
+      reply(() => {
+        const mask = params.mask !== false;
+        const fields = queryAll('input[type="password"], input[autocomplete*="password" i], input[autocomplete*="cc-" i], input[autocomplete*="one-time" i], input[name*="otp" i], input[name*="cvv" i], input[name*="cvc" i], input[name*="secret" i], input[name*="token" i]');
+        let count = 0;
+        for (const el of fields) {
+          if (!(el instanceof HTMLElement)) continue;
+          if (mask) {
+            if (el.dataset.skeinPrevFilter === undefined) {
+              el.dataset.skeinPrevFilter = el.style.filter || '';
+              el.dataset.skeinPrevSecurity = el.style.webkitTextSecurity || '';
+            }
+            el.style.filter = 'blur(8px)';
+            el.style.webkitTextSecurity = 'disc';
+            count += 1;
+          } else if (el.dataset.skeinPrevFilter !== undefined) {
+            el.style.filter = el.dataset.skeinPrevFilter;
+            el.style.webkitTextSecurity = el.dataset.skeinPrevSecurity || '';
+            delete el.dataset.skeinPrevFilter;
+            delete el.dataset.skeinPrevSecurity;
+            count += 1;
+          }
+        }
+        return { masked: mask, count };
+      }),
+    'page/element_rect': (params) =>
+      reply(() => {
+        const el = findTarget(params);
+        if (!el) throw makeCodedError('ELEMENT_NOT_FOUND', 'Element not found');
+        const r = el.getBoundingClientRect();
+        return {
+          bbox: { x: r.left, y: r.top, left: r.left, top: r.top, width: r.width, height: r.height },
+          scrollX: window.scrollX || 0,
+          scrollY: window.scrollY || 0,
+          dpr: window.devicePixelRatio || 1,
+          zoom: window.outerWidth && window.innerWidth ? window.outerWidth / window.innerWidth : 1,
+          viewportWidth: window.innerWidth || 1,
+          viewportHeight: window.innerHeight || 1,
+          url: location.href,
+        };
+      }),
   };
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
