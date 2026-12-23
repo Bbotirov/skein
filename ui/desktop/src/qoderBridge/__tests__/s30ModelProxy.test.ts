@@ -137,3 +137,59 @@ it('reports only the session, sent byte count and HTTP status for latency tracki
   await (await send()).text();
   expect(stages).toEqual([['s1', expect.any(Number)], ['s1', stages[0][1], 200]]);
 });
+
+describe('DSML guard in ModelProxy', () => {
+  const FW = '\uFF5C';
+
+  it('blocks non-streaming JSON containing raw DSML without retrying effort', async () => {
+    const up = await setup((_b, res) =>
+      reply(res, 200, {
+        choices: [{ message: { role: 'assistant', content: `Hi <${FW}DSML${FW}function_calls>` } }],
+      }),
+    );
+    const r = await up.send();
+    expect(r.status).toBe(502);
+    const body = (await r.json()) as { error?: { type?: string } };
+    expect(body.error?.type).toBe('skein_invalid_model_output');
+    expect(up.efforts).toEqual(['max']);
+  });
+
+  it('blocks SSE responses with split DSML tags and emits an error event', async () => {
+    const up = await setup((_b, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(
+        `data: ${JSON.stringify({
+          id: '1',
+          choices: [{ index: 0, delta: { reasoning_content: 'thinking' }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id: '1',
+          choices: [{ index: 0, delta: { content: 'Привет ' }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id: '1',
+          choices: [{ index: 0, delta: { content: `<${FW}DS` }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id: '1',
+          choices: [{ index: 0, delta: { content: `ML${FW}function_calls>` }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.end('data: [DONE]\n\n');
+    });
+    const text = await (await up.send()).text();
+    expect(text).toContain('thinking');
+    expect(text).toContain('Привет ');
+    expect(text).not.toContain('function_calls');
+    expect(text).not.toContain(`${FW}DSML`);
+    expect(text).toContain('event: error');
+    expect(text).toContain('skein_invalid_model_output');
+    expect(up.efforts).toEqual(['max']);
+  });
+});

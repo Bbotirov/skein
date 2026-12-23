@@ -1,4 +1,12 @@
 import crypto from 'node:crypto';
+import {
+  createSseDsmlGuard,
+  DSML_OUTPUT_ERROR_MESSAGE,
+  DSML_OUTPUT_ERROR_TYPE,
+  jsonErrorBody,
+  responseJsonHasRawToolMarkup,
+  sseErrorFrame,
+} from './dsmlGuard';
 import { textOnlyBody } from './textOnlyBody';
 import http from 'node:http';
 import https from 'node:https';
@@ -111,10 +119,127 @@ const MODEL_REQUEST_PATH = /\/(?:chat\/completions|responses|messages)\/?$/i;
 /** Statuses a provider uses to reject a request body; auth, quota and routing errors are not about effort. */
 const EFFORT_REJECTION_STATUSES = new Set([400, 422]);
 
+function isSseContentType(headers: http.IncomingHttpHeaders): boolean {
+  return String(headers['content-type'] ?? '').toLowerCase().includes('text/event-stream');
+}
+
+function isJsonContentType(headers: http.IncomingHttpHeaders): boolean {
+  return String(headers['content-type'] ?? '').toLowerCase().includes('application/json');
+}
+
 /** Streams an upstream body to the client and drops the client connection if upstream breaks midway. */
 function pipeUpstream(upRes: http.IncomingMessage, res: http.ServerResponse): void {
   upRes.on('error', () => res.destroy());
   upRes.pipe(res);
+}
+
+/**
+ * Forwards an upstream Chat Completions response while blocking raw DSML tool-call markup
+ * in assistant text output. Never executes leaked text as a command.
+ */
+function forwardGuardedResponse(
+  upReq: http.ClientRequest,
+  upRes: http.IncomingMessage,
+  res: http.ServerResponse,
+  status: number,
+  outHeaders: http.OutgoingHttpHeaders,
+  prelude: Buffer[],
+  enabled: boolean,
+  alreadyEnded = false,
+): void {
+  if (!enabled || !(status >= 200 && status < 300)) {
+    res.writeHead(status, outHeaders);
+    for (const b of prelude) res.write(b);
+    if (alreadyEnded) res.end();
+    else pipeUpstream(upRes, res);
+    return;
+  }
+
+  if (isSseContentType(upRes.headers)) {
+    const guard = createSseDsmlGuard();
+    let stopped = false;
+    res.writeHead(status, outHeaders);
+    const emitBlocked = (): void => {
+      if (stopped) return;
+      stopped = true;
+      upReq.destroy();
+      upRes.destroy();
+      if (!res.writableEnded) {
+        res.write(sseErrorFrame(DSML_OUTPUT_ERROR_MESSAGE, DSML_OUTPUT_ERROR_TYPE));
+        res.end();
+      }
+    };
+    const pushText = (text: string): void => {
+      if (stopped || !text) return;
+      const result = guard.push(text);
+      for (const chunk of result.chunks) {
+        if (!res.writableEnded) res.write(chunk);
+      }
+      if (result.blocked) emitBlocked();
+    };
+    const finishStream = (): void => {
+      if (stopped) return;
+      const tail = guard.finish();
+      for (const chunk of tail.chunks) {
+        if (!res.writableEnded) res.write(chunk);
+      }
+      if (tail.blocked) emitBlocked();
+      else if (!res.writableEnded) res.end();
+    };
+    for (const b of prelude) pushText(b.toString('utf8'));
+    if (stopped) return;
+    if (alreadyEnded) {
+      finishStream();
+      return;
+    }
+    upRes.on('data', (chunk: Buffer) => pushText(chunk.toString('utf8')));
+    upRes.on('end', finishStream);
+    upRes.on('error', () => {
+      if (!stopped) res.destroy();
+    });
+    upRes.on('close', () => {
+      if (!stopped && !res.writableEnded) res.destroy();
+    });
+    return;
+  }
+
+  if (isJsonContentType(upRes.headers)) {
+    const parts: Buffer[] = [...prelude];
+    const finishJson = (): void => {
+      const full = Buffer.concat(parts);
+      if (responseJsonHasRawToolMarkup(full.toString('utf8'))) {
+        const errBody = Buffer.from(jsonErrorBody(DSML_OUTPUT_ERROR_MESSAGE, DSML_OUTPUT_ERROR_TYPE), 'utf8');
+        res.writeHead(502, {
+          'content-type': 'application/json',
+          'content-length': errBody.length,
+        });
+        res.end(errBody);
+        return;
+      }
+      const headers = { ...outHeaders, 'content-length': full.length };
+      delete headers['content-encoding'];
+      res.writeHead(status, headers);
+      res.end(full);
+    };
+    if (alreadyEnded) {
+      finishJson();
+      return;
+    }
+    upRes.on('data', (chunk: Buffer) => parts.push(chunk));
+    upRes.on('end', finishJson);
+    upRes.on('error', () => {
+      if (!res.headersSent) res.destroy();
+    });
+    upRes.on('close', () => {
+      if (!res.writableEnded) res.destroy();
+    });
+    return;
+  }
+
+  res.writeHead(status, outHeaders);
+  for (const b of prelude) res.write(b);
+  if (alreadyEnded) res.end();
+  else pipeUpstream(upRes, res);
 }
 
 const HOP_BY_HOP = new Set([
@@ -276,8 +401,15 @@ export class ModelProxy {
                 outHeaders[k] = v;
               }
             }
-            res.writeHead(upRes.statusCode ?? 502, outHeaders);
-            pipeUpstream(upRes, res);
+            forwardGuardedResponse(
+              upReq,
+              upRes,
+              res,
+              upRes.statusCode ?? 502,
+              outHeaders,
+              [],
+              CHAT_COMPLETIONS_PATH.test(upstream.pathname),
+            );
           },
         );
         upstreamReq = upReq;
@@ -383,16 +515,20 @@ export class ModelProxy {
       if (candidates.length === 0) candidates.push({ body: raw, kind: 'none' });
       if (this.effortFallbacks.size > 500) this.effortFallbacks.clear();
 
-      const passThrough = (upRes: http.IncomingMessage, status: number, prelude: Buffer[]): void => {
+      const passThrough = (
+        upReqRef: http.ClientRequest,
+        upRes: http.IncomingMessage,
+        status: number,
+        prelude: Buffer[],
+        alreadyEnded = false,
+      ): void => {
         const outHeaders: http.OutgoingHttpHeaders = {};
         for (const [k, v] of Object.entries(upRes.headers)) {
           if (v !== undefined && !['connection', 'keep-alive', 'transfer-encoding'].includes(k.toLowerCase())) {
             outHeaders[k] = v;
           }
         }
-        res.writeHead(status, outHeaders);
-        for (const b of prelude) res.write(b);
-        pipeUpstream(upRes, res);
+        forwardGuardedResponse(upReqRef, upRes, res, status, outHeaders, prelude, true, alreadyEnded);
       };
 
       let attempt = 0;
@@ -426,7 +562,7 @@ export class ModelProxy {
               return;
             }
             if (!effortCacheKey || !(status >= 200 && status < 300) || res.headersSent) {
-              passThrough(upRes, status, []);
+              passThrough(upReq, upRes, status, []);
               return;
             }
             // Peek at the start of a 2xx stream before committing it to the client.
@@ -442,14 +578,14 @@ export class ModelProxy {
                 if (hasNext) {
                   upRes.resume();
                   advance();
-                } else passThrough(upRes, status, seen);
+                } else passThrough(upReq, upRes, status, seen);
                 return;
               }
               if (head.length >= 64 || (head.startsWith('data:') && head.includes('\n'))) {
                 decided = true;
                 upRes.removeListener('data', onData);
                 succeed();
-                passThrough(upRes, status, seen);
+                passThrough(upReq, upRes, status, seen);
               }
             };
             upRes.on('data', onData);
@@ -461,7 +597,7 @@ export class ModelProxy {
               if (failed && hasNext) advance();
               else {
                 if (!failed) succeed();
-                passThrough(upRes, status, seen);
+                passThrough(upReq, upRes, status, seen, true);
               }
             });
             upRes.on('error', () => {
