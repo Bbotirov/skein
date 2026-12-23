@@ -86,6 +86,7 @@ interface ClientConnection {
   origin: string;
   alive: boolean;
   chromeSearch: boolean;
+  companionV2: boolean;
   lastTab?: { title: string; url: string; id?: number };
 }
 
@@ -750,7 +751,8 @@ export class BrowserConnectorServer {
           return;
         }
         const instance = this.registerInstance(msg);
-        this.attachInstance(ws, origin, instance, Array.isArray(msg.capabilities) && msg.capabilities.includes('chrome-search'));
+        const caps = Array.isArray(msg.capabilities) ? msg.capabilities : [];
+        this.attachInstance(ws, origin, instance, caps.includes('chrome-search'), caps.includes('companion-v2'));
         authenticated = true;
         ws.send(
           JSON.stringify({
@@ -761,6 +763,7 @@ export class BrowserConnectorServer {
             appVersion: this.opts.getAppInfo().version,
             models: this.opts.getModels(),
             sites: [...this.sitePermissions.values()],
+            capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chrome-search', 'chat', 'companion-v2'],
             settings: { maxLog: BROWSER_CONNECTOR_MAX_LOG, confirmTtlMs: BROWSER_CONNECTOR_CONFIRM_TTL_MS },
           }),
         );
@@ -822,6 +825,9 @@ export class BrowserConnectorServer {
           ok: Boolean(msg.ok),
           text: typeof msg.text === 'string' ? msg.text : undefined,
           error: typeof msg.error === 'string' ? msg.error : undefined,
+          ...(typeof msg.code === 'string' ? { code: msg.code } : {}),
+          ...(typeof msg.hint === 'string' ? { hint: msg.hint } : {}),
+          ...(typeof msg.retryable === 'boolean' ? { retryable: msg.retryable } : {}),
           data: msg.data,
         });
         break;
@@ -873,7 +879,7 @@ export class BrowserConnectorServer {
     }
   }
 
-  private attachInstance(ws: WebSocketLike, origin: string, instance: BrowserConnectorInstance, chromeSearch: boolean): void {
+  private attachInstance(ws: WebSocketLike, origin: string, instance: BrowserConnectorInstance, chromeSearch: boolean, companionV2 = false): void {
     if (this.connections.has(instance.id)) {
       const old = this.connections.get(instance.id)!;
       try {
@@ -882,7 +888,7 @@ export class BrowserConnectorServer {
         // ignore
       }
     }
-    this.connections.set(instance.id, { ws, instance, origin, alive: true, chromeSearch });
+    this.connections.set(instance.id, { ws, instance, origin, alive: true, chromeSearch, companionV2 });
     if (!this.activeInstanceId || !this.connections.has(this.activeInstanceId)) this.activeInstanceId = instance.id;
     instance.active = instance.id === this.activeInstanceId;
   }

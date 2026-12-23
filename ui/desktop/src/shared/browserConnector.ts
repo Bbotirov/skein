@@ -5,7 +5,7 @@ export const BROWSER_CONNECTOR_PROTOCOL_VERSION = 2;
 export const BROWSER_CONNECTOR_EXTENSION_ID = 'gogomfoklfffplkilfddhncghhlgmcln';
 export const BROWSER_CONNECTOR_EXTENSION_NAME = 'Skein Browser Connector';
 export const BROWSER_CONNECTOR_HOST_NAME = 'com.skein.connector';
-export const BROWSER_CONNECTOR_MAX_LOG = 200;
+export const BROWSER_CONNECTOR_MAX_LOG = 1000;
 export const BROWSER_CONNECTOR_PAIR_TTL_MS = 5 * 60 * 1000;
 export const BROWSER_CONNECTOR_CONFIRM_TTL_MS = 60 * 1000;
 
@@ -139,6 +139,9 @@ export interface BrowserToolResult {
   ok: boolean;
   text?: string;
   error?: string;
+  code?: string;
+  hint?: string;
+  retryable?: boolean;
   data?: unknown;
 }
 
@@ -157,6 +160,7 @@ export interface BrowserTabInfo {
   title: string;
   url: string;
   active: boolean;
+  isProtected?: boolean;
 }
 
 export interface BrowserOpenTabRequest {
