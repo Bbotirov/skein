@@ -3,6 +3,7 @@ export interface AgentConfig {
   baseUrl?: string;
   model?: string;
   apiKey?: string;
+  reasoningEffort?: string;
 }
 
 export interface AgentToolResult {
@@ -55,6 +56,7 @@ export declare class AgentError extends Error {
   constructor(message: string, options?: { aborted?: boolean });
 }
 export declare function isAbortLike(err: unknown, signal?: AbortSignal): boolean;
+export declare function isOpenCodeGoBaseUrl(baseUrl: string): boolean;
 export declare function isLocalBaseUrl(baseUrl: string): boolean;
 export declare function normalizeAgentConfig(config: unknown): Required<AgentConfig>;
 export declare function validateAgentConfig(config: unknown): { ok: boolean; error?: string };

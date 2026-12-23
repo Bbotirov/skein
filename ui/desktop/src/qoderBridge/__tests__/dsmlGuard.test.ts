@@ -44,6 +44,8 @@ describe('DSML guard', () => {
 
   it('allows normal text, HTML, markdown, and math comparisons', () => {
     expect(containsRawToolMarkup('Привет! Чем могу помочь?')).toBe(false);
+    expect(containsRawToolMarkup('DSML — это формат текстовой разметки вызовов инструментов.')).toBe(false);
+    expect(containsRawToolMarkup('Пример команды: `dir /b` или `Get-ChildItem`.')).toBe(false);
     expect(containsRawToolMarkup('<div>hello</div> and <p>world</p>')).toBe(false);
     expect(containsRawToolMarkup('If a < b && b > c then return true')).toBe(false);
     expect(containsRawToolMarkup('Generic List<string> in TypeScript')).toBe(false);

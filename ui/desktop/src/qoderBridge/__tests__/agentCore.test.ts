@@ -765,4 +765,56 @@ describe('agentCore connection test and model list', () => {
     const badUrl = await listProviderModels({ config: { provider: 'openai', baseUrl: 'not-a-url', apiKey: '' }, fetchImpl: vi.fn() as unknown as typeof fetch });
     expect(badUrl.ok).toBe(false);
   });
+
+  it('sends reasoning_effort=max and x-opencode-session for OpenCode Go deepseek-v4.1-flash and blocks split DSML', async () => {
+    const FW = '\uFF5C';
+    const ocConfig = {
+      provider: 'openai' as const,
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      model: 'deepseek-v4.1-flash',
+      apiKey: SECRET,
+    };
+    const { fetchImpl, requests } = scriptedFetch([
+      () =>
+        streamResponse([
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'Привет ' } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: `<${FW}DS` } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: `ML${FW}function_calls>` } }] })}\n\n`,
+          'data: [DONE]\n\n',
+        ]),
+    ]);
+    const res = await runAgentLoop({
+      config: ocConfig,
+      prompt: 'привет',
+      context: {},
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      executeTool: async () => ({ ok: true }),
+    });
+    expect(res.ok).toBe(false);
+    expect(String(res.error)).toContain('DSML');
+    expect((requests[0].body as unknown as Record<string, unknown>).reasoning_effort).toBe('max');
+    const hdrs = requests[0].init.headers as Record<string, string>;
+    expect(hdrs['x-opencode-session']).toMatch(/^ses_[0-9a-f]{24}$/);
+  });
+
+  it('allows normal text explaining what DSML is without blocking', async () => {
+    const ocConfig = {
+      provider: 'openai' as const,
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      model: 'deepseek-v4.1-flash',
+      apiKey: SECRET,
+    };
+    const { fetchImpl } = scriptedFetch([
+      () => streamResponse([openAiTextSse('DSML — это текстовая разметка вызова инструментов, а не обычный HTML.')]),
+    ]);
+    const res = await runAgentLoop({
+      config: ocConfig,
+      prompt: 'Что такое DSML?',
+      context: {},
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      executeTool: async () => ({ ok: true }),
+    });
+    expect(res.ok).toBe(true);
+    expect(res.text).toContain('DSML');
+  });
 });

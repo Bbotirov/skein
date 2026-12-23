@@ -100,11 +100,13 @@ export function isLocalBaseUrl(baseUrl) {
 
 export function normalizeAgentConfig(config) {
   const c = config && typeof config === 'object' ? config : {};
+  const effort = typeof c.reasoningEffort === 'string' && c.reasoningEffort.trim() ? c.reasoningEffort.trim() : undefined;
   return {
     provider: c.provider === 'anthropic' ? 'anthropic' : 'openai',
     baseUrl: trimBase(c.baseUrl),
     model: String(c.model || '').trim(),
     apiKey: String(c.apiKey || '').trim(),
+    ...(effort ? { reasoningEffort: effort } : {}),
   };
 }
 
@@ -533,18 +535,93 @@ function anthropicStopReason(reason) {
   return '';
 }
 
+export function isOpenCodeGoBaseUrl(baseUrl) {
+  try {
+    const url = new URL(String(baseUrl || '').trim());
+    const host = url.hostname.toLowerCase();
+    return (host === 'opencode.ai' || host.endsWith('.opencode.ai')) && /\/inference\/go\b/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+const RAW_DSML_RE = /<\/?(?:\uFF5C|\|)DSML(?:\uFF5C|\|)|<\|tool_calls_section_begin\|>|<\|tool_call_begin\|>|<invoke\s+name=["']developer__/i;
+const DSML_PREFIXES = [
+  '<\uFF5CDSML\uFF5C',
+  '</\uFF5CDSML\uFF5C',
+  '<|DSML|',
+  '</|DSML|',
+  '<|tool_calls_section_begin|>',
+  '<|tool_call_begin|>',
+  '<invoke name="developer__',
+  "<invoke name='developer__",
+];
+const DSML_ERROR_MESSAGE =
+  'The model emitted raw tool-call markup (DSML) as text instead of a valid reply. The output was blocked and no command was executed.';
+
+function containsRawDsml(text) {
+  return typeof text === 'string' && text.length > 0 && RAW_DSML_RE.test(text);
+}
+
+function couldStartDsml(tail) {
+  if (!tail.startsWith('<') || tail.length > 40) return false;
+  const lower = tail.toLowerCase();
+  if (lower.startsWith('<invoke')) return true;
+  return DSML_PREFIXES.some((p) => p.toLowerCase().startsWith(lower));
+}
+
+function filterDsmlChunk(pending, incoming) {
+  if (!pending && !incoming.includes('<')) return { emit: incoming, pending: '', blocked: false };
+  const combined = pending + incoming;
+  if (containsRawDsml(combined)) return { emit: '', pending: '', blocked: true };
+  let holdAt = -1;
+  const from = Math.max(0, combined.length - 40);
+  for (let i = combined.indexOf('<', from); i !== -1; i = combined.indexOf('<', i + 1)) {
+    if (couldStartDsml(combined.slice(i))) {
+      holdAt = i;
+      break;
+    }
+  }
+  return holdAt === -1
+    ? { emit: combined, pending: '', blocked: false }
+    : { emit: combined.slice(0, holdAt), pending: combined.slice(holdAt), blocked: false };
+}
+
+function createOpenCodeSessionHeader() {
+  const bytes = new Uint8Array(12);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return `ses_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
 async function callOpenAI({ config, messages, tools, signal, timeoutMs, fetchImpl, onDelta, onThinking }) {
   const url = openAiChatUrl(config.baseUrl);
+  const headers = openAiHeaders(config);
+  const isOcGo = isOpenCodeGoBaseUrl(config.baseUrl);
+  if (isOcGo && !headers['x-opencode-session']) {
+    headers['x-opencode-session'] = createOpenCodeSessionHeader();
+  }
   const body = {
     model: config.model,
     messages: toOpenAiMessages(messages),
     stream: true,
     tools,
   };
+  const explicitEffort = typeof config.reasoningEffort === 'string' && config.reasoningEffort.trim()
+    ? config.reasoningEffort.trim()
+    : '';
+  if (explicitEffort) {
+    body.reasoning_effort = explicitEffort === 'off' ? 'none' : explicitEffort;
+  } else if (isOcGo && /deepseek-v4\.1-flash/i.test(String(config.model || ''))) {
+    body.reasoning_effort = 'max';
+  }
   return withRequestSignal(signal, timeoutMs, async (requestSignal, touch) => {
     const res = await fetchImpl(url, {
       method: 'POST',
-      headers: openAiHeaders(config),
+      headers,
       body: JSON.stringify(body),
       signal: requestSignal,
     });
@@ -559,6 +636,9 @@ async function callOpenAI({ config, messages, tools, signal, timeoutMs, fetchImp
       }
       const message = json?.choices?.[0]?.message || json?.choices?.[0]?.text || json?.message || {};
       const content = contentToText(message.content ?? json?.choices?.[0]?.text ?? '');
+      if (containsRawDsml(content)) {
+        throw new AgentError(DSML_ERROR_MESSAGE);
+      }
       if (content) onDelta?.(content);
       const calls = [];
       const rawCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
@@ -582,6 +662,7 @@ async function callOpenAI({ config, messages, tools, signal, timeoutMs, fetchImp
       };
     }
     let content = '';
+    let dsmlPending = '';
     const toolMap = new Map();
     let reasoning = '';
     let complete = false;
@@ -616,12 +697,24 @@ async function callOpenAI({ config, messages, tools, signal, timeoutMs, fetchImp
       }
       const deltaContent = contentToText(delta.content);
       if (deltaContent) {
-        content += deltaContent;
-        onDelta?.(deltaContent);
+        const filtered = filterDsmlChunk(dsmlPending, deltaContent);
+        if (filtered.blocked) {
+          throw new AgentError(DSML_ERROR_MESSAGE);
+        }
+        dsmlPending = filtered.pending;
+        if (filtered.emit) {
+          content += filtered.emit;
+          onDelta?.(filtered.emit);
+        }
       }
       if (Array.isArray(delta.tool_calls)) {
         for (const tc of delta.tool_calls) mergeOpenAiToolCall(toolMap, tc);
       }
+    }
+    if (dsmlPending) {
+      if (containsRawDsml(dsmlPending)) throw new AgentError(DSML_ERROR_MESSAGE);
+      content += dsmlPending;
+      onDelta?.(dsmlPending);
     }
     return { text: content, toolCalls: finalizeOpenAiToolCalls(toolMap), reasoning, complete, stopReason };
   });
