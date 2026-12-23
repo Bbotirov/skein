@@ -1,7 +1,12 @@
+import type { CompanionErrorCode } from './errorsCore.mjs';
+
 export interface StandaloneToolResult {
   ok: boolean;
   text?: string;
   error?: string;
+  code?: CompanionErrorCode;
+  hint?: string;
+  retryable?: boolean;
   data?: any;
 }
 

@@ -171,7 +171,7 @@ const I18N = {
     rememberChatsTitle: 'Remember previous chats',
     rememberChatsHint: 'In standalone mode, share excerpts from the last 3 other chats with the selected provider, even after switching providers.',
     fullAccessTitle: 'Full browser access',
-    fullAccessHint: 'Allow all sites first. Skips confirmations, including Enter, passwords, payments and form submissions.',
+    fullAccessHint: 'Allow all sites first. Routine actions run automatically; payments, transfers, deletions, form submits, passwords and uploads still ask once.',
     allowAllSub: 'Skein may open, read and act on any site without the permission dialog.',
     secPrivacy: 'Privacy',
     secAbout: 'About',
@@ -367,7 +367,7 @@ const I18N = {
     rememberChatsTitle: 'Помнить прошлые чаты',
     rememberChatsHint: 'В автономном режиме отправлять выдержки из 3 последних других чатов выбранному провайдеру, даже после его смены.',
     fullAccessTitle: 'Полный доступ к браузеру',
-    fullAccessHint: 'Сначала разрешите все сайты. Без подтверждений, включая Enter, пароли, платежи и отправку форм.',
+    fullAccessHint: 'Сначала разрешите все сайты. Обычные действия выполняются автоматически; оплата, переводы, удаление, отправка форм, пароли и загрузка файлов всё равно требуют одноразового подтверждения.',
     allowAllSub: 'Skein может открывать, читать и действовать на любом сайте без запроса разрешения.',
     secPrivacy: 'Приватность',
     secAbout: 'О программе',
@@ -1648,6 +1648,12 @@ function onEvent(event) {
     case 'permission':
       showPermission(event.request);
       break;
+    case 'wait-for-user':
+      showWaitForUser(event.request);
+      break;
+    case 'wait-for-user-resolved':
+      hideWaitForUser(event.id);
+      break;
     case 'tab':
       if (event.tab?.id !== S.tab?.id || event.tab?.url !== S.tab?.url) {
         S.context = null;
@@ -1969,6 +1975,46 @@ function closeSheets() {
   const target = sheetReturnFocus;
   sheetReturnFocus = null;
   if (wasOpen && target && target.isConnected && typeof target.focus === 'function') target.focus();
+}
+
+let activeWaitForUserId = '';
+
+function showWaitForUser(request) {
+  if (!request?.id) return;
+  activeWaitForUserId = request.id;
+  const banner = $('waitUserBanner');
+  if (!banner) return;
+  const titleEl = $('waitUserTitle');
+  const msgEl = $('waitUserMessage');
+  const cancelBtn = $('waitUserCancel');
+  const continueBtn = $('waitUserContinue');
+  const isRu = lang() === 'ru';
+  if (titleEl) titleEl.textContent = isRu ? 'Жду вашего действия' : 'Waiting for you';
+  if (msgEl) msgEl.textContent = request.message || request.reason || '';
+  if (cancelBtn) {
+    cancelBtn.textContent = isRu ? 'Отменить' : 'Cancel';
+    cancelBtn.onclick = () => {
+      transport.send({ type: 'panel/user-cancel', id: request.id });
+      hideWaitForUser(request.id);
+    };
+  }
+  if (continueBtn) {
+    continueBtn.textContent = isRu ? 'Продолжить' : 'Continue';
+    continueBtn.onclick = () => {
+      transport.send({ type: 'panel/user-continue', id: request.id });
+      hideWaitForUser(request.id);
+    };
+  }
+  banner.classList.remove('hidden');
+  setTaskWaiting(true);
+}
+
+function hideWaitForUser(id) {
+  if (id && activeWaitForUserId && id !== activeWaitForUserId) return;
+  activeWaitForUserId = '';
+  const banner = $('waitUserBanner');
+  if (banner) banner.classList.add('hidden');
+  setTaskWaiting(false);
 }
 
 function showConfirm(request) {

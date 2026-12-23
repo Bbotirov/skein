@@ -51,17 +51,59 @@ import {
 import { browserOrigin, isExtensionPageSender } from './safetyCore.mjs';
 import { executeStandaloneTool, resolveSitePermission } from './standalonePolicy.mjs';
 import { createTurnRecorder } from './turnRecorder.mjs';
-import { changesPage, createPageReporter, findOpenedTab, runAndSettle, settlePage } from './pageState.mjs';
-import { actionNotes, createWorkingTab, userIsWatching } from './workingTab.mjs';
+import { changesPage, createPageReporter, findOpenedTab, runAndSettle, settlePage, waitReady } from './pageState.mjs';
+import {
+  DEFAULT_TARGET_KEY,
+  TARGET_STATE_KEY,
+  actionNotes,
+  bindTarget,
+  createTargetState,
+  createWorkingTab,
+  detachTarget,
+  forgetRemovedTargetTab,
+  getTarget,
+  isNewTabUrl,
+  resolveTargetTabId,
+  sanitizeTargetState,
+  updateTargetDocument,
+  userIsWatching,
+} from './workingTab.mjs';
+import { CompanionError, ERROR_CODES, classifyError, makeError } from './errorsCore.mjs';
+import { createConfirmTokenStore, evaluateCommandPolicy } from './policyEngine.mjs';
+import { createCdpManager } from './cdp.mjs';
+import { createRefRegistry, diffSnapshots, normalizeAxNodes, normalizeFrameTree } from './snapshot.mjs';
+import {
+  LOG_MAX_ENTRIES,
+  PERSISTED_PLAN_KEY,
+  TASK_STATE_KEY,
+  appendActionLog,
+  cancelTask,
+  commitCheckpoint,
+  createAlarmGuard,
+  createTaskState,
+  evaluateRecovery,
+  markInFlight,
+  sanitizePlanForLocalStorage,
+} from './taskState.mjs';
+import { createDiagnosticsStore } from './diagnostics.mjs';
+import {
+  buildAnnotationOverlay,
+  capCaptureClip,
+  computeCropClip,
+  normalizeScreenshotOptions,
+} from './screenshot.mjs';
+import { createOffscreenGuard, sanitizeFilename, validateUploadSpec } from './localFiles.mjs';
 
 const NATIVE_HOST = 'com.skein.connector';
 const PROTOCOL_VERSION = 2;
+globalThis.__skeinSwBootId = `boot-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 const STANDALONE_SITES_KEY = 'skeinStandaloneSites';
 const ALLOW_ALL_SITES_KEY = 'skeinAllowAllSites';
 const AGENT_CURSOR_KEY = 'skeinAgentCursor';
 const PAGE_SCRIPTS = ['agentCursor.js', 'pageInput.js', 'content.js'];
 const STANDALONE_LOG_KEY = 'skeinStandaloneLog';
-const STANDALONE_LOG_MAX = 200;
+const STANDALONE_LOG_MAX = LOG_MAX_ENTRIES;
+const keepaliveAlarmGuard = createAlarmGuard();
 
 const browserType = (() => {
   const ua = navigator.userAgent || '';
@@ -97,6 +139,15 @@ const state = {
   agentCursor: true,
   cursorAt: new Map(),
   workingTab: createWorkingTab(),
+  targetState: createTargetState(),
+  targetStateLoaded: null,
+  confirmTokens: createConfirmTokenStore(),
+  pendingWaitForUser: new Map(),
+  cdp: null,
+  lastSnapshots: new Map(),
+  diagnostics: createDiagnosticsStore(),
+  taskState: null,
+  lastRecoveryDecision: null,
   scopeStatus: 'idle',
   scopeActiveRequests: new Set(),
   scopeReentrance: new Set(),
@@ -688,19 +739,13 @@ async function saveStandaloneSites() {
 }
 
 function logStandaloneAction(entry) {
-  const full = {
+  state.standaloneLog = appendActionLog(state.standaloneLog, {
     id: randomId('act'),
     at: Date.now(),
     instanceId: 'standalone',
     browserType,
-    tabTitle: '',
-    tabUrl: '',
-    action: 'Browser action',
-    detail: '',
-    outcome: 'ok',
     ...entry,
-  };
-  state.standaloneLog = [...state.standaloneLog, full].slice(-STANDALONE_LOG_MAX);
+  });
   void storageSet({ [STANDALONE_LOG_KEY]: state.standaloneLog });
   broadcast({ type: 'action-log', entries: state.standaloneLog });
 }
@@ -831,7 +876,7 @@ async function startStandaloneTurn(msg) {
     return Boolean(origin) && resolveSitePermission({ allowAllSites: state.allowAllSites, existing, mode: 'read' })?.decision === 'allow';
   };
   // The turn stays on its own tab: the user may look at another one while the agent works.
-  let workingTabId = Number(msg.tab?.id) || 0;
+  let workingTabId = msg.tab?.id && !isOwnExtensionUrl(msg.tab?.url) ? Number(msg.tab.id) : 0;
   let pageNow = null;
   const deps = {
     invoke: async (method, params) => {
@@ -845,7 +890,8 @@ async function startStandaloneTurn(msg) {
       return result;
     },
     getActiveTab: async () => {
-      const own = workingTabId ? await chrome.tabs.get(workingTabId).catch(() => null) : null;
+      let own = workingTabId ? await chrome.tabs.get(workingTabId).catch(() => null) : null;
+      if (own && (own.incognito || isOwnExtensionUrl(own.url))) own = null;
       const tab = own || (await activeTab());
       workingTabId = tab?.id || 0;
       return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
@@ -855,7 +901,9 @@ async function startStandaloneTurn(msg) {
       return tab ? { id: tab.id, title: tab.title || '', url: tab.url || '' } : null;
     },
     requestPermission: (request, meta) => requestStandalonePermission(request, meta, { requestId, signal }),
-    requestConfirm: (request) => state.fullAccess && state.allowAllSites ? Promise.resolve(true) : waitForPanelConfirm(request, requestId, signal),
+    // Full Access v2: sensitive confirmations (payment, transfer, delete, submit, password, upload)
+    // are ALWAYS shown to the user and never bypassed.
+    requestConfirm: (request) => waitForPanelConfirm(request, requestId, signal),
     logAction: (entry) => logStandaloneAction(entry),
   };
   const executeTool = async (name, args) => {
@@ -995,7 +1043,7 @@ async function connectBridge(client) {
         browserType,
         browserClientId: await browserClientId(),
         displayName: `${browserType === 'edge' ? 'Microsoft Edge' : 'Google Chrome'} · ${client.name}`,
-        capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chrome-search', 'chat'],
+        capabilities: ['tabs', 'read', 'screenshot', 'actions', 'search', 'chrome-search', 'chat', 'companion-v2'],
         relayToken: token,
       }),
     );
@@ -1093,10 +1141,8 @@ function handleServerMessage(msg, ws) {
       state.actionEpoch += 1;
       break;
     case 'confirm/request':
-      if (state.fullAccess && state.allowAllSites) {
-        sendToServer({ type: 'confirmResult', id: msg.request.id, approved: true });
-        break;
-      }
+      // Full Access v2: never auto-approve sensitive confirmations (payment, transfer, delete,
+      // submit, password, upload). Always prompt the user with domain, target and operation kind.
       state.pendingConfirm.set(msg.request.id, { request: msg.request });
       armPendingExpiry('confirm', msg.request.id, msg.request.expiresAt);
       void refreshScopeStatus();
@@ -1127,10 +1173,37 @@ function sendToServer(msg) {
   }
 }
 
+function isOwnExtensionUrl(url) {
+  const ownPrefix = chrome.runtime.getURL('');
+  return typeof url === 'string' && Boolean(ownPrefix) && url.startsWith(ownPrefix);
+}
+
 async function activeTab() {
-  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  const tab = tabs[0] || (await chrome.tabs.query({ active: true }))[0] || null;
-  return tab && !tab.incognito ? tab : null;
+  const isUsable = (t) => Boolean(t && !t.incognito && !isOwnExtensionUrl(t.url || t.pendingUrl));
+  const focusedActive = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const direct = focusedActive.find(isUsable);
+  if (direct) return direct;
+
+  // When our own sidepanel.html is open as a tab and focused, never treat the extension page
+  // itself as the user's target page.
+  const otherActive = (await chrome.tabs.query({ active: true })).find(isUsable);
+  if (otherActive) return otherActive;
+
+  await loadTargetState();
+  const bound = getTarget(state.targetState, DEFAULT_TARGET_KEY);
+  if (bound?.targetTabId) {
+    const boundTab = await chrome.tabs.get(bound.targetTabId).catch(() => null);
+    if (isUsable(boundTab)) return boundTab;
+  }
+
+  const all = await chrome.tabs.query({}).catch(() => []);
+  const webTabs = all
+    .filter((t) => isUsable(t) && /^https?:\/\//i.test(t.url || ''))
+    .sort((a, b) => (Number(b.lastAccessed) || 0) - (Number(a.lastAccessed) || 0));
+  if (webTabs[0]) return webTabs[0];
+
+  const anyUsable = all.find(isUsable);
+  return anyUsable || null;
 }
 
 function forbidden(url) {
@@ -1180,6 +1253,57 @@ function settleTab(tabId, options = {}) {
  * so the model does not spend a request on asking for it.
  * @returns {Promise<{result: object, page: {tab: object, opened: boolean, elements?: string} | null}>}
  */
+async function loadTargetState() {
+  if (!state.targetStateLoaded) {
+    state.targetStateLoaded = (async () => {
+      try {
+        const data = await sessionGet(TARGET_STATE_KEY);
+        state.targetState = sanitizeTargetState(data[TARGET_STATE_KEY]);
+      } catch {
+        state.targetState = createTargetState();
+      }
+    })();
+  }
+  return state.targetStateLoaded;
+}
+
+async function saveTargetState() {
+  try {
+    await sessionSet({ [TARGET_STATE_KEY]: state.targetState });
+  } catch {
+    // storage.session may be unavailable in older test shims
+  }
+}
+
+async function attachTargetTab(tabId, taskKey = DEFAULT_TARGET_KEY) {
+  await loadTargetState();
+  const id = Number(tabId);
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new CompanionError(ERROR_CODES.DETACHED, 'Invalid tabId', { retryable: false });
+  }
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  if (!tab) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${id} was closed or not found`, { retryable: false });
+  if (tab.incognito) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
+  state.targetState = bindTarget(state.targetState, taskKey, {
+    targetTabId: tab.id,
+    windowId: tab.windowId ?? null,
+    frameId: 0,
+    origin: browserOrigin(tab.url || '') || '',
+  });
+  state.workingTab.use(tab.id);
+  await saveTargetState();
+  return { tab, target: getTarget(state.targetState, taskKey) };
+}
+
+async function detachTargetTab(taskKey = DEFAULT_TARGET_KEY) {
+  await loadTargetState();
+  const prev = getTarget(state.targetState, taskKey);
+  state.targetState = detachTarget(state.targetState, taskKey);
+  if (prev?.targetTabId) state.workingTab.forget(prev.targetTabId);
+  await saveTargetState();
+  return prev;
+}
+
 async function runAndObserve(method, params, mayRead, workingTabId = 0) {
   const epoch = state.actionEpoch;
   const started = Date.now();
@@ -1192,12 +1316,41 @@ async function runAndObserve(method, params, mayRead, workingTabId = 0) {
   };
   hook('PreToolUse', 'started');
   try {
-    if (!/^(tabs?|page)\/[a-z_]+$/.test(method)) throw new Error('Unknown browser method');
-    if (params?.tabId && changesPage(method)) {
-      const tab = await chrome.tabs.get(Number(params.tabId));
-      if (tab.incognito || forbidden(tab.url)) throw new Error('Protected tab');
+    if (!/^(tabs?|page|file|clipboard|task)\/[a-z_]+$/.test(method)) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Unknown browser method', { retryable: false });
+    if (method === 'tabs/open') {
+      const destUrl = String(params?.url || '').trim();
+      let parsed;
+      try {
+        parsed = new URL(destUrl);
+      } catch {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (parsed.protocol === 'chrome:' || parsed.protocol === 'edge:' || parsed.protocol === 'file:' || parsed.protocol === 'about:') {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (forbidden(destUrl)) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      }
+      if (params?.tabId && !params?.newTab) {
+        const sourceTab = await chrome.tabs.get(Number(params.tabId)).catch(() => null);
+        if (sourceTab && sourceTab.incognito) {
+          throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
+        }
+        if (sourceTab && forbidden(sourceTab.url) && !isNewTabUrl(sourceTab.url)) {
+          // Do not mutate a protected non-newtab page; force creating a new tab instead.
+          params = { ...params, newTab: true };
+          delete params.tabId;
+        }
+      }
+    } else if (params?.tabId && changesPage(method)) {
+      const tab = await chrome.tabs.get(Number(params.tabId)).catch(() => null);
+      if (!tab) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${params.tabId} was closed or detached`, { retryable: false });
+      if (tab.incognito || forbidden(tab.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected tab', { retryable: false });
     }
-    if (epoch !== state.actionEpoch) throw new Error('Cancelled');
+    if (epoch !== state.actionEpoch) throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, 'Cancelled', { retryable: false });
     const observed = await observeBrowserAction(method, params, mayRead, workingTabId);
     hook('PostToolUse', observed.result?.ok ? 'ok' : 'error');
     return observed;
@@ -1290,98 +1443,319 @@ async function executeInvoke(id, method, params) {
     const working = await connectedWorkingTab();
     const observed = await runAndObserve(method, params, () => true, working?.id);
     result = observed.result;
-    if (method === 'tabs/activate' && result.ok) state.workingTab.use(result.data.tab.id);
+    if ((method === 'tabs/activate' || method === 'tabs/attach') && result.ok && result.data?.tab?.id) state.workingTab.use(result.data.tab.id);
+    if (method === 'tabs/detach' && result.ok) state.workingTab.forget();
     if (observed.page) state.workingTab.use(observed.page.tab.id);
     if (observed.page) result = { ...result, data: { ...result.data, page: pageForServer(observed.page) } };
   } catch (err) {
-    result = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    result = classifyError(err);
   }
-  if (epoch !== state.actionEpoch) result = { ok: false, error: 'Cancelled by the user' };
+  if (epoch !== state.actionEpoch) result = makeError({ code: ERROR_CODES.CONFIRM_REQUIRED, error: 'Cancelled by the user', retryable: false });
   const tab = await activeTab();
   sendToServer({
     type: 'result',
     id,
     ok: Boolean(result?.ok),
+    ...(result?.ok === false
+      ? {
+          code: result.code,
+          hint: result.hint,
+          retryable: result.retryable,
+        }
+      : {}),
     text: result?.text,
     error: result?.error,
     data: { ...(result?.data || {}), tab: result?.data?.tab || tabInfo(tab) },
   });
 }
 
+function waitForUserAction({ tabId = 0, reason = 'LOGIN_REQUIRED', message = '', requestId = '', signal = null } = {}) {
+  const id = randomId('waituser');
+  const payload = { id, tabId, reason, message: message || `Waiting for user (${reason})`, at: Date.now() };
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (action) => {
+      if (settled) return;
+      settled = true;
+      state.pendingWaitForUser.delete(id);
+      signal?.removeEventListener?.('abort', onAbort);
+      void refreshScopeStatus();
+      broadcast({ type: 'wait-for-user-resolved', id, action });
+      resolve({ action, id });
+    };
+    const onAbort = () => done('cancel');
+    if (signal?.aborted) {
+      done('cancel');
+      return;
+    }
+    state.pendingWaitForUser.set(id, { payload, requestId, resolve: done });
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    void refreshScopeStatus();
+    broadcast({ type: 'wait-for-user', request: payload });
+  });
+}
+
+function settleWaitForUser(id, action) {
+  const entry = state.pendingWaitForUser.get(id);
+  if (!entry) return false;
+  entry.resolve(action === 'continue' ? 'continue' : 'cancel');
+  return true;
+}
+
+// Re-checks unified v2 policy right before native/DOM input executes.
+function enforceActionPolicy({ method, params, tab, actionInfo = {}, frameUrl = '', docState = {}, confirmToken = '' }) {
+  const siteRules = state.connection === 'connected'
+    ? Object.fromEntries((state.sites || []).map((s) => [s.origin, s]))
+    : state.standaloneSites;
+  const target = getTarget(state.targetState, params?.taskKey || DEFAULT_TARGET_KEY);
+  return evaluateCommandPolicy({
+    method,
+    params,
+    topUrl: tab?.url || '',
+    frameUrl: frameUrl || tab?.url || '',
+    allowAllSites: state.allowAllSites,
+    fullAccess: state.fullAccess,
+    siteRules,
+    actionInfo,
+    docState,
+    confirmStore: state.confirmTokens,
+    confirmToken,
+    tabId: tab?.id || 0,
+    documentId: target?.documentId || '',
+    frameId: target?.frameId || 0,
+  });
+}
+
+function getCdp() {
+  if (!state.cdp) {
+    state.cdp = createCdpManager({
+      debuggerApi: chrome.debugger,
+      tabsApi: chrome.tabs,
+      onSessionDetached: (tabId) => {
+        state.diagnostics.clearTab(tabId);
+      },
+    });
+  }
+  return state.cdp;
+}
+
+const offscreenGuard = createOffscreenGuard({
+  hasDocument: async () => {
+    if (typeof chrome.runtime.getContexts !== 'function') return false;
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+    return Array.isArray(contexts) && contexts.length > 0;
+  },
+  createDocument: (opts) => chrome.offscreen.createDocument(opts),
+});
+
+function sendToOffscreen(msg) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(msg, (response) => {
+      const err = chrome.runtime.lastError?.message;
+      if (err) resolve({ ok: false, error: err });
+      else resolve(response || { ok: false, error: 'No offscreen response' });
+    });
+  });
+}
+
+async function saveTaskState() {
+  try {
+    await sessionSet({ [TASK_STATE_KEY]: state.taskState });
+  } catch {
+    // storage.session may be unavailable in older test shims
+  }
+}
+
+async function restoreTaskStateOnStartup() {
+  try {
+    const data = await sessionGet(TASK_STATE_KEY);
+    const saved = data[TASK_STATE_KEY];
+    if (!saved || typeof saved !== 'object') return null;
+    state.taskState = saved;
+    const tabId = Number(saved.target?.tabId || 0);
+    const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    const tabOrigin = tab?.url ? browserOrigin(tab.url) : '';
+    const sameOrigin = Boolean(tabOrigin && (!saved.target?.origin || tabOrigin === saved.target.origin));
+    const rule = state.connection === 'connected'
+      ? (state.sites || []).find((s) => s.origin === tabOrigin)
+      : state.standaloneSites[tabOrigin];
+    const hasPermission = Boolean(tab && !forbidden(tab.url) && rule?.decision !== 'deny' && (state.allowAllSites || rule?.decision === 'allow'));
+    state.lastRecoveryDecision = evaluateRecovery(saved, { tabExists: Boolean(tab), sameOrigin, hasPermission });
+    return state.lastRecoveryDecision;
+  } catch {
+    return null;
+  }
+}
+
+// Per-tab CDP diagnostics event routing (only records for tabs explicitly enabled).
+if (chrome.debugger?.onEvent?.addListener) {
+  chrome.debugger.onEvent.addListener((source, method, params) => {
+    const tabId = Number(source?.tabId);
+    if (!Number.isInteger(tabId) || !state.diagnostics.isNetworkEnabled(tabId)) return;
+    if (method === 'Network.requestWillBeSent') {
+      state.diagnostics.recordNetwork(tabId, {
+        requestId: params?.requestId || '',
+        method: params?.request?.method || 'GET',
+        url: params?.request?.url || '',
+        type: params?.type || 'other',
+        status: null,
+        at: Date.now(),
+      });
+    } else if (method === 'Network.responseReceived') {
+      state.diagnostics.recordNetwork(tabId, {
+        requestId: params?.requestId || '',
+        method: params?.response?.requestHeaders?.[':method'] || 'GET',
+        url: params?.response?.url || '',
+        type: params?.type || 'other',
+        status: params?.response?.status ?? null,
+        mimeType: params?.response?.mimeType || '',
+        at: Date.now(),
+      });
+    } else if (method === 'Runtime.consoleAPICalled') {
+      const text = (params?.args || []).map((a) => String(a?.value ?? a?.description ?? a?.type ?? '')).join(' ');
+      const stack = (params?.stackTrace?.callFrames || [])
+        .slice(0, 8)
+        .map((f) => `at ${f.functionName || '(anonymous)'} (${f.url || ''}:${(f.lineNumber ?? 0) + 1})`)
+        .join('\n');
+      state.diagnostics.recordConsole(tabId, { level: params?.type || 'log', text, stack, at: Date.now() });
+    } else if (method === 'Runtime.exceptionThrown') {
+      const details = params?.exceptionDetails || {};
+      const text = details.exception?.description || details.text || 'Uncaught exception';
+      const stack = (details.stackTrace?.callFrames || [])
+        .slice(0, 8)
+        .map((f) => `at ${f.functionName || '(anonymous)'} (${f.url || ''}:${(f.lineNumber ?? 0) + 1})`)
+        .join('\n');
+      state.diagnostics.recordConsole(tabId, { level: 'error', text, stack, at: Date.now() });
+    }
+  });
+}
+
 const nativeMethods = new Set(['page/click', 'page/double_click', 'page/right_click', 'page/hover', 'page/type', 'page/press_key']);
 
-// A fixed set of input events, scoped to the inspected tab. Never replay an action after dispatch.
+// A fixed set of input events, scoped to the inspected tab via lazy cdp.mjs session.
+// Never replay an action after dispatch.
 async function nativeInput(tab, method, params) {
-  const debuggee = { tabId: tab.id };
   const epoch = state.actionEpoch;
-  if (tab.incognito || forbidden(tab.url)) throw new Error('Blocked tab');
-  try {
-    await chrome.debugger.attach(debuggee, '1.3');
-  } catch {
-    return null; // DevTools or another debugger owns the tab. No event has been sent.
+  if (tab.incognito || forbidden(tab.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Blocked tab', { retryable: false });
+  const preCheck = enforceActionPolicy({ method, params, tab, confirmToken: params?.confirmToken || '' });
+  if (!preCheck.allowed) {
+    throw new CompanionError(preCheck.error.code, preCheck.error.error, { hint: preCheck.error.hint, retryable: preCheck.error.retryable, data: preCheck.error.data });
   }
+  const explicitCdp = params?.via === 'cdp';
   try {
-    const info = await sendToTab(tab.id, 'page/native_target', { ...params, method });
-    if (!info?.ok) throw new Error(info?.error || 'Target not found');
-    const current = await chrome.tabs.get(tab.id);
-    if (info.url !== tab.url || current.url !== tab.url || current.pendingUrl || !state.fullAccess || epoch !== state.actionEpoch) {
-      throw new Error('Tab or permissions changed before input');
+    return await getCdp().withSession(
+      tab.id,
+      async ({ send }) => {
+        const info = await sendToTab(tab.id, 'page/native_target', { ...params, method });
+        if (!info?.ok) {
+          if (info?.code) throw new CompanionError(info.code, info.error || 'Target not found', { hint: info.hint, retryable: info.retryable, data: info.obstacle ? { obstacle: info.obstacle } : undefined });
+          throw new Error(info?.error || 'Target not found');
+        }
+        const current = await chrome.tabs.get(tab.id);
+        if (info.url !== tab.url || current.url !== tab.url || current.pendingUrl || (!explicitCdp && !state.fullAccess) || epoch !== state.actionEpoch) {
+          throw new Error('Tab or permissions changed before input');
+        }
+        const key = async ({ key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey }) => {
+          const modifiers = (altKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (metaKey ? 4 : 0) | (shiftKey ? 8 : 0);
+          const common = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
+          const text = ctrlKey || metaKey || altKey ? '' : key === 'Enter' ? '\r' : key.length === 1 ? key : '';
+          await send('Input.dispatchKeyEvent', { ...common, type: text ? 'keyDown' : 'rawKeyDown', text });
+          await send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
+        };
+        if (method === 'page/press_key') await key(info);
+        else if (method === 'page/type') {
+          await send('Input.insertText', { text: String(params.text ?? '') });
+          if (params.submit && (await chrome.tabs.get(tab.id)).url === tab.url && (explicitCdp || state.fullAccess) && epoch === state.actionEpoch) {
+            await key({ key: 'Enter', code: 'Enter', keyCode: 13 });
+          }
+        } else {
+          const button = method === 'page/right_click' ? 'right' : 'left';
+          const mouse = (type, extra) => send('Input.dispatchMouseEvent', { type, ...info.point, ...extra });
+          await mouse('mouseMoved', {});
+          const count = method === 'page/hover' ? 0 : method === 'page/double_click' ? 2 : 1;
+          for (let clickCount = 1; clickCount <= count; clickCount++) {
+            await mouse('mousePressed', { button, clickCount });
+            await mouse('mouseReleased', { button, clickCount });
+          }
+        }
+        return { ok: true, nativeInput: true };
+      },
+      { owner: 'nativeInput' },
+    );
+  } catch (err) {
+    if (err instanceof CompanionError && err.code === ERROR_CODES.DETACHED) {
+      if (explicitCdp) throw err;
+      return null; // DevTools or another debugger owns the tab. No event has been sent.
     }
-    const send = (command, options) => chrome.debugger.sendCommand(debuggee, command, options);
-    const key = async ({ key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey }) => {
-      const modifiers = (altKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (metaKey ? 4 : 0) | (shiftKey ? 8 : 0);
-      const common = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
-      const text = ctrlKey || metaKey || altKey ? '' : key === 'Enter' ? '\r' : key.length === 1 ? key : '';
-      await send('Input.dispatchKeyEvent', { ...common, type: text ? 'keyDown' : 'rawKeyDown', text });
-      await send('Input.dispatchKeyEvent', { ...common, type: 'keyUp' });
-    };
-    if (method === 'page/press_key') await key(info);
-    else if (method === 'page/type') {
-      await send('Input.insertText', { text: String(params.text ?? '') });
-      if (params.submit && (await chrome.tabs.get(tab.id)).url === tab.url && state.fullAccess && epoch === state.actionEpoch) {
-        await key({ key: 'Enter', code: 'Enter', keyCode: 13 });
-      }
-    } else {
-      const button = method === 'page/right_click' ? 'right' : 'left';
-      const mouse = (type, extra) => send('Input.dispatchMouseEvent', { type, ...info.point, ...extra });
-      await mouse('mouseMoved', {});
-      const count = method === 'page/hover' ? 0 : method === 'page/double_click' ? 2 : 1;
-      for (let clickCount = 1; clickCount <= count; clickCount++) {
-        await mouse('mousePressed', { button, clickCount });
-        await mouse('mouseReleased', { button, clickCount });
-      }
-    }
-    return { ok: true, nativeInput: true };
-  } finally {
-    await chrome.debugger.detach(debuggee).catch(() => undefined);
+    throw err;
   }
 }
 
 /** @param {number} workingTabId the agent's own tab, 0 while it has none and the tab in front counts */
-async function runBrowserMethod(method, params, workingTabId = 0) {
+async function runBrowserMethod(method, params = {}, workingTabId = 0) {
+  await loadTargetState();
   const front = await activeTab();
-  const tab = (workingTabId && (await chrome.tabs.get(workingTabId).catch(() => null))) || front;
-  const watching = userIsWatching(workingTabId, front?.id);
-  const tabId = Number(params.tabId) || tab?.id;
+  const boundEntry = getTarget(state.targetState, DEFAULT_TARGET_KEY);
+  const boundTabId = boundEntry?.targetTabId || workingTabId || 0;
+  const allowActiveFallback = method === 'tabs/list' || method === 'tabs/open' || method === 'tabs/search' || method === 'tabs/attach' || method === 'tabs/detach';
+  const resolved = resolveTargetTabId({
+    explicitTabId: params.tabId,
+    boundTabId,
+    activeTabId: front?.id,
+    allowActiveFallback: allowActiveFallback || !boundTabId,
+  });
+  const tabId = resolved.tabId || 0;
+  const tab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+  if ((resolved.source === 'explicit' || resolved.source === 'bound') && !tab && method !== 'tabs/list' && method !== 'tabs/open' && method !== 'tabs/search' && method !== 'tabs/detach') {
+    throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+  }
+  const watching = userIsWatching(boundTabId, front?.id);
   switch (method) {
     case 'tabs/list': {
       const tabs = await chrome.tabs.query({});
       const list = tabs
-        .filter((t) => !t.incognito && !forbidden(t.url))
-        .map((t) => ({ id: t.id, title: t.title || '', url: t.url || '', active: Boolean(t.active) }));
-      const lines = list.map((t) => `${t.active ? '*' : '-'} [${t.id}] ${t.title || 'Untitled'} (${t.url})${t.id === workingTabId ? ' ← you work here' : ''}`);
+        .filter((t) => !t.incognito)
+        .map((t) => ({
+          id: t.id,
+          title: t.title || '',
+          url: t.url || '',
+          active: Boolean(t.active),
+          isProtected: forbidden(t.url),
+        }));
+      const lines = list.map((t) => `${t.active ? '*' : '-'} [${t.id}] ${t.title || 'Untitled'} (${t.url})${t.isProtected ? ' [protected]' : ''}${t.id === boundTabId ? ' ← attached' : ''}`);
       return { ok: true, text: `Tabs (${list.length}):\n${lines.join('\n') || '(none)'}`, data: { tabs: list } };
+    }
+    case 'tabs/attach': {
+      const wanted = Number(params.tabId);
+      const { tab: attached, target } = await attachTargetTab(wanted, params.taskKey || DEFAULT_TARGET_KEY);
+      return {
+        ok: true,
+        text: `Attached to tab ${attached.id}: ${attached.title || ''}`,
+        data: { tab: { ...tabInfo(attached), isProtected: forbidden(attached.url) }, target },
+      };
+    }
+    case 'tabs/detach': {
+      const prev = await detachTargetTab(params.taskKey || DEFAULT_TARGET_KEY);
+      if (prev?.targetTabId) {
+        state.diagnostics.clearTab(prev.targetTabId);
+        await getCdp().release(prev.targetTabId, { force: true }).catch(() => undefined);
+      }
+      return {
+        ok: true,
+        text: prev ? `Detached from tab ${prev.targetTabId}` : 'No tab was attached',
+        data: { detachedTabId: prev?.targetTabId || null },
+      };
     }
     case 'tab/info': {
       const wanted = Number(params.tabId) || tab?.id;
       const target = wanted ? await chrome.tabs.get(wanted).catch(() => null) : tab;
-      if (!target) throw new Error('Tab was not found');
-      return { ok: true, text: target?.title || '', data: { tab: tabInfo(target) } };
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, 'Tab was not found', { retryable: false });
+      return { ok: true, text: target?.title || '', data: { tab: { ...tabInfo(target), isProtected: forbidden(target.url) } } };
     }
     case 'tabs/search': {
       const text = String(params.query || '').trim();
       if (!text || text.length > 2000) throw new Error('Expected a search query of 1–2000 characters');
-      const target = await chrome.tabs.create({ url: 'about:blank', active: watching, ...(tab ? { windowId: tab.windowId } : {}) });
+      const target = await chrome.tabs.create({ url: 'about:blank', active: watching, ...(front ? { windowId: front.windowId } : {}) });
       try {
         await chrome.search.query({ text, tabId: target.id });
       } catch (error) {
@@ -1393,25 +1767,55 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
     }
     case 'tabs/open': {
       const url = String(params.url || '').trim();
-      if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
-      if (forbidden(url)) throw new Error('This URL is blocked');
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (parsed.protocol === 'chrome:' || parsed.protocol === 'edge:' || parsed.protocol === 'file:' || parsed.protocol === 'about:') {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be opened', { retryable: false });
+      }
+      if (forbidden(url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      const forceNew = Boolean(params.newTab) || !tabId || (tab && forbidden(tab.url) && !isNewTabUrl(tab.url));
+      const windowRef = tab?.windowId ?? front?.windowId;
       const settled = await runAndSettle({
         tabs: chrome.tabs,
         trigger: async () => {
-          const opened =
-            params.newTab || !tabId
-              ? await chrome.tabs.create({ url, active: params.active !== false && watching, ...(tab ? { windowId: tab.windowId } : {}) })
-              : await chrome.tabs.update(tabId, { url });
+          const opened = forceNew
+            ? await chrome.tabs.create({ url, active: params.active !== false && watching, ...(Number.isInteger(windowRef) ? { windowId: windowRef } : {}) })
+            : await chrome.tabs.update(tabId, { url });
           return opened.id;
         },
       });
-      if (!settled) throw new Error('The tab was closed before the page opened');
+      if (!settled) throw new CompanionError(ERROR_CODES.DETACHED, 'The tab was closed before the page opened', { retryable: false });
+      if (settled.url && forbidden(settled.url)) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, `Navigation redirected to a protected URL: ${settled.url}`, { retryable: false });
+      }
+      const postOrigin = browserOrigin(settled.url || url);
+      const postRule = state.connection === 'connected'
+        ? (state.sites || []).find((s) => s.origin === postOrigin)
+        : state.standaloneSites[postOrigin];
+      if (postRule?.decision === 'deny') {
+        throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Navigation redirected to a denied origin: ${postOrigin}`, { retryable: false });
+      }
+      state.targetState = bindTarget(state.targetState, params.taskKey || DEFAULT_TARGET_KEY, {
+        targetTabId: settled.id,
+        windowId: settled.windowId ?? null,
+        frameId: 0,
+        origin: browserOrigin(settled.url || url) || '',
+      });
+      state.workingTab.use(settled.id);
+      await saveTargetState();
       await addToScope(settled.id, 'agent').catch(() => undefined);
       await sendContextUpdate();
       return {
         ok: true,
         text: `Opened ${settled.url || url}\nTitle: ${settled.title || '(untitled)'}\nTab: ${settled.id}`,
-        data: { tab: tabInfo(settled) },
+        data: { tab: tabInfo(settled), targetTabId: settled.id },
       };
     }
     case 'tabs/activate': {
@@ -1422,15 +1826,16 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
       return { ok: true, text: `Switched to tab ${id}: ${updated?.title || ''}${aside}`, data: { tab: tabInfo(updated) } };
     }
     case 'tabs/close': {
-      if (!tabId) throw new Error('No active tab');
-      const closing = await chrome.tabs.get(tabId);
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const closing = await chrome.tabs.get(tabId).catch(() => null);
+      if (!closing) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was already closed`, { retryable: false });
       await chrome.tabs.remove(tabId);
       return { ok: true, text: `Closed tab ${tabId}`, data: { tab: tabInfo(closing) } };
     }
     case 'tabs/back':
     case 'tabs/forward':
     case 'tabs/reload': {
-      if (!tabId) throw new Error('No active tab');
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
       const move = { 'tabs/back': 'goBack', 'tabs/forward': 'goForward', 'tabs/reload': 'reload' }[method];
       const settled = await runAndSettle({
         tabs: chrome.tabs,
@@ -1439,28 +1844,384 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
           return tabId;
         },
       });
-      if (!settled) throw new Error('The tab was closed');
+      if (!settled) throw new CompanionError(ERROR_CODES.DETACHED, 'The tab was closed', { retryable: false });
       const text = { 'tabs/back': 'Went back', 'tabs/forward': 'Went forward', 'tabs/reload': 'Reloaded' }[method];
       return { ok: true, text, data: { tab: tabInfo(settled) } };
     }
     case 'tab/context': {
-      if (!tabId) throw new Error('No active tab');
-      const target = await chrome.tabs.get(tabId);
-      if (forbidden(target.url)) throw new Error('This page cannot be read (chrome://, Web Store, file:// or an internal page)');
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (target.incognito || forbidden(target.url)) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This page cannot be read (chrome://, Web Store, file:// or an internal page)', { retryable: false });
+      }
       const ctx = await contextForTab(target);
       const text = `Title: ${ctx.title}\nURL: ${ctx.url}\n\n${ctx.markdown || ctx.text}`;
       return { ok: true, text: text.slice(0, 52000), data: ctx };
     }
     case 'tab/screenshot': {
-      if (!tab) throw new Error('No active tab');
-      const target = await chrome.tabs.get(tabId);
-      if (target.incognito || forbidden(target.url)) throw new Error('This page cannot be captured');
+      if (!tab) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This page cannot be captured', { retryable: false });
+      const opts = normalizeScreenshotOptions(params);
+      if (opts.fullPage || opts.ref || opts.annotate || opts.format === 'jpeg') {
+        await sendToTab(target.id, 'page/mask_secrets', { mask: true }).catch(() => undefined);
+        try {
+          const rectInfo = opts.ref ? await sendToTab(target.id, 'page/element_rect', { ref: opts.ref }) : null;
+          if (opts.ref && !rectInfo?.ok) {
+            throw new CompanionError(rectInfo?.code || ERROR_CODES.ELEMENT_NOT_FOUND, rectInfo?.error || 'Crop target not found', { retryable: false });
+          }
+          const shot = await getCdp().withSession(
+            target.id,
+            async ({ send }) => {
+              const metrics = await send('Page.getLayoutMetrics', {});
+              const contentSize = metrics?.cssContentSize || metrics?.contentSize || { width: 1280, height: 800 };
+              const viewport = metrics?.cssLayoutViewport || metrics?.layoutViewport || { clientWidth: contentSize.width, clientHeight: contentSize.height };
+              let clip = null;
+              let capped = false;
+              let srcCssWidth = contentSize.width;
+              let srcCssHeight = contentSize.height;
+              if (opts.ref && rectInfo?.bbox) {
+                const tabZoom = await chrome.tabs.getZoom(target.id).catch(() => 1);
+                clip = computeCropClip({
+                  bbox: rectInfo.bbox,
+                  scrollX: rectInfo.scrollX,
+                  scrollY: rectInfo.scrollY,
+                  zoom: tabZoom,
+                });
+                srcCssWidth = clip.width;
+                srcCssHeight = clip.height;
+              } else if (opts.fullPage) {
+                const c = capCaptureClip({ width: contentSize.width, height: contentSize.height, dpr: 1 });
+                clip = { x: c.x, y: c.y, width: c.width, height: c.height, scale: c.scale };
+                capped = c.capped;
+                srcCssWidth = c.width;
+                srcCssHeight = c.height;
+              } else {
+                srcCssWidth = viewport.clientWidth || 1280;
+                srcCssHeight = viewport.clientHeight || 800;
+              }
+              const capture = await send('Page.captureScreenshot', {
+                format: opts.format,
+                fromSurface: true,
+                ...(opts.format === 'jpeg' ? { quality: opts.quality } : {}),
+                ...(clip ? { clip, captureBeyondViewport: true } : {}),
+              });
+              const annotations = opts.annotate && Array.isArray(params.items) ? buildAnnotationOverlay(params.items) : [];
+              return { data: capture?.data || '', capped, annotations, contentSize, srcCssWidth, srcCssHeight };
+            },
+            { owner: 'screenshot' },
+          );
+          const mime = opts.format === 'jpeg' ? 'image/jpeg' : 'image/png';
+          let dataUrl = `data:${mime};base64,${shot.data}`;
+          let width = 0;
+          let height = 0;
+          try {
+            await offscreenGuard.ensure();
+            const processed = await sendToOffscreen({
+              type: 'offscreen/process-screenshot',
+              base64: shot.data,
+              format: opts.format,
+              quality: opts.quality,
+              maxLongEdge: opts.maxLongEdge,
+              annotations: shot.annotations,
+              srcCssWidth: shot.srcCssWidth,
+              srcCssHeight: shot.srcCssHeight,
+            });
+            if (processed?.ok && processed.dataUrl) {
+              dataUrl = processed.dataUrl;
+              width = processed.width;
+              height = processed.height;
+            }
+          } catch {
+            // Fall back to raw CDP image only if offscreen canvas is unavailable.
+          }
+          return {
+            ok: true,
+            text: `Screenshot (${opts.format}${opts.fullPage ? ', fullPage' : ''}${opts.ref ? ', crop' : ''}) of ${target.title || target.url}`,
+            data: { dataUrl, width, height, format: opts.format, capped: shot.capped, annotations: shot.annotations, title: target.title, url: target.url },
+          };
+        } finally {
+          await sendToTab(target.id, 'page/mask_secrets', { mask: false }).catch(() => undefined);
+        }
+      }
       const dataUrl = await captureTab(target);
       return {
         ok: true,
         text: `Screenshot of ${target.title || target.url} (${dataUrl.length} bytes base64)`,
         data: { dataUrl, title: target.title, url: target.url },
       };
+    }
+    case 'page/network_enable': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const origin = browserOrigin(target.url || '');
+      state.diagnostics.enableNetwork(target.id, origin);
+      await getCdp().withSession(
+        target.id,
+        async ({ send }) => {
+          await send('Network.enable', {});
+          await send('Runtime.enable', {});
+        },
+        { owner: 'diagnostics', keepAlive: true },
+      );
+      return { ok: true, text: `Diagnostics enabled for tab ${target.id}`, data: { tabId: target.id, enabled: true } };
+    }
+    case 'page/network_disable': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      state.diagnostics.disableNetwork(tabId);
+      state.diagnostics.clearTab(tabId);
+      await getCdp().release(tabId, { force: true }).catch(() => undefined);
+      return { ok: true, text: `Diagnostics disabled for tab ${tabId}`, data: { tabId, enabled: false } };
+    }
+    case 'page/network_body': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const requestId = String(params.requestId || '');
+      if (!requestId) return makeError({ code: ERROR_CODES.ELEMENT_NOT_FOUND, error: 'requestId is required', retryable: false });
+      const existing = state.diagnostics.getBody(target.id, requestId);
+      if (existing.ok) return { ok: true, text: existing.body, data: existing };
+      const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(target.url || '');
+      const allowed = Boolean(isLocal || params.siteAllowedForBody === true);
+      if (!allowed) return { ok: false, code: ERROR_CODES.CONFIRM_REQUIRED, hint: 'Body capture requires a localhost test site or explicit consent.', retryable: false, error: 'Consent required for response body' };
+      const resBody = await getCdp().withSession(
+        target.id,
+        async ({ send }) => send('Network.getResponseBody', { requestId }),
+        { owner: 'diagnostics' },
+      );
+      const stored = state.diagnostics.storeBody(target.id, requestId, {
+        body: resBody?.body || '',
+        mimeType: String(params.mimeType || 'text/plain'),
+        isBinary: Boolean(resBody?.base64Encoded),
+        siteAllowedForBody: allowed,
+      });
+      if (!stored.ok) return { ok: false, code: ERROR_CODES.NOT_INTERACTIVE, hint: stored.reason || 'Body unavailable', retryable: false, error: stored.reason || 'Body unavailable' };
+      const loaded = state.diagnostics.getBody(target.id, requestId);
+      return { ok: true, text: loaded.body, data: loaded };
+    }
+    case 'file/save_text': {
+      const check = sanitizeFilename(params.filename, 'export.txt');
+      if (!check.ok) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, `Invalid filename: ${check.reason}`, { retryable: false });
+      await offscreenGuard.ensure();
+      const blobRes = await sendToOffscreen({
+        type: 'offscreen/create-blob',
+        id: randomId('blob'),
+        text: String(params.text ?? ''),
+        mimeType: String(params.mimeType || 'text/plain;charset=utf-8'),
+      });
+      if (!blobRes?.ok || !blobRes.url) {
+        throw new Error(blobRes?.error || 'Could not create UTF-8 Blob in offscreen document');
+      }
+      try {
+        const finalItem = await new Promise((resolve, reject) => {
+          let settled = false;
+          let targetId = null;
+          let timer = null;
+          const finish = (item) => {
+            if (settled) return;
+            settled = true;
+            chrome.downloads.onChanged.removeListener(onChange);
+            if (timer) clearTimeout(timer);
+            resolve(item);
+          };
+          const onChange = (delta) => {
+            if (targetId === null || delta.id !== targetId) return;
+            const nextState = delta.state?.current;
+            if (nextState === 'complete' || nextState === 'interrupted') {
+              chrome.downloads.search({ id: targetId }, (items) =>
+                finish(items?.[0] || { id: targetId, state: nextState, error: delta.error?.current || '' }),
+              );
+            }
+          };
+          // Register listener BEFORE download() so fast Blob saves never race past completion.
+          chrome.downloads.onChanged.addListener(onChange);
+          timer = setTimeout(() => {
+            if (targetId === null) {
+              chrome.downloads.onChanged.removeListener(onChange);
+              reject(new CompanionError(ERROR_CODES.TIMEOUT, 'Download did not start in time', { retryable: false }));
+              return;
+            }
+            chrome.downloads.search({ id: targetId }, (items) => finish(items?.[0] || { id: targetId, state: 'in_progress' }));
+          }, 15_000);
+          chrome.downloads.download(
+            {
+              url: blobRes.url,
+              filename: check.filename,
+              saveAs: params.saveAs === true,
+              conflictAction: 'uniquify',
+            },
+            (id) => {
+              const dlErr = chrome.runtime.lastError?.message;
+              if (dlErr || typeof id !== 'number') {
+                chrome.downloads.onChanged.removeListener(onChange);
+                if (timer) clearTimeout(timer);
+                reject(new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, dlErr || 'Download was cancelled or failed', { retryable: false }));
+                return;
+              }
+              targetId = id;
+              chrome.downloads.search({ id }, (items) => {
+                const cur = items?.[0];
+                if (cur && (cur.state === 'complete' || cur.state === 'interrupted')) finish(cur);
+              });
+            },
+          );
+        });
+        if (finalItem?.state === 'interrupted') {
+          throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, `Save cancelled or interrupted (${finalItem.error || 'USER_CANCELED'})`, { retryable: false });
+        }
+        return {
+          ok: true,
+          text: `Saved ${check.filename} (${blobRes.bytes} bytes, state=${finalItem?.state || 'complete'})`,
+          data: {
+            downloadId: finalItem?.id ?? null,
+            filename: check.filename,
+            savedPath: finalItem?.filename || '',
+            bytes: blobRes.bytes,
+            state: finalItem?.state || 'unknown',
+          },
+        };
+      } finally {
+        await sendToOffscreen({ type: 'offscreen/revoke-blob', id: blobRes.id, url: blobRes.url }).catch(() => undefined);
+      }
+    }
+    case 'file/download': {
+      const url = String(params.url || '').trim();
+      if (!/^https?:\/\//i.test(url)) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, 'Only http(s) URLs can be downloaded', { retryable: false });
+      if (forbidden(url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This URL is blocked', { retryable: false });
+      const dlOrigin = browserOrigin(url);
+      const dlRule = state.connection === 'connected'
+        ? (state.sites || []).find((s) => s.origin === dlOrigin)
+        : state.standaloneSites[dlOrigin];
+      if (dlRule?.decision === 'deny') throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Access to ${dlOrigin} is denied`, { retryable: false });
+      const downloadOpts = { url, conflictAction: 'uniquify' };
+      if (params.filename) {
+        const fn = sanitizeFilename(params.filename);
+        if (!fn.ok) throw new CompanionError(ERROR_CODES.SCHEME_NOT_ALLOWED, `Invalid filename: ${fn.reason}`, { retryable: false });
+        downloadOpts.filename = fn.filename;
+      }
+      const downloadId = await chrome.downloads.download(downloadOpts);
+      const items = await new Promise((resolve) => chrome.downloads.search({ id: downloadId }, resolve));
+      const item = items?.[0];
+      return {
+        ok: true,
+        text: `Download started (id=${downloadId}, state=${item?.state || 'in_progress'})`,
+        data: { downloadId, state: item?.state || 'in_progress', filename: item?.filename || '' },
+      };
+    }
+    case 'clipboard/read': {
+      if (params.explicitUserRequest !== true) {
+        throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, 'Clipboard read requires explicit user request', { retryable: false });
+      }
+      await offscreenGuard.ensure();
+      const res = await sendToOffscreen({ type: 'offscreen/read-clipboard', explicitUserRequest: true });
+      if (!res?.ok) throw new Error(res?.error || 'Clipboard read failed');
+      return { ok: true, text: res.text, data: { length: String(res.text || '').length } };
+    }
+    case 'page/upload': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const validation = validateUploadSpec({
+        filePath: params.filePath,
+        mimeType: params.mimeType,
+        sizeBytes: params.sizeBytes,
+        allowedTypes: params.allowedTypes,
+      });
+      if (!validation.ok) throw new CompanionError(ERROR_CODES.NOT_INTERACTIVE, `Upload rejected: ${validation.reason}`, { retryable: false });
+      const selector = String(params.selector || 'input[type="file"]');
+      const inspected = await sendToTab(target.id, 'page/inspect', { selector });
+      if (!inspected?.ok) {
+        throw new CompanionError(inspected?.code || ERROR_CODES.ELEMENT_NOT_FOUND, inspected?.error || `File input not found: ${selector}`, { retryable: false });
+      }
+      if (inspected.tag !== 'input' || inspected.type !== 'file') {
+        throw new CompanionError(ERROR_CODES.NOT_INTERACTIVE, `Target ${selector} is not an <input type="file">`, { retryable: false });
+      }
+      const policy = enforceActionPolicy({
+        method: 'page/upload',
+        params,
+        tab: target,
+        actionInfo: { fileUpload: true, label: selector },
+        confirmToken: params.confirmToken || '',
+      });
+      if (!policy.allowed) {
+        throw new CompanionError(policy.error.code, policy.error.error, { hint: policy.error.hint, retryable: false, data: policy.error.data });
+      }
+      await getCdp().withSession(
+        target.id,
+        async ({ send }) => {
+          const doc = await send('DOM.getDocument', { depth: 1 });
+          if (!doc?.root?.nodeId) throw new CompanionError(ERROR_CODES.ELEMENT_NOT_FOUND, 'Document root not found', { retryable: false });
+          let targetNodeId = params.nodeId ? Number(params.nodeId) : 0;
+          if (!targetNodeId && !params.backendNodeId) {
+            const queried = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector });
+            targetNodeId = Number(queried?.nodeId || 0);
+          }
+          if (!targetNodeId && !params.backendNodeId) {
+            throw new CompanionError(ERROR_CODES.ELEMENT_NOT_FOUND, `File input node not found for selector: ${selector}`, { retryable: false });
+          }
+          await send('DOM.setFileInputFiles', {
+            files: [String(params.filePath)],
+            ...(params.backendNodeId ? { backendNodeId: Number(params.backendNodeId) } : { nodeId: targetNodeId }),
+          });
+        },
+        { owner: 'upload' },
+      );
+      return { ok: true, text: `Attached file to ${selector}`, data: { uploaded: true, selector } };
+    }
+    case 'page/wait_ready': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target || target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const ready = await waitReady({
+        probe: () => sendToTab(target.id, 'page/probe_ready', {}).then((r) => (r?.ok ? r : null)).catch(() => null),
+        timeoutMs: params.timeoutMs,
+      });
+      if (!ready.ok) {
+        return makeError({ code: ready.code || ERROR_CODES.TIMEOUT, error: ready.error || 'Page not ready', retryable: ready.code === ERROR_CODES.TIMEOUT });
+      }
+      return { ok: true, text: `Page ready (${ready.waitedMs} ms)`, data: { ...ready, tab: tabInfo(target) } };
+    }
+    case 'task/start': {
+      state.taskState = createTaskState({
+        taskId: params.taskId,
+        target: params.target || { tabId, origin: tab?.url ? browserOrigin(tab.url) : '' },
+        taskNotes: params.taskNotes,
+        next: params.next,
+      });
+      await saveTaskState();
+      return { ok: true, text: `Task ${state.taskState.taskId} started`, data: { task: state.taskState } };
+    }
+    case 'task/in_flight': {
+      if (!state.taskState) state.taskState = createTaskState({ target: { tabId, origin: tab?.url ? browserOrigin(tab.url) : '' } });
+      state.taskState = markInFlight(state.taskState, params);
+      await saveTaskState();
+      return { ok: true, text: `Step ${state.taskState.stepId} marked in-flight`, data: { task: state.taskState } };
+    }
+    case 'task/checkpoint': {
+      if (!state.taskState) state.taskState = createTaskState({ target: { tabId, origin: tab?.url ? browserOrigin(tab.url) : '' } });
+      state.taskState = commitCheckpoint(state.taskState, params);
+      await saveTaskState();
+      if (params.persistForRestart === true) {
+        await storageSet({ [PERSISTED_PLAN_KEY]: sanitizePlanForLocalStorage(state.taskState) });
+      }
+      return { ok: true, text: `Checkpoint ${state.taskState.stepId} committed`, data: { task: state.taskState } };
+    }
+    case 'task/cancel': {
+      state.taskState = cancelTask(state.taskState || createTaskState());
+      await saveTaskState();
+      await storageSet({ [PERSISTED_PLAN_KEY]: null });
+      return { ok: true, text: 'Task cancelled', data: { task: state.taskState } };
+    }
+    case 'task/recover': {
+      const decision = await restoreTaskStateOnStartup();
+      return { ok: true, text: `Recovery: ${decision?.action || 'ignore'}`, data: { decision, task: state.taskState } };
+    }
+    case 'task/status': {
+      if (!state.taskState) await restoreTaskStateOnStartup();
+      return { ok: true, text: state.taskState ? `Task ${state.taskState.taskId}: ${state.taskState.status}` : 'No active task', data: { task: state.taskState, decision: state.lastRecoveryDecision } };
     }
     case 'page/search_site': {
       if (!tabId) throw new Error('No active tab');
@@ -1482,6 +2243,78 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
         data: { ...rest, query, tab: tabInfo(after || target) },
       };
     }
+    case 'page/ax_snapshot': {
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (target.incognito || forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page', { retryable: false });
+      const snap = await getCdp().withSession(
+        target.id,
+        async ({ send }) => {
+          const [frameTreeRes, axRes] = await Promise.all([
+            send('Page.getFrameTree', {}),
+            send('Accessibility.getFullAXTree', {}),
+          ]);
+          const framesInfo = normalizeFrameTree(frameTreeRes, {});
+          const prev = state.lastSnapshots.get(target.id) || null;
+          const docKey = target.url || '';
+          const docGen = prev && prev.url === docKey ? prev.docGen : (prev?.docGen || 0) + 1;
+          const snapshotVersion = (prev?.snapshotVersion || 0) + 1;
+          const norm = normalizeAxNodes(axRes?.nodes || [], {
+            docGen,
+            frameKey: '0',
+            maxNodes: params.maxNodes,
+            includeBbox: Boolean(params.bbox),
+          });
+          const next = {
+            documentId: `${target.id}:${docGen}`,
+            docGen,
+            url: docKey,
+            snapshotVersion,
+            ...norm,
+            frames: framesInfo.frames,
+            inaccessibleFrames: framesInfo.inaccessibleFrames,
+          };
+          state.lastSnapshots.set(target.id, next);
+          if (params.diff) {
+            return { ...diffSnapshots(prev, next), frames: next.frames, inaccessibleFrames: next.inaccessibleFrames };
+          }
+          return next;
+        },
+        { owner: 'axSnapshot' },
+      );
+      return {
+        ok: true,
+        text: `AX snapshot v${snap.snapshotVersion} (${snap.totalCount} nodes${snap.truncated ? ', truncated' : ''})`,
+        data: { ...snap, tab: tabInfo(target) },
+      };
+    }
+    case 'page/wait_for_user': {
+      const reason = String(params.reason || ERROR_CODES.LOGIN_REQUIRED);
+      const message = String(params.message || '');
+      const waitRes = await waitForUserAction({ tabId, reason, message, requestId: params.requestId || '' });
+      if (waitRes.action !== 'continue') {
+        throw new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, 'Cancelled by the user', { retryable: false });
+      }
+      // Re-verify the target tab and policy after the user resumes.
+      const recheckTab = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
+      if (tabId && !recheckTab) {
+        throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed while waiting for user`, { retryable: false });
+      }
+      if (recheckTab && (recheckTab.incognito || forbidden(recheckTab.url))) {
+        throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Protected page cannot be controlled', { retryable: false });
+      }
+      if (recheckTab) {
+        const recheckOrigin = browserOrigin(recheckTab.url || '');
+        const rule = state.connection === 'connected'
+          ? (state.sites || []).find((s) => s.origin === recheckOrigin)
+          : state.standaloneSites[recheckOrigin];
+        if (rule?.decision === 'deny') {
+          throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Access to ${recheckOrigin} is denied`, { retryable: false });
+        }
+      }
+      return { ok: true, text: 'Resumed after user confirmation', data: { resumed: true, tab: tabInfo(recheckTab) } };
+    }
     case 'page/inspect':
     case 'page/click':
     case 'page/type':
@@ -1499,15 +2332,55 @@ async function runBrowserMethod(method, params, workingTabId = 0) {
     case 'page/extract':
     case 'page/console':
     case 'page/network': {
-      if (!tabId) throw new Error('No active tab');
-      const target = await chrome.tabs.get(tabId);
-      if (forbidden(target.url)) throw new Error('This page cannot be controlled');
+      if (!tabId) throw new CompanionError(ERROR_CODES.DETACHED, 'No active tab', { retryable: false });
+      const target = await chrome.tabs.get(tabId).catch(() => null);
+      if (!target) throw new CompanionError(ERROR_CODES.DETACHED, `Tab ${tabId} was closed or detached`, { retryable: false });
+      if (forbidden(target.url)) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'This page cannot be controlled', { retryable: false });
+      const targetOrigin = browserOrigin(target.url || '');
+      const siteRule = state.connection === 'connected'
+        ? (state.sites || []).find((s) => s.origin === targetOrigin)
+        : state.standaloneSites[targetOrigin];
+      const isMutatingPage = ['page/click', 'page/type', 'page/select', 'page/double_click', 'page/right_click', 'page/drag', 'page/press_key', 'page/search_site', 'page/upload'].includes(method);
+      if (siteRule?.decision === 'deny') {
+        throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `Access to ${targetOrigin} is denied`, { retryable: false });
+      }
+      if (isMutatingPage && siteRule?.decision === 'allow' && siteRule.readOnly) {
+        throw new CompanionError(ERROR_CODES.NO_HOST_PERMISSION, `${targetOrigin} is allowed for reading only`, { retryable: false });
+      }
       await addToScope(target, 'agent').catch(() => undefined);
-      if (target.incognito) throw new Error('Private tabs cannot be controlled');
-      const native = state.fullAccess && state.allowAllSites && nativeMethods.has(method)
+      if (target.incognito) throw new CompanionError(ERROR_CODES.PROTECTED_PAGE, 'Private tabs cannot be controlled', { retryable: false });
+      if (method === 'page/network' && state.diagnostics.isNetworkEnabled(target.id)) {
+        const net = state.diagnostics.getNetwork(target.id, { type: params.type, limit: params.limit });
+        const lines = net.entries.map((e) => `${e.method} ${e.status ?? '?'} ${e.type} ${e.url}`);
+        return {
+          ok: true,
+          text: lines.join('\n') || '(no network entries captured)',
+          data: { ...net, count: net.entries.length, tab: tabInfo(target) },
+        };
+      }
+      if (method === 'page/console' && state.diagnostics.isNetworkEnabled(target.id)) {
+        const con = state.diagnostics.getConsole(target.id, { level: params.level, limit: params.limit });
+        const lines = con.entries.map((e) => `[${e.level}] ${e.text}${e.stack ? `\n${e.stack}` : ''}`);
+        return {
+          ok: true,
+          text: lines.join('\n') || '(no console entries captured)',
+          data: { ...con, count: con.entries.length, tab: tabInfo(target) },
+        };
+      }
+      const useCdp = params.via === 'cdp' || (params.via !== 'dom' && state.fullAccess && state.allowAllSites);
+      const native = useCdp && nativeMethods.has(method)
         ? await nativeInput(target, method, params) : null;
       const res = native ?? await sendToTab(tabId, method, { ...params, tabId });
-      if (!res?.ok) throw new Error(res?.error || 'Page action failed');
+      if (!res?.ok) {
+        if (res?.code) {
+          throw new CompanionError(res.code, res.error || 'Page action failed', {
+            hint: res.hint,
+            retryable: res.retryable,
+            data: res.obstacle ? { obstacle: res.obstacle } : undefined,
+          });
+        }
+        throw new Error(res?.error || 'Page action failed');
+      }
       const { ok, ...rest } = res;
       const notes = actionNotes(rest);
       let text;
@@ -1684,9 +2557,14 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(() => connectNative());
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== 'skein-connector-keepalive') return;
-  if (!state.nativeConnected) connectNative();
-  if (state.connection !== 'connected' && state.client) connectBridge(state.client);
-  if (state.ws && state.ws.readyState === WebSocket.OPEN) sendToServer({ type: 'ping' });
+  if (!keepaliveAlarmGuard.tryAcquire()) return;
+  try {
+    if (!state.nativeConnected) connectNative();
+    if (state.connection !== 'connected' && state.client) connectBridge(state.client);
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) sendToServer({ type: 'ping' });
+  } finally {
+    keepaliveAlarmGuard.release();
+  }
 });
 chrome.action.onClicked.addListener((tab) => openPanel(tab));
 
@@ -1723,8 +2601,24 @@ chrome.runtime.onConnect.addListener((port) => {
         state.scopeActiveRequests.add(msg.requestId);
         void refreshScopeStatus();
       }
-      if (msg.tab?.id) {
+      await loadTargetState();
+      if (!msg.tab?.id || isOwnExtensionUrl(msg.tab?.url)) {
+        const realTab = await activeTab();
+        if (realTab) {
+          msg.tab = tabInfo(realTab);
+          if (!msg.pageText && !forbidden(realTab.url)) {
+            const ctx = await contextForTab(realTab).catch(() => null);
+            if (ctx) msg.pageText = ctx.markdown || ctx.text || '';
+          }
+        }
+      }
+      if (msg.tab?.id && !isOwnExtensionUrl(msg.tab?.url)) {
         state.workingTab.use(msg.tab.id);
+        state.targetState = bindTarget(state.targetState, DEFAULT_TARGET_KEY, {
+          targetTabId: Number(msg.tab.id),
+          origin: browserOrigin(msg.tab.url || '') || '',
+        });
+        void saveTargetState();
         void addToScope(Number(msg.tab.id), 'agent').catch(() => undefined);
       }
       const sent = sendToServer({
@@ -1753,6 +2647,12 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === 'panel/stop') stopTurn(msg.requestId);
     if (msg.type === 'panel/confirm') {
       settlePendingConfirm(msg.id, Boolean(msg.approved));
+    }
+    if (msg.type === 'panel/user-continue') {
+      settleWaitForUser(msg.id, 'continue');
+    }
+    if (msg.type === 'panel/user-cancel') {
+      settleWaitForUser(msg.id, 'cancel');
     }
     if (msg.type === 'panel/permission') {
       settlePendingPermission(msg.id, {
@@ -1817,7 +2717,12 @@ function handlePanelRequest(msg, sendResponse) {
   }
   if (msg.type === 'panel/tab-context') {
     (async () => {
-      const tab = msg.tabId ? await chrome.tabs.get(msg.tabId).catch(() => null) : await activeTab();
+      let tab = msg.tabId ? await chrome.tabs.get(msg.tabId).catch(() => null) : await activeTab();
+      if (tab && isOwnExtensionUrl(tab.url || tab.pendingUrl)) {
+        tab = await activeTab();
+        sendResponse({ tab: tabInfo(tab), context: await contextForTab(tab) });
+        return;
+      }
       if (tab?.incognito || (msg.tabId && tab?.url !== msg.url)) {
         sendResponse({ tab: null, context: null });
         return;
@@ -2071,8 +2976,13 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.status === 'complete' || info.active) void sendContextUpdate();
   if (info.groupId !== undefined) void handleTabGroupChange(tabId, info.groupId, tab?.windowId);
   if (info.url !== undefined && isForbiddenTabUrl(info.url)) {
+    state.diagnostics.clearTab(tabId);
     void removeFromScope(tabId, { ungroup: false });
   } else if (info.url !== undefined || info.title !== undefined || info.favIconUrl !== undefined) {
+    if (info.url !== undefined) {
+      const newOrigin = browserOrigin(info.url);
+      if (newOrigin) state.diagnostics.onOriginChange(tabId, newOrigin);
+    }
     void loadScope().then(() => {
       if (isTabInScope(state.scope, tabId)) void broadcastScope();
     });
@@ -2080,11 +2990,18 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
   state.cursorAt.delete(tabId);
+  state.diagnostics.clearTab(tabId);
   state.workingTab.forget(tabId);
+  state.confirmTokens.invalidateForTab(tabId);
+  state.targetState = forgetRemovedTargetTab(state.targetState, tabId);
+  void saveTargetState();
   void forgetRemovedTab(tabId, removeInfo?.windowId ?? -1);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) void sendContextUpdate();
+  if (details.frameId === 0) {
+    state.confirmTokens.invalidateForTab(details.tabId);
+    void sendContextUpdate();
+  }
 });
 
 async function initPairingState() {
@@ -2102,7 +3019,20 @@ async function initPairingState() {
 }
 
 // Service-worker internals for extension E2E tests (not reachable from web pages).
-globalThis.__skeinBackground = { state, connectBridge, disconnect, pair, publicState };
+globalThis.__skeinBackground = {
+  state,
+  connectBridge,
+  disconnect,
+  pair,
+  publicState,
+  enforceActionPolicy,
+  runBrowserMethod,
+  waitForUserAction,
+  settleWaitForUser,
+  restoreTaskStateOnStartup,
+  getCdp,
+};
 
 void loadScope();
+void restoreTaskStateOnStartup();
 connectNative();
