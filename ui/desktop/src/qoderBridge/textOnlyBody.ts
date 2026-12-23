@@ -27,8 +27,14 @@ function extractUserRuleSections(content: string): string[] {
   const sections: string[] = [];
   const lines = content.split(/\r?\n/);
   let current: string[] | null = null;
+  let inFence = false;
   for (const line of lines) {
-    if (line.startsWith('# ')) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      if (current) current.push(line);
+      continue;
+    }
+    if (!inFence && line.startsWith('# ')) {
       if (current) {
         const joined = current.join('\n').trim();
         if (joined) sections.push(joined);

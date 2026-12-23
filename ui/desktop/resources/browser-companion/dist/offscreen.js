@@ -58,7 +58,9 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    // SK-QA-015: accept messages only from our own extension contexts (not content scripts / tabs).
+    if (!sender || sender.id !== chrome.runtime.id || sender.tab) return false;
     if (!msg || typeof msg.type !== 'string') return false;
 
     if (msg.type === 'offscreen/create-blob') {

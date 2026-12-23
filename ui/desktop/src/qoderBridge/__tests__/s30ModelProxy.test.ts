@@ -343,4 +343,26 @@ describe('Upstream idle timeout watchdog', () => {
     expect(text).toContain('event: error');
     expect(text).toContain('skein_upstream_idle_timeout');
   });
+
+  it('SK-QA-014: decodes split multi-byte UTF-8 fullwidth bar inside DSML SSE chunks', async () => {
+    const up = await setup(
+      (_b, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const payload = Buffer.from(
+          `data: ${JSON.stringify({ id: '1', choices: [{ index: 0, delta: { content: 'Привет <\uFF5CDSML\uFF5Cfunction_calls>' }, finish_reason: null }] })}\n\ndata: [DONE]\n\n`,
+          'utf8',
+        );
+        const barIdx = payload.indexOf(Buffer.from('\uFF5C', 'utf8'));
+        res.write(payload.subarray(0, barIdx + 1));
+        setTimeout(() => {
+          res.end(payload.subarray(barIdx + 1));
+        }, 20);
+      },
+      'openai',
+      { streamIdleTimeoutMs: 500 },
+    );
+    const text = await (await up.send()).text();
+    expect(text).toContain('event: error');
+    expect(text).toContain('skein_invalid_model_output');
+  });
 });

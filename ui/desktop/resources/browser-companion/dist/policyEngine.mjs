@@ -352,8 +352,18 @@ export function evaluateCommandPolicy({
     fileUpload: Boolean(actionInfo?.fileUpload || m === 'page/upload' || m === 'file/upload'),
   });
   if (op) {
-    const targetLabel = String(actionInfo?.label || actionInfo?.text || params.selector || params.ref || params.key || m).slice(0, 120);
-    const paramsHash = String(params.key || params.value || params.ref || params.selector || '').slice(0, 120);
+    const isUpload = m === 'page/upload' || m === 'file/upload';
+    const filePart = isUpload && params.filePath ? String(params.filePath).replace(/\\/g, '/').toLowerCase() : '';
+    const targetLabel = String(
+      isUpload && filePart
+        ? `${params.selector || params.ref || m} <- ${filePart}`
+        : actionInfo?.label || actionInfo?.text || params.selector || params.ref || params.key || m,
+    ).slice(0, 120);
+    const paramsHash = String(
+      isUpload && filePart
+        ? `${params.selector || params.ref || ''}|${filePart}`
+        : params.key || params.value || params.ref || params.selector || '',
+    ).slice(0, 240);
     const checkCtx = { tabId, documentId, frameId, actionKind: op, target: targetLabel, paramsHash };
     if (confirmStore && confirmToken && confirmStore.consume(confirmToken, checkCtx).ok) {
       return { allowed: true, sensitive: true, operation: op };

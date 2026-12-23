@@ -145,11 +145,12 @@ const SECRET_PATTERNS: RegExp[] = [
 
 export const REDACTED = '[redacted]';
 
-const INTERNAL_PROXY_URL_RE = /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{24,}(\/p\/)/gi;
+const INTERNAL_PROXY_URL_RE = /(https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/)[0-9a-f]{24,}(\/p\/)/gi;
+const INTERNAL_PROXY_HINT_RE = /\/p\//i;
 
-/** SK-QA-007: strip the loopback ModelProxy secret run token from any user-visible text/error. */
+/** SK-QA-007/013: strip the loopback ModelProxy secret run token from any user-visible text/error. */
 export function sanitizeInternalProxyUrls(text: string): string {
-  if (!text.includes('/p/')) return text;
+  if (!INTERNAL_PROXY_HINT_RE.test(text)) return text;
   return text.replace(INTERNAL_PROXY_URL_RE, `$1${REDACTED}$2`);
 }
 

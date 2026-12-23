@@ -778,18 +778,15 @@ class QoderBridgeRuntime {
     const rawMessages = liveTurn ? (this.detailCache.get(sessionId) ?? []) : reconstructMessagesFromReplay(sessionId, replayUpdates);
     const messages = liveTurn
       ? rawMessages
-      : rawMessages.map((m) =>
-          m.role === 'assistant'
-            ? {
-                ...m,
-                blocks: m.blocks.map((b) =>
-                  b.type === 'text' && typeof b.text === 'string' && b.text.includes('/p/')
-                    ? { ...b, text: sanitizeInternalProxyUrls(b.text) }
-                    : b,
-                ),
-              }
-            : m,
-        );
+      : rawMessages.map((m) => ({
+          ...m,
+          blocks: m.blocks.map((b) => {
+            if ((b.type === 'text' || b.type === 'thinking') && typeof b.text === 'string' && /\/p\//i.test(b.text)) {
+              return { ...b, text: sanitizeInternalProxyUrls(b.text) };
+            }
+            return b;
+          }),
+        }));
     if (!liveTurn) this.detailCache.set(sessionId, messages);
     this.preview.registerVisibleValue(sessionId, messages);
     this.preview.registerVisible(
@@ -2152,10 +2149,14 @@ class QoderBridgeRuntime {
   private emitToRenderer(channel: string, payload: unknown): void {
     if (channel === IPC_CHANNELS.CHAT_STREAM_EVENT) {
       let ev = payload as StreamEvent;
-      if (ev.type === 'error' && typeof ev.error === 'string' && ev.error.includes('/p/')) {
+      if (ev.type === 'error' && typeof ev.error === 'string' && /\/p\//i.test(ev.error)) {
         ev = { ...ev, error: sanitizeInternalProxyUrls(ev.error) };
-      } else if (ev.type === 'text_delta' && typeof ev.delta === 'string' && ev.delta.includes('/p/')) {
+      } else if ((ev.type === 'text_delta' || ev.type === 'thinking_delta') && typeof ev.delta === 'string' && /\/p\//i.test(ev.delta)) {
         ev = { ...ev, delta: sanitizeInternalProxyUrls(ev.delta) };
+      } else if (ev.type === 'tool_end') {
+        const out = typeof ev.output === 'string' && /\/p\//i.test(ev.output) ? sanitizeInternalProxyUrls(ev.output) : ev.output;
+        const err = typeof ev.error === 'string' && /\/p\//i.test(ev.error) ? sanitizeInternalProxyUrls(ev.error) : ev.error;
+        if (out !== ev.output || err !== ev.error) ev = { ...ev, output: out, error: err };
       }
       const run = 'runId' in ev ? this.activeRuns.get(ev.sessionId) : undefined;
       this.streamCoalescer.push(run && run.runId === (ev as { runId: string }).runId ? run.replay.record(ev) : ev);

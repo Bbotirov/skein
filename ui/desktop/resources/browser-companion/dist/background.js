@@ -1654,6 +1654,32 @@ async function nativeInput(tab, method, params) {
           if (info?.code) throw new CompanionError(info.code, info.error || 'Target not found', { hint: info.hint, retryable: info.retryable, data: info.obstacle ? { obstacle: info.obstacle } : undefined });
           throw new Error(info?.error || 'Target not found');
         }
+        // SK-QA-011: re-enforce policy WITH target metadata (text/label/type/formSubmit/passwordField) BEFORE dispatching CDP input.
+        const targetActionInfo = {
+          label: info.ariaLabel || info.label || info.name || params?.selector || params?.ref || '',
+          text: info.text || info.elementText || '',
+          elementText: info.elementText || info.text || '',
+          type: info.inputType || info.type || '',
+          name: info.name || '',
+          autocomplete: info.autocomplete || '',
+          formSubmit: Boolean(info.formSubmit || info.submit || info.inputType === 'submit'),
+          passwordField: Boolean(info.passwordField || String(info.inputType || info.type || '').toLowerCase() === 'password'),
+          fileUpload: Boolean(info.fileUpload || String(info.inputType || info.type || '').toLowerCase() === 'file'),
+        };
+        const targetCheck = enforceActionPolicy({
+          method,
+          params: { ...params, frameUrl: info.frameUrl || params?.frameUrl },
+          tab,
+          actionInfo: targetActionInfo,
+          confirmToken: params?.confirmToken || '',
+        });
+        if (!targetCheck.allowed) {
+          throw new CompanionError(targetCheck.error.code, targetCheck.error.error, {
+            hint: targetCheck.error.hint,
+            retryable: targetCheck.error.retryable,
+            data: targetCheck.error.data,
+          });
+        }
         const current = await chrome.tabs.get(tab.id);
         if (info.url !== tab.url || current.url !== tab.url || current.pendingUrl || (!explicitCdp && !state.fullAccess) || epoch !== state.actionEpoch) {
           throw new Error('Tab or permissions changed before input');
@@ -2056,6 +2082,8 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
           chrome.downloads.onChanged.addListener(onChange);
           timer = setTimeout(() => {
             if (targetId === null) {
+              if (settled) return;
+              settled = true;
               chrome.downloads.onChanged.removeListener(onChange);
               reject(new CompanionError(ERROR_CODES.TIMEOUT, 'Download did not start in time', { retryable: false }));
               return;
@@ -2071,7 +2099,12 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
             },
             (id) => {
               const dlErr = chrome.runtime.lastError?.message;
+              if (settled) {
+                if (!dlErr && typeof id === 'number') chrome.downloads.cancel?.(id);
+                return;
+              }
               if (dlErr || typeof id !== 'number') {
+                settled = true;
                 chrome.downloads.onChanged.removeListener(onChange);
                 if (timer) clearTimeout(timer);
                 reject(new CompanionError(ERROR_CODES.CONFIRM_REQUIRED, dlErr || 'Download was cancelled or failed', { retryable: false }));
@@ -2159,7 +2192,7 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
         method: 'page/upload',
         params,
         tab: target,
-        actionInfo: { fileUpload: true, label: selector },
+        actionInfo: { fileUpload: true, label: `${selector} <- ${String(params.filePath || '')}` },
         confirmToken: params.confirmToken || '',
       });
       if (!policy.allowed) {
@@ -2170,17 +2203,15 @@ async function runBrowserMethod(method, params = {}, workingTabId = 0) {
         async ({ send }) => {
           const doc = await send('DOM.getDocument', { depth: 1 });
           if (!doc?.root?.nodeId) throw new CompanionError(ERROR_CODES.ELEMENT_NOT_FOUND, 'Document root not found', { retryable: false });
-          let targetNodeId = params.nodeId ? Number(params.nodeId) : 0;
-          if (!targetNodeId && !params.backendNodeId) {
-            const queried = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector });
-            targetNodeId = Number(queried?.nodeId || 0);
-          }
-          if (!targetNodeId && !params.backendNodeId) {
+          // SK-QA-012: always resolve the DOM node from the inspected selector instead of trusting arbitrary caller nodeId/backendNodeId.
+          const queried = await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector });
+          const targetNodeId = Number(queried?.nodeId || 0);
+          if (!targetNodeId) {
             throw new CompanionError(ERROR_CODES.ELEMENT_NOT_FOUND, `File input node not found for selector: ${selector}`, { retryable: false });
           }
           await send('DOM.setFileInputFiles', {
             files: [String(params.filePath)],
-            ...(params.backendNodeId ? { backendNodeId: Number(params.backendNodeId) } : { nodeId: targetNodeId }),
+            nodeId: targetNodeId,
           });
         },
         { owner: 'upload' },

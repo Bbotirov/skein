@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import {
   createSseDsmlGuard,
   DSML_OUTPUT_ERROR_MESSAGE,
@@ -176,9 +177,10 @@ function isMeaningfulSseDataPayload(payload: string): boolean {
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return true;
   const rec = obj as Record<string, unknown>;
+  if (Object.keys(rec).length === 0) return false;
   if (rec.error !== undefined) return true;
-  // Anthropic / Responses / generic SSE progress events
-  if (typeof rec.type === 'string' && rec.type !== 'ping') return true;
+  // Anthropic / Responses / generic SSE progress events (ignore ping/keepalive/heartbeat)
+  if (typeof rec.type === 'string' && !/^(?:ping|keepalive|heartbeat)$/i.test(rec.type)) return true;
   if (!Array.isArray(rec.choices)) return true;
   for (const choice of rec.choices) {
     if (!choice || typeof choice !== 'object') continue;
@@ -208,13 +210,29 @@ function attachIdleWatchdog(
   let cleared = false;
   let activeRes: http.IncomingMessage | null = null;
   let sseLineBuf = '';
+  const sseDecoder = new StringDecoder('utf8');
 
   const clear = (): void => {
+    if (cleared) return;
     cleared = true;
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
     }
+    if (activeRes) {
+      activeRes.removeListener('data', onSseData);
+      activeRes.removeListener('data', touch);
+      activeRes.removeListener('end', clear);
+      activeRes.removeListener('close', clear);
+      activeRes.removeListener('error', clear);
+    }
+    upReq.removeListener('close', onReqClose);
+    upReq.removeListener('error', clear);
+    res.removeListener('close', clear);
+  };
+
+  const onReqClose = (): void => {
+    if (!activeRes) clear();
   };
 
   const onTimeout = (): void => {
@@ -247,7 +265,11 @@ function attachIdleWatchdog(
   };
 
   const onSseData = (chunk: Buffer | string): void => {
-    sseLineBuf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    sseLineBuf += typeof chunk === 'string' ? chunk : sseDecoder.write(chunk);
+    if (sseLineBuf.length > 65_536) {
+      sseLineBuf = '';
+      return;
+    }
     let nl = sseLineBuf.indexOf('\n');
     while (nl !== -1) {
       const line = sseLineBuf.slice(0, nl).replace(/\r$/, '');
@@ -272,9 +294,7 @@ function attachIdleWatchdog(
     touch();
   };
 
-  upReq.once('close', () => {
-    if (!activeRes) clear();
-  });
+  upReq.once('close', onReqClose);
   upReq.once('error', clear);
   res.once('close', clear);
   touch();
@@ -306,6 +326,7 @@ function forwardGuardedResponse(
 
   if (isSseContentType(upRes.headers)) {
     const guard = createSseDsmlGuard();
+    const decoder = new StringDecoder('utf8');
     let stopped = false;
     res.writeHead(status, outHeaders);
     const emitBlocked = (): void => {
@@ -313,7 +334,7 @@ function forwardGuardedResponse(
       stopped = true;
       upReq.destroy();
       upRes.destroy();
-      if (!res.writableEnded) {
+      if (!res.writableEnded && !res.destroyed) {
         res.write(sseErrorFrame(DSML_OUTPUT_ERROR_MESSAGE, DSML_OUTPUT_ERROR_TYPE));
         res.end();
       }
@@ -322,26 +343,29 @@ function forwardGuardedResponse(
       if (stopped || !text) return;
       const result = guard.push(text);
       for (const chunk of result.chunks) {
-        if (!res.writableEnded) res.write(chunk);
+        if (!res.writableEnded && !res.destroyed) res.write(chunk);
       }
       if (result.blocked) emitBlocked();
     };
     const finishStream = (): void => {
       if (stopped) return;
+      const rem = decoder.end();
+      if (rem) pushText(rem);
+      if (stopped) return;
       const tail = guard.finish();
       for (const chunk of tail.chunks) {
-        if (!res.writableEnded) res.write(chunk);
+        if (!res.writableEnded && !res.destroyed) res.write(chunk);
       }
       if (tail.blocked) emitBlocked();
-      else if (!res.writableEnded) res.end();
+      else if (!res.writableEnded && !res.destroyed) res.end();
     };
-    for (const b of prelude) pushText(b.toString('utf8'));
+    for (const b of prelude) pushText(decoder.write(b));
     if (stopped) return;
     if (alreadyEnded) {
       finishStream();
       return;
     }
-    upRes.on('data', (chunk: Buffer) => pushText(chunk.toString('utf8')));
+    upRes.on('data', (chunk: Buffer) => pushText(decoder.write(chunk)));
     upRes.on('end', finishStream);
     upRes.on('error', () => {
       if (!stopped) res.destroy();
@@ -353,8 +377,12 @@ function forwardGuardedResponse(
   }
 
   if (isJsonContentType(upRes.headers)) {
+    const MAX_JSON_GUARD_BYTES = 32 * 1024 * 1024;
     const parts: Buffer[] = [...prelude];
+    let totalBytes = prelude.reduce((s, b) => s + b.length, 0);
+    let aborted = false;
     const finishJson = (): void => {
+      if (aborted || res.headersSent || res.destroyed || res.writableEnded) return;
       const full = Buffer.concat(parts);
       if (responseJsonHasRawToolMarkup(full.toString('utf8'))) {
         const errBody = Buffer.from(jsonErrorBody(DSML_OUTPUT_ERROR_MESSAGE, DSML_OUTPUT_ERROR_TYPE), 'utf8');
@@ -374,13 +402,28 @@ function forwardGuardedResponse(
       finishJson();
       return;
     }
-    upRes.on('data', (chunk: Buffer) => parts.push(chunk));
+    upRes.on('data', (chunk: Buffer) => {
+      if (aborted) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_JSON_GUARD_BYTES) {
+        aborted = true;
+        upReq.destroy();
+        upRes.destroy();
+        if (!res.headersSent && !res.destroyed && !res.writableEnded) {
+          const errBody = Buffer.from(jsonErrorBody('Upstream JSON response exceeded 32 MB limit.', 'skein_proxy_error'), 'utf8');
+          res.writeHead(502, { 'content-type': 'application/json', 'content-length': errBody.length });
+          res.end(errBody);
+        }
+        return;
+      }
+      parts.push(chunk);
+    });
     upRes.on('end', finishJson);
     upRes.on('error', () => {
-      if (!res.headersSent) res.destroy();
+      if (!res.headersSent && !res.destroyed) res.destroy();
     });
     upRes.on('close', () => {
-      if (!res.writableEnded) res.destroy();
+      if (!res.writableEnded && !res.destroyed) res.destroy();
     });
     return;
   }
@@ -518,6 +561,9 @@ export class ModelProxy {
     const headers: http.OutgoingHttpHeaders = {};
     for (const [k, v] of Object.entries(req.headers)) {
       if (v !== undefined && !HOP_BY_HOP.has(k.toLowerCase())) headers[k] = v;
+    }
+    if (CHAT_COMPLETIONS_PATH.test(upstream.pathname)) {
+      delete headers['accept-encoding'];
     }
     if (!target.noAuth && target.apiKey) {
       if (target.protocol === 'anthropic') {

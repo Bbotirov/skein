@@ -112,6 +112,9 @@ describe('secret filtering', () => {
     const out = redactSecrets(raw);
     expect(out).not.toContain('5afa09e1c9e22f22e5308fcab7934bb6409d8a8a6c4ff0b1');
     expect(out).toContain(`http://127.0.0.1:10862/${REDACTED}/p/model-p_test/chat/completions`);
+    // SK-QA-013: IPv6 loopback and uppercase /P/
+    const v6 = 'http://[::1]:10862/5afa09e1c9e22f22e5308fcab7934bb6409d8a8a6c4ff0b1/P/model-p_test/chat/completions';
+    expect(redactSecrets(v6)).not.toContain('5afa09e1c9e22f22e5308fcab7934bb6409d8a8a6c4ff0b1');
   });
 
   it('every serializer output is free of the canary', () => {
