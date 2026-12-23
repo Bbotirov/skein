@@ -534,7 +534,8 @@
   function visibleTextMatch(text) {
     const needle = String(text ?? '').trim().toLowerCase();
     if (!needle) return true;
-    const body = (document.body?.innerText || document.body?.textContent || '').toLowerCase();
+    // Never fall back to document.body.textContent: on an empty SPA shell it matches inline <script> source.
+    const body = (document.body?.innerText ?? '').toLowerCase();
     return body.includes(needle);
   }
 
