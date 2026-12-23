@@ -384,9 +384,11 @@ async function main() {
     mainEnv = await launchChromium(NEW_DIST, path.join(TMP_ROOT, 'profile-main'));
     let { ctx, sw, extId } = mainEnv;
 
-    // Grant Origin A in standaloneSites for local fixture tests (Origin B stays ungranted/denied)
-    await sw.evaluate(([originA]) => {
-      globalThis.__skeinBackground.state.standaloneSites[originA] = { origin: originA, decision: 'allow', readOnly: false };
+    // Grant Origin A in persistent storage (and memory) for local fixture tests (Origin B stays ungranted/denied)
+    await sw.evaluate(async ([originA]) => {
+      const sites = { [originA]: { origin: originA, decision: 'allow', readOnly: false } };
+      await chrome.storage.local.set({ skeinStandaloneSites: sites });
+      globalThis.__skeinBackground.state.standaloneSites = sites;
     }, [servers.urlA('')]);
 
     // 1. Real HTTPS from chrome://newtab/
@@ -612,10 +614,7 @@ async function main() {
           sw = woke.sw;
           mainEnv.sw = sw;
           bootIds.push(woke.newBootId);
-          // Re-grant Origin A in memory after SW restart (persistent storage not required for this unit)
-          await sw.evaluate(([originA]) => {
-            globalThis.__skeinBackground.state.standaloneSites[originA] = { origin: originA, decision: 'allow', readOnly: false };
-          }, [servers.urlA('')]);
+          // Verify SK-QA-001: standaloneSites restored automatically from chrome.storage.local (NO manual patching!)
           const rec = await callBg(sw, 'task/recover', {});
           assert.equal(rec.data.decision.action, 'resume', `step ${s} recovery=${JSON.stringify(rec)}`);
           assert.equal(rec.data.decision.stepId, s);
@@ -629,9 +628,7 @@ async function main() {
           sw = woke.sw;
           mainEnv.sw = sw;
           bootIds.push(woke.newBootId);
-          await sw.evaluate(([originA]) => {
-            globalThis.__skeinBackground.state.standaloneSites[originA] = { origin: originA, decision: 'allow', readOnly: false };
-          }, [servers.urlA('')]);
+          // Verify SK-QA-001: standaloneSites restored automatically from chrome.storage.local (NO manual patching!)
           const rec = await callBg(sw, 'task/recover', {});
           assert.equal(rec.data.decision.action, 'pause', JSON.stringify(rec));
           assert.equal(rec.data.decision.code, 'CONFIRM_REQUIRED');
