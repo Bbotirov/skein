@@ -49,6 +49,8 @@ export interface ModelProxyOptions {
   /** Looks the provider up at request time, so edits and deletions apply without restarting goose. */
   resolve: (providerId: string) => ProxyTarget | null;
   upstreamTimeoutMs?: number;
+  /** Maximum silence (no bytes received) before aborting a hung upstream request/stream. Default: 90s. */
+  streamIdleTimeoutMs?: number;
   conversationPrompt?: (sessionId: string) => string | undefined;
   onModelRequest?: (sessionId: string, bytes: number, status?: number) => void;
   /** Returns stable `ses_…` identifier for the current Skein task (used only for OpenCode Go). */
@@ -149,6 +151,83 @@ function isJsonContentType(headers: http.IncomingHttpHeaders): boolean {
 function pipeUpstream(upRes: http.IncomingMessage, res: http.ServerResponse): void {
   upRes.on('error', () => res.destroy());
   upRes.pipe(res);
+}
+
+export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 90_000;
+export const UPSTREAM_IDLE_TIMEOUT_TYPE = 'skein_upstream_idle_timeout';
+
+function formatIdleMessage(host: string, idleMs: number, midStream: boolean): string {
+  const secs = Math.max(1, Math.round(idleMs / 1000));
+  return midStream
+    ? `Provider ${host} stopped responding mid-stream (no data for ${secs}s). Please retry.`
+    : `Provider ${host} did not respond within ${secs}s (no data received). Please retry.`;
+}
+
+function attachIdleWatchdog(
+  upReq: http.ClientRequest,
+  res: http.ServerResponse,
+  upstreamHost: string,
+  idleTimeoutMs: number,
+): { touch: () => void; attachResponse: (upRes: http.IncomingMessage) => void; clear: () => void } {
+  let timer: NodeJS.Timeout | undefined;
+  let fired = false;
+  let cleared = false;
+  let activeRes: http.IncomingMessage | null = null;
+
+  const clear = (): void => {
+    cleared = true;
+    if (timer) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  const onTimeout = (): void => {
+    if (fired || cleared) return;
+    fired = true;
+    clear();
+    const sse = activeRes ? isSseContentType(activeRes.headers) : false;
+    activeRes?.destroy();
+    upReq.destroy();
+    if (!res.headersSent) {
+      const body = Buffer.from(
+        jsonErrorBody(formatIdleMessage(upstreamHost, idleTimeoutMs, false), UPSTREAM_IDLE_TIMEOUT_TYPE),
+        'utf8',
+      );
+      res.writeHead(504, { 'content-type': 'application/json', 'content-length': body.length });
+      res.end(body);
+    } else if (sse && !res.writableEnded) {
+      res.write(sseErrorFrame(formatIdleMessage(upstreamHost, idleTimeoutMs, true), UPSTREAM_IDLE_TIMEOUT_TYPE));
+      res.end();
+    } else if (!res.writableEnded) {
+      res.destroy();
+    }
+  };
+
+  const touch = (): void => {
+    if (fired || cleared) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(onTimeout, idleTimeoutMs);
+    timer.unref?.();
+  };
+
+  const attachResponse = (upRes: http.IncomingMessage): void => {
+    activeRes = upRes;
+    upRes.on('data', touch);
+    upRes.once('end', clear);
+    upRes.once('close', clear);
+    upRes.once('error', clear);
+    touch();
+  };
+
+  upReq.once('close', () => {
+    if (!activeRes) clear();
+  });
+  upReq.once('error', clear);
+  res.once('close', clear);
+  touch();
+
+  return { touch, attachResponse, clear };
 }
 
 /**
@@ -287,6 +366,7 @@ const HOP_BY_HOP = new Set([
 export class ModelProxy {
   private readonly resolve: ModelProxyOptions['resolve'];
   private readonly upstreamTimeoutMs: number;
+  private readonly streamIdleTimeoutMs: number;
   private readonly getOpenCodeSessionId?: ModelProxyOptions['getOpenCodeSessionId'];
   private readonly allowLoopbackOpenCodeGo: boolean;
   private readonly resolveEffort?: ModelProxyOptions['resolveEffort'];
@@ -306,6 +386,7 @@ export class ModelProxy {
     this.onModelRequest = options.onModelRequest;
     this.resolve = options.resolve;
     this.upstreamTimeoutMs = options.upstreamTimeoutMs ?? 10 * 60_000;
+    this.streamIdleTimeoutMs = options.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
     this.getOpenCodeSessionId = options.getOpenCodeSessionId;
     this.allowLoopbackOpenCodeGo = Boolean(options.allowLoopbackOpenCodeGo);
     this.resolveEffort = options.resolveEffort;
@@ -550,6 +631,7 @@ export class ModelProxy {
       };
 
       let attempt = 0;
+      let retriedStaleSocket = false;
       const sendAttempt = (): void => {
         const cand = candidates[attempt];
         const buf = Buffer.from(cand.body, 'utf8');
@@ -564,17 +646,21 @@ export class ModelProxy {
             this.effortFallbacks.set(effortCacheKey, cand.kind === 'high' ? 'high' : 'none');
           }
         };
+        let watchdog: ReturnType<typeof attachIdleWatchdog> | undefined;
         const upReq = transport.request(
           upstream,
           { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
           (upRes) => {
+            watchdog?.attachResponse(upRes);
             const status = upRes.statusCode ?? 502;
             if (seq !== attempt) {
+              watchdog?.clear();
               upRes.resume();
               return;
             }
             const hasNext = attempt < candidates.length - 1;
             if (hasNext && EFFORT_REJECTION_STATUSES.has(status) && !res.headersSent) {
+              watchdog?.clear();
               upRes.resume();
               advance();
               return;
@@ -594,6 +680,7 @@ export class ModelProxy {
                 decided = true;
                 upRes.removeListener('data', onData);
                 if (hasNext) {
+                  watchdog?.clear();
                   upRes.resume();
                   advance();
                 } else passThrough(upReq, upRes, status, seen);
@@ -612,21 +699,31 @@ export class ModelProxy {
               decided = true;
               const head = Buffer.concat(seen).toString('utf8').slice(0, 1024).trimStart();
               const failed = isProviderErrorBody(head);
-              if (failed && hasNext) advance();
-              else {
+              if (failed && hasNext) {
+                watchdog?.clear();
+                advance();
+              } else {
                 if (!failed) succeed();
                 passThrough(upReq, upRes, status, seen, true);
               }
             });
             upRes.on('error', () => {
+              watchdog?.clear();
               if (!res.headersSent) res.destroy();
             });
           },
         );
+        watchdog = attachIdleWatchdog(upReq, res, upstream.host, this.streamIdleTimeoutMs);
         upstreamReq = upReq;
         upReq.on('timeout', () => upReq.destroy(new Error('upstream timeout')));
         upReq.on('error', (err) => {
+          watchdog?.clear();
           if (seq !== attempt) return;
+          if (!retriedStaleSocket && upReq.reusedSocket && !res.headersSent && !res.writableEnded) {
+            retriedStaleSocket = true;
+            sendAttempt();
+            return;
+          }
           if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
           else res.destroy();
         });

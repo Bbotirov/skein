@@ -9,7 +9,11 @@ type Handler = (body: Record<string, unknown>, res: http.ServerResponse, req: ht
 const servers: http.Server[] = [];
 const proxies: ModelProxy[] = [];
 
-async function setup(handler: Handler, protocol: ProxyTarget['protocol'] = 'openai') {
+async function setup(
+  handler: Handler,
+  protocol: ProxyTarget['protocol'] = 'openai',
+  extraOptions?: { streamIdleTimeoutMs?: number },
+) {
   const efforts: Array<unknown> = [];
   const stages: unknown[][] = [];
   const server = http.createServer((req, res) => {
@@ -30,6 +34,7 @@ async function setup(handler: Handler, protocol: ProxyTarget['protocol'] = 'open
     resolve: (id) => (id === 'p' ? { baseUrl: base, apiKey: 'sk-test', protocol } : null),
     resolveEffort: () => 'max',
     onModelRequest: (...args) => stages.push(args),
+    ...extraOptions,
   });
   proxies.push(proxy);
   await proxy.start();
@@ -191,5 +196,73 @@ describe('DSML guard in ModelProxy', () => {
     expect(text).toContain('event: error');
     expect(text).toContain('skein_invalid_model_output');
     expect(up.efforts).toEqual(['max']);
+  });
+});
+
+describe('Upstream idle timeout watchdog', () => {
+  it('returns 504 quickly when provider hangs before sending headers', async () => {
+    const up = await setup(
+      (_b, res) => {
+        const timer = setTimeout(() => {
+          if (!res.writableEnded) reply(res, 200, { ok: true });
+        }, 1500);
+        res.once('close', () => clearTimeout(timer));
+      },
+      'openai',
+      { streamIdleTimeoutMs: 150 },
+    );
+    const t0 = Date.now();
+    const r = await up.send();
+    const elapsed = Date.now() - t0;
+    expect(r.status).toBe(504);
+    expect(elapsed).toBeLessThan(1000);
+    const body = (await r.json()) as { error?: { type?: string } };
+    expect(body.error?.type).toBe('skein_upstream_idle_timeout');
+    expect(up.efforts).toEqual(['max']);
+  });
+
+  it('emits an SSE error event and closes when provider goes silent mid-stream', async () => {
+    const up = await setup(
+      (_b, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ id: '1', choices: [{ index: 0, delta: { content: 'Привет ' }, finish_reason: null }] })}\n\n`);
+        const timer = setTimeout(() => {
+          if (!res.writableEnded) res.end();
+        }, 1500);
+        res.once('close', () => clearTimeout(timer));
+      },
+      'openai',
+      { streamIdleTimeoutMs: 150 },
+    );
+    const t0 = Date.now();
+    const text = await (await up.send()).text();
+    const elapsed = Date.now() - t0;
+    expect(elapsed).toBeLessThan(1000);
+    expect(text).toContain('Привет ');
+    expect(text).toContain('event: error');
+    expect(text).toContain('skein_upstream_idle_timeout');
+  });
+
+  it('resets the timer on every incoming chunk so active streams complete', async () => {
+    const up = await setup(
+      (_b, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        let n = 0;
+        const iv = setInterval(() => {
+          n += 1;
+          res.write(`data: ${JSON.stringify({ id: '1', choices: [{ index: 0, delta: { content: `c${n} ` }, finish_reason: null }] })}\n\n`);
+          if (n === 5) {
+            clearInterval(iv);
+            res.end('data: [DONE]\n\n');
+          }
+        }, 60);
+        res.once('close', () => clearInterval(iv));
+      },
+      'openai',
+      { streamIdleTimeoutMs: 150 },
+    );
+    const text = await (await up.send()).text();
+    expect(text).toContain('c5 ');
+    expect(text).not.toContain('skein_upstream_idle_timeout');
   });
 });
