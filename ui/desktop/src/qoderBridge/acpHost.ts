@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { appendPerfTelemetry, turnElapsedMono } from './perfTelemetry';
 import {
   DEFAULT_GOOSE_MCP_HOST_CAPABILITIES,
   type AddConfigExtensionRequest_unstable,
@@ -179,6 +180,7 @@ export class AcpHostClient {
     const update = notification.update as unknown as Record<string, unknown>;
     if (update.sessionUpdate === 'config_option_update' && Array.isArray(update.configOptions)) {
       this.sessionConfigOptions.set(sessionId, update.configOptions as SessionConfigOption[]);
+      this.seedSessionMode(sessionId, update.configOptions);
     }
     const buffer = this.replayBuffers.get(sessionId);
     if (buffer) {
@@ -300,6 +302,7 @@ export class AcpHostClient {
     this.activeSessionIds.add(sid);
     if (Array.isArray(res.configOptions)) {
       this.sessionConfigOptions.set(sid, res.configOptions);
+      this.seedSessionMode(sid, res.configOptions);
     }
     return res;
   }
@@ -332,6 +335,7 @@ export class AcpHostClient {
       this.activeSessionIds.add(sessionId);
       if (Array.isArray(response.configOptions)) {
         this.sessionConfigOptions.set(sessionId, response.configOptions);
+        this.seedSessionMode(sessionId, response.configOptions);
       }
       return { response, replayUpdates: buffer };
     } finally {
@@ -354,6 +358,7 @@ export class AcpHostClient {
     this.activeSessionIds.add(sid);
     if (Array.isArray(res.configOptions)) {
       this.sessionConfigOptions.set(sid, res.configOptions);
+      this.seedSessionMode(sid, res.configOptions);
     }
     return res;
   }
@@ -416,6 +421,21 @@ export class AcpHostClient {
     return { sessionId: String(res.sessionId), messageCount: res.messageCount };
   }
 
+  private seedSessionMode(sessionId: string, configOptions: unknown): void {
+    if (!Array.isArray(configOptions)) return;
+    for (const opt of configOptions) {
+      if (!opt || typeof opt !== 'object') continue;
+      const rec = opt as { id?: unknown; type?: unknown; currentValue?: unknown };
+      if ((rec.id === 'mode' || rec.type === 'mode') && typeof rec.currentValue === 'string') {
+        const v = rec.currentValue;
+        if (v === 'auto' || v === 'approve' || v === 'smart_approve') {
+          this.sessionModes.set(sessionId, v);
+          return;
+        }
+      }
+    }
+  }
+
   public async setSessionMode(
     sessionId: string,
     modeId: 'auto' | 'approve' | 'smart_approve',
@@ -442,25 +462,34 @@ export class AcpHostClient {
     // by the current session. Effort is handled separately below.
     const current = (id: string) =>
       latestOptions?.find((entry) => entry.id === id && entry.type === 'select')?.currentValue;
+    const telCfg = (kind: string, t0: number, extra: Record<string, unknown> = {}) => {
+      if (!process.env.SKEIN_PERF_TELEMETRY_FILE) return;
+      appendPerfTelemetry({ kind, sessionId, durationMs: Math.round((performance.now() - t0) * 10) / 10, ...(turnElapsedMono(sessionId) !== null ? { turnElapsedMs: turnElapsedMono(sessionId) } : {}), ...extra });
+    };
     if (current('provider') !== providerId || current('model') !== modelName) {
+      telCfg('cfg_provider_model_branch', performance.now(), { curP: current('provider'), curM: current('model'), targetP: providerId, targetM: modelName });
       this.sessionConfigOptions.delete(sessionId);
       this.sessionEfforts.delete(sessionId);
       latestOptions = undefined;
+      let t0 = performance.now();
       const provRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
         sessionId,
         configId: 'provider',
         value: providerId,
       });
+      telCfg('cfg_set_provider_ms', t0);
       if (Array.isArray(provRes?.configOptions)) {
         latestOptions = provRes.configOptions;
         this.sessionConfigOptions.set(sessionId, latestOptions);
       }
 
+      t0 = performance.now();
       const modelRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
         sessionId,
         configId: 'model',
         value: modelName,
       });
+      telCfg('cfg_set_model_ms', t0);
       if (Array.isArray(modelRes?.configOptions)) {
         latestOptions = modelRes.configOptions;
         this.sessionConfigOptions.set(sessionId, latestOptions);
@@ -478,6 +507,7 @@ export class AcpHostClient {
       );
       if (validEffort) {
         if (this.sessionEfforts.get(sessionId) !== validEffort) {
+          const tEff = performance.now();
           try {
             const effRes = await client.connection.agent.request(methods.agent.session.setConfigOption, {
               sessionId,
@@ -489,8 +519,11 @@ export class AcpHostClient {
               latestOptions = effRes.configOptions;
               this.sessionConfigOptions.set(sessionId, latestOptions);
             }
+            telCfg('cfg_set_effort_ms', tEff, { ok: true });
           } catch {
-            // Not all models/providers expose thinking_effort config option
+            // Not all models/providers expose thinking_effort config option; wire effort comes from ModelProxy.
+            this.sessionEfforts.set(sessionId, validEffort);
+            telCfg('cfg_set_effort_ms', tEff, { ok: false });
           }
         }
       }

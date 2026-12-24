@@ -176,7 +176,11 @@ export class RepoWikiHost {
     };
   }
 
+  private readonly searchDocsCache = new Map<string, { atMs: number; docs: WikiSearchDoc[] }>();
+  private static readonly SEARCH_DOCS_TTL_MS = 2_000;
+
   private writeMeta(slug: string, meta: StoredMeta): void {
+    this.searchDocsCache.clear();
     fs.mkdirSync(this.repoDir(slug), { recursive: true });
     writeUtf8NoBomAtomic(this.metaPath(slug), `${JSON.stringify(meta, null, 2)}\n`);
   }
@@ -313,6 +317,10 @@ export class RepoWikiHost {
   }
 
   public docsForSearch(slug?: string): WikiSearchDoc[] {
+    const key = slug ?? ' all';
+    const nowMs = this.now().getTime();
+    const hit = this.searchDocsCache.get(key);
+    if (hit && nowMs - hit.atMs < RepoWikiHost.SEARCH_DOCS_TTL_MS) return [...hit.docs];
     const slugs = slug ? [slug] : this.listRepos().filter((r) => r.status === 'generated').map((r) => r.slug);
     const docs: WikiSearchDoc[] = [];
     for (const s of slugs) {
@@ -327,7 +335,9 @@ export class RepoWikiHost {
         docs.push({ repoSlug: s, repoName: name, type: 'card', id: c.id, title: c.title, summary: c.summary, text: `${c.body}\n${c.tags.join(' ')}`, tags: c.tags, relatedFiles: c.relatedFiles });
       }
     }
-    return docs;
+    if (this.searchDocsCache.size > 64) this.searchDocsCache.clear();
+    this.searchDocsCache.set(key, { atMs: nowMs, docs });
+    return [...docs];
   }
 
   public search(query: string, slug?: string, limit = 8): WikiSearchHitView[] {

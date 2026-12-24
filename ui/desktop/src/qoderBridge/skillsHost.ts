@@ -323,6 +323,61 @@ let extraSkillSources: () => ExtraSkillSource[] = () => [];
 /** Plugins register their skill folders here so every sync keeps them next to the pack skills. */
 export function setExtraSkillSources(provider: () => ExtraSkillSource[]): void {
   extraSkillSources = provider;
+  skillSyncFingerprints.clear();
+}
+
+const skillSyncFingerprints = new Map<string, string>();
+
+function statStamp(p: string): string {
+  const st = fs.statSync(p, { throwIfNoEntry: false });
+  return st ? `${st.size}:${st.mtimeMs}` : '0:0';
+}
+
+/** Stat-only fingerprint (never reads SKILL.md contents) covering skill dirs, state file and extra sources. */
+function computeSkillsSyncFingerprint(dataDir: string, targetRoot: string): string {
+  const parts: string[] = [];
+  const root = getSkillsRootDir(dataDir);
+  const walk = (dir: string, rel: string, depth: number): void => {
+    if (depth > 3) return;
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries.slice().sort((a, b) => a.name.localeCompare(b.name))) {
+      const abs = path.join(dir, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        parts.push(`d:${r}:${statStamp(abs)}`);
+        walk(abs, r, depth + 1);
+      } else if (e.isFile()) {
+        parts.push(`f:${r}:${statStamp(abs)}`);
+      }
+    }
+  };
+  walk(root, '', 0);
+  const stateFile = path.join(dataDir, 'skills', 'skills-state.json');
+  parts.push(`state:${statStamp(stateFile)}`);
+  for (const extra of extraSkillSources()) {
+    parts.push(`extra:${extra.slug}:${path.resolve(extra.dirPath)}:${statStamp(path.join(extra.dirPath, 'SKILL.md'))}`);
+  }
+  parts.push(`target:${statStamp(targetRoot)}`);
+  return parts.join('|');
+}
+
+/**
+ * Skips the skill scan and SKILL.md reads entirely when nothing under skills changed since the last sync.
+ * Returns true when a sync ran, false when skipped.
+ */
+export function syncSkillsToGooseRootIfChanged(dataDir: string, gooseRoot?: string): boolean {
+  if (!gooseRoot || !gooseRoot.trim()) return false;
+  const targetRoot = getGooseConfigSkillsDir(gooseRoot.trim());
+  const cacheKey = `${path.resolve(dataDir)}\u0000${path.resolve(targetRoot)}`;
+  if (!fs.existsSync(targetRoot)) {
+    syncSkillsToGooseRoot(dataDir, gooseRoot);
+    return true;
+  }
+  const fp = computeSkillsSyncFingerprint(dataDir, targetRoot);
+  if (skillSyncFingerprints.get(cacheKey) === fp) return false;
+  syncSkillsToGooseRoot(dataDir, gooseRoot);
+  return true;
 }
 
 export function syncSkillsToGooseRoot(dataDir: string, gooseRoot?: string): void {
@@ -365,6 +420,8 @@ export function syncSkillsToGooseRoot(dataDir: string, gooseRoot?: string): void
       fs.rmSync(path.join(targetRoot, entry.name), { recursive: true, force: true });
     }
   }
+  if (skillSyncFingerprints.size > 32) skillSyncFingerprints.clear();
+  skillSyncFingerprints.set(`${path.resolve(dataDir)}\u0000${path.resolve(targetRoot)}`, computeSkillsSyncFingerprint(dataDir, targetRoot));
 }
 
 export function setSkillEnabled(

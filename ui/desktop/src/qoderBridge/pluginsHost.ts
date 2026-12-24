@@ -445,6 +445,8 @@ export class PluginsHost {
   readonly registryPath: string;
   readonly settingsPath: string;
 
+  private lastMirrorFingerprint: string | null = null;
+
   constructor(private readonly opts: PluginsHostOptions) {
     this.pluginsDir = path.join(opts.dataDir, 'plugins');
     this.registryPath = path.join(this.pluginsDir, REGISTRY_FILE);
@@ -602,31 +604,73 @@ export class PluginsHost {
   }
 
   /** Brings Goose in line with the registry: plugin skills (via skillsHost) and hook mirrors. */
+  private mirrorFingerprintOf(plugins: PluginInfo[], mirror: string | null): string {
+    if (!mirror) return 'no-mirror';
+    const rows: string[] = [];
+    for (const p of plugins) {
+      if (!(p.enabled && p.valid && p.approved && p.hasHooks)) continue;
+      const parts: string[] = [`${p.id}:${p.contentHash}:${p.manifest?.version ?? ''}`];
+      const hooksDir = path.join(p.dir, 'hooks');
+      const walk = (dir: string): void => {
+        try {
+          for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            const abs = path.join(dir, e.name);
+            if (e.isDirectory()) walk(abs);
+            else if (e.isFile()) {
+              const st = fs.statSync(abs, { throwIfNoEntry: false });
+              if (st) parts.push(`${path.relative(hooksDir, abs)}=${st.size}:${st.mtimeMs}`);
+            }
+          }
+        } catch { /* unreadable hooks folder during fingerprint walk */ }
+      };
+      walk(hooksDir);
+      const mf = fs.statSync(path.join(p.dir, 'plugin.json'), { throwIfNoEntry: false });
+      if (mf) parts.push(`plugin.json=${mf.size}:${mf.mtimeMs}`);
+      parts.sort();
+      rows.push(parts.join(','));
+    }
+    rows.sort();
+    return JSON.stringify([mirror, rows]);
+  }
+
   public apply(): PluginInfo[] {
     const plugins = this.list();
     const mirror = this.mirrorRoot();
     if (mirror) {
       const want = new Set<string>();
+      const mirrorDirsReady: string[] = [];
       for (const p of plugins) {
         if (!(p.enabled && p.valid && p.approved && p.hasHooks)) continue;
         const dest = path.join(mirror, MIRROR_PREFIX + p.id);
         want.add(MIRROR_PREFIX + p.id);
-        fs.rmSync(dest, { recursive: true, force: true });
-        copyDir(p.dir, dest);
-        fs.mkdirSync(path.join(dest, '.plugin'), { recursive: true });
-        writeUtf8NoBom(
-          path.join(dest, '.plugin', 'plugin.json'),
-          `${JSON.stringify({ name: MIRROR_PREFIX + p.id, version: p.manifest?.version ?? '0.0.0', description: p.manifest?.description ?? '' }, null, 2)}\n`,
-        );
+        mirrorDirsReady.push(dest);
       }
-      try {
-        for (const d of fs.readdirSync(mirror, { withFileTypes: true })) {
-          if (d.isDirectory() && d.name.startsWith(MIRROR_PREFIX) && !want.has(d.name)) {
-            fs.rmSync(path.join(mirror, d.name), { recursive: true, force: true });
-          }
+      const fp = this.mirrorFingerprintOf(plugins, mirror);
+      const allPresent = mirrorDirsReady.every((d) => fs.existsSync(d));
+      if (fp !== this.lastMirrorFingerprint || !allPresent) {
+        for (const dest of mirrorDirsReady) {
+          fs.rmSync(dest, { recursive: true, force: true });
         }
-      } catch {
-        // no mirror dir yet
+        for (const p of plugins) {
+          if (!(p.enabled && p.valid && p.approved && p.hasHooks)) continue;
+          const dest = path.join(mirror, MIRROR_PREFIX + p.id);
+          copyDir(p.dir, dest);
+          fs.mkdirSync(path.join(dest, '.plugin'), { recursive: true });
+          writeUtf8NoBom(
+            path.join(dest, '.plugin', 'plugin.json'),
+            `${JSON.stringify({ name: MIRROR_PREFIX + p.id, version: p.manifest?.version ?? '0.0.0', description: p.manifest?.description ?? '' }, null, 2)}\n`,
+          );
+        }
+        try {
+          for (const d of fs.readdirSync(mirror, { withFileTypes: true })) {
+            if (d.isDirectory() && d.name.startsWith(MIRROR_PREFIX) && !want.has(d.name)) {
+              fs.rmSync(path.join(mirror, d.name), { recursive: true, force: true });
+            }
+          }
+        } catch {
+          // no mirror dir yet
+        }
+        this.lastMirrorFingerprint = fp;
       }
     }
     return this.list();

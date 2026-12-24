@@ -18,6 +18,7 @@ import {
 import { writeUtf8NoBom } from './providerConfig';
 import { evaluateFileAccess, FILE_ACCESS_EVALUATOR_SOURCE, type FileAccessPolicy } from '../shared/fileAccess';
 import { listenOnLoopback } from '../loopbackListen';
+import { appendPerfTelemetry, turnElapsedMono } from './perfTelemetry';
 
 export const SKEIN_HOOKS_PLUGIN = SKEIN_HOOKS_PLUGIN_NAME;
 export const SKEIN_HOOK_NAME = 'skein-logger';
@@ -724,7 +725,22 @@ export class HooksHost {
       } catch {
         // same as the script: an unreadable payload is treated as {}
       }
+      const finishTelemetry = (held: boolean) => {
+        if (!process.env.SKEIN_PERF_TELEMETRY_FILE) return;
+        const sid = payload && typeof payload === 'object' && typeof (payload as { session_id?: unknown }).session_id === 'string'
+          ? (payload as { session_id: string }).session_id
+          : '';
+        appendPerfTelemetry({
+          kind: 'hook_http_done',
+          sessionId: sid,
+          eventName: m[1],
+          held,
+          handlerMs: Math.round((performance.now() - started) * 100) / 100,
+          ...(sid && turnElapsedMono(sid) !== null ? { turnElapsedMs: turnElapsedMono(sid) } : {}),
+        });
+      };
       if (!(await this.waitForHold(payload, m[1]))) {
+        finishTelemetry(true);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ decision: 'block', reason: TOOL_HOLD_REASON }));
         return;
@@ -742,6 +758,7 @@ export class HooksHost {
           // the journal is best effort, as in the script
         }
       }
+      finishTelemetry(false);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(decision));
     });

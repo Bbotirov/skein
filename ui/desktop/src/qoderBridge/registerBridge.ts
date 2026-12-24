@@ -118,7 +118,9 @@ import {
 import type { BrowserConnectorModel } from '../shared/browserConnector';
 import { AutomationsHost, type AutomationRunResult } from './automationsHost';
 import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
-import { effectiveEffort, extractThinkingEffortOptions, isGooseThinkingEffort, mapUiEffortToGooseValue, resolveAllowedEfforts } from './effortMapping';
+import { effectiveEffort, extractThinkingEffortOptions, isGooseThinkingEffort, mapUiEffortToGooseValue, pickProxyEffort, resolveAllowedEfforts } from './effortMapping';
+import { DeferredSessionRenamer } from './deferredRename';
+import { SessionNoteCache } from './sessionNoteCache';
 import {
   createTurnStreamState,
   reconstructMessagesFromReplay,
@@ -168,7 +170,7 @@ import {
   searchMemories,
 } from './memoryHost';
 import {
-  composeRulesSystemPrompt,
+  composeRulesSystemPromptAsync,
   loadRules,
   saveGlobalRules,
   saveProjectRules,
@@ -182,6 +184,7 @@ import {
   listSkills,
   setSkillEnabled,
   syncSkillsToGooseRoot,
+  syncSkillsToGooseRootIfChanged,
   updateSkill,
 } from './skillsHost';
 import {
@@ -189,7 +192,7 @@ import {
   extractTodoUpdateFromSessionUpdate,
 } from './todoParser';
 import { QoderUiStore, type SessionUiMeta } from './uiStore';
-import { buildHeuristicRecap, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
+import { buildHeuristicRecap, RecapCoordinator, RecapStore, requestModelRecap, resolveRecapTarget } from './recapHost';
 import type { RecapTurnInput, TaskRecap } from '../shared/recap';
 import { HooksHost, type UserHookGroup } from './hooksHost';
 import { GoalStore } from './goalStore';
@@ -345,10 +348,14 @@ const UNPREFIXED_PLATFORM_TOOLS: Record<string, string[]> = {
   summon: ['delegate', 'load'],
 };
 
-class QoderBridgeRuntime {
+export class QoderBridgeRuntime {
   private mainWindow: BrowserWindow | null = null;
   private lease: GooseServeLease | null = null;
   private readonly spareSession = new SpareSession();
+  private readonly sessionRenamer = new DeferredSessionRenamer({ delayMs: 1500 });
+  private readonly sessionNoteCache = new SessionNoteCache();
+  private readonly recapCoordinator = new RecapCoordinator();
+  private readonly activeRunEfforts = new Map<string, { runId: string; effort?: string }>();
   // Never share a general desktop session (and its tools) with the browser.
   private readonly companionSpare = new SpareSession();
   private companionConnected = false;
@@ -398,7 +405,6 @@ class QoderBridgeRuntime {
   private mcpOAuth: McpOAuthHost;
   private petdex: PetdexHost;
   private repoWiki: RepoWikiHost;
-  private wikiNoteSessions = new Set<string>();
   private usage: UsageStore;
   private processes = new ToolProcessTracker((list) =>
     this.emitToRenderer(IPC_CHANNELS.PROCESSES_UPDATE, list),
@@ -463,11 +469,8 @@ class QoderBridgeRuntime {
   /** Assistant text of the running turn, scanned for file paths when the turn ends. */
   private previewTextBuffers = new Map<string, string>();
   private textCollectors = new Map<string, string[]>();
-  private planNoteSessions = new Set<string>();
-  private goalNoteSessions = new Set<string>();
   /** S24-K: automatic goal turns sent since the user's last own message, per session. */
   private goalAutoTurns = new Map<string, number>();
-  private gitNoteSessions = new Set<string>();
   private goals!: GoalStore;
   /** Set up by block D (notifications); no-op until then. */
   private attention: AttentionHost;
@@ -513,7 +516,7 @@ class QoderBridgeRuntime {
           log.info(`[latency] ${status ? 'headers ' + status : 'upstream'} bytes=${bytes} elapsedMs=${Date.now() - start}`);
         }
       },
-      getOpenCodeSessionId: () => this.getOpenCodeSessionId(),
+      getOpenCodeSessionId: (sid?: string) => this.getOpenCodeSessionId(sid || this.lastActiveSessionId),
       allowLoopbackOpenCodeGo: process.env.QODER_E2E === '1',
       resolveEffort: (providerId, sessionId, model) => this.resolveProxyEffort(providerId, sessionId, model),
     });
@@ -785,6 +788,7 @@ class QoderBridgeRuntime {
     this.lastActiveSessionId = sessionId;
     if (!liveTurn) {
       this.sessionRulesText.delete(sessionId);
+      this.sessionNoteCache.clearSession(sessionId);
       await this.injectRulesIntoSession(host, sessionId, effectiveCwd, uiMeta?.systemPrompt);
     }
     const rawMessages = liveTurn ? (this.detailCache.get(sessionId) ?? []) : reconstructMessagesFromReplay(sessionId, replayUpdates);
@@ -1393,6 +1397,10 @@ class QoderBridgeRuntime {
     else await host.deleteSession(sessionId).catch(() => undefined);
     await this.checkpoints.forget(sessionId).catch(() => undefined);
     this.sessionsWithRules.delete(sessionId);
+    this.sessionRulesText.delete(sessionId);
+    this.sessionNoteCache.clearSession(sessionId);
+    this.sessionRenamer.cancel(sessionId);
+    this.activeRunEfforts.delete(sessionId);
     this.uiStore.deleteSessionMeta(sessionId);
     this.recaps.delete(sessionId);
     this.goals.clear(sessionId);
@@ -1919,7 +1927,12 @@ class QoderBridgeRuntime {
     if (!cm || !cm.capabilities.includes('thinking')) return null;
     const ov = settings.model.overrides[cm.id];
     if (ov && ov.thinking === false) return null;
-    const effort = meta?.reasoningEffort || ov?.thinkingEffort || settings.model.defaultReasoningEffort;
+    const effort = pickProxyEffort({
+      runEffort: this.activeRunEfforts.get(sessionId)?.effort,
+      metaEffort: meta?.reasoningEffort,
+      overrideEffort: ov?.thinkingEffort,
+      defaultEffort: settings.model.defaultReasoningEffort,
+    });
     return isGooseThinkingEffort(effort) ? effort : null;
   }
 
@@ -2236,6 +2249,7 @@ class QoderBridgeRuntime {
       const t = setTimeout(fn, MAIN_DELTA_WINDOW_MS);
       return () => clearTimeout(t);
     },
+    { leadingEdge: true },
   );
 
   /** S20-H debug: time from send to the first token of the run (no prompt text, no keys). */
@@ -2702,10 +2716,11 @@ class QoderBridgeRuntime {
 
   private buildSessionMcpServer(name: SessionMcpName, cwd: string): McpServer {
     if (name === 'browser') {
+      // Do not bind a spare/new session's browser MCP to a previous lastActiveSessionId: the bridge
+      // accepts an omitted sessionId, and a volatile env made sessionSetupKey change on every chat switch.
       return this.inAppBrowserServer.getMcpServerConfig(
         resolveResourcePath('mcp-servers', 'browser', 'browser-mcp.mjs'),
         cwd,
-        this.lastActiveSessionId ?? undefined,
       );
     }
     const def = SESSION_MCP_SERVERS.find((d) => d.name === name)!;
@@ -2779,22 +2794,27 @@ class QoderBridgeRuntime {
     sessionId: string,
     cwd?: string | null,
     extraSystemPrompt?: string,
-  ): Promise<void> {
+  ): Promise<{ composeMs: number; acpMs: number; sent: boolean }> {
     const effectiveCwd = this.resolveEffectiveCwd(cwd);
-    const composed = composeRulesSystemPrompt(
+    const tc0 = performance.now();
+    const composed = await composeRulesSystemPromptAsync(
       this.getDataDir(),
       effectiveCwd,
       extraSystemPrompt,
-    );
+    ).catch(() => null);
+    const composeMs = Math.round((performance.now() - tc0) * 100) / 100;
+    if (composed === null) return { composeMs, acpMs: 0, sent: false };
     if (!composed && !this.sessionsWithRules.has(sessionId)) {
-      return;
+      return { composeMs, acpMs: 0, sent: false };
     }
     if (this.sessionRulesText.get(sessionId) === composed) {
-      return;
+      return { composeMs, acpMs: 0, sent: false };
     }
+    const ta0 = performance.now();
     await host
       .setSessionSystemPrompt(sessionId, composed, 'append', 'skein_rules')
       .catch(() => undefined);
+    const acpMs = Math.round((performance.now() - ta0) * 100) / 100;
     if (composed) {
       this.sessionsWithRules.add(sessionId);
       this.sessionRulesText.set(sessionId, composed);
@@ -2802,6 +2822,7 @@ class QoderBridgeRuntime {
       this.sessionsWithRules.delete(sessionId);
       this.sessionRulesText.delete(sessionId);
     }
+    return { composeMs, acpMs, sent: true };
   }
 
   /** Plan mode note while drafting; the approved plan afterwards (persisted per task); nothing otherwise. */
@@ -2811,18 +2832,14 @@ class QoderBridgeRuntime {
     }
     const approved = this.uiStore.getSessionMeta(req.sessionId)?.approvedPlan;
     const text = req.planMode ? PLAN_MODE_SYSTEM_NOTE : approved ? approvedPlanSystemNote(approved) : '';
-    if (!text && !this.planNoteSessions.has(req.sessionId)) return;
+    if (!this.sessionNoteCache.shouldSend(req.sessionId, 'plan', text)) return;
     await host.setSessionSystemPrompt(req.sessionId, text, 'append', 'skein_plan').catch(() => undefined);
-    if (text) this.planNoteSessions.add(req.sessionId);
-    else this.planNoteSessions.delete(req.sessionId);
   }
 
   private async applyGitNote(host: AcpHostClient, sessionId: string): Promise<void> {
     const text = gitPreferencesNote(this.uiStore.getSettings().git);
-    if (!text && !this.gitNoteSessions.has(sessionId)) return;
+    if (!this.sessionNoteCache.shouldSend(sessionId, 'git', text)) return;
     await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_git').catch(() => undefined);
-    if (text) this.gitNoteSessions.add(sessionId);
-    else this.gitNoteSessions.delete(sessionId);
   }
 
   /** S22c-M2: relevant Repo Wiki cards become a cited system note when the sources toggle is on. */
@@ -2849,10 +2866,8 @@ class QoderBridgeRuntime {
     } catch {
       text = '';
     }
-    if (!text && !this.wikiNoteSessions.has(sessionId)) return;
+    if (!this.sessionNoteCache.shouldSend(sessionId, 'wiki', text)) return;
     await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_wiki').catch(() => undefined);
-    if (text) this.wikiNoteSessions.add(sessionId);
-    else this.wikiNoteSessions.delete(sessionId);
   }
 
   /** Optional BYOK enrichment for Repo Wiki overview summaries; any failure falls back to the local analyzer. */
@@ -2924,10 +2939,8 @@ class QoderBridgeRuntime {
   private async applyGoalNote(host: AcpHostClient, sessionId: string): Promise<void> {
     const goal = this.goals.get(sessionId);
     const text = goal ? goalSystemNote(goal) : '';
-    if (!text && !this.goalNoteSessions.has(sessionId)) return;
+    if (!this.sessionNoteCache.shouldSend(sessionId, 'goal', text)) return;
     await host.setSessionSystemPrompt(sessionId, text, 'append', 'skein_goal').catch(() => undefined);
-    if (text) this.goalNoteSessions.add(sessionId);
-    else this.goalNoteSessions.delete(sessionId);
   }
 
   private goalLoopState(sessionId: string, run: ActiveRun, outcome: 'done' | 'aborted' | 'error'): import('../shared/goal').GoalLoopState | null {
@@ -3562,6 +3575,8 @@ class QoderBridgeRuntime {
       this.uiStore.upsertSessionMeta(req.sessionId, { permissionMode: turnPreset });
     }
     this.activeRuns.set(req.sessionId, run);
+    this.activeRunEfforts.set(req.sessionId, { runId, effort: req.effort });
+    this.recapCoordinator.cancelAll();
     markTurnStart(req.sessionId);
     appendTurnStage(req.sessionId, 't1_ipc_accepted', { runId });
     this.attention.setBusy(true);
@@ -3596,9 +3611,6 @@ class QoderBridgeRuntime {
           await this.loadSessionDetail(req.sessionId).catch(() => undefined);
         }
         appendTurnStage(req.sessionId, 'session_loaded_ready');
-        await host.setSessionMode(req.sessionId, internal.engineMode ?? GATED_GOOSE_MODE);
-        appendTurnStage(req.sessionId, 'mode_set_done');
-        await this.applyPlanNote(host, req);
         const goal = this.goals.get(req.sessionId);
         if (goal?.status === 'limit_reached' && req.prompt.trim() !== '/compact') {
           throw new Error(`Goal limit reached (${formatGoalProgress(goal)}). Clear the goal or raise its limit to continue.`);
@@ -3610,12 +3622,6 @@ class QoderBridgeRuntime {
         const toolsWaitForBase = this.hooks?.holdTools(req.sessionId, turnBase) ?? false;
         void turnBase.then(() => appendTurnStage(req.sessionId, 'turn_base_done', { toolsWaitForBase }));
         const effectiveCwd = this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd);
-        await Promise.all([
-          this.applyGoalNote(host, req.sessionId),
-          this.applyGitNote(host, req.sessionId),
-          this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', effectiveCwd),
-        ]);
-        appendTurnStage(req.sessionId, 'notes_done');
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
@@ -3624,19 +3630,6 @@ class QoderBridgeRuntime {
           usageTurn.model = target.modelName;
           run.recap.provider = target.providerId;
           run.recap.model = target.modelName;
-        }
-        if (target) {
-          const validEffort = mapUiEffortToGooseValue(effectiveEffort(req.modelId, req.effort, settings)) ?? undefined;
-          const updatedOpts = await host.setSessionProviderModel(
-            req.sessionId,
-            target.providerId,
-            target.modelName,
-            validEffort,
-          );
-          if (updatedOpts) {
-            this.emitConfigOptionsEvent(req.sessionId, updatedOpts, validEffort);
-          }
-          appendTurnStage(req.sessionId, 'provider_model_set_done');
         }
 
         this.preview.registerVisibleText(req.sessionId, req.prompt ?? '', 'user');
@@ -3656,25 +3649,50 @@ class QoderBridgeRuntime {
           this.emitNotice(req.sessionId, run, 'attachment', `Attachments skipped: ${skipped.join('; ')}`);
         }
 
+        const modeAndModelTask = (async () => {
+          await host.setSessionMode(req.sessionId, internal.engineMode ?? GATED_GOOSE_MODE);
+          appendTurnStage(req.sessionId, 'mode_set_done');
+          if (target) {
+            const validEffort = mapUiEffortToGooseValue(effectiveEffort(req.modelId, req.effort, settings)) ?? undefined;
+            const updatedOpts = await host.setSessionProviderModel(
+              req.sessionId,
+              target.providerId,
+              target.modelName,
+              validEffort,
+            );
+            if (updatedOpts) {
+              this.emitConfigOptionsEvent(req.sessionId, updatedOpts, validEffort);
+            }
+            appendTurnStage(req.sessionId, 'provider_model_set_done');
+          }
+        })();
+        const notesTask = (async () => {
+          await Promise.all([
+            this.applyPlanNote(host, req),
+            this.applyGoalNote(host, req.sessionId),
+            this.applyGitNote(host, req.sessionId),
+            this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', effectiveCwd),
+          ]);
+          appendTurnStage(req.sessionId, 'notes_done');
+        })();
         const rulesStartMono = performance.now();
-        await this.injectRulesIntoSession(
-          host,
-          req.sessionId,
-          req.cwd || uiMeta?.cwd,
-          req.systemPrompt || uiMeta?.systemPrompt,
-        );
-        appendTurnStage(req.sessionId, 'rules_injected_done', { rulesStageMs: Math.round((performance.now() - rulesStartMono) * 100) / 100 });
+        const rulesTask = (async () => {
+          const rr = await this.injectRulesIntoSession(
+            host,
+            req.sessionId,
+            req.cwd || uiMeta?.cwd,
+            req.systemPrompt || uiMeta?.systemPrompt,
+          );
+          appendTurnStage(req.sessionId, 'rules_injected_done', { rulesStageMs: Math.round((performance.now() - rulesStartMono) * 100) / 100, rulesComposeMs: rr.composeMs, rulesAcpMs: rr.acpMs, rulesSent: rr.sent });
+        })();
+        await Promise.all([modeAndModelTask, notesTask, rulesTask]);
 
         if (!toolsWaitForBase) await turnBase;
         // S25 reliability: Stop pressed while the turn was being prepared never reaches goose as a prompt
         if (run.aborted) throw new Error('Stopped before the prompt was sent');
         log.info(`[latency] engine elapsedMs=${Date.now() - usageTurn.startedAt} asyncSnapshot=${toolsWaitForBase}`);
         appendTurnStage(req.sessionId, 'acp_prompt_dispatch', { toolsWaitForBase });
-        if (!internal.source && !req.attachments?.length && !req.planMode && !req.approvedPlan &&
-            !req.systemPrompt && !uiMeta?.systemPrompt && !uiMeta?.sideTask && !goal &&
-            this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd) === this.defaultWorkingDir) {
-          run.conversationPrompt = req.prompt;
-        }
+        void this.sessionRenamer.runNow(req.sessionId);
         const response = await host.promptSession(req.sessionId, promptBlocks);
         usageTurn.inputTokens = response.usage?.inputTokens ?? 0;
         usageTurn.outputTokens = response.usage?.outputTokens ?? 0;
@@ -3775,6 +3793,7 @@ class QoderBridgeRuntime {
         if (this.activeRuns.get(req.sessionId)?.runId === runId) {
           this.sendStartedAt.delete(req.sessionId);
           this.activeRuns.delete(req.sessionId);
+          this.activeRunEfforts.delete(req.sessionId);
           this.attention.setBusy(this.activeRuns.size > 0);
         }
         if (!run.result || run.result.status !== 'error') run.result = { status: run.aborted ? 'aborted' : usageTurn.status };
@@ -3796,6 +3815,7 @@ class QoderBridgeRuntime {
         });
         this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, { sessionId: req.sessionId });
         if (internal.source === 'companion') this.prepareCompanionSession();
+        else if (usageTurn.status === 'done') void this.prepareSession(this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd)).catch(() => undefined);
         if (req.prompt.trim() !== '/compact') {
           void this.updateRecap(req.sessionId, run, usageTurn.status);
         }
@@ -3821,11 +3841,18 @@ class QoderBridgeRuntime {
         ? resolveRecapTarget(this.gooseRoot, run.recap.provider, run.recap.model)
         : null;
     if (target) {
+      const { signal, controller } = this.recapCoordinator.start(sessionId);
       try {
-        lines = await requestModelRecap(target, input);
+        lines = await requestModelRecap(target, input, 15000, fetch, signal);
         source = 'model';
       } catch (err) {
+        if (signal.aborted) {
+          this.recapCoordinator.finish(sessionId, controller);
+          return;
+        }
         console.warn('[recap] model recap failed, using heuristic:', err instanceof Error ? err.message : err);
+      } finally {
+        this.recapCoordinator.finish(sessionId, controller);
       }
     }
     if (lines.length === 0) lines = buildHeuristicRecap(input);
@@ -4056,7 +4083,7 @@ class QoderBridgeRuntime {
   /** Registry → Goose: plugin skills into the skills dir, hook mirrors into the isolated data root. */
   private applyPlugins() {
     const list = this.plugins.apply();
-    syncSkillsToGooseRoot(this.getDataDir(), this.gooseRoot);
+    syncSkillsToGooseRootIfChanged(this.getDataDir(), this.gooseRoot);
     return list;
   }
 
@@ -4457,11 +4484,11 @@ class QoderBridgeRuntime {
         appendPerfTelemetry({ kind: 'create_start', cwd });
         let host: AcpHostClient;
         let sessionId: string;
-        let usedSpare = false;
-        let ensureAcpMs = 0;
-        let mcpServersMs = 0;
-        let spareTakeMs = 0;
-        let newSessionMs = 0;
+        let usedSpare: boolean;
+        let ensureAcpMs: number;
+        let mcpServersMs: number;
+        let spareTakeMs: number;
+        let newSessionMs: number;
         try {
           const tAcp0 = performance.now();
           host = await this.ensureAcp();
@@ -4492,27 +4519,33 @@ class QoderBridgeRuntime {
         this.lastActiveSessionId = sessionId;
         const title = input.title?.trim() || 'New task';
         const tRen0 = performance.now();
-        await host.renameSession(sessionId, title).catch(() => undefined);
+        this.sessionRenamer.schedule(sessionId, title, (sid, t) => host.renameSession(sid, t));
         const renameMs = performance.now() - tRen0;
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(input.modelId, settings);
         let providerModelMs = 0;
-        if (target) {
-          const tPv0 = performance.now();
-          await host
-            .setSessionProviderModel(
-              sessionId,
-              target.providerId,
-              target.modelName,
-              mapUiEffortToGooseValue(input.reasoningEffort) ?? undefined,
-            )
-            .catch(() => undefined);
-          providerModelMs = performance.now() - tPv0;
-        }
-        const tRules0 = performance.now();
-        await this.injectRulesIntoSession(host, sessionId, cwd, input.systemPrompt);
-        const rulesCreateMs = performance.now() - tRules0;
+        let rulesCreateMs = 0;
+        await Promise.all([
+          (async () => {
+            if (!target) return;
+            const tPv0 = performance.now();
+            await host
+              .setSessionProviderModel(
+                sessionId,
+                target.providerId,
+                target.modelName,
+                mapUiEffortToGooseValue(input.reasoningEffort) ?? undefined,
+              )
+              .catch(() => undefined);
+            providerModelMs = performance.now() - tPv0;
+          })(),
+          (async () => {
+            const tRules0 = performance.now();
+            await this.injectRulesIntoSession(host, sessionId, cwd, input.systemPrompt);
+            rulesCreateMs = performance.now() - tRules0;
+          })(),
+        ]);
         log.info(`[latency] create elapsedMs=${Date.now() - creationStart}`);
         appendPerfTelemetry({ kind: 'create_done', sessionId, usedSpare, createMs: Math.round(performance.now() - creationMono), reasoningEffort: input.reasoningEffort, renameMs: Math.round(renameMs), providerModelMs: Math.round(providerModelMs), rulesCreateMs: Math.round(rulesCreateMs) });
         const configOptions = host.getSessionConfigOptions(sessionId);
@@ -4560,6 +4593,7 @@ class QoderBridgeRuntime {
           this.worktrees.attachTask(wtRecord.id, sessionId);
           this.worktrees.cleanup({ repoPath: wtRecord.repoPath });
         }
+
 
         const now = new Date().toISOString();
         return {
@@ -4711,6 +4745,7 @@ class QoderBridgeRuntime {
       IPC_CHANNELS.SESSIONS_RENAME,
       async (_ev, sessionId: string, title: string): Promise<SessionStateFile | null> => {
         const host = await this.ensureAcp();
+        this.sessionRenamer.cancel(sessionId);
         await host.renameSession(sessionId, title).catch(() => undefined);
         const meta = this.uiStore.upsertSessionMeta(sessionId, { title });
         return this.metaToStateFile(sessionId, meta);

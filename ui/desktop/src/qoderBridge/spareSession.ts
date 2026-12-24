@@ -13,9 +13,18 @@ interface Spare {
 
 const IDLE_MS = 10 * 60_000;
 
+function safeCreate(port: SpareSessionPort): Promise<string> {
+  try {
+    return Promise.resolve(port.create());
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
 /**
- * One session started ahead of the first message, while the user is still typing it: `session/new` takes
- * over a second inside goose. A spare is used only for the exact setup it was started with (`key`).
+ * One session started ahead of the first message, while the user is still typing it. Replacement is
+ * serialized: the previous spare's `session/delete` finishes before the next `session/new` starts,
+ * so Goose never runs overlapping create/delete transactions or MCP spawns.
  */
 export class SpareSession {
   private spare: Spare | null = null;
@@ -24,20 +33,47 @@ export class SpareSession {
 
   public prepare(key: string, port: SpareSessionPort): void {
     if (this.spare?.key === key) return;
-    void this.discard();
-    const sessionId = port.create();
-    const expiry = setTimeout(() => void this.discard(), this.idleMs);
+    const prev = this.spare;
+    if (!prev) {
+      const sessionId = safeCreate(port);
+      this.installSpare(key, port, sessionId);
+      return;
+    }
+    clearTimeout(prev.expiry);
+    this.spare = null;
+    const sessionId = prev.sessionId
+      .then(
+        (id) => id,
+        () => null,
+      )
+      .then(async (id) => {
+        if (id !== null && id !== undefined) {
+          try { await prev.port.remove(id); } catch { /* stale spare removal failure must not block replacement */ }
+        }
+        return safeCreate(port);
+      });
+    this.installSpare(key, port, sessionId);
+  }
+
+  private installSpare(key: string, port: SpareSessionPort, sessionId: Promise<string>): Spare {
+    const expiry = setTimeout(() => { void this.discardEntry(spare); }, this.idleMs);
     expiry.unref?.();
     const spare: Spare = { key, sessionId, createdId: null, port, expiry };
     this.spare = spare;
     sessionId.then(
-      (id) => {
-        spare.createdId = id;
-      },
+      (id) => { spare.createdId = id; },
       () => {
         if (this.spare === spare) this.forget();
       },
     );
+    return spare;
+  }
+
+  /** Resolves once the spare for `key` has finished `session/new` (or immediately when key differs/absent). */
+  public whenReady(key: string): Promise<void> {
+    const spare = this.spare;
+    if (!spare || spare.key !== key) return Promise.resolve();
+    return spare.sessionId.then(() => undefined, () => undefined);
   }
 
   /** True while the session is only a spare: no task of the user runs in it yet. */
@@ -50,7 +86,7 @@ export class SpareSession {
     const spare = this.spare;
     if (!spare) return null;
     if (spare.key !== key) {
-      void this.discard();
+      await this.discard();
       return null;
     }
     this.forget();
@@ -63,6 +99,12 @@ export class SpareSession {
     if (!spare) return;
     this.forget();
     await spare.sessionId.then((id) => spare.port.remove(id)).catch(() => undefined);
+  }
+
+  private async discardEntry(target: Spare): Promise<void> {
+    if (this.spare !== target) return;
+    this.forget();
+    await target.sessionId.then((id) => target.port.remove(id)).catch(() => undefined);
   }
 
   /** Drops the spare without calling the engine that owned it (it restarted or is gone). */
