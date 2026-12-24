@@ -16,6 +16,7 @@ import { applyProxySetting, resolveProxySetting, type ResolvedProxy } from '../p
 import type { GooseExtension, GooseExtensionEntry } from '@aaif/goose-acp-client';
 import type { GooseServeLease } from '../gooseServeLeaseRegistry';
 import { SpareSession } from './spareSession';
+import { appendPerfTelemetry, appendTurnStage, markTurnStart, recordStreamTelemetry } from './perfTelemetry';
 import {
   IPC_CHANNELS,
   type AppInfo,
@@ -2214,6 +2215,7 @@ class QoderBridgeRuntime {
         log.warn('[browser-connector] stream forward failed', err);
       }
       const ev = payload as StreamEvent;
+      recordStreamTelemetry(ev);
       if ('sessionId' in ev && [...this.companionSessions.values()].includes(String(ev.sessionId))) {
         return;
       }
@@ -3560,6 +3562,8 @@ class QoderBridgeRuntime {
       this.uiStore.upsertSessionMeta(req.sessionId, { permissionMode: turnPreset });
     }
     this.activeRuns.set(req.sessionId, run);
+    markTurnStart(req.sessionId);
+    appendTurnStage(req.sessionId, 't1_ipc_accepted', { runId });
     this.attention.setBusy(true);
     this.startGooseSignalWatch();
     this.overlayHooks?.onRunStart(req.sessionId, title);
@@ -3582,6 +3586,7 @@ class QoderBridgeRuntime {
     void (async () => {
       try {
         const host = await this.ensureAcp();
+        appendTurnStage(req.sessionId, 'ensure_acp_done');
         if (req.planMode) {
           run.plan = { blocked: [] };
           this.hooks?.setPlanLock(req.sessionId, true);
@@ -3590,7 +3595,9 @@ class QoderBridgeRuntime {
           // S25 supervisor: after a backend restart the task is not loaded in the new goose serve yet
           await this.loadSessionDetail(req.sessionId).catch(() => undefined);
         }
+        appendTurnStage(req.sessionId, 'session_loaded_ready');
         await host.setSessionMode(req.sessionId, internal.engineMode ?? GATED_GOOSE_MODE);
+        appendTurnStage(req.sessionId, 'mode_set_done');
         await this.applyPlanNote(host, req);
         const goal = this.goals.get(req.sessionId);
         if (goal?.status === 'limit_reached' && req.prompt.trim() !== '/compact') {
@@ -3601,12 +3608,14 @@ class QoderBridgeRuntime {
           .catch((err) => console.warn('[checkpoints] prompt snapshot failed:', err));
         // The model may start answering while the snapshot runs; its tools may not touch files before it is done.
         const toolsWaitForBase = this.hooks?.holdTools(req.sessionId, turnBase) ?? false;
+        void turnBase.then(() => appendTurnStage(req.sessionId, 'turn_base_done', { toolsWaitForBase }));
         const effectiveCwd = this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd);
         await Promise.all([
           this.applyGoalNote(host, req.sessionId),
           this.applyGitNote(host, req.sessionId),
           this.applyWikiSourcesNote(host, req.sessionId, req.prompt ?? '', effectiveCwd),
         ]);
+        appendTurnStage(req.sessionId, 'notes_done');
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(req.modelId, settings);
@@ -3627,6 +3636,7 @@ class QoderBridgeRuntime {
           if (updatedOpts) {
             this.emitConfigOptionsEvent(req.sessionId, updatedOpts, validEffort);
           }
+          appendTurnStage(req.sessionId, 'provider_model_set_done');
         }
 
         this.preview.registerVisibleText(req.sessionId, req.prompt ?? '', 'user');
@@ -3646,17 +3656,20 @@ class QoderBridgeRuntime {
           this.emitNotice(req.sessionId, run, 'attachment', `Attachments skipped: ${skipped.join('; ')}`);
         }
 
+        const rulesStartMono = performance.now();
         await this.injectRulesIntoSession(
           host,
           req.sessionId,
           req.cwd || uiMeta?.cwd,
           req.systemPrompt || uiMeta?.systemPrompt,
         );
+        appendTurnStage(req.sessionId, 'rules_injected_done', { rulesStageMs: Math.round((performance.now() - rulesStartMono) * 100) / 100 });
 
         if (!toolsWaitForBase) await turnBase;
         // S25 reliability: Stop pressed while the turn was being prepared never reaches goose as a prompt
         if (run.aborted) throw new Error('Stopped before the prompt was sent');
         log.info(`[latency] engine elapsedMs=${Date.now() - usageTurn.startedAt} asyncSnapshot=${toolsWaitForBase}`);
+        appendTurnStage(req.sessionId, 'acp_prompt_dispatch', { toolsWaitForBase });
         if (!internal.source && !req.attachments?.length && !req.planMode && !req.approvedPlan &&
             !req.systemPrompt && !uiMeta?.systemPrompt && !uiMeta?.sideTask && !goal &&
             this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd) === this.defaultWorkingDir) {
@@ -4440,14 +4453,32 @@ class QoderBridgeRuntime {
           cwd = wtRecord.path;
         }
         const creationStart = Date.now();
+        const creationMono = performance.now();
+        appendPerfTelemetry({ kind: 'create_start', cwd });
         let host: AcpHostClient;
         let sessionId: string;
+        let usedSpare = false;
+        let ensureAcpMs = 0;
+        let mcpServersMs = 0;
+        let spareTakeMs = 0;
+        let newSessionMs = 0;
         try {
+          const tAcp0 = performance.now();
           host = await this.ensureAcp();
+          ensureAcpMs = performance.now() - tAcp0;
+          const tMcp0 = performance.now();
           const servers = await this.getSessionMcpServers(cwd);
+          mcpServersMs = performance.now() - tMcp0;
+          const tTake0 = performance.now();
+          const spareId = await this.spareSession.take(this.sessionSetupKey(cwd, servers));
+          spareTakeMs = performance.now() - tTake0;
+          usedSpare = spareId !== null && spareId !== undefined;
+          const tNew0 = performance.now();
           sessionId =
-            (await this.spareSession.take(this.sessionSetupKey(cwd, servers))) ??
+            spareId ??
             String((await host.newSession(cwd, servers)).sessionId);
+          newSessionMs = performance.now() - tNew0;
+          appendPerfTelemetry({ kind: 'create_session_ready', sessionId, usedSpare, sessionMs: Math.round(performance.now() - creationMono), ensureAcpMs: Math.round(ensureAcpMs), mcpServersMs: Math.round(mcpServersMs), spareTakeMs: Math.round(spareTakeMs), newSessionMs: Math.round(newSessionMs) });
         } catch (err) {
           if (wtRecord) {
             try {
@@ -4460,11 +4491,15 @@ class QoderBridgeRuntime {
         }
         this.lastActiveSessionId = sessionId;
         const title = input.title?.trim() || 'New task';
+        const tRen0 = performance.now();
         await host.renameSession(sessionId, title).catch(() => undefined);
+        const renameMs = performance.now() - tRen0;
 
         const settings = this.uiStore.getSettings();
         const target = resolveProviderAndModel(input.modelId, settings);
+        let providerModelMs = 0;
         if (target) {
+          const tPv0 = performance.now();
           await host
             .setSessionProviderModel(
               sessionId,
@@ -4473,9 +4508,13 @@ class QoderBridgeRuntime {
               mapUiEffortToGooseValue(input.reasoningEffort) ?? undefined,
             )
             .catch(() => undefined);
+          providerModelMs = performance.now() - tPv0;
         }
+        const tRules0 = performance.now();
         await this.injectRulesIntoSession(host, sessionId, cwd, input.systemPrompt);
+        const rulesCreateMs = performance.now() - tRules0;
         log.info(`[latency] create elapsedMs=${Date.now() - creationStart}`);
+        appendPerfTelemetry({ kind: 'create_done', sessionId, usedSpare, createMs: Math.round(performance.now() - creationMono), reasoningEffort: input.reasoningEffort, renameMs: Math.round(renameMs), providerModelMs: Math.round(providerModelMs), rulesCreateMs: Math.round(rulesCreateMs) });
         const configOptions = host.getSessionConfigOptions(sessionId);
         const availableEfforts = configOptions
           ? extractThinkingEffortOptions(configOptions).values

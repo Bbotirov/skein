@@ -16,6 +16,7 @@ import { upstreamUrl } from '../shared/modelEndpoint';
 import { isOpenCodeGoUrl, resolveOpenCodeGoPath } from '../shared/opencodeGo';
 import { isGooseThinkingEffort } from './effortMapping';
 import { compactSkillsInBody } from './skillCatalogue';
+import { SsePerfObserver, appendPerfTelemetry, turnElapsedMono } from './perfTelemetry';
 import type { ThinkingEffort } from '../shared/settings';
 import { listenOnLoopback } from '../loopbackListen';
 
@@ -316,6 +317,7 @@ function forwardGuardedResponse(
   prelude: Buffer[],
   enabled: boolean,
   alreadyEnded = false,
+  telemetry?: { sessionId: string; reqId: string; attempt: number },
 ): void {
   if (!enabled || !(status >= 200 && status < 300)) {
     res.writeHead(status, outHeaders);
@@ -329,6 +331,14 @@ function forwardGuardedResponse(
     const guard = createSseDsmlGuard();
     const decoder = new StringDecoder('utf8');
     let stopped = false;
+    let outBytes = 0;
+    let guardFirstText = false;
+    const obs = telemetry && process.env.SKEIN_PERF_TELEMETRY_FILE
+      ? new SsePerfObserver((name, data) => {
+          const te = turnElapsedMono(telemetry.sessionId);
+          appendPerfTelemetry({ kind: `model_sse_${name}`, sessionId: telemetry.sessionId, reqId: telemetry.reqId, attempt: telemetry.attempt, status, ...(te !== null ? { turnElapsedMs: te } : {}), ...data });
+        })
+      : null;
     res.writeHead(status, outHeaders);
     const emitBlocked = (): void => {
       if (stopped) return;
@@ -342,16 +352,31 @@ function forwardGuardedResponse(
     };
     const pushText = (text: string): void => {
       if (stopped || !text) return;
+      obs?.push(text);
       const result = guard.push(text);
       for (const chunk of result.chunks) {
+        outBytes += chunk.length;
+        if (!guardFirstText && chunk.includes('"content":') && !chunk.includes('"content":""')) {
+          guardFirstText = true;
+          if (telemetry && process.env.SKEIN_PERF_TELEMETRY_FILE) {
+            appendPerfTelemetry({ kind: 'model_guard_first_text', sessionId: telemetry.sessionId, reqId: telemetry.reqId, attempt: telemetry.attempt });
+          }
+        }
         if (!res.writableEnded && !res.destroyed) res.write(chunk);
       }
-      if (result.blocked) emitBlocked();
+      if (result.blocked) {
+        obs?.finish();
+        emitBlocked();
+      }
     };
     const finishStream = (): void => {
       if (stopped) return;
       const rem = decoder.end();
       if (rem) pushText(rem);
+      obs?.finish();
+      if (telemetry && process.env.SKEIN_PERF_TELEMETRY_FILE) {
+        appendPerfTelemetry({ kind: 'model_stream_end', sessionId: telemetry.sessionId, reqId: telemetry.reqId, attempt: telemetry.attempt, outBytes });
+      }
       if (stopped) return;
       const tail = guard.finish();
       for (const chunk of tail.chunks) {
@@ -585,6 +610,12 @@ export class ModelProxy {
     }
 
     const transport = upstream.protocol === 'https:' ? https : http;
+    const rawSessionId = req.headers['agent-session-id'];
+    const sessionId = Array.isArray(rawSessionId) ? rawSessionId[0] : rawSessionId;
+    const proxyReqId = crypto.randomBytes(8).toString('hex');
+    const proxyReqMono = performance.now();
+    let dispatchNo = 0;
+    const telemetryEnabled = Boolean(process.env.SKEIN_PERF_TELEMETRY_FILE);
     let upstreamReq: http.ClientRequest | null = null;
     const sendUpstream = (body?: string | Buffer): void => {
       const sendHeaders: http.OutgoingHttpHeaders = { ...headers };
@@ -594,10 +625,15 @@ export class ModelProxy {
         let retriedStaleSocket = false;
         const dispatch = (): void => {
           let watchdog: ReturnType<typeof attachIdleWatchdog> | undefined;
+          dispatchNo += 1;
+          const thisDispatch = dispatchNo;
           const upReq = transport.request(
             upstream,
             { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
             (upRes) => {
+              if (telemetryEnabled && isModelRequest) {
+                appendPerfTelemetry({ kind: 'model_headers', sessionId: sessionId || '', reqId: proxyReqId, attempt: thisDispatch, status: upRes.statusCode ?? 502, sinceReqInMs: Math.round((performance.now() - proxyReqMono) * 100) / 100 });
+              }
               watchdog?.attachResponse(upRes);
               const outHeaders: http.OutgoingHttpHeaders = {};
               for (const [k, v] of Object.entries(upRes.headers)) {
@@ -613,6 +649,8 @@ export class ModelProxy {
                 outHeaders,
                 [],
                 CHAT_COMPLETIONS_PATH.test(upstream.pathname),
+                false,
+                { sessionId: sessionId || '', reqId: proxyReqId, attempt: thisDispatch },
               );
             },
           );
@@ -629,7 +667,7 @@ export class ModelProxy {
             if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
             else res.destroy();
           });
-          observeRequest(upReq, buf.length);
+          observeRequest(upReq, buf.length, { dispatchNo: thisDispatch });
           upReq.end(buf);
         };
         dispatch();
@@ -657,13 +695,15 @@ export class ModelProxy {
       if (!res.writableFinished) upstreamReq?.destroy();
     });
 
-    const rawSessionId = req.headers['agent-session-id'];
-    const sessionId = Array.isArray(rawSessionId) ? rawSessionId[0] : rawSessionId;
     const isModelRequest =
       req.method === 'POST' &&
       MODEL_REQUEST_PATH.test(upstream.pathname) &&
       String(req.headers['content-type'] || '').toLowerCase().includes('json');
-    const observeRequest = (request: http.ClientRequest, bytes: number): void => {
+    const observeRequest = (request: http.ClientRequest, bytes: number, extra?: Record<string, unknown>): void => {
+      if (telemetryEnabled && isModelRequest) {
+        const te = sessionId ? turnElapsedMono(sessionId) : null;
+        appendPerfTelemetry({ kind: 'model_dispatch', sessionId: sessionId || '', reqId: proxyReqId, bodyBytes: bytes, sinceReqInMs: Math.round((performance.now() - proxyReqMono) * 100) / 100, ...(te !== null ? { turnElapsedMs: te } : {}), ...extra });
+      }
       if (!sessionId || !this.onModelRequest) return;
       this.onModelRequest(sessionId, bytes);
       request.once('response', (response) => this.onModelRequest?.(sessionId, bytes, response.statusCode));
@@ -692,7 +732,50 @@ export class ModelProxy {
         ? this.conversationPrompt?.(sessionId)
         : undefined;
       const browserOnly = Boolean(sessionId && this.isBrowserOnly?.(sessionId));
-      const compacted = (prompt ? textOnlyBody(original, prompt) : null) ?? compactSkillsInBody(original, browserOnly);
+      const textOnlyBodyResult = prompt ? textOnlyBody(original, prompt) : null;
+      const textOnlyUsed = textOnlyBodyResult !== null;
+      const compacted = textOnlyBodyResult ?? compactSkillsInBody(original, browserOnly);
+      if (telemetryEnabled) {
+        let reqModel = '';
+        let toolsCount = 0;
+        let systemPromptChars = 0;
+        try {
+          const parsedBody = JSON.parse(original) as { model?: unknown; tools?: unknown; messages?: unknown };
+          reqModel = String(parsedBody.model || '');
+          toolsCount = Array.isArray(parsedBody.tools) ? parsedBody.tools.length : 0;
+          if (Array.isArray(parsedBody.messages)) {
+            for (const m of parsedBody.messages) {
+              if (m && typeof m === 'object') {
+                const rec = m as { role?: unknown; content?: unknown };
+                if (rec.role === 'system' || rec.role === 'developer') {
+                  if (typeof rec.content === 'string') systemPromptChars += rec.content.length;
+                  else if (Array.isArray(rec.content)) {
+                    for (const part of rec.content) {
+                      if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
+                        systemPromptChars += ((part as { text: string }).text).length;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } catch {}
+        appendPerfTelemetry({
+          kind: 'model_req_in',
+          sessionId: sessionId || '',
+          reqId: proxyReqId,
+          providerId,
+          model: reqModel,
+          toolsCount,
+          systemPromptChars,
+          ...(turnElapsedMono(sessionId || '') !== null ? { turnElapsedMs: turnElapsedMono(sessionId || '') } : {}),
+          rawBodyBytes: received.length,
+          outCandidateBytes: Buffer.byteLength(compacted ?? original, 'utf8'),
+          compaction: textOnlyUsed ? 'textOnly' : compacted !== null ? 'skills' : 'none',
+          toolsStripped: textOnlyUsed,
+        });
+      }
       if (!canPatchEffort) {
         sendUpstream(compacted ?? received);
         return;
@@ -746,7 +829,11 @@ export class ModelProxy {
             outHeaders[k] = v;
           }
         }
-        forwardGuardedResponse(upReqRef, upRes, res, status, outHeaders, prelude, true, alreadyEnded);
+        forwardGuardedResponse(upReqRef, upRes, res, status, outHeaders, prelude, true, alreadyEnded, {
+          sessionId: sessionId || '',
+          reqId: proxyReqId,
+          attempt: dispatchNo,
+        });
       };
 
       let attempt = 0;
@@ -756,6 +843,13 @@ export class ModelProxy {
         const buf = Buffer.from(cand.body, 'utf8');
         const sendHeaders: http.OutgoingHttpHeaders = { ...headers, 'content-length': buf.length };
         const seq = attempt;
+        dispatchNo += 1;
+        const thisDispatch = dispatchNo;
+        if (telemetryEnabled) {
+          let eff: string | null = null;
+          try { eff = (JSON.parse(cand.body) as { reasoning_effort?: string }).reasoning_effort ?? null; } catch {}
+          appendPerfTelemetry({ kind: 'model_effort_candidate', sessionId: sessionId || '', reqId: proxyReqId, dispatchNo: thisDispatch, candidate: cand.kind, reasoningEffort: eff });
+        }
         const advance = (): void => {
           attempt += 1;
           sendAttempt();
@@ -770,6 +864,10 @@ export class ModelProxy {
           upstream,
           { method: req.method, headers: sendHeaders, timeout: this.upstreamTimeoutMs, agent: agentFor(upstream) },
           (upRes) => {
+            if (telemetryEnabled) {
+              const te = sessionId ? turnElapsedMono(sessionId) : null;
+              appendPerfTelemetry({ kind: 'model_headers', sessionId: sessionId || '', reqId: proxyReqId, attempt: thisDispatch, candidate: cand.kind, status: upRes.statusCode ?? 502, sinceReqInMs: Math.round((performance.now() - proxyReqMono) * 100) / 100, ...(te !== null ? { turnElapsedMs: te } : {}) });
+            }
             watchdog?.attachResponse(upRes);
             const status = upRes.statusCode ?? 502;
             if (seq !== attempt) {
@@ -846,7 +944,7 @@ export class ModelProxy {
           if (!res.headersSent) this.fail(res, 502, `Could not reach ${upstream.host}: ${err.message}`);
           else res.destroy();
         });
-        observeRequest(upReq, buf.length);
+        observeRequest(upReq, buf.length, { dispatchNo: thisDispatch, candidate: cand.kind });
         upReq.end(buf);
       };
       sendAttempt();
