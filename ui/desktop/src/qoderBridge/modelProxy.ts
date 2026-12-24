@@ -874,7 +874,7 @@ export class ModelProxy {
       let candidates: EffortCandidate[];
       if (wire === 'max') {
         // 'max' must never silently fall back to a missing reasoning_effort (provider default).
-        candidates = remembered === 'high' ? [{ kind: 'high' }] : [{ kind: 'chosen' }, { kind: 'high' }];
+        candidates = remembered === 'high' ? [{ kind: 'high' }, { kind: 'chosen' }] : [{ kind: 'chosen' }, { kind: 'high' }];
       } else if (remembered === 'none') {
         candidates = [{ kind: 'none' }];
       } else if (remembered === 'high' && wire !== 'high') {
@@ -924,9 +924,10 @@ export class ModelProxy {
           sendAttempt();
         };
         const succeed = (): void => {
-          if (effortCacheKey && cand.kind !== 'chosen') {
-            this.effortFallbacks.set(effortCacheKey, cand.kind === 'high' ? 'high' : 'none');
-          }
+          if (!effortCacheKey) return;
+          if (cand.kind === 'high') this.effortFallbacks.set(effortCacheKey, 'high');
+          else if (cand.kind === 'none') this.effortFallbacks.set(effortCacheKey, 'none');
+          else if (this.effortFallbacks.get(effortCacheKey) === 'high') this.effortFallbacks.delete(effortCacheKey);
         };
         let watchdog: ReturnType<typeof attachIdleWatchdog> | undefined;
         const upReq = transport.request(

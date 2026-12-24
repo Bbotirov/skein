@@ -217,8 +217,28 @@ export async function loadRulesAsync(dataDir: string, cwd?: string): Promise<Rul
   return docs;
 }
 
-const COMPOSED_RULES_TTL_MS = 5_000;
-const composedRulesCache = new Map<string, { atMono: number; value: string }>();
+const COMPOSED_RULES_MAX_TTL_MS = 30_000;
+const composedRulesCache = new Map<string, { fingerprint: string; atMono: number; value: string }>();
+
+function statStampSync(p: string): string {
+  try {
+    const st = fs.statSync(p, { throwIfNoEntry: false });
+    return st ? `${st.size}:${st.mtimeMs}` : '0:0';
+  } catch {
+    return '0:0';
+  }
+}
+
+/** Pure stat fingerprint (no file reads, no fs.promises queue): external edits to root rule files invalidate at once. */
+function rulesFingerprintSync(dataDir: string, cwd?: string): string {
+  const parts = [statStampSync(getGlobalRulesPath(dataDir))];
+  if (cwd && cwd.trim()) {
+    const resolved = path.resolve(cwd.trim());
+    for (const f of ROOT_RULE_FILES) parts.push(statStampSync(path.join(resolved, f)));
+    parts.push(statStampSync(path.join(resolved, '.cursor', 'rules')));
+  }
+  return parts.join('|');
+}
 
 export async function composeRulesSystemPromptAsync(
   dataDir: string,
@@ -227,11 +247,12 @@ export async function composeRulesSystemPromptAsync(
 ): Promise<string> {
   const key = `${path.resolve(dataDir)}\u0000${cwd && cwd.trim() ? path.resolve(cwd.trim()) : ''}\u0000${extraSystemPrompt ?? ''}`;
   const nowMono = performance.now();
+  const fp = rulesFingerprintSync(dataDir, cwd);
   const hit = composedRulesCache.get(key);
-  if (hit && nowMono - hit.atMono < COMPOSED_RULES_TTL_MS) return hit.value;
+  if (hit && hit.fingerprint === fp && nowMono - hit.atMono < COMPOSED_RULES_MAX_TTL_MS) return hit.value;
   const value = composeFromDocs(await loadRulesAsync(dataDir, cwd), extraSystemPrompt);
   if (composedRulesCache.size > 64) composedRulesCache.clear();
-  composedRulesCache.set(key, { atMono: nowMono, value });
+  composedRulesCache.set(key, { fingerprint: fp, atMono: nowMono, value });
   return value;
 }
 

@@ -356,6 +356,7 @@ export class QoderBridgeRuntime {
   private readonly sessionNoteCache = new SessionNoteCache();
   private readonly recapCoordinator = new RecapCoordinator();
   private readonly activeRunEfforts = new Map<string, { runId: string; effort?: string }>();
+  private readonly sessionsFromSpare = new Set<string>();
   // Never share a general desktop session (and its tools) with the browser.
   private readonly companionSpare = new SpareSession();
   private companionConnected = false;
@@ -1400,6 +1401,7 @@ export class QoderBridgeRuntime {
     this.sessionRulesText.delete(sessionId);
     this.sessionNoteCache.clearSession(sessionId);
     this.sessionRenamer.cancel(sessionId);
+    this.sessionsFromSpare.delete(sessionId);
     this.activeRunEfforts.delete(sessionId);
     this.uiStore.deleteSessionMeta(sessionId);
     this.recaps.delete(sessionId);
@@ -3815,7 +3817,7 @@ export class QoderBridgeRuntime {
         });
         this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, { sessionId: req.sessionId });
         if (internal.source === 'companion') this.prepareCompanionSession();
-        else if (usageTurn.status === 'done') void this.prepareSession(this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd)).catch(() => undefined);
+        else if (usageTurn.status === 'done' && this.sessionsFromSpare.delete(req.sessionId)) void this.prepareSession(this.resolveEffectiveCwd(req.cwd || uiMeta?.cwd)).catch(() => undefined);
         if (req.prompt.trim() !== '/compact') {
           void this.updateRecap(req.sessionId, run, usageTurn.status);
         }
@@ -3846,11 +3848,9 @@ export class QoderBridgeRuntime {
         lines = await requestModelRecap(target, input, 15000, fetch, signal);
         source = 'model';
       } catch (err) {
-        if (signal.aborted) {
-          this.recapCoordinator.finish(sessionId, controller);
-          return;
+        if (!signal.aborted) {
+          console.warn('[recap] model recap failed, using heuristic:', err instanceof Error ? err.message : err);
         }
-        console.warn('[recap] model recap failed, using heuristic:', err instanceof Error ? err.message : err);
       } finally {
         this.recapCoordinator.finish(sessionId, controller);
       }
@@ -4505,6 +4505,7 @@ export class QoderBridgeRuntime {
             spareId ??
             String((await host.newSession(cwd, servers)).sessionId);
           newSessionMs = performance.now() - tNew0;
+          if (usedSpare) this.sessionsFromSpare.add(sessionId);
           appendPerfTelemetry({ kind: 'create_session_ready', sessionId, usedSpare, sessionMs: Math.round(performance.now() - creationMono), ensureAcpMs: Math.round(ensureAcpMs), mcpServersMs: Math.round(mcpServersMs), spareTakeMs: Math.round(spareTakeMs), newSessionMs: Math.round(newSessionMs) });
         } catch (err) {
           if (wtRecord) {
@@ -4746,6 +4747,7 @@ export class QoderBridgeRuntime {
       async (_ev, sessionId: string, title: string): Promise<SessionStateFile | null> => {
         const host = await this.ensureAcp();
         this.sessionRenamer.cancel(sessionId);
+        await this.sessionRenamer.whenIdle(sessionId);
         await host.renameSession(sessionId, title).catch(() => undefined);
         const meta = this.uiStore.upsertSessionMeta(sessionId, { title });
         return this.metaToStateFile(sessionId, meta);

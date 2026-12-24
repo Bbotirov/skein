@@ -18,6 +18,7 @@ export class DeferredSessionRenamer {
   private readonly delayMs: number;
   private readonly onError?: (err: unknown) => void;
   private readonly pending = new Map<string, PendingRename>();
+  private readonly inFlight = new Map<string, Promise<void>>();
   private disposed = false;
 
   constructor(opts: DeferredRenameOptions = {}) {
@@ -65,16 +66,27 @@ export class DeferredSessionRenamer {
         try { this.onError?.(err); } catch { /* error callback must never break renaming queue */ }
       }
     };
-    const chained = (entry.inFlight ?? Promise.resolve()).then(run, run);
+    const prior = this.inFlight.get(sessionId) ?? entry.inFlight ?? Promise.resolve();
+    const chained = prior.then(run, run);
+    this.inFlight.set(sessionId, chained);
+    void chained.then(() => {
+      if (this.inFlight.get(sessionId) === chained) this.inFlight.delete(sessionId);
+    });
     entry.inFlight = chained;
     if (this.pending.get(sessionId) === entry) this.pending.delete(sessionId);
     return chained;
   }
 
+  /** Resolves once any already-started rename for sessionId has finished (pending timer not included). */
+  public whenIdle(sessionId: string): Promise<void> {
+    const cur = this.inFlight.get(sessionId);
+    return cur ? cur.then(() => undefined, () => undefined) : Promise.resolve();
+  }
+
   /** Runs the pending rename for one session immediately (e.g. once the prompt is already dispatched). */
   public runNow(sessionId: string): Promise<void> {
     const entry = this.pending.get(sessionId);
-    if (!entry) return Promise.resolve();
+    if (!entry) return this.whenIdle(sessionId);
     return this.runEntry(sessionId, entry);
   }
 
@@ -84,6 +96,7 @@ export class DeferredSessionRenamer {
       jobs.push(this.runEntry(sid, entry));
     }
     await Promise.all(jobs);
+    await Promise.all([...this.inFlight.values()]);
   }
 
   public dispose(): void {

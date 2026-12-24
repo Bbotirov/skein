@@ -155,4 +155,43 @@ describe('ModelProxy performance and correctness fixes', () => {
     expect(same.changed).toBe(false);
     expect(same.body).toBe(simple);
   });
+
+  it('when remembered high later fails, retries max once and clears stale high memory on success (never omits effort)', async () => {
+    let highBroken = false;
+    let rejectMax = true;
+    const up2 = await startUpstream((b, _raw, res) => {
+      const eff = b?.reasoning_effort;
+      if ((rejectMax && eff === 'max') || (highBroken && eff === 'high')) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'effort rejected' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, effort: eff ?? null }));
+    });
+    const targets: Record<string, ProxyTarget> = { p: { baseUrl: up2.base, apiKey: 'sk-test', protocol: 'openai' } };
+    const proxy = new ModelProxy({ resolve: (id) => targets[id] ?? null, allowLoopbackOpenCodeGo: true, resolveEffort: () => 'max' });
+    proxies.push(proxy);
+    await proxy.start();
+    const ep = proxy.endpointFor('p', 'openai');
+    const send = () => fetch(`${ep.apiUrl}/${ep.basePath}`, { method: 'POST', headers: { 'content-type': 'application/json', 'agent-session-id': 'sA' }, body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }) });
+    const r1 = await send();
+    expect(r1.status).toBe(200); // max rejected -> high succeeded -> remembers high
+    expect((await r1.json()).effort).toBe('high');
+
+    // Now max would succeed again and high breaks: next request tries high then max, and subsequent request starts with max
+    rejectMax = false;
+    highBroken = true;
+    const r2 = await send();
+    expect(r2.status).toBe(200);
+    expect((await r2.json()).effort).toBe('max');
+
+    highBroken = false;
+    const beforeCount = up2.recorded.length;
+    const r3 = await send();
+    expect(r3.status).toBe(200);
+    expect((await r3.json()).effort).toBe('max');
+    expect(up2.recorded.length).toBe(beforeCount + 1); // went straight to max without stale high first attempt
+    for (const rec of up2.recorded) expect(['max', 'high']).toContain(rec.body?.reasoning_effort);
+  });
 });

@@ -521,8 +521,9 @@ export class AcpHostClient {
             }
             telCfg('cfg_set_effort_ms', tEff, { ok: true });
           } catch {
-            // Not all models/providers expose thinking_effort config option; wire effort comes from ModelProxy.
-            this.sessionEfforts.set(sessionId, validEffort);
+            // Only Goose-masked custom providers (off-only option) are guaranteed to get wire effort from ModelProxy.
+            // Other models must retry on the next turn if setConfigOption failed transiently.
+            if (gooseMaskedEffort) this.sessionEfforts.set(sessionId, validEffort);
             telCfg('cfg_set_effort_ms', tEff, { ok: false });
           }
         }
