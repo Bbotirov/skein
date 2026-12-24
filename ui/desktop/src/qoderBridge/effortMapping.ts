@@ -118,6 +118,27 @@ export function mapUiEffortToGooseValue(
  * S24-K: Manage Models overrides reach goose. A model without reasoning, or with Thinking off,
  * runs with effort "off"; otherwise the composer value wins, then the model's saved effort.
  */
+/** Proxy effort precedence: active turn request > saved session meta > model override > default setting. */
+export function pickProxyEffort(args: {
+  runEffort?: string | null;
+  metaEffort?: string | null;
+  overrideEffort?: string | null;
+  defaultEffort?: string | null;
+}): string | null {
+  return args.runEffort || args.metaEffort || args.overrideEffort || args.defaultEffort || null;
+}
+
+/** Default draft effort for a model: model override first, then settings default, else medium. */
+export function resolveDraftEffort(
+  model: { defaultReasoningEffort?: unknown; overrides?: Record<string, { thinkingEffort?: unknown } | undefined> },
+  modelId?: string,
+): ThinkingEffort {
+  const ov = modelId ? model.overrides?.[modelId]?.thinkingEffort : undefined;
+  if (isGooseThinkingEffort(ov)) return ov;
+  const def = model.defaultReasoningEffort;
+  return isGooseThinkingEffort(def) ? def : 'medium';
+}
+
 export function effectiveEffort(
   modelId: string | undefined,
   requested: string | undefined,

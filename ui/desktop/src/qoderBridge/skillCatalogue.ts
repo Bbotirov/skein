@@ -27,12 +27,36 @@ export function shortenSkillDescription(description: string): string {
   return `${clip(description.slice(0, triggerAt).trim(), SUMMARY_CHARS)} ${clip(trigger[1], TRIGGER_CHARS)}`;
 }
 
+const CATALOGUE_MEMO_MAX = 16;
+const catalogueMemo = new Map<string, string>();
+
 /**
  * goose repeats the full description of every installed skill in every request; with a few hundred skills
  * that is most of the system prompt. Every name stays, only long descriptions get shorter, and the result
  * depends on nothing but the text, so provider prompt caches keep working.
  */
 export function compactSkillCatalogue(system: string, browserOnly = false): string {
+  const memoKey = system.length > COMPACT_ABOVE_CHARS ? `${browserOnly ? 1 : 0}\u0000${system}` : '';
+  if (memoKey) {
+    const hit = catalogueMemo.get(memoKey);
+    if (hit !== undefined) {
+      catalogueMemo.delete(memoKey);
+      catalogueMemo.set(memoKey, hit);
+      return hit;
+    }
+  }
+  const out = compactSkillCatalogueUncached(system, browserOnly);
+  if (memoKey) {
+    if (catalogueMemo.size >= CATALOGUE_MEMO_MAX) {
+      const oldest = catalogueMemo.keys().next().value;
+      if (oldest !== undefined) catalogueMemo.delete(oldest);
+    }
+    catalogueMemo.set(memoKey, out);
+  }
+  return out;
+}
+
+function compactSkillCatalogueUncached(system: string, browserOnly = false): string {
   const start = system.startsWith(HEADING) ? 0 : system.indexOf(`\n${HEADING}`) + 1;
   if (start === 0 && !system.startsWith(HEADING)) return system;
   const next = system.indexOf('\n# ', start + HEADING.length);

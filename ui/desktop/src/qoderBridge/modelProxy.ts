@@ -8,14 +8,13 @@ import {
   responseJsonHasRawToolMarkup,
   sseErrorFrame,
 } from './dsmlGuard';
-import { textOnlyBody } from './textOnlyBody';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { upstreamUrl } from '../shared/modelEndpoint';
 import { isOpenCodeGoUrl, resolveOpenCodeGoPath } from '../shared/opencodeGo';
 import { isGooseThinkingEffort } from './effortMapping';
-import { compactSkillsInBody } from './skillCatalogue';
+import { compactSkillCatalogue, compactSkillsInBody } from './skillCatalogue';
 import { SsePerfObserver, appendPerfTelemetry, turnElapsedMono } from './perfTelemetry';
 import type { ThinkingEffort } from '../shared/settings';
 import { listenOnLoopback } from '../loopbackListen';
@@ -56,8 +55,8 @@ export interface ModelProxyOptions {
   conversationPrompt?: (sessionId: string) => string | undefined;
   isBrowserOnly?: (sessionId: string) => boolean;
   onModelRequest?: (sessionId: string, bytes: number, status?: number) => void;
-  /** Returns stable `ses_…` identifier for the current Skein task (used only for OpenCode Go). */
-  getOpenCodeSessionId?: () => string | null;
+  /** Returns stable `ses_…` identifier for the requesting Skein session (used only for OpenCode Go). */
+  getOpenCodeSessionId?: (sessionId?: string) => string | null;
   /** Allow loopback mock `/inference/go/*` in `QODER_E2E=1` runs. */
   allowLoopbackOpenCodeGo?: boolean;
   /** S29-K1: per-session effort for custom providers (goose does not apply custom model reasoning). */
@@ -84,6 +83,90 @@ export function applyEffortToChatBody(text: string, effort: ThinkingEffort): str
   if (obj.reasoning_effort === wire) return null;
   obj.reasoning_effort = wire;
   return JSON.stringify(obj);
+}
+
+function compactPartsOnce(content: unknown, browserOnly: boolean): { value: unknown; changed: boolean } {
+  if (typeof content === 'string') {
+    const next = compactSkillCatalogue(content, browserOnly);
+    return { value: next, changed: next !== content };
+  }
+  if (!Array.isArray(content)) return { value: content, changed: false };
+  let changed = false;
+  const mapped = content.map((part: unknown) => {
+    if (!part || typeof part !== 'object') return part;
+    const { text } = part as { text?: unknown };
+    if (typeof text !== 'string') return part;
+    const next = compactSkillCatalogue(text, browserOnly);
+    if (next === text) return part;
+    changed = true;
+    return { ...(part as Record<string, unknown>), text: next };
+  });
+  return { value: changed ? mapped : content, changed };
+}
+
+function compactMsgListOnce(messages: unknown, browserOnly: boolean): { value: unknown; changed: boolean } {
+  if (!Array.isArray(messages)) return { value: messages, changed: false };
+  let changed = false;
+  const out = messages.map((m: unknown) => {
+    if (!m || typeof m !== 'object') return m;
+    const rec = m as { role?: unknown; content?: unknown };
+    if (rec.role !== 'system' && rec.role !== 'developer') return m;
+    const r = compactPartsOnce(rec.content, browserOnly);
+    if (!r.changed) return m;
+    changed = true;
+    return { ...(rec as Record<string, unknown>), content: r.value };
+  });
+  return { value: changed ? out : messages, changed };
+}
+
+/**
+ * Single-parse, at most single-stringify body preparation: compacts the skills catalogue and sets
+ * reasoning_effort without tool stripping. Skips work completely when nothing changes.
+ */
+export function prepareOpenAiChatBody(
+  raw: string,
+  opts: { effort?: ThinkingEffort | null; browserOnly?: boolean },
+): { body: string; changed: boolean; skillsCompacted: boolean; model: string } {
+  const untouched = { body: raw, changed: false, skillsCompacted: false };
+  if (!raw) return { ...untouched, model: '' };
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return { ...untouched, model: '' };
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return { ...untouched, model: '' };
+  const obj = payload as Record<string, unknown>;
+  const model = typeof obj.model === 'string' ? obj.model : '';
+  const browserOnly = Boolean(opts.browserOnly);
+  const next: Record<string, unknown> = { ...obj };
+  let skillsCompacted = false;
+  if ('messages' in obj) {
+    const r = compactMsgListOnce(obj.messages, browserOnly);
+    if (r.changed) { next.messages = r.value; skillsCompacted = true; }
+  }
+  if ('input' in obj) {
+    const r = compactMsgListOnce(obj.input, browserOnly);
+    if (r.changed) { next.input = r.value; skillsCompacted = true; }
+  }
+  if ('system' in obj) {
+    const r = compactPartsOnce(obj.system, browserOnly);
+    if (r.changed) { next.system = r.value; skillsCompacted = true; }
+  }
+  if ('instructions' in obj) {
+    const r = compactPartsOnce(obj.instructions, browserOnly);
+    if (r.changed) { next.instructions = r.value; skillsCompacted = true; }
+  }
+  let effortChanged = false;
+  if (opts.effort && isGooseThinkingEffort(opts.effort) && model) {
+    const wire = reasoningEffortWireValue(opts.effort);
+    if (obj.reasoning_effort !== wire) {
+      next.reasoning_effort = wire;
+      effortChanged = true;
+    }
+  }
+  const changed = skillsCompacted || effortChanged;
+  return { body: changed ? JSON.stringify(next) : raw, changed, skillsCompacted, model };
 }
 
 export function resolveEffortForBody(
@@ -500,11 +583,9 @@ export class ModelProxy {
 
   private readonly onModelRequest?: ModelProxyOptions['onModelRequest'];
 
-  private readonly conversationPrompt?: ModelProxyOptions['conversationPrompt'];
   private readonly isBrowserOnly?: ModelProxyOptions['isBrowserOnly'];
 
   constructor(options: ModelProxyOptions) {
-    this.conversationPrompt = options.conversationPrompt;
     this.isBrowserOnly = options.isBrowserOnly;
     this.onModelRequest = options.onModelRequest;
     this.resolve = options.resolve;
@@ -601,17 +682,19 @@ export class ModelProxy {
         headers.authorization = `Bearer ${target.apiKey}`;
       }
     }
+    const rawSessionId = req.headers['agent-session-id'];
+    const sessionId = Array.isArray(rawSessionId) ? rawSessionId[0] : rawSessionId;
     if (isOpenCodeGoUrl(upstream, { allowLoopbackE2E: this.allowLoopbackOpenCodeGo })) {
-      const ocSession = this.getOpenCodeSessionId?.()?.trim();
+      const ocSession = this.getOpenCodeSessionId?.(sessionId)?.trim();
       headers['x-opencode-session'] =
         ocSession && ocSession.startsWith('ses_')
           ? ocSession
-          : `ses_${crypto.randomBytes(12).toString('hex')}`;
+          : sessionId
+            ? `ses_${crypto.createHash('sha256').update(`skein:${sessionId}`).digest('hex').slice(0, 24)}`
+            : `ses_${crypto.randomBytes(12).toString('hex')}`;
     }
 
     const transport = upstream.protocol === 'https:' ? https : http;
-    const rawSessionId = req.headers['agent-session-id'];
-    const sessionId = Array.isArray(rawSessionId) ? rawSessionId[0] : rawSessionId;
     const proxyReqId = crypto.randomBytes(8).toString('hex');
     const proxyReqMono = performance.now();
     let dispatchNo = 0;
@@ -728,20 +811,16 @@ export class ModelProxy {
     req.on('end', () => {
       const received = Buffer.concat(chunks);
       const original = received.toString('utf8');
-      const prompt = sessionId && CHAT_COMPLETIONS_PATH.test(upstream.pathname) && isOpenCodeGoUrl(upstream, { allowLoopbackE2E: this.allowLoopbackOpenCodeGo })
-        ? this.conversationPrompt?.(sessionId)
-        : undefined;
       const browserOnly = Boolean(sessionId && this.isBrowserOnly?.(sessionId));
-      const textOnlyBodyResult = prompt ? textOnlyBody(original, prompt) : null;
-      const textOnlyUsed = textOnlyBodyResult !== null;
-      const compacted = textOnlyBodyResult ?? compactSkillsInBody(original, browserOnly);
+      const effort = canPatchEffort
+        ? resolveEffortForBody(original, this.resolveEffort, providerId, sessionId.trim())
+        : null;
+      const prepared = prepareOpenAiChatBody(original, { effort: canPatchEffort ? effort : null, browserOnly });
       if (telemetryEnabled) {
-        let reqModel = '';
         let toolsCount = 0;
         let systemPromptChars = 0;
         try {
-          const parsedBody = JSON.parse(original) as { model?: unknown; tools?: unknown; messages?: unknown };
-          reqModel = String(parsedBody.model || '');
+          const parsedBody = JSON.parse(original) as { tools?: unknown; messages?: unknown };
           toolsCount = Array.isArray(parsedBody.tools) ? parsedBody.tools.length : 0;
           if (Array.isArray(parsedBody.messages)) {
             for (const m of parsedBody.messages) {
@@ -760,60 +839,51 @@ export class ModelProxy {
               }
             }
           }
-        } catch {}
+        } catch { /* malformed request JSON: keep zeroed counters */ }
         appendPerfTelemetry({
           kind: 'model_req_in',
           sessionId: sessionId || '',
           reqId: proxyReqId,
           providerId,
-          model: reqModel,
+          model: prepared.model,
           toolsCount,
           systemPromptChars,
           ...(turnElapsedMono(sessionId || '') !== null ? { turnElapsedMs: turnElapsedMono(sessionId || '') } : {}),
           rawBodyBytes: received.length,
-          outCandidateBytes: Buffer.byteLength(compacted ?? original, 'utf8'),
-          compaction: textOnlyUsed ? 'textOnly' : compacted !== null ? 'skills' : 'none',
-          toolsStripped: textOnlyUsed,
+          outCandidateBytes: Buffer.byteLength(prepared.body, 'utf8'),
+          compaction: prepared.skillsCompacted ? 'skills' : 'none',
+          toolsStripped: false,
         });
       }
-      if (!canPatchEffort) {
-        sendUpstream(compacted ?? received);
+      if (!canPatchEffort || !effort) {
+        sendUpstream(prepared.changed ? prepared.body : received);
         return;
       }
-      const raw = compacted ?? original;
-      const effort = resolveEffortForBody(raw, this.resolveEffort, providerId, sessionId.trim());
-      const candidates: Array<{ body: string; kind: 'chosen' | 'high' | 'none' }> = [];
-      let effortCacheKey = '';
-      if (effort) {
-        const patched = applyEffortToChatBody(raw, effort);
-        if (patched !== null) {
-          // S29-K1b: some providers reject specific effort values (NVIDIA NIM refuses "max"/"medium" on
-          // qwen4-35b, either as a 4xx or as an SSE error frame inside an HTTP 200 stream). Retry with
-          // "high", then with the provider default (no reasoning_effort field), and remember the choice.
-          const wire = reasoningEffortWireValue(effort);
-          let modelName = '';
-          try {
-            const parsed = JSON.parse(raw) as { model?: unknown };
-            if (typeof parsed.model === 'string') modelName = parsed.model;
-          } catch {
-            // applyEffortToChatBody already proved the body is a JSON object
-          }
-          effortCacheKey = `${providerId}|${modelName}|${wire}`;
-          const remembered = this.effortFallbacks.get(effortCacheKey);
-          const highBody = wire !== 'high' ? applyEffortToChatBody(patched, 'high') : null;
-          if (remembered === 'none') {
-            candidates.push({ body: raw, kind: 'none' });
-          } else if (remembered === 'high' && highBody !== null) {
-            candidates.push({ body: highBody, kind: 'high' });
-            candidates.push({ body: raw, kind: 'none' });
-          } else {
-            candidates.push({ body: patched, kind: 'chosen' });
-            if (highBody !== null) candidates.push({ body: highBody, kind: 'high' });
-            candidates.push({ body: raw, kind: 'none' });
-          }
-        }
+      const wire = reasoningEffortWireValue(effort);
+      const effortCacheKey = `${providerId}|${prepared.model}|${wire}`;
+      const remembered = this.effortFallbacks.get(effortCacheKey);
+      const skillsOnly = (): string => compactSkillsInBody(original, browserOnly) ?? original;
+      interface EffortCandidate { kind: 'chosen' | 'high' | 'none'; cachedBody?: string }
+      const makeCandidateBody = (c: EffortCandidate): string => {
+        if (c.cachedBody !== undefined) return c.cachedBody;
+        if (c.kind === 'chosen') c.cachedBody = prepared.body;
+        else if (c.kind === 'high') c.cachedBody = applyEffortToChatBody(prepared.body, 'high') ?? prepared.body;
+        else c.cachedBody = skillsOnly();
+        return c.cachedBody;
+      };
+      let candidates: EffortCandidate[];
+      if (wire === 'max') {
+        // 'max' must never silently fall back to a missing reasoning_effort (provider default).
+        candidates = remembered === 'high' ? [{ kind: 'high' }] : [{ kind: 'chosen' }, { kind: 'high' }];
+      } else if (remembered === 'none') {
+        candidates = [{ kind: 'none' }];
+      } else if (remembered === 'high' && wire !== 'high') {
+        candidates = [{ kind: 'high' }, { kind: 'none' }];
+      } else {
+        candidates = wire !== 'high'
+          ? [{ kind: 'chosen' }, { kind: 'high' }, { kind: 'none' }]
+          : [{ kind: 'chosen' }, { kind: 'none' }];
       }
-      if (candidates.length === 0) candidates.push({ body: raw, kind: 'none' });
       if (this.effortFallbacks.size > 500) this.effortFallbacks.clear();
 
       const passThrough = (
@@ -840,14 +910,13 @@ export class ModelProxy {
       let retriedStaleSocket = false;
       const sendAttempt = (): void => {
         const cand = candidates[attempt];
-        const buf = Buffer.from(cand.body, 'utf8');
+        const buf = Buffer.from(makeCandidateBody(cand), 'utf8');
         const sendHeaders: http.OutgoingHttpHeaders = { ...headers, 'content-length': buf.length };
         const seq = attempt;
         dispatchNo += 1;
         const thisDispatch = dispatchNo;
         if (telemetryEnabled) {
-          let eff: string | null = null;
-          try { eff = (JSON.parse(cand.body) as { reasoning_effort?: string }).reasoning_effort ?? null; } catch {}
+          const eff: string | null = cand.kind === 'chosen' ? wire : cand.kind === 'high' ? 'high' : null;
           appendPerfTelemetry({ kind: 'model_effort_candidate', sessionId: sessionId || '', reqId: proxyReqId, dispatchNo: thisDispatch, candidate: cand.kind, reasoningEffort: eff });
         }
         const advance = (): void => {
