@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Eye, EyeOff, FolderOpen, Globe, Loader2, Plus, Puzzle, SquareTerminal, Upload } from 'lucide-react';
-import qoduckSticker from '../../../resources/branding/Qoduck01-Dwn546pz.webp';
+import skeinFlight from '../../../resources/branding/app-icon.png';
 import { hasExternalFileTransfer } from '../../shared/dnd';
 import { useAppStore } from '../store/appStore';
 import { useBrowserStore } from '../store/browserStore';
@@ -217,7 +217,7 @@ export const NewTaskView: React.FC = () => {
         <div className="s28-home-scroll">
           <div className="s28-home-inner">
             <header className="s28-home-hero">
-              <img src={qoduckSticker} alt={t('s28.newTask.duckAlt')} className="s28-home-duck" />
+              <img src={skeinFlight} alt="Skein" className="s28-home-duck" />
               <h1 className="s28-home-title">{t('home.beyondCoding')}</h1>
               <div className="s28-home-subtitle">
                 <span>{t('home.whatCanBuild')}</span>

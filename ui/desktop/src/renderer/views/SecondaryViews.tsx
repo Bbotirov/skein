@@ -5,7 +5,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import qoduck2 from '../../../resources/branding/Qoduck02-D2T2IjPH.webp';
+import skeinFlight from '../../../resources/branding/app-icon.png';
 import type { SkillDescriptor } from '../../shared/knowledge';
 import { McpConnectorsPanel } from '../components/McpConnectorsPanel';
 import { HooksOverview, useHooksCounter } from '../components/HooksPanels';
@@ -119,7 +119,7 @@ export const MyAttentionView: React.FC = () => {
         <div role="tabpanel" id="attention-panel" aria-labelledby={`attention-tab-${tab}`} className="attention-panel">
         {shownList.length === 0 ? (
           <EmptyState
-            icon={<img src={qoduck2} alt={t('s28.attention.emptyAlt')} className="attention-empty-duck" />}
+            icon={<img src={skeinFlight} alt="Skein" className="attention-empty-duck" />}
             title={t('views.myAttentionEmpty')}
             description={t('views.myAttentionPresent')}
             testId="attention-empty"

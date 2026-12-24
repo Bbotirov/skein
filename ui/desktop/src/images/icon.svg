@@ -1,18 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect x="16" y="16" width="480" height="480" rx="108" fill="#23262b"/>
-  <rect x="16.5" y="16.5" width="479" height="479" rx="107.5" fill="none" stroke="#3a3f47" stroke-width="3"/>
-  <g fill="#e8eaed">
-    <!-- lead bird -->
-    <path d="M256 150 l46 34 -46 -12 -46 12z"/>
-    <!-- left wing of the V -->
-    <path d="M196 214 l40 30 -40 -11 -40 11z" opacity=".92"/>
-    <path d="M142 276 l36 27 -36 -10 -36 10z" opacity=".82"/>
-    <path d="M94 334 l32 24 -32 -9 -32 9z" opacity=".7"/>
-    <!-- right wing of the V -->
-    <path d="M316 214 l40 30 -40 -11 -40 11z" opacity=".92"/>
-    <path d="M370 276 l36 27 -36 -10 -36 10z" opacity=".82"/>
-    <path d="M418 334 l32 24 -32 -9 -32 9z" opacity=".7"/>
-  </g>
-  <path d="M256 196 C 214 250, 168 300, 112 372" fill="none" stroke="#73cd94" stroke-width="6" stroke-linecap="round" opacity=".55"/>
-  <path d="M256 196 C 298 250, 344 300, 400 372" fill="none" stroke="#73cd94" stroke-width="6" stroke-linecap="round" opacity=".55"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254"><rect x="22" y="22" width="1210" height="1210" rx="280" fill="#ffffff"/><g transform="translate(-18 -20)" fill="#070707"><path fill-rule="evenodd" d="M189 242 Q194 210 223 226 C338 299 432 341 548 386 Q681 431 759 534 Q847 447 982 480 Q1019 491 1108 490 C985 555 954 611 885 727 C755 949 610 1083 439 1082 C349 1082 293 1024 293 950 C293 873 355 824 442 773 C263 673 159 475 189 242 Z M253 322 C249 482 346 662 524 737 L729 614 C662 494 560 473 450 425 Q341 380 253 322 Z M956 530 C883 500 802 550 753 619 C687 718 512 789 426 849 C337 909 345 1016 457 1014 C617 1014 743 859 840 687 Q906 564 956 530 Z"/></g></svg>
