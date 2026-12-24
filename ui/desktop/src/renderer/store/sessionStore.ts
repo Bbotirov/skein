@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ThinkingEffort } from '../../shared/settings';
+import { resolveDraftEffort } from '../../qoderBridge/effortMapping';
 import type {
   MessageAttachment,
   StreamEvent,
@@ -707,6 +708,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       mappedTasks.find((t) => !t.archived && !t.sideTask)?.id ??
       null;
 
+    if (!useSettingsStore.getState().loaded && typeof window !== 'undefined' && window.qoder?.settings) {
+      const fresh = await window.qoder.settings.get().catch(() => null);
+      if (fresh) useSettingsStore.setState({ settings: fresh, loaded: true });
+    }
     const modelCfg = useSettingsStore.getState().settings.model;
 
     set({
@@ -715,7 +720,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       tasks: mappedTasks,
       activeTaskId: targetId,
       selectedModelId: modelCfg.defaultModelId || '',
-      selectedEffort: modelCfg.defaultReasoningEffort || 'medium',
+      selectedEffort: resolveDraftEffort(modelCfg, modelCfg.defaultModelId || undefined),
       activeAvailableEfforts: undefined,
       dailyCounts: counts,
       backgroundProcesses: procList,
@@ -827,7 +832,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   setActiveTaskId: (id) => {
-    set({ activeTaskId: id, ...(id ? {} : { activeAvailableEfforts: undefined }) });
+    set({
+      activeTaskId: id,
+      ...(id
+        ? {}
+        : {
+            activeAvailableEfforts: undefined,
+            selectedEffort: resolveDraftEffort(useSettingsStore.getState().settings.model, get().selectedModelId || undefined),
+          }),
+    });
     if (id && get().tasks.find((t) => t.id === id)?.unread) get().toggleUnreadTask(id, false);
     if (id) {
       // The engine can be restarting (e.g. right after removing models); a failed reload is non-fatal.
@@ -1604,6 +1617,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set((s) => ({
       selectedModelId: modelId,
       activeAvailableEfforts: undefined,
+      ...(activeId ? {} : { selectedEffort: resolveDraftEffort(useSettingsStore.getState().settings.model, modelId || undefined) }),
       tasks: s.tasks.map((t) =>
         t.id === activeId
           ? {

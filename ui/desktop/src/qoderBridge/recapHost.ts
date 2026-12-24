@@ -118,6 +118,7 @@ export async function requestModelRecap(
   input: RecapTurnInput,
   timeoutMs = 20000,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<string[]> {
   const { system, user } = buildRecapPrompt(input);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -139,11 +140,12 @@ export async function requestModelRecap(
       ],
     };
   }
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const resp = await fetchImpl(target.url, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal,
   });
   if (!resp.ok) throw new Error(`recap request failed: HTTP ${resp.status}`);
   const json = (await resp.json()) as Record<string, unknown>;
@@ -159,6 +161,33 @@ export async function requestModelRecap(
   const lines = parseRecapResponse(text);
   if (lines.length === 0) throw new Error('recap response was empty');
   return lines;
+}
+
+/** Keeps at most one model recap request in flight and aborts stale recaps when a new one starts or turn begins. */
+export class RecapCoordinator {
+  private current: { sessionId: string; controller: AbortController } | null = null;
+
+  public start(sessionId: string): { signal: AbortSignal; controller: AbortController } {
+    if (this.current) this.current.controller.abort();
+    const controller = new AbortController();
+    this.current = { sessionId, controller };
+    return { signal: controller.signal, controller };
+  }
+
+  public cancelAll(): void {
+    if (this.current) this.current.controller.abort();
+    this.current = null;
+  }
+
+  public finish(sessionId: string, controller: AbortController): void {
+    if (this.current && this.current.sessionId === sessionId && this.current.controller === controller) {
+      this.current = null;
+    }
+  }
+
+  public activeCount(): number {
+    return this.current ? 1 : 0;
+  }
 }
 
 /** Per-session recap persisted next to the UI store (survives restarts). */

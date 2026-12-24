@@ -32,8 +32,14 @@ function sameStream(a: DeltaEvent, b: DeltaEvent): boolean {
 }
 
 /** `schedule(fn)` runs fn later (setTimeout / requestAnimationFrame) and returns a cancel function. */
-export function createDeltaCoalescer(emit: (ev: StreamEvent) => void, schedule: (fn: () => void) => () => void): DeltaCoalescer {
+export function createDeltaCoalescer(
+  emit: (ev: StreamEvent) => void,
+  schedule: (fn: () => void) => () => void,
+  opts?: { leadingEdge?: boolean },
+): DeltaCoalescer {
+  const leadingEdge = Boolean(opts?.leadingEdge);
   const pending = new Map<string, { ev: DeltaEvent; cancel: () => void }>();
+  const usedLeading = new Set<string>();
   const st: CoalescerStats = { received: 0, emitted: 0, deltasReceived: 0, deltasEmitted: 0 };
 
   const out = (ev: StreamEvent) => {
@@ -50,12 +56,18 @@ export function createDeltaCoalescer(emit: (ev: StreamEvent) => void, schedule: 
     out(p.ev);
   };
 
+  const streamKeyOf = (sid: string, ev: DeltaEvent) =>
+    `${sid}\u0000${ev.type}\u0000${ev.runId}\u0000${ev.messageId}`;
+
   return {
     push(ev) {
       st.received += 1;
       const sid = (ev as { sessionId?: string }).sessionId ?? '';
       if (!isDelta(ev)) {
         flush(sid);
+        if (leadingEdge && (ev.type === 'run_start' || ev.type === 'done' || ev.type === 'aborted' || ev.type === 'error')) {
+          for (const key of [...usedLeading]) if (key.startsWith(`${sid}\u0000`)) usedLeading.delete(key);
+        }
         out(ev);
         return;
       }
@@ -65,6 +77,18 @@ export function createDeltaCoalescer(emit: (ev: StreamEvent) => void, schedule: 
         // S25: a merged delta carries the newest replay seq, so a reloaded renderer can drop it exactly
         p.ev = { ...p.ev, delta: p.ev.delta + ev.delta, ...('seq' in ev ? { seq: (ev as { seq?: number }).seq } : {}) };
         return;
+      }
+      if (leadingEdge) {
+        const key = streamKeyOf(sid, ev);
+        if (!usedLeading.has(key) && !p) {
+          usedLeading.add(key);
+          if (usedLeading.size > 4000) {
+            const first = usedLeading.keys().next().value;
+            if (first) usedLeading.delete(first);
+          }
+          out({ ...ev });
+          return;
+        }
       }
       flush(sid);
       const entry: { ev: DeltaEvent; cancel: () => void } = { ev: { ...ev }, cancel: () => undefined };

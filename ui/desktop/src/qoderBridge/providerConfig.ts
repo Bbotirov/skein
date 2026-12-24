@@ -27,7 +27,7 @@ export function writeUtf8NoBom(filePath: string, content: string): void {
 export function writeUtf8NoBomAtomic(filePath: string, content: string): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const clean = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
-  const tmp = `${filePath}.${process.pid}.${Date.now().toString(36)}.tmp`;
+  const tmp = `${filePath}.${process.pid}.${Date.now().toString(36)}.${process.hrtime.bigint().toString(36)}.tmp`;
   fs.writeFileSync(tmp, clean, { encoding: 'utf8' });
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -35,15 +35,12 @@ export function writeUtf8NoBomAtomic(filePath: string, content: string): void {
       return;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
-      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 4) {
-        const until = Date.now() + 15 * (attempt + 1);
-        while (Date.now() < until) {
-          // short synchronous back-off; callers are synchronous stores
-        }
+      // Never busy-wait on the Electron main thread: one immediate retry, then in-place write.
+      if ((code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') && attempt < 1) {
         continue;
       }
       fs.writeFileSync(filePath, clean, { encoding: 'utf8' });
-      fs.rmSync(tmp, { force: true });
+      try { fs.rmSync(tmp, { force: true }); } catch { /* best-effort temp cleanup */ }
       return;
     }
   }
