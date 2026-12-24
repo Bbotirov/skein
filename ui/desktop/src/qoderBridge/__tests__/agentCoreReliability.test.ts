@@ -199,7 +199,9 @@ describe('long and thinking turns', () => {
       ...Array.from({ length: steps }, (_, i) => () => sse(chunk({ tool_calls: [toolCall('connector_snapshot', '{}', `c${i}`)] }, 'tool_calls'))),
       () => answer('ok'),
     ]);
-    await run({ executeTool: async () => ({ ok: true, text: 'p'.repeat(40000) }) });
+    // Distinct pages of equal size exercise compaction without triggering loop recovery.
+    let page = 0;
+    await run({ executeTool: async () => ({ ok: true, text: String(++page).padEnd(40000, 'p') }) });
     const sizes = (body: RequestBody) => body.messages.filter((m) => m.role === 'tool').map((m) => String(m.content).length);
     expect(sizes(bodies[4])).toEqual([40000, 40000, 40000, 40000]);
     const after = sizes(bodies[5]);

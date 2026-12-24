@@ -572,6 +572,41 @@ describe('agentCore runAgentLoop', () => {
     expect(result).toEqual(abort ? { ok: false, aborted: true } : { ok: true, text: 'Finished' });
   });
 
+  it('interrupts a scroll/snapshot cycle and allows a different approach', async () => {
+    const calls = [...Array(4).fill(['scroll', 'snapshot']).flat(), 'read_tab'];
+    const { fetchImpl, requests } = scriptedFetch([
+      ...calls.map((name, i) => () => streamResponse(openAiToolCallSse('connector_' + name, '{}', 'c' + i))),
+      () => streamResponse([openAiTextSse('Recovered')]),
+    ]);
+    const executeTool = vi.fn(async () => ({ ok: true, text: 'unchanged' }));
+    const result = await runAgentLoop({ config: CONFIG, prompt: 'Read', fetchImpl: fetchImpl as unknown as typeof fetch, executeTool });
+    expect(requests[6].body.messages.at(-1)?.content).toContain('[No progress]');
+    expect(requests[7].body.messages.at(-1)?.content).toContain('skipped');
+    expect(executeTool).toHaveBeenCalledTimes(7);
+    expect(result).toEqual({ ok: true, text: 'Recovered' });
+  });
+
+  it('stops an ignored warning without re-executing the stuck action', async () => {
+    const { fetchImpl } = scriptedFetch(Array.from({ length: 6 }, (_, i) =>
+      () => streamResponse(openAiToolCallSse('connector_snapshot', '{}', 'c' + i))));
+    const executeTool = vi.fn(async () => ({ ok: true, text: 'same' }));
+    const result = await runAgentLoop({ config: CONFIG, prompt: 'Read', fetchImpl: fetchImpl as unknown as typeof fetch, executeTool });
+    expect(result.error).toContain('без результата');
+    expect(executeTool).toHaveBeenCalledTimes(3);
+  });
+
+  it('recognizes real scroll progress even when the status text is identical', async () => {
+    const { fetchImpl } = scriptedFetch([
+      ...Array.from({ length: 50 }, (_, i) => () => streamResponse(openAiToolCallSse('connector_scroll', '{}', 'c' + i))),
+      () => streamResponse([openAiTextSse('Done')]),
+    ]);
+    let scrollY = 0;
+    const result = await runAgentLoop({ config: CONFIG, prompt: 'Scroll', fetchImpl: fetchImpl as unknown as typeof fetch,
+      executeTool: async () => ({ ok: true, text: 'Scrolled', data: { scrollY: ++scrollY } }) });
+    expect(scrollY).toBe(50);
+    expect(result.ok).toBe(true);
+  });
+
   it('stops at the max step limit with a clear error', async () => {
     const { fetchImpl, requests } = scriptedFetch([
       () => streamResponse(openAiToolCallSse('connector_snapshot', '{}', 'c1')),

@@ -855,7 +855,7 @@ function applyState(next) {
   if (typeof next.paired === 'boolean') S.paired = next.paired;
   if (typeof next.pairedAt === 'number') S.pairedAt = next.pairedAt;
   if (next.agent && typeof next.agent === 'object') S.agent = next.agent;
-  if (S.models.length) S.modelId = chooseModel(S.models, S.modelId || savedModelId());
+  if (S.connection === 'connected') S.modelId = chooseModel(S.models, S.modelId || savedModelId());
   renderConnection();
   renderModels();
   renderSites();
@@ -1616,6 +1616,7 @@ function onEvent(event) {
       break;
     case 'models':
       S.models = event.models || [];
+      S.modelId = chooseModel(S.models, S.modelId || savedModelId());
       renderModels();
       break;
     case 'sites':
@@ -2761,6 +2762,9 @@ async function wire() {
   }
   $('sheetBackdrop').addEventListener('click', closeSheets);
   $('modelSelect').addEventListener('change', chooseComposerModel);
+  window.addEventListener('focus', () => {
+    if (S.connection === 'connected') void transport.request('panel/refresh-models').catch(() => undefined);
+  });
   $('modeBtn').addEventListener('click', () => setMode(S.mode === 'auto' ? 'ask' : 'auto'));
   $('reconnectBtn').addEventListener('click', () => {
     transport.request('panel/connect-native').catch(() => undefined);

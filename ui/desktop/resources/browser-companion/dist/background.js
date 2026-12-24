@@ -2747,7 +2747,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 function handlePanelRequest(msg, sendResponse) {
+  if (msg.type === 'panel/refresh-models') {
+    sendResponse({ ok: state.connection === 'connected' && sendToServer({ type: 'models/list' }) });
+    return false;
+  }
   if (msg.type === 'panel/state') {
+    if (state.connection === 'connected') sendToServer({ type: 'models/list' });
     sendResponse(publicState());
     return false;
   }
