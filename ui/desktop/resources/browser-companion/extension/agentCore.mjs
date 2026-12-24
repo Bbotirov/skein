@@ -24,7 +24,8 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
     apiKey: '',
   }),
 ]);
-export const DEFAULT_MAX_ITERATIONS = 24;
+// Standalone turns finish on a final response, cancellation or error.
+export const DEFAULT_MAX_ITERATIONS = Infinity;
 export const DEFAULT_TIMEOUT_MS = 120000;
 export const DEFAULT_MAX_TOKENS = 8192;
 export const DEFAULT_RETRY_DELAYS_MS = Object.freeze([600, 1800]);

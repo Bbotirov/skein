@@ -229,7 +229,7 @@ describe('agentCore config, prompts and helpers (S23.2)', () => {
     expect(SYSTEM_PROMPT).toMatch(/Login walls, payments, passwords/i);
     expect(SYSTEM_PROMPT).toContain('Auto mode');
     expect(SYSTEM_PROMPT).toContain('Ask mode');
-    expect(DEFAULT_MAX_ITERATIONS).toBeGreaterThanOrEqual(20);
+    expect(DEFAULT_MAX_ITERATIONS).toBe(Infinity);
   });
 
   it('describes tool calls without leaking typed text and formats tool results', () => {
@@ -546,6 +546,30 @@ describe('agentCore runAgentLoop', () => {
     expect(events.find((e) => e.type === 'image')?.dataUrl).toBe('data:image/png;base64,AAAA');
     expect(requests[1].body.messages[3].content).toBe('Screenshot of Shop');
     expect(JSON.stringify(requests[1].body)).not.toContain('AAAA');
+  });
+
+  it.each([false, true])('runs past 24 steps until completion or cancellation (abort=%s)', async (abort) => {
+    const controller = new AbortController();
+    const { fetchImpl, requests } = scriptedFetch([
+      ...Array.from({ length: 40 }, (_, i) => () =>
+        streamResponse(openAiToolCallSse('connector_snapshot', '{}', 'call_' + i))),
+      () => streamResponse([openAiTextSse('Finished')]),
+    ]);
+    let steps = 0;
+    const result = await runAgentLoop({
+      config: CONFIG,
+      prompt: 'Inspect each page',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      signal: controller.signal,
+      executeTool: async () => {
+        steps += 1;
+        if (abort && steps === 30) controller.abort();
+        return { ok: true, text: 'Page ' + steps };
+      },
+    });
+    expect(steps).toBe(abort ? 30 : 40);
+    expect(requests).toHaveLength(abort ? 30 : 41);
+    expect(result).toEqual(abort ? { ok: false, aborted: true } : { ok: true, text: 'Finished' });
   });
 
   it('stops at the max step limit with a clear error', async () => {
