@@ -1225,10 +1225,33 @@ const createChat = async (
       // Added models reach goose through Skein's key proxy; their provider files must name this run's port.
       await bridgeRuntime.prepareModelProviders().catch((err) => log.warn('model proxy setup failed', err));
       const secretEnvMap = bridgeRuntime.getSecretEnvMap();
+      // SK-QA-016: isolate goose.exe's built-in memory extension per GOOSE_PATH_ROOT so it never
+      // reads or writes the global %APPDATA%\Block\goose\config\memory (or ~/.config/goose/memory).
+      let isolatedMemoryEnv: Record<string, string> = {};
+      if (appConfig.GOOSE_PATH_ROOT) {
+        const rootStr = String(appConfig.GOOSE_PATH_ROOT);
+        if (process.platform === 'win32') {
+          const isolatedAppData = path.join(rootStr, 'appdata');
+          fsSync.mkdirSync(isolatedAppData, { recursive: true });
+          const origAppData = process.env.APPDATA || '';
+          const npmGlobal = origAppData ? path.join(origAppData, 'npm') : '';
+          isolatedMemoryEnv = {
+            APPDATA: isolatedAppData,
+            ...(npmGlobal && fsSync.existsSync(npmGlobal) && !process.env.NPM_CONFIG_PREFIX
+              ? { NPM_CONFIG_PREFIX: npmGlobal }
+              : {}),
+          };
+        } else {
+          const isolatedXdg = path.join(rootStr, 'config');
+          fsSync.mkdirSync(isolatedXdg, { recursive: true });
+          isolatedMemoryEnv = { XDG_CONFIG_HOME: isolatedXdg };
+        }
+      }
       const gooseServeEnv: Record<string, string | undefined> = {
         ...secretEnvMap,
         ...bridgeRuntime.getProxyEnv(),
         ...bridgeRuntime.getTelemetryEnv(),
+        ...isolatedMemoryEnv,
         GOOSE_MAX_ACTIVE_AGENTS: gooseServeAgentLimit(),
         GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
         ...(appConfig.GOOSE_PATH_ROOT
