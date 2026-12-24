@@ -5,11 +5,20 @@ import { describe, expect, it } from 'vitest';
 import {
   COMPANION_MCP_SERVERS,
   companionMcpNames,
+  extraCompanionKeys,
   filterCompanionMcpServers,
   shouldIncludeConnectorInSessions,
 } from '../companionMcp';
 
 describe('S23.1 companion MCP filter', () => {
+  it('preserves both requested servers even with normalized extension keys', () => {
+    const entry = (name: string, extensionKey = name) => ({ extensionKey, extension: { name } });
+    const entries = [entry('developer'), entry('web-search', 'websearch'),
+      { extensionKey: 'browserconnector', extension: { server: { name: 'browser-connector' } } }];
+    expect(extraCompanionKeys(entries)).toEqual(['developer']);
+    expect(extraCompanionKeys(entries.slice(0, 2))).toEqual([]);
+    expect(extraCompanionKeys(entries.slice(1))).toEqual([]);
+  });
   it('keeps only browser-connector and web-search from the full session MCP list', () => {
     const all = [
       { name: 'ask-user' },

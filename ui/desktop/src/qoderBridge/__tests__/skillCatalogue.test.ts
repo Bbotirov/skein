@@ -26,6 +26,18 @@ describe('shortenSkillDescription', () => {
 });
 
 describe('compactSkillCatalogue', () => {
+  it('keeps browser rules, names, tools and user content while shrinking only the desktop catalogue', () => {
+    const rows = Array.from({ length: 160 }, (_, i) => '- task-' + i + ': ' + LONG);
+    const system = '# Skills\n- core: MUST check permissions.\n' + rows.join('\n') + '\n# Rules\ncustom';
+    const tools = [{ name: 'connector_read_tab' }];
+    const raw = JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: system }], tools });
+    const out = JSON.parse(compactSkillsInBody(raw, true)!);
+    expect(out.messages[0].content).toContain('- task-159\n# Rules\ncustom');
+    expect(out.messages[0].content).toContain('MUST check permissions.');
+    expect(out.messages[1].content).toBe(system);
+    expect(out.tools).toEqual(tools);
+    expect(compactSkillsInBody(raw)).toContain('- task-159: Reviews');
+  });
   it('bounds large catalogues without dropping names or mandatory activation rules', () => {
     const rows = Array.from({ length: 450 }, (_, i) => '- task-' + i + ': ' + LONG);
     const input = '# Skills\n- core: ALWAYS use this before tasks.\n' + rows.join('\n') + '\n# Other\nunchanged';

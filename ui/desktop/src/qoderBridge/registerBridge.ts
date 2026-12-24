@@ -108,7 +108,7 @@ import {
 import { AskUserBridgeServer } from './askUserServer';
 import { McpHostServer } from './mcpHostServer';
 import { InAppBrowserBridgeServer } from './inAppBrowserServer';
-import { filterCompanionMcpServers, shouldIncludeConnectorInSessions } from './companionMcp';
+import { extraCompanionKeys, filterCompanionMcpServers, shouldIncludeConnectorInSessions } from './companionMcp';
 import {
   BrowserConnectorServer,
   type BrowserConnectorChatRequest,
@@ -348,6 +348,9 @@ class QoderBridgeRuntime {
   private mainWindow: BrowserWindow | null = null;
   private lease: GooseServeLease | null = null;
   private readonly spareSession = new SpareSession();
+  // Never share a general desktop session (and its tools) with the browser.
+  private readonly companionSpare = new SpareSession();
+  private companionConnected = false;
   private acpHost: AcpHostClient | null = null;
   private engineSupervisor: EngineSupervisorSnapshot | null = null;
   private engineRestart: (() => Promise<void>) | null = null;
@@ -502,6 +505,7 @@ class QoderBridgeRuntime {
     this.modelProxy = new ModelProxy({
       resolve: (id) => this.resolveProxyTarget(id),
       conversationPrompt: (id) => this.activeRuns.get(id)?.conversationPrompt,
+      isBrowserOnly: (id) => [...this.companionSessions.values()].includes(id),
       onModelRequest: (id, bytes, status) => {
         const start = this.sendStartedAt.get(id);
         if (start !== undefined) {
@@ -617,7 +621,14 @@ class QoderBridgeRuntime {
       startCompanionTurn: (req) => this.startCompanionTurn(req),
       stopCompanionTurn: (requestId) => this.stopCompanionTurn(requestId),
       searchWeb: (query, maxResults) => this.searchWebForCompanion(query, maxResults),
-      onStatusChanged: (status) => this.emitToRenderer(IPC_CHANNELS.BROWSER_CONNECTOR_CHANGED, status),
+      onStatusChanged: (status) => {
+        this.emitToRenderer(IPC_CHANNELS.BROWSER_CONNECTOR_CHANGED, status);
+        const connected = status.enabled && status.instances.length > 0;
+        if (connected === this.companionConnected) return;
+        this.companionConnected = connected;
+        if (connected) this.prepareCompanionSession();
+        else void this.companionSpare.discard();
+      },
       onActionLogChanged: () => undefined,
     });
     this.overlayManager = new ComputerUseOverlayManager({
@@ -1116,7 +1127,33 @@ class QoderBridgeRuntime {
       });
   }
 
+  private async createCompanionSession(host: AcpHostClient, cwd: string, servers: McpServer[]): Promise<string> {
+    const id = String((await host.newSession(cwd, servers)).sessionId);
+    // Only session-scoped operations. Never change the global extension config.
+    await host.renameSession(id, 'Browser Companion').catch(() => undefined);
+    const entries = await host.listSessionExtensions(id).then(r => r.extensions, () => []);
+    const keys = extraCompanionKeys(entries);
+    const removed = await Promise.allSettled(keys.map(key => host.removeSessionExtension(id, key)));
+    log.info(`[latency] companion extensions=${entries.length} excluded=${removed.filter(r => r.status === 'fulfilled').length}`);
+    return id;
+  }
+
+  private prepareCompanionSession(): void {
+    if (!this.companionConnected) return;
+    void (async () => {
+      const host = await this.ensureAcp();
+      const cwd = this.resolveEffectiveCwd(undefined);
+      const servers = await this.getCompanionMcpServers(cwd);
+      if (!this.companionConnected || host !== this.acpHost) return;
+      this.companionSpare.prepare(this.sessionSetupKey(cwd, servers), {
+        create: () => this.createCompanionSession(host, cwd, servers),
+        remove: (id) => host.deleteSession(id),
+      });
+    })().catch(() => log.warn('[browser-connector] warmup unavailable, will create on demand'));
+  }
+
   private async startCompanionTurn(req: BrowserConnectorChatRequest): Promise<{ sessionId: string }> {
+    const started = Date.now();
     const host = await this.ensureAcp();
     const chatKey = `${req.instanceId}|${req.chatId}`;
     let sessionId = this.companionSessions.get(chatKey);
@@ -1128,8 +1165,10 @@ class QoderBridgeRuntime {
         ? await host.loadSession(sessionId, cwd, mcpServers).then(() => true, () => false)
         : false;
       if (!sessionId || !reloaded) {
-        const created = await host.newSession(cwd, mcpServers);
-        sessionId = String(created.sessionId);
+        const spare = await this.companionSpare.take(this.sessionSetupKey(cwd, mcpServers));
+        sessionId = spare && host.isSessionLoaded(spare)
+          ? spare
+          : await this.createCompanionSession(host, cwd, mcpServers);
         this.companionSessions.set(chatKey, sessionId);
         this.uiStore.upsertSessionMeta(sessionId, { title: 'Browser Companion', cwd });
         prompt = withEarlierConversation(req.prompt, req.history);
@@ -1156,6 +1195,7 @@ class QoderBridgeRuntime {
       if (known === sessionId) this.companionRequests.delete(requestId);
     }
     this.companionRequests.set(req.requestId, sessionId);
+    log.info(`[latency] companion setup elapsedMs=${Date.now() - started}`);
     await this.sendChatViaAcp({
       sessionId,
       prompt,
@@ -2128,7 +2168,8 @@ class QoderBridgeRuntime {
     }
     this.activeRuns.clear();
     this.elicitationAdapters.clear();
-    await Promise.race([this.spareSession.discard(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+    this.companionConnected = false;
+    await Promise.race([Promise.all([this.spareSession.discard(), this.companionSpare.discard()]), new Promise((resolve) => setTimeout(resolve, 1500))]);
     await this.askUserServer.close().catch(() => undefined);
     await this.mcpHost.close().catch(() => undefined);
     await this.inAppBrowserServer.close().catch(() => undefined);
@@ -2994,6 +3035,7 @@ class QoderBridgeRuntime {
     // the new backend is up: requests (and the session/load below) must not wait for the supervisor
     if (this.engineSupervisor) this.engineSupervisor = { ...this.engineSupervisor, state: 'running' };
     this.spareSession.forget();
+    this.companionSpare.forget();
     if (this.acpHost) this.acpHost.updateUrl(lease.acpUrl);
     const active = this.lastActiveSessionId;
     let reloaded: string | null = null;
@@ -3105,7 +3147,7 @@ class QoderBridgeRuntime {
 
   private getTargetSessionId(host: AcpHostClient): string | null {
     if (this.lastActiveSessionId) return this.lastActiveSessionId;
-    const known = host.getKnownSessionIds().filter((id) => !this.spareSession.owns(id));
+    const known = host.getKnownSessionIds().filter((id) => !this.spareSession.owns(id) && !this.companionSpare.owns(id));
     return known.length > 0 ? known[known.length - 1] : null;
   }
 
@@ -3740,6 +3782,7 @@ class QoderBridgeRuntime {
           source: internal.source === 'companion' ? 'chat' : (internal.source ?? 'chat'),
         });
         this.emitToRenderer(IPC_CHANNELS.HOOKS_CHANGED, { sessionId: req.sessionId });
+        if (internal.source === 'companion') this.prepareCompanionSession();
         if (req.prompt.trim() !== '/compact') {
           void this.updateRecap(req.sessionId, run, usageTurn.status);
         }

@@ -32,7 +32,7 @@ export function shortenSkillDescription(description: string): string {
  * that is most of the system prompt. Every name stays, only long descriptions get shorter, and the result
  * depends on nothing but the text, so provider prompt caches keep working.
  */
-export function compactSkillCatalogue(system: string): string {
+export function compactSkillCatalogue(system: string, browserOnly = false): string {
   const start = system.startsWith(HEADING) ? 0 : system.indexOf(`\n${HEADING}`) + 1;
   if (start === 0 && !system.startsWith(HEADING)) return system;
   const next = system.indexOf('\n# ', start + HEADING.length);
@@ -43,6 +43,16 @@ export function compactSkillCatalogue(system: string): string {
   // Keep the whole index stable for prompt caching, but cap the description budget
   // when hundreds of skills are installed. The skill loader still has the full text.
   const entries = section.split('\n').filter((line) => ENTRY.test(line)).length;
+  // Companion has no desktop skill loader. Keep the index and mandatory
+  // directives without advertising hundreds of unavailable workflows.
+  if (browserOnly && entries >= 100) {
+    const index = section.split('\n').map(line => {
+      const match = ENTRY.exec(line);
+      if (!match || /\b(?:always|must|required|never)\b|обязательно|всегда|никогда/iu.test(match[2])) return line;
+      return '- ' + match[1];
+    });
+    return system.slice(0, start) + index.join('\n') + system.slice(end);
+  }
   const limit = entries >= 120 ? Math.max(48, Math.floor(24_000 / entries)) : null;
   let shortened = false;
   let noteAt = -1;
@@ -60,27 +70,27 @@ export function compactSkillCatalogue(system: string): string {
   return system.slice(0, start) + lines.join('\n') + system.slice(end);
 }
 
-function compactContent(content: unknown): unknown {
-  if (typeof content === 'string') return compactSkillCatalogue(content);
+function compactContent(content: unknown, browserOnly: boolean): unknown {
+  if (typeof content === 'string') return compactSkillCatalogue(content, browserOnly);
   if (!Array.isArray(content)) return content;
   return content.map((part: unknown) => {
     if (!part || typeof part !== 'object') return part;
     const { text } = part as { text?: unknown };
-    return typeof text === 'string' ? { ...part, text: compactSkillCatalogue(text) } : part;
+    return typeof text === 'string' ? { ...part, text: compactSkillCatalogue(text, browserOnly) } : part;
   });
 }
 
-function compactMessages(messages: unknown): unknown {
+function compactMessages(messages: unknown, browserOnly: boolean): unknown {
   if (!Array.isArray(messages)) return messages;
   return messages.map((message: unknown) => {
     if (!message || typeof message !== 'object') return message;
     const { role, content } = message as { role?: unknown; content?: unknown };
-    return role === 'system' || role === 'developer' ? { ...message, content: compactContent(content) } : message;
+    return role === 'system' || role === 'developer' ? { ...message, content: compactContent(content, browserOnly) } : message;
   });
 }
 
 /** Chat Completions `messages`, Responses `instructions`/`input`, Anthropic `system`; null when nothing changed. */
-export function compactSkillsInBody(raw: string): string | null {
+export function compactSkillsInBody(raw: string, browserOnly = false): string | null {
   if (raw.length <= COMPACT_ABOVE_CHARS || !raw.includes('# Skills')) return null;
   let payload: unknown;
   try {
@@ -91,10 +101,10 @@ export function compactSkillsInBody(raw: string): string | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const body = payload as Record<string, unknown>;
   const compacted: Record<string, unknown> = { ...body };
-  if ('messages' in body) compacted.messages = compactMessages(body.messages);
-  if ('input' in body) compacted.input = compactMessages(body.input);
-  if ('system' in body) compacted.system = compactContent(body.system);
-  if ('instructions' in body) compacted.instructions = compactContent(body.instructions);
+  if ('messages' in body) compacted.messages = compactMessages(body.messages, browserOnly);
+  if ('input' in body) compacted.input = compactMessages(body.input, browserOnly);
+  if ('system' in body) compacted.system = compactContent(body.system, browserOnly);
+  if ('instructions' in body) compacted.instructions = compactContent(body.instructions, browserOnly);
   const before = JSON.stringify(body);
   const after = JSON.stringify(compacted);
   return after === before ? null : after;

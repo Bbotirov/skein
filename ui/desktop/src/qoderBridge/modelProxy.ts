@@ -53,6 +53,7 @@ export interface ModelProxyOptions {
   /** Maximum silence (no bytes received) before aborting a hung upstream request/stream. Default: 90s. */
   streamIdleTimeoutMs?: number;
   conversationPrompt?: (sessionId: string) => string | undefined;
+  isBrowserOnly?: (sessionId: string) => boolean;
   onModelRequest?: (sessionId: string, bytes: number, status?: number) => void;
   /** Returns stable `ses_…` identifier for the current Skein task (used only for OpenCode Go). */
   getOpenCodeSessionId?: () => string | null;
@@ -475,9 +476,11 @@ export class ModelProxy {
   private readonly onModelRequest?: ModelProxyOptions['onModelRequest'];
 
   private readonly conversationPrompt?: ModelProxyOptions['conversationPrompt'];
+  private readonly isBrowserOnly?: ModelProxyOptions['isBrowserOnly'];
 
   constructor(options: ModelProxyOptions) {
     this.conversationPrompt = options.conversationPrompt;
+    this.isBrowserOnly = options.isBrowserOnly;
     this.onModelRequest = options.onModelRequest;
     this.resolve = options.resolve;
     this.upstreamTimeoutMs = options.upstreamTimeoutMs ?? 10 * 60_000;
@@ -688,7 +691,8 @@ export class ModelProxy {
       const prompt = sessionId && CHAT_COMPLETIONS_PATH.test(upstream.pathname) && isOpenCodeGoUrl(upstream, { allowLoopbackE2E: this.allowLoopbackOpenCodeGo })
         ? this.conversationPrompt?.(sessionId)
         : undefined;
-      const compacted = (prompt ? textOnlyBody(original, prompt) : null) ?? compactSkillsInBody(original);
+      const browserOnly = Boolean(sessionId && this.isBrowserOnly?.(sessionId));
+      const compacted = (prompt ? textOnlyBody(original, prompt) : null) ?? compactSkillsInBody(original, browserOnly);
       if (!canPatchEffort) {
         sendUpstream(compacted ?? received);
         return;
