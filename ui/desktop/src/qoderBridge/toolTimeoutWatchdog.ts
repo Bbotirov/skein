@@ -11,6 +11,8 @@ interface ToolTimerEntry {
   toolId: string;
   toolName: string;
   handle: unknown;
+  remainingMs: number;
+  waitingApproval: boolean;
 }
 
 const APPROVAL_RECHECK_MS = 1000;
@@ -26,9 +28,9 @@ export class ToolTimeoutWatchdog {
     this.removeEntry(key);
     const raw = Number(this.deps.getTimeoutSec());
     const sec = Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TIMEOUT_SEC;
-    const entry: ToolTimerEntry = { sessionId, toolId, toolName, handle: null };
+    const entry: ToolTimerEntry = { sessionId, toolId, toolName, handle: null, remainingMs: sec * 1000, waitingApproval: false };
     this.entries.set(key, entry);
-    this.arm(key, entry, sec * 1000);
+    this.arm(key, entry, entry.remainingMs);
   }
 
   toolEnded(sessionId: string, toolId: string): void {
@@ -62,10 +64,16 @@ export class ToolTimeoutWatchdog {
     if (!entry) return;
     entry.handle = null;
     if (this.deps.hasPendingApproval?.(entry.sessionId)) {
-      this.arm(key, entry, APPROVAL_RECHECK_MS);
+      entry.waitingApproval = true;
+      this.arm(key, entry, Math.min(entry.remainingMs, APPROVAL_RECHECK_MS));
       return;
     }
-    this.entries.delete(key);
+    if (entry.waitingApproval) {
+      entry.waitingApproval = false;
+      this.arm(key, entry, entry.remainingMs);
+      return;
+    }
+    this.sessionEnded(entry.sessionId);
     this.deps.onTimeout(entry.sessionId, entry.toolId, entry.toolName);
   }
 

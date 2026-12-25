@@ -124,6 +124,7 @@ import { SessionNoteCache } from './sessionNoteCache';
 import { ToolTimeoutWatchdog } from './toolTimeoutWatchdog';
 import {
   createTurnStreamState,
+  isSubagentTool,
   reconstructMessagesFromReplay,
   translatePermissionRequest,
   translateSessionUpdateToStreamEvents,
@@ -359,7 +360,8 @@ export class QoderBridgeRuntime {
   private readonly toolTimeoutWatchdog = new ToolTimeoutWatchdog({
     getTimeoutSec: () => this.uiStore.getSettings().taskRuntime.toolTimeoutSec,
     hasPendingApproval: (sessionId) => {
-      for (const g of this.gatedApprovals.values()) {
+      for (const [id, g] of this.gatedApprovals) {
+        if (!this.acpHost?.hasPendingPermission(id)) continue;
         if (g.request.sessionId === sessionId || this.rootSessionOf(g.request.sessionId) === sessionId) return true;
       }
       return false;
@@ -2432,7 +2434,7 @@ export class QoderBridgeRuntime {
           summary: ev.tool.summary,
           input: ev.tool.input,
         });
-        this.toolTimeoutWatchdog.toolStarted(sessionId, ev.tool.id, ev.tool.name);
+        if (!isSubagentTool(ev.tool.name)) this.toolTimeoutWatchdog.toolStarted(sessionId, ev.tool.id, ev.tool.name);
       } else if (ev.type === 'tool_progress') {
         this.processes.setLiveOutput(sessionId, ev.toolId, ev.output);
       } else if (ev.type === 'tool_end') {
