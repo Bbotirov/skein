@@ -121,6 +121,7 @@ import type { AutomationRecord, AutomationRunLog } from '../shared/automations';
 import { effectiveEffort, extractThinkingEffortOptions, isGooseThinkingEffort, mapUiEffortToGooseValue, pickProxyEffort, resolveAllowedEfforts } from './effortMapping';
 import { DeferredSessionRenamer } from './deferredRename';
 import { SessionNoteCache } from './sessionNoteCache';
+import { ToolTimeoutWatchdog } from './toolTimeoutWatchdog';
 import {
   createTurnStreamState,
   reconstructMessagesFromReplay,
@@ -354,6 +355,20 @@ export class QoderBridgeRuntime {
   private readonly spareSession = new SpareSession();
   private readonly sessionRenamer = new DeferredSessionRenamer({ delayMs: 1500 });
   private readonly sessionNoteCache = new SessionNoteCache();
+  // Goose's builtin shell ignores extensions.developer.timeout and hooks cannot rewrite tool args, so enforce toolTimeoutSec here.
+  private readonly toolTimeoutWatchdog = new ToolTimeoutWatchdog({
+    getTimeoutSec: () => this.uiStore.getSettings().taskRuntime.toolTimeoutSec,
+    hasPendingApproval: (sessionId) => {
+      for (const g of this.gatedApprovals.values()) {
+        if (g.request.sessionId === sessionId || this.rootSessionOf(g.request.sessionId) === sessionId) return true;
+      }
+      return false;
+    },
+    onTimeout: (sessionId, _toolId, toolName) => {
+      log.warn(`[tools] tool timeout exceeded for ${toolName} in ${sessionId} — stopping turn via session/cancel`);
+      void this.abortSession(sessionId).catch(() => undefined);
+    },
+  });
   private readonly recapCoordinator = new RecapCoordinator();
   private readonly activeRunEfforts = new Map<string, { runId: string; effort?: string }>();
   private readonly sessionsFromSpare = new Set<string>();
@@ -1403,6 +1418,7 @@ export class QoderBridgeRuntime {
     this.sessionsWithRules.delete(sessionId);
     this.sessionRulesText.delete(sessionId);
     this.sessionNoteCache.clearSession(sessionId);
+    this.toolTimeoutWatchdog.sessionEnded(sessionId);
     this.sessionRenamer.cancel(sessionId);
     this.sessionsFromSpare.delete(sessionId);
     this.activeRunEfforts.delete(sessionId);
@@ -2197,6 +2213,7 @@ export class QoderBridgeRuntime {
     this.repoWiki?.dispose();
     this.mcpOAuth?.dispose();
     await this.appshot.dispose().catch(() => undefined);
+    this.toolTimeoutWatchdog.dispose();
     this.inAppBrowser.dispose();
     await this.hooks.close().catch(() => undefined);
     this.overlayHooks?.closeAll();
@@ -2415,9 +2432,11 @@ export class QoderBridgeRuntime {
           summary: ev.tool.summary,
           input: ev.tool.input,
         });
+        this.toolTimeoutWatchdog.toolStarted(sessionId, ev.tool.id, ev.tool.name);
       } else if (ev.type === 'tool_progress') {
         this.processes.setLiveOutput(sessionId, ev.toolId, ev.output);
       } else if (ev.type === 'tool_end') {
+        this.toolTimeoutWatchdog.toolEnded(sessionId, ev.toolId);
         for (const bgId of bgIdsInToolOutput(ev.output)) this.bgRegistry.adopt(bgId, sessionId);
         this.processes.end(
           sessionId,
@@ -3803,6 +3822,7 @@ export class QoderBridgeRuntime {
         }
         if (!run.result || run.result.status !== 'error') run.result = { status: run.aborted ? 'aborted' : usageTurn.status };
         settleRun();
+        this.toolTimeoutWatchdog.sessionEnded(req.sessionId);
         this.processes.cancelSession(
           req.sessionId,
           run.aborted ? '[Stopped — session/cancel sent]' : '[Turn ended before the tool reported completion]',
