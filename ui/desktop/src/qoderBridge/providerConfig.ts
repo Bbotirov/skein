@@ -209,7 +209,7 @@ export function applyExtensionTimeouts(configPath: string, seconds: number): boo
   } catch {
     return false;
   }
-  const next = yaml.replace(/^( {4}timeout:) *\d+ *$/gm, `$1 ${sec}`);
+  const next = yaml.replace(/^( {4}timeout:)(?: *(?:\d+|null))? *$/gm, `$1 ${sec}`);
   if (next === yaml) return false;
   writeUtf8NoBom(configPath, next);
   return true;
@@ -660,10 +660,11 @@ export function setGooseDefaultModelInConfig(configPath: string, provider?: stri
 }
 
 export function resolveProviderAndModel(
-  modelId: string,
+  modelId: string | null | undefined,
   settings: AppSettings,
 ): { providerId: string; modelName: string } | null {
-  const clean = modelId.trim();
+  const clean = String(modelId ?? '').trim() || String(settings.model.defaultModelId || '').trim();
+  if (!clean) return null;
   if (clean.startsWith('goose::')) {
     const rest = clean.slice('goose::'.length);
     const sep = rest.indexOf('::');

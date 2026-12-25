@@ -519,6 +519,9 @@ export class QoderBridgeRuntime {
       },
       getOpenCodeSessionId: (sid?: string) => this.getOpenCodeSessionId(sid || this.lastActiveSessionId),
       allowLoopbackOpenCodeGo: process.env.QODER_E2E === '1',
+      streamIdleTimeoutMs: process.env.QODER_E2E === '1' && Number(process.env.SKEIN_STREAM_IDLE_TIMEOUT_MS) > 0
+        ? Number(process.env.SKEIN_STREAM_IDLE_TIMEOUT_MS)
+        : undefined,
       resolveEffort: (providerId, sessionId, model) => this.resolveProxyEffort(providerId, sessionId, model),
     });
     this.recaps = new RecapStore(uiDir);
