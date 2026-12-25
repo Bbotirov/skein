@@ -119,7 +119,7 @@ export const MyAttentionView: React.FC = () => {
         <div role="tabpanel" id="attention-panel" aria-labelledby={`attention-tab-${tab}`} className="attention-panel">
         {shownList.length === 0 ? (
           <EmptyState
-            icon={<img src={skeinFlight} alt="Skein" className="attention-empty-duck" />}
+            icon={<img src={skeinFlight} alt={t('app.name')} className="attention-empty-duck" />}
             title={t('views.myAttentionEmpty')}
             description={t('views.myAttentionPresent')}
             testId="attention-empty"

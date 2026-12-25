@@ -217,7 +217,7 @@ export const NewTaskView: React.FC = () => {
         <div className="s28-home-scroll">
           <div className="s28-home-inner">
             <header className="s28-home-hero">
-              <img src={skeinFlight} alt="Skein" className="s28-home-duck" />
+              <img src={skeinFlight} alt={t('app.name')} className="s28-home-duck" />
               <h1 className="s28-home-title">{t('home.beyondCoding')}</h1>
               <div className="s28-home-subtitle">
                 <span>{t('home.whatCanBuild')}</span>

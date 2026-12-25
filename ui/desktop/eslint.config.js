@@ -206,4 +206,19 @@ module.exports = [
     files: ['src/renderer/**/*.tsx'],
     rules: { 'custom/no-raw-select': 'error' },
   },
+  {
+    files: ['src/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        Buffer: 'readonly',
+        URL: 'readonly',
+        TextEncoder: 'readonly',
+        TextDecoder: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
+  },
 ];
